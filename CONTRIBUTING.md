@@ -1,0 +1,178 @@
+# Guía de contribución
+
+¡Gracias por querer mejorar `tinydefrag`! Este documento explica cómo preparar el entorno, qué
+se espera del código y cómo enviar cambios.
+
+`tinydefrag` escribe directamente sobre discos de otras personas. Por eso la prioridad absoluta
+es **no perder nunca datos**: cualquier cambio en la forma de mover clústeres, escribir la FAT o
+el diario debe venir acompañado de pruebas.
+
+## Índice
+
+- [Informar de un error](#informar-de-un-error)
+- [Proponer una mejora](#proponer-una-mejora)
+- [Preparar el entorno](#preparar-el-entorno)
+- [Ejecutar las pruebas](#ejecutar-las-pruebas)
+- [Estilo de código](#estilo-de-código)
+- [Reglas de seguridad de los datos](#reglas-de-seguridad-de-los-datos)
+- [Enviar un pull request](#enviar-un-pull-request)
+- [Licencia](#licencia)
+
+## Informar de un error
+
+Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
+
+- Sistema operativo y versión (p. ej. `macOS 14.5 arm64`, `Ubuntu 24.04 x86_64`).
+- Versión de `tinydefrag` (`tinydefrag --version`) o el *commit* que compilaste.
+- Sistema de archivos (exFAT, FAT32, FAT16, FAT12), tamaño del volumen y tamaño de clúster.
+- El comando exacto y la salida completa, a ser posible con `-vv`.
+- Si el volumen quedó dañado: la salida de `fsck` (`fsck.exfat`/`fsck.vfat` en Linux, *Primeros
+  auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si `tinydefrag recover` lo arregló.
+
+Si puedes reproducirlo con una imagen pequeña (`dd`, `mkfs`, unos cuantos archivos), adjunta los
+pasos: es lo que más ayuda. **No subas imágenes con datos personales.**
+
+Si el fallo es de seguridad o puede corromper datos de forma silenciosa, dilo claramente en el
+título.
+
+## Proponer una mejora
+
+Abre un *issue* describiendo el problema que resuelve antes de escribir mucho código, sobre todo
+si afecta al motor (`defrag.c`), al diario (`journal.c`) o al formato en disco. Así podemos
+acordar el enfoque antes de que inviertas tiempo.
+
+## Preparar el entorno
+
+El programa debe compilar y funcionar en **Linux y macOS**. Si solo tienes uno de los dos,
+indícalo en el PR para que alguien lo pruebe en el otro.
+
+### Linux
+
+```sh
+# Debian / Ubuntu
+sudo apt install build-essential git python3 exfatprogs dosfstools
+# Fedora
+sudo dnf install gcc make git python3 exfatprogs dosfstools
+```
+
+### macOS
+
+```sh
+xcode-select --install
+```
+
+`hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` ya vienen con el sistema.
+
+### Compilar
+
+```sh
+git clone https://github.com/dsancalm/xfdefrag.git
+cd xfdefrag
+make
+./tinydefrag --version
+```
+
+El `Makefile` compila con `-std=c11 -Wall -Wextra -Wshadow`. **El código no debe introducir
+avisos nuevos** con `gcc` ni con `clang`. Para depurar:
+
+```sh
+make clean && make CFLAGS="-O0 -g -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined"
+```
+
+## Ejecutar las pruebas
+
+Las pruebas de `tests/` son de extremo a extremo: crean imágenes con el `mkfs` del sistema, las
+fragmentan escribiendo con el controlador real del SO y comprueban, tras cada ejecución, que:
+
+- `fsck` del sistema pasa sin errores,
+- el SHA-256 de todos los archivos coincide con el original,
+- un lector independiente (`tests/fsinspect.py`) confirma que no queda fragmentación.
+
+También simulan cortes de corriente en mitad de una escritura (incluidas escrituras "rotas") y
+verifican que `tinydefrag recover` deja el volumen sano.
+
+```sh
+make test                                 # batería completa
+python3 tests/run_tests.py --quick        # versión reducida, para iterar
+python3 tests/run_tests.py --only crash   # solo casos cuyo nombre contiene "crash"
+python3 tests/run_tests.py --seeds 8      # más semillas aleatorias
+python3 tests/run_tests.py --keep         # conserva las imágenes que fallan
+python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
+```
+
+- **Linux**: necesitan root (`losetup`, `mount`). Ejecuta `sudo make test` o
+  `sudo python3 tests/run_tests.py`.
+- **macOS**: funcionan como usuario normal (usan `hdiutil` y `diskutil`).
+
+Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. Si tocas el motor, el
+diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa y `stress_full.py`.
+
+**Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
+
+### Añadir pruebas
+
+- Los casos están en `tests/run_tests.py` (funciones `case_*`) y se registran en `main()`.
+- Cada corrección de un error debería traer un caso que fallaba antes del arreglo.
+- Usa una semilla fija para que el caso sea reproducible.
+- Para comprobar el resultado usa `fsinspect.py` y el `fsck` del sistema, no el propio
+  `tinydefrag`: la verificación debe ser independiente.
+
+## Estilo de código
+
+Sigue el estilo del código existente:
+
+- C11, sin dependencias externas más allá de libc y, en macOS, los frameworks del sistema.
+- Indentación con **tabuladores**; líneas de hasta unos 100 caracteres.
+- Llaves de función en su propia línea; llaves de bloques en la misma línea (estilo kernel).
+- Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
+  `journal_`, `plat_`…).
+- Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
+  `errmsg()`.
+- Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
+- Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
+  programa están en inglés: mantenlo así por coherencia.
+- Lee siempre valores del disco con `rd16`/`rd32`/`rd64` y escribe con `wr16`/`wr32`/`wr64`
+  (little-endian), nunca con conversiones de puntero.
+- Comenta el **porqué**, no el qué. Cada archivo empieza con un comentario que explica su papel.
+- Lo específico de un sistema operativo va en `platform_linux.c` o `platform_macos.c`, detrás de
+  una función `plat_*` declarada en `tinydefrag.h`. No uses `#ifdef __APPLE__` en el resto.
+
+## Reglas de seguridad de los datos
+
+Cualquier código que escriba en el volumen debe respetar el modelo de `defrag.c` y `journal.c`:
+
+1. Registrar en el diario **antes** de tocar el disco.
+2. Copiar los datos a clústeres libres sin modificar los originales.
+3. Barrera (`disk_sync`) antes del *commit*.
+4. El *commit* es **una sola** escritura (entrada de directorio o de FAT) que cambia de la copia
+   antigua a la nueva.
+5. Barrera, y solo entonces liberar los clústeres antiguos.
+
+En cualquier punto de interrupción, todos los archivos deben seguir íntegros y `recover` debe
+poder dejar el volumen limpio. Si tu cambio no encaja en este esquema, explícalo en el *issue*
+antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe nada.
+
+## Enviar un pull request
+
+1. Haz un *fork* y crea una rama desde `main` con un nombre descriptivo
+   (`fix/fat12-cadena-final`, `feat/progreso-json`…).
+2. Haz cambios pequeños y centrados en un solo tema. Separa la refactorización de los cambios
+   de comportamiento.
+3. Escribe mensajes de *commit* claros, en modo imperativo y en una línea corta de resumen
+   (p. ej. `Corrige el cálculo de clústeres libres en FAT12`), con más detalle en el cuerpo si
+   hace falta.
+4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
+5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`) y el
+   [README](README.md).
+6. Abre el PR explicando:
+   - qué problema resuelve y cómo (enlaza el *issue* si existe),
+   - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,
+   - qué pruebas has ejecutado y su resultado.
+
+Revisaremos el PR lo antes posible. Puede que pidamos cambios o más pruebas, sobre todo en código
+que escribe en disco.
+
+## Licencia
+
+Al contribuir aceptas que tu código se distribuya bajo la misma licencia que el proyecto (ver
+[LICENSE](LICENSE)).
