@@ -42,6 +42,12 @@ static uint32_t boot_checksum(const uint8_t *s, uint32_t ss)
 	return sum;
 }
 
+/* Are clusters [fc, fc+cnt) all inside the volume?  (no overflow) */
+static bool range_valid(const vol_t *v, uint32_t fc, uint64_t cnt)
+{
+	return cnt && cl_valid(v, fc) && cnt <= (uint64_t)v->ncl - (fc - 2);
+}
+
 /* Clusters of a system object (bitmap, up-case table, vendor data):
  * use the FAT chain if it is valid, otherwise assume contiguous. */
 static int sys_object(vol_t *v, uint32_t parent, const char *name, uint32_t fc, uint64_t len,
@@ -63,7 +69,7 @@ static int sys_object(vol_t *v, uint32_t parent, const char *name, uint32_t fc, 
 		return 0;
 	n->next = 0;
 	n->nclusters = 0;
-	if (!cl_valid(v, fc) || !cl_valid(v, fc + (uint32_t)cnt - 1)) {
+	if (!range_valid(v, fc, cnt)) {
 		errmsg("%s: invalid cluster range\n", name);
 		return -1;
 	}
@@ -73,7 +79,8 @@ static int sys_object(vol_t *v, uint32_t parent, const char *name, uint32_t fc, 
 }
 
 /* Parse one directory's entries, creating child nodes. */
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
+		     uint64_t *dircl)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -122,6 +129,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				for (int i = 0; i < cnt; i++)
 					name[i] = rd16(e + 2 + 2 * i);
 				utf16_to_utf8(name, cnt, v->label, sizeof v->label);
+				sanitize_display(v->label);
 			}
 			off += 32;
 			continue;
@@ -240,7 +248,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				goto out;
 			}
 			if (sflags & EX_FLAG_NOFATCHAIN) {
-				if (!cl_valid(v, fc) || !cl_valid(v, fc + (uint32_t)cnt - 1)) {
+				if (!range_valid(v, fc, cnt)) {
 					errmsg("%s: clusters outside the volume\n", path);
 					free(path);
 					goto out;
@@ -254,6 +262,16 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		}
 		free(path);
 		if (isdir) {
+			/* In a sound volume folders never share clusters, so their
+			 * total is bounded by the cluster count.  More means a folder
+			 * is (directly or not) its own sub-folder: stop instead of
+			 * looping forever. */
+			*dircl += n->nclusters;
+			if (*dircl > v->ncl) {
+				errmsg("%s: folder structure loops back on itself (cross-linked "
+				       "folders); repair the volume first\n", dpath);
+				goto out;
+			}
 			v->ndirs++;
 			if (*qn == *qcap) {
 				*qcap = *qcap ? *qcap * 2 : 64;
@@ -315,7 +333,8 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	v->vol_bytes = vol_len * v->ss;
 
 	if (fat_off < 24 || (uint64_t)fat_len * v->ss < ((uint64_t)ncl + 2) * 4 ||
-	    heap < (uint64_t)fat_off + fat_len || ncl < 1 ||
+	    heap < (uint64_t)fat_off + fat_len || ncl < 1 || ncl > 0xFFFFFFF5u ||
+	    vol_len <= heap || vol_len > (UINT64_MAX >> bps) ||
 	    (uint64_t)ncl > ((vol_len - heap) >> spc) || root < 2 || root - 2 >= ncl) {
 		errmsg("inconsistent exFAT geometry in boot sector\n");
 		return -1;
@@ -343,6 +362,12 @@ int exfat_load(vol_t *v, const uint8_t *b)
 
 	/* FAT */
 	uint64_t need = ((uint64_t)ncl + 2) * 4;
+	if (need > UINT32_MAX - v->ss) {
+		/* the in-memory FAT is sized with 32-bit arithmetic */
+		errmsg("volumes with more than %u clusters are not supported\n",
+		       (uint32_t)((UINT32_MAX - v->ss) / 4 - 2));
+		return -1;
+	}
 	v->fat_mem = (uint32_t)((need + v->ss - 1) / v->ss * v->ss);
 	v->fat = xmalloc_aligned(v->fat_mem);
 	v->fat_dirty = xcalloc(v->fat_mem / v->ss, 1);
@@ -360,12 +385,13 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	v->nodes[r].size = v->nodes[r].valid = (uint64_t)v->nodes[r].nclusters * v->cs;
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
-	if (parse_dir(v, r, &queue, &qn, &qcap) < 0) {
+	uint64_t dircl = v->nodes[r].nclusters;
+	if (parse_dir(v, r, &queue, &qn, &qcap, &dircl) < 0) {
 		free(queue);
 		return -1;
 	}
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
 			free(queue);
 			return -1;
 		}

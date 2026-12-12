@@ -469,6 +469,10 @@ static int cmd_list(const opts_t *o)
 		return EXIT_OK;
 	}
 	char a[32];
+	for (int i = 0; i < n; i++) {
+		sanitize_display(vi[i].label);
+		sanitize_display(vi[i].mount);
+	}
 	msg("  %-16s %-6s %-10s %-20s %s\n", "DEVICE", "TYPE", "SIZE", "NAME", "MOUNTED AT");
 	for (int i = 0; i < n; i++)
 		msg("  %-16s %-6s %-10s %-20s %s\n", vi[i].dev, vi[i].fstype,
@@ -490,6 +494,8 @@ static int interactive(opts_t *o)
 		return EXIT_OK;
 	}
 	char a[32], line[64];
+	for (int i = 0; i < n; i++)
+		sanitize_display(vi[i].label);
 	for (int i = 0; i < n; i++)
 		printf("  %d) %-14s %-6s %-10s %s\n", i + 1, vi[i].dev, vi[i].fstype,
 		       human_size(vi[i].size, a), vi[i].label[0] ? vi[i].label : "");

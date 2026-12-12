@@ -5,6 +5,7 @@
  */
 #include "tinydefrag.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +24,28 @@ void plat_resolve(disk_t *d)
 	(void)d; /* device paths are used as given */
 }
 
+/* Is 'name' a partition of the whole-disk node 'disk'?  The kernel names
+ * partitions disk + N, or disk + "p" + N when the disk name ends in a digit
+ * (nvme0n1p1, mmcblk0p1, loop0p1).  So /dev/loop10 is not part of /dev/loop1
+ * and /dev/sdb10 is not part of /dev/sdb1. */
+static bool partition_name_of(const char *name, const char *disk)
+{
+	size_t dl = strlen(disk);
+	if (!dl || strncmp(name, disk, dl) != 0)
+		return false;
+	const char *p = name + dl;
+	if (disk[dl - 1] >= '0' && disk[dl - 1] <= '9') {
+		if (*p != 'p')
+			return false;
+		p++;
+	}
+	if (*p < '0' || *p > '9')
+		return false;
+	while (*p >= '0' && *p <= '9')
+		p++;
+	return *p == 0;
+}
+
 /* Is the device, or (for a whole disk) any of its partitions, mounted? */
 static int mountpoint_of(const char *spec, char *mnt, size_t n)
 {
@@ -37,7 +60,6 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 		return 0;
 	struct mntent *me;
 	int found = 0;
-	size_t rl = strlen(real);
 	while (!found && (me = getmntent(f))) {
 		char r2[PATH_MAX];
 		struct stat s2;
@@ -46,8 +68,7 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 		bool same = S_ISBLK(st.st_mode) && stat(r2, &s2) == 0 && S_ISBLK(s2.st_mode) &&
 			    s2.st_rdev == st.st_rdev;
 		/* whole disk: /dev/sdb vs /dev/sdb1, /dev/mmcblk0 vs /dev/mmcblk0p1 */
-		bool part = !strncmp(r2, real, rl) &&
-			    ((r2[rl] >= '0' && r2[rl] <= '9') || r2[rl] == 'p');
+		bool part = partition_name_of(r2, real);
 		if (same || part) {
 			if (mnt)
 				snprintf(mnt, n, "%s", me->mnt_dir);
@@ -249,7 +270,8 @@ static void label_for(const char *name, char *out, size_t n)
 		size_t o = 0; /* udev escapes characters as \xNN */
 		for (const char *s = e->d_name; *s && o + 1 < n; s++) {
 			unsigned x;
-			if (s[0] == '\\' && s[1] == 'x' && sscanf(s + 2, "%2x", &x) == 1) {
+			if (s[0] == '\\' && s[1] == 'x' && isxdigit((unsigned char)s[2]) &&
+			    isxdigit((unsigned char)s[3]) && sscanf(s + 2, "%2x", &x) == 1) {
 				out[o++] = (char)x;
 				s += 3;
 			} else {
@@ -257,6 +279,7 @@ static void label_for(const char *name, char *out, size_t n)
 			}
 		}
 		out[o] = 0;
+		sanitize_display(out);
 		break;
 	}
 	closedir(d);

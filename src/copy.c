@@ -95,6 +95,14 @@ static uint32_t dos_stamp(time_t t, uint8_t *tenms, int8_t *tz15)
 		tm.tm_mon = 0;
 		tm.tm_mday = 1;
 		tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+	} else if (tm.tm_year > 207) {
+		/* DOS dates end in 2107; the 7-bit year would wrap */
+		tm.tm_year = 207;
+		tm.tm_mon = 11;
+		tm.tm_mday = 31;
+		tm.tm_hour = 23;
+		tm.tm_min = 59;
+		tm.tm_sec = 58;
 	}
 	if (tenms)
 		*tenms = (uint8_t)((tm.tm_sec & 1) * 100);
@@ -607,7 +615,16 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	}
 
 	journal_t j;
-	if (journal_begin(&j, v, jdir) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+	if (journal_begin(&j, v, jdir) < 0) {
+		v->j = NULL;
+		journal_end(&j, false);
+		close(sfd);
+		return -1;
+	}
+	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+		/* keep the journal: recovery marks the volume clean again */
+		v->j = NULL;
+		journal_end(&j, false);
 		close(sfd);
 		return -1;
 	}

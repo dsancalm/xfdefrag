@@ -57,13 +57,39 @@ static void default_dir(char *out, size_t n)
 }
 
 /* When running under sudo, keep files owned by the invoking user so that
- * later runs without sudo can still use them. */
-static void fix_owner(const char *path)
+ * later runs without sudo can still use them.  The state directory is
+ * usually in that user's home, so never follow symbolic links here: a
+ * planted link must not make root chown (or truncate) another file. */
+static bool sudo_ids(uid_t *uid, gid_t *gid)
 {
 	if (geteuid() != 0)
-		return;
+		return false;
 	const char *u = getenv("SUDO_UID"), *g = getenv("SUDO_GID");
-	if (u && g && chown(path, (uid_t)atoi(u), (gid_t)atoi(g)) < 0) {
+	if (!u || !g || !*u || !*g)
+		return false;
+	char *e1, *e2;
+	unsigned long a = strtoul(u, &e1, 10), b = strtoul(g, &e2, 10);
+	if (*e1 || *e2)
+		return false;
+	*uid = (uid_t)a;
+	*gid = (gid_t)b;
+	return true;
+}
+
+static void fix_owner(const char *path)
+{
+	uid_t u;
+	gid_t g;
+	if (sudo_ids(&u, &g) && lchown(path, u, g) < 0) {
+		/* not fatal */
+	}
+}
+
+static void fix_owner_fd(int fd)
+{
+	uid_t u;
+	gid_t g;
+	if (sudo_ids(&u, &g) && fchown(fd, u, g) < 0) {
 		/* not fatal */
 	}
 }
@@ -156,12 +182,19 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 		errmsg("cannot create journal directory %s: %s\n", d, strerror(errno));
 		return -1;
 	}
-	j->fd = open(j->path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	/* Any older journal has been dealt with by recovery.  Remove it and
+	 * create a fresh file exclusively: opening an existing path with
+	 * O_TRUNC would follow a planted symlink or hard link. */
+	if (unlink(j->path) < 0 && errno != ENOENT) {
+		errmsg("cannot replace journal %s: %s\n", j->path, strerror(errno));
+		return -1;
+	}
+	j->fd = open(j->path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (j->fd < 0) {
 		errmsg("cannot create journal %s: %s\n", j->path, strerror(errno));
 		return -1;
 	}
-	fix_owner(j->path);
+	fix_owner_fd(j->fd);
 	uint8_t h[J_HDR_SIZE];
 	encode_header(h, &id);
 	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
@@ -258,11 +291,11 @@ typedef struct rec {
 
 static uint8_t *read_file(const char *path, size_t *len)
 {
-	int fd = open(path, O_RDONLY);
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return NULL;
 	struct stat st;
-	if (fstat(fd, &st) < 0 || st.st_size > (off_t)1 << 30) {
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)1 << 30) {
 		close(fd);
 		return NULL;
 	}
@@ -294,19 +327,25 @@ static int parse_records(const uint8_t *b, size_t len, rec_t **out)
 			break; /* incomplete trailing record: that move never started */
 		rec_t r;
 		memset(&r, 0, sizeof r);
-		r.nspans = (int)rd32(p + 12);
+		uint32_t nspans = rd32(p + 12);
 		r.new_start = rd32(p + 16);
 		r.new_len = rd32(p + 20);
 		r.nold = rd32(p + 24);
-		if (r.nspans > MAX_SPANS)
+		if (nspans > MAX_SPANS)
 			break;
+		r.nspans = (int)nspans;
 		const uint8_t *q = p + 32;
 		bool ok = true;
 		for (int i = 0; i < r.nspans && ok; i++) {
+			/* span header, then before + after images, all before the CRC */
+			if ((size_t)(q - p) + 16 + 4 > rl) {
+				ok = false;
+				break;
+			}
 			r.s[i].off = rd64(q);
 			r.s[i].len = rd32(q + 8);
 			q += 16;
-			if ((size_t)(q - p) + 2 * (size_t)r.s[i].len > rl) {
+			if ((size_t)(q - p) + 2 * (size_t)r.s[i].len + 4 > rl) {
 				ok = false;
 				break;
 			}
@@ -362,6 +401,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	bool dirty = false;
 	uint64_t fat_start = 0, fat_bytes = 0;
 	uint32_t nfats = 1, active = 0;
+	if (fs == FS_EXFAT && (b[108] < 9 || b[108] > 12 || b[109] > 25 - b[108]))
+		fs = FS_UNKNOWN; /* not a usable exFAT boot sector (exfat_load says why) */
 	if (fs == FS_EXFAT) {
 		uint32_t ss = 1u << b[108];
 		fat_start = (uint64_t)rd32(b + 80) * ss;

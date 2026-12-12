@@ -97,6 +97,7 @@ char *xstrdup(const char *s);
 void *xmalloc_aligned(size_t n); /* page aligned; free() to release */
 
 const char *human_size(uint64_t bytes, char buf[32]);
+void sanitize_display(char *s); /* control chars -> '?' (untrusted names) */
 size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz);
 size_t utf8_to_utf16(const char *in, uint16_t *out, size_t outmax); /* returns units, 0 on error */
 bool ask_yes_no(const char *prompt, bool def);

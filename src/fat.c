@@ -71,7 +71,8 @@ static void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
 	(*q)[(*n)++] = v;
 }
 
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
+		     uint64_t *dircl)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -127,6 +128,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
 					tmp[i] = 0;
 				snprintf(v->label, sizeof v->label, "%s", tmp);
+				sanitize_display(v->label);
 			}
 			lfn_next = -1;
 			continue;
@@ -171,6 +173,15 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			}
 			n = &v->nodes[ni];
 			n->size = n->valid = (uint64_t)n->nclusters * v->cs;
+			/* folders never share clusters in a sound volume; more than
+			 * the volume holds means a folder contains itself */
+			*dircl += n->nclusters;
+			if (*dircl > v->ncl) {
+				errmsg("%s: folder structure loops back on itself (cross-linked "
+				       "folders); repair the volume first\n", path);
+				free(path);
+				goto out;
+			}
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
@@ -209,6 +220,10 @@ int fat_load(vol_t *v, const uint8_t *b)
 	uint64_t first = rsvd + (uint64_t)nfats * fatsz + rootsec;
 
 	v->fs = vol_probe(b);
+	if ((uint64_t)fatsz * ss > UINT32_MAX) {
+		errmsg("FAT size in the boot sector is out of range\n");
+		return -1;
+	}
 	v->fsname = v->fs == FS_FAT12 ? "FAT12" : v->fs == FS_FAT16 ? "FAT16" : "FAT32";
 	v->ss = ss;
 	v->cs = ss * spc;
@@ -261,11 +276,17 @@ int fat_load(vol_t *v, const uint8_t *b)
 			tmp[i] = 0;
 		if (strcmp(tmp, "NO NAME"))
 			snprintf(v->label, sizeof v->label, "%s", tmp);
+		sanitize_display(v->label);
 	}
 
 	uint64_t need = v->fs == FS_FAT32 ? ((uint64_t)v->ncl + 2) * 4
 		      : v->fs == FS_FAT16 ? ((uint64_t)v->ncl + 2) * 2
 					  : (((uint64_t)v->ncl + 2) * 3 + 1) / 2;
+	if (v->fs == FS_FAT32 && v->ncl > 0x0FFFFFF5u) {
+		/* higher cluster numbers collide with the bad/end-of-chain markers */
+		errmsg("too many clusters for FAT32\n");
+		return -1;
+	}
 	if (need > v->fat_bytes) {
 		errmsg("FAT is too small for the number of clusters\n");
 		return -1;
@@ -312,9 +333,10 @@ int fat_load(vol_t *v, const uint8_t *b)
 	}
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
+	uint64_t dircl = v->nodes[r].nclusters;
 	push_queue(&queue, &qn, &qcap, r);
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
 			free(queue);
 			return -1;
 		}

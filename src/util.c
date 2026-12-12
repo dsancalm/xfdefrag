@@ -128,6 +128,21 @@ const char *human_size(uint64_t b, char buf[32])
 	return buf;
 }
 
+/* Names and labels come from the volume and are untrusted: replace C0/C1
+ * control characters so they cannot inject terminal escape sequences. */
+void sanitize_display(char *s)
+{
+	for (unsigned char *p = (unsigned char *)s; *p; p++) {
+		if (*p < 0x20 || *p == 0x7F) {
+			*p = '?';
+		} else if (*p == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F) {
+			p[0] = '?'; /* U+0080..U+009F (C1 controls, e.g. CSI) */
+			p[1] = '?';
+			p++;
+		}
+	}
+}
+
 size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz)
 {
 	size_t o = 0;

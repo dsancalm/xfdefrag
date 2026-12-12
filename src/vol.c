@@ -395,6 +395,7 @@ char *node_path(const vol_t *v, uint32_t ni)
 		o += l;
 	}
 	s[o] = 0;
+	sanitize_display(s);
 	return s;
 }
 
@@ -583,12 +584,12 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 	}
 	free(b);
 	if (r < 0)
-		return -1;
+		goto fail;
 
 	/* Ownership: every cluster belongs to at most one object... */
 	for (uint32_t i = 0; i < v->nnodes; i++)
 		if (vol_claim(v, i) < 0)
-			return -1;
+			goto fail;
 	/* ...and every owned cluster must be marked allocated. */
 	for (uint32_t c = 2; c < v->ncl + 2; c++) {
 		uint32_t o = v->owner[c - 2];
@@ -599,14 +600,14 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 			char *p = node_path(v, o);
 			errmsg("%s uses cluster %u, which is marked free\n", p, c);
 			free(p);
-			return -1;
+			goto fail;
 		}
 		if (o != OWNER_NONE && fat_get(v, c) == fat_bad(v) &&
 		    !(v->nodes[o].flags & NF_NOFATCHAIN)) {
 			char *p = node_path(v, o);
 			errmsg("%s uses cluster %u, which is marked bad\n", p, c);
 			free(p);
-			return -1;
+			goto fail;
 		}
 		if (busy && o == OWNER_NONE) {
 			if (fat_get(v, c) == fat_bad(v))
@@ -619,9 +620,12 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
 		       "       Repair it first (macOS: Disk Utility > First Aid; Linux: fsck),\n"
 		       "       or use --force if you are sure it is consistent.\n");
-		return -1;
+		goto fail;
 	}
 	return 0;
+fail:
+	vol_close(v); /* free what the failed load allocated */
+	return -1;
 }
 
 void vol_close(vol_t *v)

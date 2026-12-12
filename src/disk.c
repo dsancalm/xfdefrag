@@ -154,7 +154,7 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 	uint64_t abs = d->base + off;
 	if (len == 0)
 		return 0;
-	if (d->size && abs + len > d->size) {
+	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
 		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -186,7 +186,7 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		errno = EROFS;
 		return -1;
 	}
-	if (d->size && abs + len > d->size) {
+	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
 		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -266,7 +266,7 @@ static int probe_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(4096);
 	int fs = FS_UNKNOWN;
-	if ((!d->size || off + 4096 <= d->size) && read_abs(d, off, b, 4096) == 0)
+	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
 		fs = vol_probe(b);
 	free(b);
 	return fs;
