@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Stress test: a nearly full volume (about 97%) with heavily interleaved files.
+
+Big disk images are written in parallel in small chunks after half of many
+small files were deleted, which is about the worst layout a volume can get.
+tinydefrag is run twice; after each run the OS fsck must pass, every file must
+be byte-identical, and no file that was in one piece may have been split.
+
+    python3 tests/stress_full.py [exfat|fat32 ...]
+"""
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fsinspect as F  # noqa: E402
+import run_tests as T  # noqa: E402
+
+
+def pieces(path):
+    return {f[0]: len(F.extents(f[3])) for f in F.FS(path).files() if not f[1]}
+
+
+def main():
+    kinds = sys.argv[1:] or ["exfat", "fat32"]
+    work = tempfile.mkdtemp(prefix="tinydefrag-stress-")
+    env = dict(os.environ, TINYDEFRAG_STATE_DIR=os.path.join(work, "state"))
+    ok_all = True
+    for fs in kinds:
+        p = os.path.join(work, "full-%s.img" % fs)
+        with open(p, "wb") as f:
+            f.truncate(512 << 20)
+        img = T.Image(p)
+        img.mkfs(fs, "FULL", 16 if fs == "exfat" else 8)
+        mnt = img.mount()
+        rnd = random.Random(9)
+        try:
+            small = [os.path.join(mnt, "s%04d.bin" % i) for i in range(800)]
+            for i in range(0, 800, 40):
+                T.write_interleaved(small[i:i + 40],
+                                    [rnd.randint(4096, 300000) for _ in range(40)], 32768, rnd)
+            for q in small[::2]:
+                os.remove(q)
+            st = os.statvfs(mnt)
+            free = st.f_bavail * st.f_frsize
+            big = [os.path.join(mnt, "IMG%d.img" % i) for i in range(5)]
+            T.write_interleaved(big, [int(free * 0.97 / 5)] * 5, 65536, rnd)
+        except (OSError, T.DiskFull) as e:
+            print("fill stopped early:", e)
+        finally:
+            img.unmount()
+        ok, out = img.fsck(fs)
+        if not ok:
+            print(fs, ": the OS left the volume inconsistent; skipped")
+            continue
+        before = T.image_contents(p)
+        for rnd_no in (1, 2):
+            start = pieces(p)
+            t0 = time.time()
+            r = subprocess.run([T.TINYDEFRAG, "defrag", p, "-y", "--no-map"], capture_output=True,
+                               text=True, env=env)
+            el = time.time() - t0
+            end = pieces(p)
+            ok, _ = img.fsck(fs)
+            same = T.image_contents(p) == before
+            split = [k for k, n in end.items() if n > 1 and start.get(k, 1) <= 1]
+            frag0 = sum(1 for n in start.values() if n > 1)
+            frag1 = sum(1 for n in end.values() if n > 1)
+            summary = [l for l in r.stdout.splitlines() if l.startswith(("Defragmented", "Nothing"))]
+            print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s identical=%s split=%d  %s"
+                  % (fs, rnd_no, r.returncode, el, frag0, frag1, ok, same, len(split),
+                     summary[0] if summary else ""))
+            if r.returncode != 0 or not ok or not same or split:
+                ok_all = False
+                print(r.stdout[-2000:], r.stderr[-2000:])
+        os.remove(p)
+    sys.exit(0 if ok_all else 1)
+
+
+if __name__ == "__main__":
+    main()

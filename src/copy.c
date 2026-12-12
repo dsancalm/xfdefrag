@@ -1,0 +1,812 @@
+/* SPDX-License-Identifier: Unlicense
+ *
+ * "tinydefrag copy": put a file onto the volume in one contiguous piece.
+ *
+ * Same crash-safety pattern as defragmentation: the data is written to
+ * free clusters first, then a single commit (the new directory entry, or
+ * the existing entry when overwriting) makes it visible.
+ */
+#include "tinydefrag.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CHUNK ((size_t)8 << 20)
+
+/* ------------------------------------------------------------------ */
+/* Directory sector patching                                          */
+/* ------------------------------------------------------------------ */
+
+typedef void (*patch_fn)(vol_t *v, uint8_t *bytes, size_t len, void *ctx);
+
+/* Prepare a commit rewriting bytes [off, off+len) of directory 'dir'.
+ * fn() modifies the bytes in place; one span per run of changed sectors
+ * that are adjacent on disk. */
+static int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
+		     commit_t *c)
+{
+	uint32_t ss = v->ss;
+	uint64_t s0 = off / ss, s1 = (off + len - 1) / ss;
+	uint32_t nsec = (uint32_t)(s1 - s0 + 1);
+	if (nsec > MAX_SPANS)
+		return -1;
+	uint64_t offs[MAX_SPANS];
+	uint8_t *buf = xmalloc((size_t)nsec * ss), *nb = xmalloc((size_t)nsec * ss);
+	int rc = -1;
+	for (uint32_t k = 0; k < nsec; k++)
+		if (node_dir_disk_off(v, dir, (s0 + k) * ss, &offs[k]) < 0 ||
+		    disk_read(v->d, offs[k], buf + (size_t)k * ss, ss) < 0)
+			goto out;
+	memcpy(nb, buf, (size_t)nsec * ss);
+	fn(v, nb + (off - s0 * ss), len, ctx);
+	for (uint32_t k = 0; k < nsec;) {
+		if (!memcmp(buf + (size_t)k * ss, nb + (size_t)k * ss, ss)) {
+			k++;
+			continue;
+		}
+		uint32_t e = k + 1;
+		while (e < nsec && offs[e] == offs[k] + (uint64_t)(e - k) * ss &&
+		       memcmp(buf + (size_t)e * ss, nb + (size_t)e * ss, ss))
+			e++;
+		if (commit_add_span(c, offs[k], (e - k) * ss, buf + (size_t)k * ss,
+				    nb + (size_t)k * ss) < 0)
+			goto out;
+		k = e;
+	}
+	rc = 0;
+out:
+	free(buf);
+	free(nb);
+	return rc;
+}
+
+/* Run one journaled commit and wait for it to reach the media. */
+static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
+		     const extent_t *old, uint32_t nold)
+{
+	int rc = -1;
+	if (v->j && journal_log(v->j, c, new_start, new_len, old, nold) < 0)
+		goto out;
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
+		goto out;
+	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
+		goto out;
+	rc = 0;
+out:
+	commit_free(c);
+	return rc;
+}
+
+/* ------------------------------------------------------------------ */
+/* Timestamps                                                         */
+/* ------------------------------------------------------------------ */
+
+static uint32_t dos_stamp(time_t t, uint8_t *tenms, int8_t *tz15)
+{
+	struct tm tm;
+	localtime_r(&t, &tm);
+	if (tm.tm_year < 80) {
+		tm.tm_year = 80;
+		tm.tm_mon = 0;
+		tm.tm_mday = 1;
+		tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+	}
+	if (tenms)
+		*tenms = (uint8_t)((tm.tm_sec & 1) * 100);
+	if (tz15)
+		*tz15 = (int8_t)(tm.tm_gmtoff / 900);
+	return (uint32_t)(tm.tm_year - 80) << 25 | (uint32_t)(tm.tm_mon + 1) << 21 |
+	       (uint32_t)tm.tm_mday << 16 | (uint32_t)tm.tm_hour << 11 |
+	       (uint32_t)tm.tm_min << 5 | (uint32_t)(tm.tm_sec / 2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Names                                                              */
+/* ------------------------------------------------------------------ */
+
+static bool valid_name(const uint16_t *u, size_t n)
+{
+	if (n == 0 || n > 255)
+		return false;
+	for (size_t i = 0; i < n; i++)
+		if (u[i] < 0x20 || (u[i] < 128 && strchr("\"*/:<>?\\|", u[i])))
+			return false;
+	if (u[n - 1] == ' ' || u[n - 1] == '.')
+		return false;
+	if ((n == 1 && u[0] == '.') || (n == 2 && u[0] == '.' && u[1] == '.'))
+		return false;
+	return true;
+}
+
+static uint16_t up(const vol_t *v, uint16_t c)
+{
+	if (v->upcase)
+		return v->upcase[c];
+	return c >= 'a' && c <= 'z' ? (uint16_t)(c - 32) : c;
+}
+
+/* Child of 'dir' whose name equals u[0..n) case-insensitively. */
+static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
+{
+	uint16_t w[600];
+	for (uint32_t i = 1; i < v->nnodes; i++) {
+		const node_t *c = &v->nodes[i];
+		if (c->parent != dir || !c->name || (c->type != N_FILE && c->type != N_DIR))
+			continue;
+		size_t m = utf8_to_utf16(c->name, w, 600);
+		if (m != n)
+			continue;
+		size_t k = 0;
+		while (k < n && up(v, w[k]) == up(v, u[k]))
+			k++;
+		if (k == n)
+			return i;
+	}
+	return OWNER_NONE;
+}
+
+static uint8_t sfn_checksum(const uint8_t *name)
+{
+	uint8_t s = 0;
+	for (int i = 0; i < 11; i++)
+		s = (uint8_t)(((s & 1) << 7) + (s >> 1) + name[i]);
+	return s;
+}
+
+static bool sfn_char(uint16_t c)
+{
+	return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("!#$%&'()-@^_`{}~", c);
+}
+
+/* Basis 8.3 name.  *lossy: characters were dropped or replaced;
+ * *exact: the long name is already a valid upper-case 8.3 name. */
+static void sfn_basis(const uint16_t *u, size_t n, uint8_t out[11], bool *lossy, bool *exact)
+{
+	memset(out, ' ', 11);
+	*lossy = false;
+	*exact = true;
+	size_t dot = n;
+	for (size_t i = 0; i < n; i++)
+		if (u[i] == '.')
+			dot = i;
+	if (dot == 0)
+		dot = n; /* ".hidden": no extension */
+	int bl = 0, el = 0;
+	for (size_t i = 0; i < n; i++) {
+		uint16_t c = u[i];
+		bool ext = i > dot;
+		if (i == dot)
+			continue;
+		if (c == ' ' || (c == '.' && !ext)) {
+			*lossy = true;
+			*exact = false;
+			continue;
+		}
+		uint16_t uc = c >= 'a' && c <= 'z' ? (uint16_t)(c - 32) : c;
+		if (uc != c)
+			*exact = false;
+		if (uc >= 128 || !sfn_char(uc)) {
+			uc = '_';
+			*lossy = true;
+			*exact = false;
+		}
+		int *cnt = ext ? &el : &bl;
+		if (*cnt < (ext ? 3 : 8)) {
+			out[(ext ? 8 : 0) + (*cnt)++] = (uint8_t)uc;
+		} else {
+			*lossy = true;
+			*exact = false;
+		}
+	}
+	if (bl == 0) {
+		out[0] = '_';
+		*lossy = true;
+		*exact = false;
+	}
+	if (out[0] == 0xE5)
+		out[0] = 0x05;
+}
+
+static bool sfn_taken(const uint8_t *dirdata, uint64_t len, const uint8_t sfn[11])
+{
+	for (uint64_t o = 0; o + 32 <= len; o += 32) {
+		const uint8_t *e = dirdata + o;
+		if (e[0] == 0)
+			break;
+		if (e[0] == 0xE5 || (e[11] & 0x3F) == 0x0F)
+			continue;
+		if (!memcmp(e, sfn, 11))
+			return true;
+	}
+	return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Entry building                                                     */
+/* ------------------------------------------------------------------ */
+
+typedef struct newent {
+	uint8_t set[32 * 22];
+	size_t len;
+} newent_t;
+
+static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uint32_t first,
+			uint64_t size, time_t mtime)
+{
+	size_t nname = (n + 14) / 15, count = 2 + nname;
+	uint8_t *f = ne->set;
+	memset(f, 0, 32 * count);
+	uint8_t tm_now, tm_m;
+	int8_t tz;
+	uint32_t now = dos_stamp(time(NULL), &tm_now, &tz);
+	uint32_t mod = dos_stamp(mtime, &tm_m, NULL);
+	f[0] = 0x85;
+	f[1] = (uint8_t)(count - 1);
+	wr16(f + 4, 0x20); /* archive */
+	wr32(f + 8, now);
+	wr32(f + 12, mod);
+	wr32(f + 16, now);
+	f[20] = tm_now;
+	f[21] = tm_m;
+	f[22] = f[23] = f[24] = (uint8_t)(0x80 | (tz & 0x7F));
+	uint8_t *s = f + 32;
+	s[0] = 0xC0;
+	s[1] = (uint8_t)(0x01 | (first ? 0x02 : 0));
+	s[3] = (uint8_t)n;
+	wr16(s + 4, exfat_name_hash(v, u, n));
+	wr64(s + 8, size);
+	wr32(s + 20, first);
+	wr64(s + 24, size);
+	for (size_t k = 0; k < nname; k++) {
+		uint8_t *e = f + 64 + 32 * k;
+		e[0] = 0xC1;
+		for (size_t i = 0; i < 15 && k * 15 + i < n; i++)
+			wr16(e + 2 + 2 * i, u[k * 15 + i]);
+	}
+	wr16(f + 2, exfat_set_checksum(f, 32 * count));
+	ne->len = 32 * count;
+}
+
+static void build_fat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, const uint8_t sfn[11],
+		      bool lfn, uint32_t first, uint32_t size, time_t mtime)
+{
+	size_t nl = lfn ? (n + 12) / 13 : 0;
+	uint8_t *p = ne->set;
+	memset(p, 0, 32 * (nl + 1));
+	uint8_t cks = sfn_checksum(sfn);
+	static const int pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+	for (size_t i = 0; i < nl; i++) {
+		uint8_t *e = p + 32 * i;
+		size_t ord = nl - i;
+		e[0] = (uint8_t)(ord | (i == 0 ? 0x40 : 0));
+		e[11] = 0x0F;
+		e[13] = cks;
+		for (int k = 0; k < 13; k++) {
+			size_t idx = (ord - 1) * 13 + (size_t)k;
+			uint16_t ch = idx < n ? u[idx] : idx == n ? 0x0000 : 0xFFFF;
+			wr16(e + pos[k], ch);
+		}
+	}
+	uint8_t *e = p + 32 * nl;
+	uint8_t tenth;
+	uint32_t now = dos_stamp(time(NULL), &tenth, NULL), mod = dos_stamp(mtime, NULL, NULL);
+	memcpy(e, sfn, 11);
+	e[11] = 0x20;
+	e[13] = tenth;
+	wr16(e + 14, (uint16_t)now);
+	wr16(e + 16, (uint16_t)(now >> 16));
+	wr16(e + 18, (uint16_t)(now >> 16));
+	wr16(e + 20, v->fs == FS_FAT32 ? (uint16_t)(first >> 16) : 0);
+	wr16(e + 22, (uint16_t)mod);
+	wr16(e + 24, (uint16_t)(mod >> 16));
+	wr16(e + 26, (uint16_t)first);
+	wr32(e + 28, size);
+	ne->len = 32 * (nl + 1);
+}
+
+static void patch_copy(vol_t *v, uint8_t *b, size_t len, void *ctx)
+{
+	(void)v;
+	memcpy(b, ((newent_t *)ctx)->set, len);
+}
+
+typedef struct repl {
+	uint32_t first;
+	uint64_t size;
+	time_t mtime;
+	bool size_only; /* exFAT directory growth: no timestamps */
+	bool nofat;
+} repl_t;
+
+/* Rewrite an existing entry: new clusters, size and modification time. */
+static void patch_replace(vol_t *v, uint8_t *e, size_t len, void *ctx)
+{
+	const repl_t *r = ctx;
+	if (v->fs == FS_EXFAT) {
+		uint8_t *s = e + 32;
+		s[1] = (uint8_t)(0x01 | (r->nofat ? 0x02 : 0));
+		wr64(s + 8, r->size);
+		wr32(s + 20, r->first);
+		wr64(s + 24, r->size);
+		if (!r->size_only) {
+			uint8_t t10;
+			wr32(e + 12, dos_stamp(r->mtime, &t10, NULL));
+			e[21] = t10;
+		}
+		wr16(e + 2, exfat_set_checksum(e, len));
+	} else {
+		uint32_t mod = dos_stamp(r->mtime, NULL, NULL);
+		wr16(e + 20, v->fs == FS_FAT32 ? (uint16_t)(r->first >> 16) : 0);
+		wr16(e + 22, (uint16_t)mod);
+		wr16(e + 24, (uint16_t)(mod >> 16));
+		wr16(e + 26, (uint16_t)r->first);
+		wr32(e + 28, (uint32_t)r->size);
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Directory slots and growth                                         */
+/* ------------------------------------------------------------------ */
+
+static uint64_t dir_len(const vol_t *v, uint32_t dir)
+{
+	const node_t *d = &v->nodes[dir];
+	if (d->flags & NF_FIXEDROOT)
+		return v->root_bytes;
+	return (uint64_t)d->nclusters * v->cs;
+}
+
+static int find_slots(vol_t *v, uint32_t dir, uint32_t count, uint64_t *out, uint8_t **data,
+		      uint64_t *dlen)
+{
+	uint64_t len;
+	if (node_read_data(v, dir, data, &len) < 0)
+		return -1;
+	len = dir_len(v, dir) < len ? dir_len(v, dir) : len;
+	*dlen = len;
+	uint32_t run = 0;
+	bool ended = false;
+	for (uint64_t o = 0; o + 32 <= len; o += 32) {
+		const uint8_t *e = *data + o;
+		if (e[0] == 0)
+			ended = true;
+		bool fr = ended || (v->fs == FS_EXFAT ? !(e[0] & 0x80) : e[0] == 0xE5);
+		run = fr ? run + 1 : 0;
+		if (run == count) {
+			*out = o + 32 - 32ull * count;
+			return 0;
+		}
+	}
+	return 1; /* no room */
+}
+
+static uint32_t free_near(const vol_t *v, uint32_t after)
+{
+	for (uint32_t c = after + 1; c < v->ncl + 2; c++)
+		if (!cl_busy(v, c))
+			return c;
+	for (uint32_t c = 2; c <= after && c < v->ncl + 2; c++)
+		if (!cl_busy(v, c))
+			return c;
+	return 0;
+}
+
+static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
+{
+	uint8_t *z = xcalloc(1, v->cs);
+	int rc = 0;
+	for (uint32_t i = 0; i < n && rc == 0; i++)
+		rc = disk_write(v->d, cl_off(v, c + i), z, v->cs);
+	free(z);
+	return rc;
+}
+
+/* Add one zeroed cluster to a directory, as a single atomic commit. */
+static int grow_dir(vol_t *v, uint32_t dir)
+{
+	node_t *d = &v->nodes[dir];
+	commit_t c;
+	memset(&c, 0, sizeof c);
+	if (d->flags & NF_FIXEDROOT) {
+		errmsg("the root directory of this FAT12/16 volume is full\n");
+		return -1;
+	}
+	uint32_t last = node_cluster_at(d, d->nclusters - 1);
+
+	if (v->fs != FS_EXFAT || d->type == N_ROOT) {
+		/* FAT chain: link a new cluster after the last one */
+		uint32_t nc = free_near(v, last);
+		if (!nc) {
+			errmsg("no free cluster to grow the directory\n");
+			return -1;
+		}
+		if (zero_clusters(v, nc, 1) < 0)
+			return -1;
+		vol_alloc(v, nc);
+		fat_set(v, nc, fat_eoc(v));
+		if (fatlink_prepare(v, last, nc, &c) < 0 || do_commit(v, &c, nc, 1, NULL, 0) < 0)
+			return -1;
+		fat_set(v, last, nc);
+		d = &v->nodes[dir];
+		node_append(d, nc, 1);
+		v->owner[nc - 2] = dir;
+		d->size = d->valid = (uint64_t)d->nclusters * v->cs;
+		return 0;
+	}
+
+	/* exFAT sub-directory: its size lives in its own entry, so it is
+	 * grown contiguously (in place or by relocating it) and the entry
+	 * is updated in one commit. */
+	uint32_t n = d->nclusters, first, nold = 0;
+	extent_t *old = NULL;
+	if (d->next == 1 && cl_valid(v, last + 1) && !cl_busy(v, last + 1)) {
+		first = d->ext[0].pstart;
+		if (zero_clusters(v, last + 1, 1) < 0)
+			return -1;
+		vol_alloc(v, last + 1);
+	} else {
+		run_t *fr;
+		uint32_t nfr = free_runs(v, &fr, NULL), best = UINT32_MAX;
+		for (uint32_t i = 0; i < nfr; i++)
+			if (fr[i].len >= n + 1 && (best == UINT32_MAX || fr[i].len < fr[best].len))
+				best = i;
+		if (best == UINT32_MAX) {
+			free(fr);
+			errmsg("not enough contiguous free space to grow the directory\n");
+			return -1;
+		}
+		first = fr[best].start;
+		free(fr);
+		uint8_t *data;
+		uint64_t len;
+		if (node_read_data(v, dir, &data, &len) < 0)
+			return -1;
+		int r = disk_write(v->d, cl_off(v, first), data, (size_t)len);
+		free(data);
+		if (r < 0 || zero_clusters(v, first + n, 1) < 0)
+			return -1;
+		for (uint32_t i = 0; i <= n; i++)
+			vol_alloc(v, first + i);
+		old = xmalloc((size_t)d->next * sizeof *old);
+		for (uint32_t i = 0; i < d->next; i++)
+			old[nold++] = d->ext[i];
+	}
+	for (uint32_t i = 0; i <= n; i++)
+		fat_set(v, first + i, i < n ? first + i + 1 : fat_eoc(v));
+	repl_t r = { first, (uint64_t)(n + 1) * v->cs, 0, true, true };
+	if (dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0 ||
+	    do_commit(v, &c, first, n + 1, old, nold) < 0) {
+		free(old);
+		return -1;
+	}
+	d = &v->nodes[dir];
+	for (uint32_t i = 0; i < nold; i++)
+		for (uint32_t k = 0; k < old[i].len; k++) {
+			v->owner[old[i].pstart + k - 2] = OWNER_NONE;
+			vol_release(v, old[i].pstart + k);
+		}
+	free(old);
+	d->next = 0;
+	d->nclusters = 0;
+	node_append(d, first, n + 1);
+	for (uint32_t i = 0; i <= n; i++)
+		v->owner[first + i - 2] = dir;
+	d->flags |= NF_NOFATCHAIN;
+	d->size = d->valid = (uint64_t)(n + 1) * v->cs;
+	return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* copy                                                               */
+/* ------------------------------------------------------------------ */
+
+/* Best-fit contiguous free run for ncl clusters. */
+static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
+{
+	char a[32], b[32];
+	*first = 0;
+	if (!ncl)
+		return 0;
+	run_t *fr;
+	uint32_t largest, nfr = free_runs(v, &fr, &largest), best = UINT32_MAX;
+	for (uint32_t i = 0; i < nfr; i++)
+		if (fr[i].len >= ncl && (best == UINT32_MAX || fr[i].len < fr[best].len))
+			best = i;
+	if (best != UINT32_MAX)
+		*first = fr[best].start;
+	free(fr);
+	if (best == UINT32_MAX) {
+		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
+		       "       Run 'tinydefrag defrag -c %s' to consolidate free space first.\n",
+		       human_size(size, a), human_size((uint64_t)largest * v->cs, b), v->d->spec);
+		return -1;
+	}
+	return 0;
+}
+
+int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
+	      const char *jdir)
+{
+	char a[32];
+	int sfd = open(src, O_RDONLY);
+	if (sfd < 0) {
+		errmsg("%s: %s\n", src, strerror(errno));
+		return -1;
+	}
+	struct stat st;
+	if (fstat(sfd, &st) < 0 || !S_ISREG(st.st_mode)) {
+		errmsg("%s: not a regular file\n", src);
+		close(sfd);
+		return -1;
+	}
+	uint64_t size = (uint64_t)st.st_size;
+	if (v->fs != FS_EXFAT && size > 0xFFFFFFFFull) {
+		errmsg("%s is larger than 4 GiB, the limit for FAT; use exFAT\n", src);
+		close(sfd);
+		return -1;
+	}
+
+	/* destination: parent folder and name */
+	char path[2048];
+	snprintf(path, sizeof path, "%s", dst_path);
+	size_t pl = strlen(path);
+	while (pl > 1 && path[pl - 1] == '/')
+		path[--pl] = 0;
+	char *slash = strrchr(path, '/');
+	const char *name = slash ? slash + 1 : path;
+	char parent[2048];
+	snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+	uint16_t u[600];
+	size_t n = utf8_to_utf16(name, u, 600);
+	if (!valid_name(u, n)) {
+		errmsg("'%s' is not a valid file name on FAT/exFAT\n", name);
+		close(sfd);
+		return -1;
+	}
+	uint32_t dir;
+	if (vol_find_path(v, parent[0] ? parent : "/", &dir) < 0 ||
+	    (v->nodes[dir].type != N_DIR && v->nodes[dir].type != N_ROOT)) {
+		errmsg("folder '%s' does not exist on the volume\n", parent[0] ? parent : "/");
+		close(sfd);
+		return -1;
+	}
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
+		close(sfd);
+		return -1;
+	}
+	uint32_t existing = find_child(v, dir, u, n);
+	if (existing != OWNER_NONE) {
+		if (v->nodes[existing].type == N_DIR) {
+			errmsg("%s is a folder on the volume\n", dst_path);
+			close(sfd);
+			return -1;
+		}
+		if (!overwrite) {
+			errmsg("%s already exists on the volume (use --overwrite to replace it)\n",
+			       dst_path);
+			close(sfd);
+			return -1;
+		}
+	}
+
+	uint32_t ncl = (uint32_t)((size + v->cs - 1) / v->cs), first = 0;
+	if (pick_space(v, ncl, size, &first) < 0) {
+		close(sfd);
+		return -1;
+	}
+	if (dry_run) {
+		msg("Would copy %s (%s) to %s as one piece at clusters %u-%u.\n", src,
+		    human_size(size, a), dst_path, first, ncl ? first + ncl - 1 : 0);
+		close(sfd);
+		return 0;
+	}
+
+	journal_t j;
+	if (journal_begin(&j, v, jdir) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+		close(sfd);
+		return -1;
+	}
+	int rc = -1;
+	commit_t c;
+	memset(&c, 0, sizeof c);
+	uint8_t *ddata = NULL;
+	newent_t ne;
+	uint64_t slot = 0;
+
+	/* 1. a place for the directory entry (may grow the folder first) */
+	if (existing == OWNER_NONE) {
+		uint8_t sfn[11];
+		bool lfn = true;
+		uint32_t count;
+		if (v->fs == FS_EXFAT) {
+			count = 2 + (uint32_t)((n + 14) / 15);
+		} else {
+			/* 8.3 alias: the name itself if it is a free upper-case 8.3
+			 * name, else NAME~N.EXT with the first free N */
+			uint8_t *cur;
+			uint64_t clen;
+			if (node_read_data(v, dir, &cur, &clen) < 0)
+				goto out;
+			if (clen > dir_len(v, dir))
+				clen = dir_len(v, dir);
+			bool lossy, exact;
+			uint8_t basis[11];
+			sfn_basis(u, n, basis, &lossy, &exact);
+			memcpy(sfn, basis, 11);
+			lfn = !exact || sfn_taken(cur, clen, sfn);
+			for (int k = 1; lfn && (lossy || sfn_taken(cur, clen, sfn)); k++) {
+				char tail[12];
+				int tl = snprintf(tail, sizeof tail, "~%d", k);
+				int bl = 8;
+				while (bl > 0 && basis[bl - 1] == ' ')
+					bl--;
+				if (bl > 8 - tl)
+					bl = 8 - tl;
+				memset(sfn, ' ', 8);
+				memcpy(sfn, basis, (size_t)bl);
+				memcpy(sfn + bl, tail, (size_t)tl);
+				lossy = false;
+				if (k > 999999) {
+					free(cur);
+					errmsg("cannot generate a unique short name\n");
+					goto out;
+				}
+			}
+			free(cur);
+			count = (lfn ? (uint32_t)((n + 12) / 13) : 0) + 1;
+		}
+		uint64_t dlen;
+		int fs;
+		while ((fs = find_slots(v, dir, count, &slot, &ddata, &dlen)) == 1) {
+			free(ddata);
+			ddata = NULL;
+			if (grow_dir(v, dir) < 0)
+				goto out;
+		}
+		if (fs < 0 || pick_space(v, ncl, size, &first) < 0)
+			goto out;
+		if (v->fs == FS_EXFAT) {
+			build_exfat(v, &ne, u, n, first, size, st.st_mtime);
+		} else {
+			build_fat(v, &ne, u, n, sfn, lfn, first, (uint32_t)size, st.st_mtime);
+		}
+		if (dir_patch(v, dir, slot, ne.len, patch_copy, &ne, &c) < 0)
+			goto out;
+	} else {
+		if (pick_space(v, ncl, size, &first) < 0)
+			goto out;
+		node_t *e = &v->nodes[existing];
+		repl_t r = { first, size, st.st_mtime, false, v->fs == FS_EXFAT && ncl > 0 };
+		if (dir_patch(v, e->parent, e->entry_off, 32u * (v->fs == FS_EXFAT ? e->nentries : 1),
+			      patch_replace, &r, &c) < 0)
+			goto out;
+	}
+
+	msg("Copying %s (%s) to %s at clusters %u-%u (one piece)\n", src, human_size(size, a),
+	    dst_path, first, ncl ? first + ncl - 1 : 0);
+
+	/* 2. journal, then the data */
+	const node_t *ex = existing != OWNER_NONE ? &v->nodes[existing] : NULL;
+	if (journal_log(&j, &c, first, ncl, ex ? ex->ext : NULL, ex ? ex->next : 0) < 0)
+		goto out;
+	{
+		size_t chunk = CHUNK < v->cs ? v->cs : CHUNK / v->cs * v->cs;
+		uint8_t *buf = xmalloc_aligned(chunk);
+		uint64_t done = 0;
+		uint64_t *hashes = NULL;
+		uint32_t nh = 0;
+		bool tty = isatty(STDERR_FILENO) && !g_quiet;
+		while (done < size) {
+			if (g_stop) {
+				free(buf);
+				free(hashes);
+				msg("\nStopped; nothing was changed.\n");
+				goto out;
+			}
+			size_t want = size - done < chunk ? (size_t)(size - done) : chunk;
+			size_t got = 0;
+			while (got < want) {
+				ssize_t r = pread(sfd, buf + got, want - got, (off_t)(done + got));
+				if (r < 0 && errno == EINTR)
+					continue;
+				if (r <= 0) {
+					errmsg("reading %s failed\n", src);
+					free(buf);
+					free(hashes);
+					goto out;
+				}
+				got += (size_t)r;
+			}
+			size_t wl = (got + v->cs - 1) / v->cs * v->cs;
+			memset(buf + got, 0, wl - got);
+			if (disk_write(v->d, cl_off(v, first) + done, buf, wl) < 0) {
+				free(buf);
+				free(hashes);
+				goto out;
+			}
+			if (v->verify) {
+				hashes = xrealloc(hashes, (nh + 1) * sizeof *hashes);
+				hashes[nh++] = hash64(buf, wl, 0);
+			}
+			done += got;
+			if (tty)
+				fprintf(stderr, "\r  %3d%%  %s", (int)(done * 100 / size),
+					human_size(done, a));
+		}
+		if (tty && size)
+			fputc('\n', stderr);
+		for (uint32_t k = 0; k < ncl; k++) {
+			vol_alloc(v, first + k);
+			fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
+		}
+		if (vol_flush(v) < 0 || disk_sync(v->d) < 0) {
+			free(buf);
+			free(hashes);
+			goto out;
+		}
+		/* read back */
+		for (uint32_t k = 0; k < nh; k++) {
+			uint64_t off = (uint64_t)k * chunk;
+			size_t wl = size - off < chunk ? (size_t)((size - off + v->cs - 1) / v->cs * v->cs)
+						      : chunk;
+			disk_drop_cache(v->d, cl_off(v, first) + off, wl);
+			if (disk_read(v->d, cl_off(v, first) + off, buf, wl) < 0 ||
+			    hash64(buf, wl, 0) != hashes[k]) {
+				errmsg("verification failed: data read back differs. The drive may be "
+				       "failing; the file was not added.\n");
+				free(buf);
+				free(hashes);
+				goto out;
+			}
+		}
+		free(buf);
+		free(hashes);
+	}
+
+	/* 3. commit: the entry now points at the data */
+	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
+		errmsg("failed while committing; run 'tinydefrag recover %s'\n", v->d->spec);
+		v->j = NULL;
+		journal_end(&j, false);
+		commit_free(&c);
+		free(ddata);
+		close(sfd);
+		return -1;
+	}
+	if (existing != OWNER_NONE) {
+		node_t *e = &v->nodes[existing];
+		for (uint32_t i = 0; i < e->next; i++)
+			for (uint32_t k = 0; k < e->ext[i].len; k++)
+				vol_release(v, e->ext[i].pstart + k);
+	}
+	rc = 0;
+out:
+	commit_free(&c);
+	free(ddata);
+	close(sfd);
+	/* on failure the newly allocated clusters (if any) are released again
+	 * by recovery; on success old clusters are freed here */
+	if (rc == 0) {
+		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || vol_set_dirty(v, false) < 0 ||
+		    disk_sync(v->d) < 0) {
+			v->j = NULL;
+			journal_end(&j, false);
+			return -1;
+		}
+		v->j = NULL;
+		journal_end(&j, true);
+		msg("Done: %s is in one piece.\n", dst_path);
+		return 0;
+	}
+	/* undo in-memory allocations and finish cleanly via recovery */
+	v->j = NULL;
+	journal_end(&j, false);
+	if (journal_recover(v->d, jdir, true, false) < 0)
+		errmsg("run 'tinydefrag recover %s'\n", v->d->spec);
+	return -1;
+}

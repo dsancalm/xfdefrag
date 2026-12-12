@@ -1,0 +1,399 @@
+/* SPDX-License-Identifier: Unlicense
+ *
+ * Device and image access.
+ *
+ * All filesystem I/O goes through disk_read()/disk_write(), which take
+ * offsets relative to the start of the filesystem and handle alignment to
+ * the device block size.  OS-specific parts live in platform_*.c.
+ */
+#include "tinydefrag.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
+{
+	memset(d, 0, sizeof *d);
+	d->fd = -1;
+	d->crash_after = -1;
+	d->blksz = 512;
+	snprintf(d->spec, sizeof d->spec, "%s", spec);
+	snprintf(d->path, sizeof d->path, "%s", spec);
+	d->writable = mode == DISK_RW;
+
+	const char *ca = getenv("TINYDEFRAG_CRASH_AFTER"); /* testing only */
+	if (ca && *ca) {
+		d->crash_after = atoll(ca);
+		d->crash_torn = getenv("TINYDEFRAG_CRASH_TORN") != NULL;
+	}
+
+	plat_resolve(d);
+	struct stat st;
+	if (stat(d->path, &st) < 0) {
+		errmsg("%s: %s\n", d->spec, strerror(errno));
+		return -1;
+	}
+	d->is_dev = S_ISBLK(st.st_mode) || S_ISCHR(st.st_mode);
+	if (!d->is_dev && !S_ISREG(st.st_mode)) {
+		errmsg("%s: not a device or image file\n", d->spec);
+		return -1;
+	}
+
+	if (d->is_dev && plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) &&
+	    mode == DISK_RW) {
+		if (!allow_unmount) {
+			errmsg("%s is mounted at %s; unmount it first\n", d->spec, d->mountpoint);
+			return -1;
+		}
+		if (plat_unmount(d) < 0)
+			return -1;
+	}
+
+	d->fd = plat_open(d, mode);
+	if (d->fd < 0) {
+		int e = errno;
+		errmsg("cannot open %s: %s\n", d->path, strerror(e));
+		if ((e == EACCES || e == EPERM) && d->is_dev)
+			fprintf(stderr, "       %s\n", plat_access_hint());
+		if (e == EBUSY)
+			fprintf(stderr, "       The device is in use (mounted?).\n");
+		return -1;
+	}
+
+	if (d->is_dev) {
+		plat_geometry(d);
+		if (!d->size) {
+			off_t e = lseek(d->fd, 0, SEEK_END);
+			if (e > 0)
+				d->size = (uint64_t)e;
+		}
+	} else {
+		d->size = (uint64_t)st.st_size;
+	}
+	if (d->blksz < 512 || d->blksz > 65536 || (d->blksz & (d->blksz - 1)))
+		d->blksz = 512;
+	return 0;
+}
+
+void disk_close(disk_t *d)
+{
+	if (d->fd >= 0)
+		close(d->fd);
+	d->fd = -1;
+	free(d->bounce);
+	d->bounce = NULL;
+	d->bounce_sz = 0;
+}
+
+int disk_remount(disk_t *d)
+{
+	return plat_remount(d);
+}
+
+/* ------------------------------------------------------------------ */
+/* I/O                                                                */
+/* ------------------------------------------------------------------ */
+
+static int full_pread(int fd, void *buf, size_t len, uint64_t off)
+{
+	uint8_t *p = buf;
+	while (len) {
+		ssize_t r = pread(fd, p, len, (off_t)off);
+		if (r < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if (r == 0) {
+			errno = EIO;
+			return -1;
+		}
+		p += r;
+		off += (uint64_t)r;
+		len -= (size_t)r;
+	}
+	return 0;
+}
+
+static int full_pwrite(int fd, const void *buf, size_t len, uint64_t off)
+{
+	const uint8_t *p = buf;
+	while (len) {
+		ssize_t r = pwrite(fd, p, len, (off_t)off);
+		if (r < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if (r == 0) {
+			errno = EIO;
+			return -1;
+		}
+		p += r;
+		off += (uint64_t)r;
+		len -= (size_t)r;
+	}
+	return 0;
+}
+
+static uint8_t *bounce(disk_t *d, size_t n)
+{
+	if (d->bounce_sz < n) {
+		free(d->bounce);
+		d->bounce = xmalloc_aligned(n);
+		d->bounce_sz = n;
+	}
+	return d->bounce;
+}
+
+int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
+{
+	uint64_t abs = d->base + off;
+	if (len == 0)
+		return 0;
+	if (d->size && abs + len > d->size) {
+		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
+		errno = EIO;
+		return -1;
+	}
+	d->bytes_read += len;
+	if (abs % d->blksz == 0 && len % d->blksz == 0) {
+		if (full_pread(d->fd, buf, len, abs) == 0)
+			return 0;
+	} else {
+		uint64_t a0 = abs / d->blksz * d->blksz;
+		uint64_t a1 = (abs + len + d->blksz - 1) / d->blksz * d->blksz;
+		uint8_t *b = bounce(d, (size_t)(a1 - a0));
+		if (full_pread(d->fd, b, (size_t)(a1 - a0), a0) == 0) {
+			memcpy(buf, b + (abs - a0), len);
+			return 0;
+		}
+	}
+	errmsg("read error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
+	return -1;
+}
+
+int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
+{
+	uint64_t abs = d->base + off;
+	if (len == 0 || d->dry_run)
+		return 0;
+	if (!d->writable) {
+		errmsg("internal: write to read-only device\n");
+		errno = EROFS;
+		return -1;
+	}
+	if (d->size && abs + len > d->size) {
+		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
+		errno = EIO;
+		return -1;
+	}
+	d->bytes_written += len;
+
+	if (d->crash_after >= 0 && ++d->nwrites > d->crash_after) {
+		/* Simulated power loss for crash-recovery testing. */
+		if (d->crash_torn && len > d->blksz &&
+		    abs % d->blksz == 0)
+			full_pwrite(d->fd, buf, d->blksz, abs);
+		fsync(d->fd);
+		fprintf(stderr, "\n[test] simulated crash after %lld writes\n", d->crash_after);
+		_exit(99);
+	}
+
+	if (abs % d->blksz == 0 && len % d->blksz == 0) {
+		if (full_pwrite(d->fd, buf, len, abs) == 0)
+			return 0;
+	} else {
+		uint64_t a0 = abs / d->blksz * d->blksz;
+		uint64_t a1 = (abs + len + d->blksz - 1) / d->blksz * d->blksz;
+		uint8_t *b = bounce(d, (size_t)(a1 - a0));
+		if (full_pread(d->fd, b, (size_t)(a1 - a0), a0) == 0) {
+			memcpy(b + (abs - a0), buf, len);
+			if (full_pwrite(d->fd, b, (size_t)(a1 - a0), a0) == 0)
+				return 0;
+		}
+	}
+	errmsg("write error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
+	return -1;
+}
+
+/* Write barrier: everything written so far is on stable storage. */
+int disk_sync(disk_t *d)
+{
+	if (d->dry_run || !d->writable)
+		return 0;
+	if (plat_sync(d) < 0) {
+		errmsg("flushing %s failed: %s\n", d->path, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* Make sure a subsequent read really comes from the media (verification). */
+void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len)
+{
+	plat_drop_cache(d, off, len);
+}
+
+/* ------------------------------------------------------------------ */
+/* Partition tables                                                   */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+	int no;
+	uint64_t off, size;
+	int fs;
+	bool esp; /* EFI system partition: FAT, but never what the user means */
+} part_t;
+
+/* C12A7328-F81F-11D2-BA4B-00A0C93EC93B as stored on disk */
+static const uint8_t esp_guid[16] = { 0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
+				      0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B };
+
+static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len)
+{
+	uint64_t save = d->base;
+	d->base = 0;
+	int r = disk_read(d, abs, buf, len);
+	d->base = save;
+	return r;
+}
+
+static int probe_at(disk_t *d, uint64_t off)
+{
+	uint8_t *b = xmalloc_aligned(4096);
+	int fs = FS_UNKNOWN;
+	if ((!d->size || off + 4096 <= d->size) && read_abs(d, off, b, 4096) == 0)
+		fs = vol_probe(b);
+	free(b);
+	return fs;
+}
+
+static int collect_partitions(disk_t *d, part_t *p, int max)
+{
+	uint8_t *s = xmalloc_aligned(4096);
+	int n = 0;
+	if (read_abs(d, 0, s, 4096) < 0 || s[510] != 0x55 || s[511] != 0xAA) {
+		free(s);
+		return 0;
+	}
+	bool gpt = false;
+	for (int i = 0; i < 4; i++)
+		if (s[446 + 16 * i + 4] == 0xEE)
+			gpt = true;
+	if (!gpt) {
+		for (int i = 0; i < 4 && n < max; i++) {
+			const uint8_t *e = s + 446 + 16 * i;
+			uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
+			if (!e[4] || !lba || !cnt)
+				continue;
+			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85)
+				continue; /* extended partitions are not supported */
+			p[n].no = i + 1;
+			p[n].off = (uint64_t)lba * 512;
+			p[n].size = (uint64_t)cnt * 512;
+			p[n].fs = probe_at(d, p[n].off);
+			p[n].esp = e[4] == 0xEF;
+			n++;
+		}
+		free(s);
+		return n;
+	}
+	/* GPT: the header is in LBA 1; try 512 and 4096 byte sectors. */
+	uint32_t lbs[2] = { 512, 4096 };
+	for (int t = 0; t < 2 && n == 0; t++) {
+		uint32_t lb = lbs[t];
+		if (read_abs(d, lb, s, 4096) < 0 || memcmp(s, "EFI PART", 8) != 0)
+			continue;
+		uint64_t elba = rd64(s + 72);
+		uint32_t ecnt = rd32(s + 80), esz = rd32(s + 84);
+		if (esz < 128 || esz > 4096 || ecnt > 1024)
+			continue;
+		uint64_t bytes = (uint64_t)ecnt * esz;
+		uint64_t abytes = (bytes + 4095) / 4096 * 4096;
+		uint8_t *tab = xmalloc_aligned((size_t)abytes);
+		if (read_abs(d, elba * lb, tab, (size_t)abytes) == 0) {
+			for (uint32_t i = 0; i < ecnt && n < max; i++) {
+				const uint8_t *e = tab + (uint64_t)i * esz;
+				bool used = false;
+				for (int k = 0; k < 16; k++)
+					used |= e[k] != 0;
+				if (!used)
+					continue;
+				uint64_t first = rd64(e + 32), last = rd64(e + 40);
+				if (last < first)
+					continue;
+				p[n].no = (int)i + 1;
+				p[n].off = first * lb;
+				p[n].size = (last - first + 1) * lb;
+				p[n].fs = probe_at(d, p[n].off);
+				p[n].esp = !memcmp(e, esp_guid, 16);
+				n++;
+			}
+		}
+		free(tab);
+	}
+	free(s);
+	return n;
+}
+
+static const char *fs_name(int fs)
+{
+	switch (fs) {
+	case FS_FAT12: return "FAT12";
+	case FS_FAT16: return "FAT16";
+	case FS_FAT32: return "FAT32";
+	case FS_EXFAT: return "exFAT";
+	default: return "other";
+	}
+}
+
+int disk_select_partition(disk_t *d, int partno)
+{
+	d->base = 0;
+	if (partno <= 0 && probe_at(d, 0) != FS_UNKNOWN)
+		return 0;
+
+	part_t p[128];
+	int n = collect_partitions(d, p, 128);
+	if (n == 0) {
+		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
+		return -1;
+	}
+	int pick = -1, cand = 0;
+	for (int i = 0; i < n; i++) {
+		if (partno > 0 && p[i].no == partno)
+			pick = i;
+		if (partno <= 0 && p[i].fs != FS_UNKNOWN && !p[i].esp) {
+			cand++;
+			if (pick < 0)
+				pick = i;
+		}
+	}
+	if (partno > 0 && (pick < 0 || p[pick].fs == FS_UNKNOWN)) {
+		errmsg("partition %d of %s is not a FAT/exFAT filesystem\n", partno, d->spec);
+		return -1;
+	}
+	if (partno <= 0 && cand != 1) {
+		if (cand == 0)
+			errmsg("no FAT or exFAT partition found on %s\n", d->spec);
+		else
+			errmsg("%s has several FAT/exFAT partitions; choose one with "
+			       "--partition N:\n", d->spec);
+		for (int i = 0; i < n; i++) {
+			char hs[32];
+			fprintf(stderr, "    partition %d: %s, %s%s\n", p[i].no, fs_name(p[i].fs),
+				human_size(p[i].size, hs), p[i].esp ? " (EFI system partition)" : "");
+		}
+		return -1;
+	}
+	d->base = p[pick].off;
+	if (d->base % d->blksz)
+		warnmsg("partition %d is not aligned to the device block size\n", p[pick].no);
+	vmsg("Using partition %d (%s) at offset %llu\n", p[pick].no, fs_name(p[pick].fs),
+	     (unsigned long long)d->base);
+	return 0;
+}

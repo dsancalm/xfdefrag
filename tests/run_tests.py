@@ -1,0 +1,790 @@
+#!/usr/bin/env python3
+"""End-to-end tests for tinydefrag using real filesystem drivers.
+
+For each case an image is formatted with the system's own mkfs, mounted,
+fragmented by writing files through the OS driver, and unmounted.  Then:
+
+  tinydefrag check / defrag  ->  OS fsck must pass
+                         ->  every file's SHA-256 must match (mounted by the OS)
+                         ->  an independent reader (fsinspect.py) must agree
+                             that nothing is fragmented any more
+
+Crash tests interrupt tinydefrag after N device writes (optionally tearing the
+last write), run 'tinydefrag recover', and check the same invariants.
+
+macOS: runs as a normal user (hdiutil/diskutil).
+Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
+
+    python3 tests/run_tests.py            # full suite
+    python3 tests/run_tests.py --quick    # a smaller set
+    python3 tests/run_tests.py --keep     # keep failing images
+"""
+import argparse
+import hashlib
+import os
+import platform
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TINYDEFRAG = os.path.join(os.path.dirname(HERE), "tinydefrag")
+sys.path.insert(0, HERE)
+import fsinspect  # noqa: E402
+
+IS_MAC = platform.system() == "Darwin"
+SKIP_DIRS = {".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems",
+             "System Volume Information", "lost+found"}
+
+
+def run(cmd, check=True, env=None, timeout=1800, cwd=None):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                       timeout=timeout, cwd=cwd)
+    r.stdout = r.stdout.decode("utf-8", "replace")  # fsck may print raw 8-bit names
+    if check and r.returncode != 0:
+        raise RuntimeError("%s failed (%d):\n%s" % (" ".join(cmd), r.returncode, r.stdout))
+    return r
+
+
+# ---------------------------------------------------------------------------
+# platform layer
+# ---------------------------------------------------------------------------
+
+class Image:
+    def __init__(self, path):
+        self.path = path
+        self.dev = None
+        self.mnt = None
+
+    def attach(self):
+        if IS_MAC:
+            out = run(["hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage",
+                       "-nomount", self.path]).stdout
+            self.dev = re.search(r"(/dev/disk\d+)", out).group(1)
+        else:
+            self.dev = run(["losetup", "--show", "-f", self.path]).stdout.strip()
+        return self.dev
+
+    def detach(self):
+        if not self.dev:
+            return
+        for _ in range(10):
+            if IS_MAC:
+                r = run(["hdiutil", "detach", self.dev], check=False)
+            else:
+                r = run(["losetup", "-d", self.dev], check=False)
+            if r.returncode == 0:
+                break
+            time.sleep(0.5)
+        self.dev = None
+
+    def raw(self):
+        return self.dev.replace("/dev/disk", "/dev/rdisk") if IS_MAC else self.dev
+
+    def mkfs(self, fs, label, spc=None):
+        self.attach()
+        try:
+            if IS_MAC:
+                if fs == "exfat":
+                    cmd = ["newfs_exfat", "-v", label]
+                    if spc:
+                        cmd += ["-c", str(spc)]
+                else:
+                    cmd = ["newfs_msdos", "-F", fs[3:], "-v", label]
+                    if spc:
+                        cmd += ["-c", str(spc)]
+            else:
+                if fs == "exfat":
+                    cmd = ["mkfs.exfat", "-n", label]
+                    if spc:
+                        cmd += ["-c", str(spc * 512)]
+                else:
+                    cmd = ["mkfs.vfat", "-F", fs[3:], "-n", label]
+                    if spc:
+                        cmd += ["-s", str(spc)]
+            run(cmd + [self.raw()])
+        finally:
+            self.detach()
+
+    def mount(self):
+        self.attach()
+        if IS_MAC:
+            run(["diskutil", "mount", self.dev])
+            out = run(["mount"]).stdout
+            m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
+            self.mnt = m.group(1)
+        else:
+            self.mnt = tempfile.mkdtemp(prefix="tinydefrag-mnt-")
+            run(["mount", self.dev, self.mnt])
+        return self.mnt
+
+    def unmount(self):
+        if self.mnt:
+            for _ in range(10):
+                if IS_MAC:
+                    r = run(["diskutil", "unmount", self.dev], check=False)
+                else:
+                    r = run(["umount", self.mnt], check=False)
+                if r.returncode == 0:
+                    break
+                time.sleep(0.5)
+            if not IS_MAC:
+                os.rmdir(self.mnt)
+            self.mnt = None
+        self.detach()
+
+    def repair(self, fs):
+        self.attach()
+        try:
+            if IS_MAC:
+                cmd = ["fsck_exfat" if fs == "exfat" else "fsck_msdos", "-y", self.raw()]
+            else:
+                cmd = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-y", self.dev]
+            run(cmd, check=False)
+        finally:
+            self.detach()
+
+    def fsck(self, fs):
+        self.attach()
+        try:
+            if IS_MAC:
+                cmd = ["fsck_exfat" if fs == "exfat" else "fsck_msdos", "-n", self.raw()]
+            else:
+                cmd = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-n", self.dev]
+            r = run(cmd, check=False)
+            ok = r.returncode == 0 and "NOT" not in r.stdout.upper().replace("NOT CLEAN", "") \
+                if IS_MAC else r.returncode == 0
+            return ok, r.stdout
+        finally:
+            self.detach()
+
+
+# ---------------------------------------------------------------------------
+# workload
+# ---------------------------------------------------------------------------
+
+class DiskFull(Exception):
+    pass
+
+
+def write_interleaved(paths, sizes, chunk, rnd):
+    fhs = [open(p, "wb") for p in paths]
+    left = list(sizes)
+    try:
+        while any(x > 0 for x in left):
+            order = list(range(len(fhs)))
+            rnd.shuffle(order)
+            for i in order:
+                if left[i] <= 0:
+                    continue
+                k = min(left[i], rnd.randint(chunk // 2, chunk))
+                fhs[i].write(os.urandom(k))
+                fhs[i].flush()
+                os.fsync(fhs[i].fileno())
+                left[i] -= k
+    except OSError as e:
+        if e.errno != 28:
+            raise
+        raise DiskFull() from e
+    finally:
+        for fh in fhs:
+            try:
+                fh.close()
+            except OSError:
+                pass
+
+
+def fragment(mnt, seed, budget, cs):
+    """Fill about 'budget' bytes with fragmented files."""
+    rnd = random.Random(seed)
+    dirs = [mnt]
+    for i in range(rnd.randint(1, 4)):
+        d = os.path.join(rnd.choice(dirs), "folder %d" % i)
+        os.makedirs(d, exist_ok=True)
+        dirs.append(d)
+    names = ["data", "Disk Image", "Hard Disk 10", "very long file name with spaces and"
+             " more words than eight dot three allows", "\u00e9t\u00e9 caf\u00e9", "x"]
+    made = []
+    used = 0
+    counter = [0]
+
+    def newname(ext):
+        counter[0] += 1
+        n = "%s %d.%s" % (rnd.choice(names), counter[0], ext)
+        return os.path.join(rnd.choice(dirs), n)
+
+    def alloc(size):
+        return max(1, (size + cs - 1) // cs) * cs
+
+    try:
+        _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs)
+    except (DiskFull, OSError):
+        pass  # volume (or a small FAT12/16 root directory) is full: good enough
+
+
+def _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs):
+    used = 0
+    unit = max(cs, 16384)  # write granularity: keeps tiny-cluster volumes fast
+
+    # round 1: small/medium files written in parallel
+    while used < budget * 0.45:
+        k = rnd.randint(2, 6)
+        paths = [newname("bin") for _ in range(k)]
+        room = int(budget * 0.45) - used
+        if room <= 0:
+            break
+        sizes = [min(room // k, rnd.choice([0, 1, cs - 1, cs, cs + 1, rnd.randint(1, 40 * unit),
+                                            rnd.randint(1, 200 * unit)])) for _ in range(k)]
+        made += paths
+        used += sum(alloc(x) for x in sizes)
+        write_interleaved(paths, sizes, unit * rnd.randint(1, 4), rnd)
+    # delete about a third to punch holes
+    rnd.shuffle(made)
+    for p in made[: len(made) // 3]:
+        used -= alloc(os.path.getsize(p))
+        os.remove(p)
+    made = made[len(made) // 3:]
+    # round 2: bigger files that have to fill the holes
+    while used < budget * 0.85:
+        k = rnd.randint(1, 3)
+        paths = [newname("img") for _ in range(k)]
+        sizes = [rnd.randint(10 * unit, int(budget * 0.08) + 10 * unit) for _ in range(k)]
+        if used + sum(alloc(x) for x in sizes) > budget:
+            break
+        made += paths
+        used += sum(alloc(x) for x in sizes)
+        write_interleaved(paths, sizes, unit * rnd.randint(1, 8), rnd)
+    # round 3: grow some existing files
+    for p in rnd.sample(made, min(len(made), 5)):
+        if used > budget * 0.95:
+            break
+        k = rnd.randint(1, 20 * unit)
+        used += alloc(k)
+        try:
+            with open(p, "ab") as f:
+                f.write(os.urandom(k))
+                f.flush()
+                os.fsync(f.fileno())
+        except OSError as e:
+            if e.errno != 28:
+                raise
+            raise DiskFull() from e
+
+
+def manifest(mnt):
+    m = {}
+    for root, ds, fs in os.walk(mnt):
+        ds[:] = [d for d in ds if d not in SKIP_DIRS]
+        rel = os.path.relpath(root, mnt)
+        m[rel + "/"] = "dir"
+        for f in fs:
+            if f.startswith("._") or f == ".DS_Store":
+                continue
+            p = os.path.join(root, f)
+            h = hashlib.sha256()
+            with open(p, "rb") as fh:
+                for blk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(blk)
+            m[os.path.join(rel, f)] = h.hexdigest()
+    return m
+
+
+def image_contents(path):
+    """{path: sha256} read straight from the image by fsinspect (no OS)."""
+    fs = fsinspect.FS(path)
+    out = {}
+    for p, isdir, size, cl, _ in fs.files():
+        if p.startswith("/.fseventsd") or "/._" in p or p.endswith("/.DS_Store"):
+            continue
+        out[p] = "dir" if isdir else hashlib.sha256(fs.data(cl)[:size]).hexdigest()
+    return out
+
+
+def norm(m):
+    # macOS may decompose Unicode names; compare normalised
+    import unicodedata
+    return {unicodedata.normalize("NFC", k): v for k, v in m.items()}
+
+
+# ---------------------------------------------------------------------------
+# tests
+# ---------------------------------------------------------------------------
+
+class Ctx:
+    def __init__(self, args):
+        self.args = args
+        self.tmp = tempfile.mkdtemp(prefix="tinydefrag-test-")
+        self.state = os.path.join(self.tmp, "state")
+        os.makedirs(self.state)
+        self.failures = []
+        self.passed = 0
+        self.refused = 0   # OS-corrupted volumes tinydefrag correctly refused
+        self.repaired = 0
+
+    def env(self, **kw):
+        e = dict(os.environ)
+        e["TINYDEFRAG_STATE_DIR"] = self.state
+        e.pop("TINYDEFRAG_CRASH_AFTER", None)
+        e.pop("TINYDEFRAG_CRASH_TORN", None)
+        for k, v in kw.items():
+            e[k] = str(v)
+        return e
+
+    def tinydefrag(self, *a, check=True, **kw):
+        return run([TINYDEFRAG] + list(a), check=check, env=self.env(**kw))
+
+
+class OSCorrupted(Exception):
+    """The OS driver itself left the volume inconsistent while we filled it."""
+
+    def __init__(self, img, fs, report):
+        super().__init__(report)
+        self.img, self.fs = img, fs
+
+
+def refuses_corrupt(ctx, e, keep=False):
+    """tinydefrag must refuse to touch a volume the OS left corrupt."""
+    img = e.img
+    before = open(img.path, "rb").read()
+    r1 = ctx.tinydefrag("check", img.path, check=False)
+    r2 = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", check=False)
+    if r1.returncode == 0 or r2.returncode == 0:
+        raise AssertionError("tinydefrag accepted a volume that fsck reports as corrupt:\n%s\n%s"
+                             % (e, r2.stdout))
+    if open(img.path, "rb").read() != before:
+        raise AssertionError("tinydefrag modified a corrupt volume")
+    ctx.refused += 1
+    if keep:
+        return None
+    os.remove(img.path)
+    return "OS driver corrupted the volume while filling it; tinydefrag refused (correct)"
+
+
+def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
+    path = os.path.join(ctx.tmp, name + ".img")
+    with open(path, "wb") as f:
+        f.truncate(size_mb << 20)
+    img = Image(path)
+    img.mkfs(fs, "T%d" % (seed % 100000), spc)
+    mnt = img.mount()
+    try:
+        st = os.statvfs(mnt)
+        free = st.f_bavail * st.f_frsize
+        cs = st.f_frsize
+        fragment(mnt, seed, int(free * fill), max(cs, 512))
+    finally:
+        img.unmount()
+    ok, out = img.fsck(fs)
+    if not ok:
+        # The OS driver itself damaged the volume while we filled it (seen with
+        # macOS msdosfs on FAT16).  tinydefrag must refuse it and leave it alone;
+        # then repair it with the OS fsck and carry on with the test.
+        refuses_corrupt(ctx, OSCorrupted(img, fs, out), keep=True)
+        img.repair(fs)
+        ok, out = img.fsck(fs)
+        if not ok:
+            raise OSCorrupted(img, fs, out)
+        ctx.repaired += 1
+    # reference = what actually reached the disk (fresh mount, no caches)
+    mnt = img.mount()
+    try:
+        man = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    img.contents = image_contents(img.path)
+    return img, man
+
+
+def verify(ctx, img, fs, man, label, expect_clean=True):
+    got_img = image_contents(img.path)
+    if getattr(img, "contents", None) is not None and got_img != img.contents:
+        diff = [k for k in set(got_img) | set(img.contents)
+                if got_img.get(k) != img.contents.get(k)]
+        raise AssertionError("%s: image contents differ (raw comparison): %s" % (label, diff[:5]))
+    ok, out = img.fsck(fs)
+    if not ok:
+        raise AssertionError("%s: fsck failed:\n%s" % (label, out))
+    mnt = img.mount()
+    try:
+        got = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    if got != man:
+        missing = set(man) - set(got)
+        extra = set(got) - set(man)
+        changed = [k for k in man if k in got and man[k] != got[k]]
+        raise AssertionError("%s: content mismatch: missing=%s extra=%s changed=%s" % (
+            label, sorted(missing)[:5], sorted(extra)[:5], changed[:5]))
+    insp = fsinspect.FS(img.path)
+    files = insp.files()
+    frag = [f[0] for f in files if len(fsinspect.extents(f[3])) > 1 and
+            (fs == "exfat" or not f[1])]
+    unflag = [f[0] for f in files if fs == "exfat" and len(fsinspect.extents(f[3])) == 1 and
+              f[3] and not f[4]]
+    return frag, unflag
+
+
+def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
+    label = "%s-%dM-spc%s-seed%d%s" % (fs, size_mb, spc, seed, "".join(extra))
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    shutil.copyfile(img.path, img.path + ".orig")
+    before = [f for f in fsinspect.FS(img.path).files() if len(fsinspect.extents(f[3])) > 1]
+    r = ctx.tinydefrag("check", img.path)
+    assert "Fragmentation" in r.stdout, r.stdout
+    r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", *extra)
+    frag, unflag = verify(ctx, img, fs, man, label)
+    if frag and "could not be defragmented" not in r.stdout:
+        raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.stdout))
+    if unflag and "--keep-chains" not in extra:
+        raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
+    r2 = ctx.tinydefrag("defrag", img.path, "-y", "--no-map",
+                    *[x for x in extra if x != "-c"])
+    if "Nothing to do" not in r2.stdout and not frag:
+        raise AssertionError("%s: second run was not a no-op:\n%s" % (label, r2.stdout))
+    os.remove(img.path)
+    os.remove(img.path + ".orig")
+    return "%d fragmented before, %d after" % (len(before), len(frag))
+
+
+def case_crash(ctx, fs, size_mb, spc, seed, torn):
+    label = "crash-%s-%dM-seed%d%s" % (fs, size_mb, seed, "-torn" if torn else "")
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    pristine = img.path + ".orig"
+    shutil.copyfile(img.path, pristine)
+    n, a, b = 1, 1, 2
+    tried = 0
+    while True:
+        shutil.copyfile(pristine, img.path)
+        kw = {"TINYDEFRAG_CRASH_AFTER": n}
+        if torn:
+            kw["TINYDEFRAG_CRASH_TORN"] = 1
+        r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", "-c", check=False, **kw)
+        if r.returncode == 0:
+            break
+        if r.returncode != 99:
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        rr = ctx.tinydefrag("recover", img.path, check=False)
+        if rr.returncode != 0:
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
+        # finishing the job afterwards must work too
+        ctx.tinydefrag("defrag", img.path, "-y", "--no-map")
+        verify(ctx, img, fs, man, "%s re-run after crash at write %d" % (label, n))
+        tried += 1
+        a, b = b, a + b
+        n = a + random.Random(seed + n).randint(0, a // 3)
+    os.remove(pristine)
+    os.remove(img.path)
+    return "%d crash points survived" % tried
+
+
+def case_select(ctx, fs, size_mb, spc, seed):
+    """Defragment one file, named the way a user would: on macOS by its path
+    on the mounted volume in Finder's (decomposed) Unicode form, on Linux with -f."""
+    import unicodedata
+    label = "select-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    files = fsinspect.FS(img.path).files()
+    frag = sorted((f for f in files if not f[1] and len(fsinspect.extents(f[3])) > 1),
+                  key=lambda f: -f[2])
+    if not frag:
+        os.remove(img.path)
+        return "nothing fragmented (skipped)"
+    target = frag[0][0]
+    whole = {f[0] for f in files if len(fsinspect.extents(f[3])) <= 1}
+    if IS_MAC:
+        mnt = img.mount()
+        try:
+            p = unicodedata.normalize("NFD", mnt + target)
+            r = ctx.tinydefrag("defrag", p, "-y", "--no-map")
+        finally:
+            img.unmount()
+    else:
+        r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", "-f", target.upper())
+    assert "Plan: defragment 1 item" in r.stdout, r.stdout
+    left, _ = verify(ctx, img, fs, man, label)
+    after = fsinspect.FS(img.path).files()
+    pieces = {f[0]: len(fsinspect.extents(f[3])) for f in after}
+    assert pieces[target] == 1, "%s still in %d pieces" % (target, pieces[target])
+    split = [k for k in whole if pieces.get(k, 1) > 1]
+    assert not split, "files split while making room: %s" % split[:5]
+    os.remove(img.path)
+    return "%s now in one piece (%d other fragmented files not selected)" % (
+        target.split("/")[-1][:30], len(frag) - 1)
+
+
+def case_args(ctx, fs, size_mb, spc, seed):
+    """Device plus a path inside the (unmounted) volume, typed every which
+    way, from a directory where that name does not exist."""
+    label = "args-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    files = fsinspect.FS(img.path).files()
+    frag = sorted((f for f in files if not f[1] and len(fsinspect.extents(f[3])) > 1),
+                  key=lambda f: -f[2])
+    if not frag:
+        os.remove(img.path)
+        return "nothing fragmented (skipped)"
+    target = frag[0][0]           # "/folder 0/Disk Image 12.img"
+    rel = target.lstrip("/")      # as typed, without the leading slash
+    elsewhere = tempfile.mkdtemp(dir=ctx.tmp)
+    forms = [["-f", "-n", rel, img.path], [img.path, "-f", "-n", rel], [img.path, rel, "-n"],
+             ["-n", rel, img.path], ["defrag", img.path, "-f", target, "-n"]]
+    for form in forms:
+        r = run([TINYDEFRAG] + form, env=ctx.env(), cwd=elsewhere)
+        assert "Would defragment 1 item" in r.stdout, (form, r.stdout)
+    r = run([TINYDEFRAG, img.path, "-n", "no such file.img"], env=ctx.env(), cwd=elsewhere,
+            check=False)
+    assert r.returncode != 0 and "no such file or folder on the volume" in r.stdout, r.stdout
+    run([TINYDEFRAG, img.path, "-f", rel, "-y", "--no-map"], env=ctx.env(), cwd=elsewhere)
+    verify(ctx, img, fs, man, label)
+    pieces = {f[0]: len(fsinspect.extents(f[3])) for f in fsinspect.FS(img.path).files()}
+    assert pieces[target] == 1, "%s still in %d pieces" % (target, pieces[target])
+    os.remove(img.path)
+    return "%d command forms, then defragmented %s" % (len(forms), target.split("/")[-1][:24])
+
+
+def case_cli(ctx, fs, size_mb, spc, seed):
+    """Command-line forms people actually type, on a mounted volume that has
+    just been written to (so it is flagged dirty while mounted):
+    'tinydefrag -f -n FILE', 'tinydefrag FILE -y', 'tinydefrag check FILE'."""
+    if not IS_MAC:
+        return "mounted-volume forms are macOS only (Linux needs an unmounted device)"
+    label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    mnt = img.mount()
+    try:
+        big = [os.path.join(mnt, "fragged", n) for n in ("ubuntu-26.04.1-desktop-amd64.iso", "b.iso")]
+        os.makedirs(os.path.dirname(big[0]), exist_ok=True)
+        write_interleaved(big, [6 << 20, 4 << 20], 64 << 10, random.Random(seed))
+        man = norm(manifest(mnt))
+        r = ctx.tinydefrag("-f", "-n", big[0])
+        assert "Would defragment 1 item" in r.stdout, r.stdout
+        r = ctx.tinydefrag(big[0], "-y", "--no-map")
+        assert "Defragmented 1 item" in r.stdout and "Remounted" in r.stdout, r.stdout
+        r = ctx.tinydefrag("check", big[0])
+        last = [l for l in r.stdout.splitlines() if "ubuntu" in l][-1]
+        assert last.split()[0] == "1", r.stdout
+    finally:
+        img.unmount()
+    img.contents = None  # the volume was written through the OS after the baseline
+    verify(ctx, img, fs, man, label)
+    os.remove(img.path)
+    return "-f -n, implicit defrag and check on a mounted, dirty volume"
+
+
+def case_copy(ctx, fs, size_mb, spc, seed):
+    """tinydefrag copy: names, short-name aliases, folder growth, overwrite."""
+    label = "copy-%s-%dM-spc%d" % (fs, size_mb, spc)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.25)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    rnd = random.Random(seed)
+    srcdir = os.path.join(ctx.tmp, label + "-src")
+    os.makedirs(srcdir, exist_ok=True)
+    expect = {}
+
+    def src(name, size):
+        p = os.path.join(srcdir, name)
+        with open(p, "wb") as f:
+            f.write(os.urandom(size))
+        return p
+
+    cs = 512 * spc
+    jobs = [("/Disk Image 1.44MB.img", 1474560), ("/README.TXT", 1000),
+            ("/readme.txt.bak", 3 * cs), ("/Mixed Case Name With Spaces.img", 2 * 1024 * 1024),
+            ("/été ☃ snow.img", 5 * cs + 7), ("/empty.bin", 0),
+            ("/name.with.many.dots.tar.gz", cs), ("/LONGFILENAME1.BIN", cs),
+            ("/LONGFILENAME2.BIN", cs)]
+    # many entries in one new folder forces it to grow
+    os.makedirs(os.path.join(srcdir, "x"), exist_ok=True)
+    mnt = img.mount()
+    try:
+        os.makedirs(os.path.join(mnt, "Growing Folder"), exist_ok=True)
+    finally:
+        img.unmount()
+    for i in range(40):
+        jobs.append(("/Growing Folder/file number %02d with a long name.bin" % i, rnd.randint(0, 3 * cs)))
+    for dst, size in jobs:
+        p = src("f%d" % len(expect), size)
+        ctx.tinydefrag("copy", p, img.path + ":" + dst)
+        expect[dst] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    # refusing to clobber, then overwriting
+    p = src("over", 3 * 1024 * 1024 + 5)
+    r = ctx.tinydefrag("copy", p, img.path + ":/readme.TXT.BAK", check=False)
+    assert r.returncode != 0 and "already exists" in r.stdout, r.stdout
+    ctx.tinydefrag("copy", p, img.path + ":/readme.TXT.BAK", "--overwrite")
+    expect["/readme.txt.bak"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    r = ctx.tinydefrag("copy", p, img.path + ":/no such folder/x.bin", check=False)
+    assert r.returncode != 0 and "does not exist" in r.stdout, r.stdout
+    r = ctx.tinydefrag("copy", p, img.path + ":/bad:name", check=False)
+    assert r.returncode != 0 and "not a valid" in r.stdout, r.stdout
+
+    ok, out = img.fsck(fs)
+    if not ok:
+        raise AssertionError("%s: fsck failed after copy:\n%s" % (label, out))
+    insp = fsinspect.FS(img.path)
+    files = {f[0]: f for f in insp.files()}
+    for dst, h in expect.items():
+        key = next((k for k in files if k.lower() == dst.lower()), None)
+        assert key, "%s missing from the image" % dst
+        f = files[key]
+        assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
+        assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
+    mnt = img.mount()
+    try:
+        got = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    import unicodedata
+    for dst, h in expect.items():
+        k = unicodedata.normalize("NFC", "." + dst if dst.count("/") == 1 else dst.lstrip("/"))
+        k = k if k in got else next((x for x in got if x.lower() == k.lower()), k)
+        assert got.get(k) == h, "%s: wrong content via the OS (%s)" % (dst, k)
+    # the existing files are untouched
+    for k, v in man.items():
+        assert got.get(k) == v, "pre-existing %s changed" % k
+    os.remove(img.path)
+    return "%d files copied" % len(expect)
+
+
+def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
+    """Interrupt 'tinydefrag copy' at many points; the new file must be either
+    absent or complete, and nothing else may change."""
+    label = "copycrash-%s-%dM%s" % (fs, size_mb, "-torn" if torn else "")
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.3)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    pristine = img.path + ".orig"
+    shutil.copyfile(img.path, pristine)
+    before = dict(img.contents)
+    srcp = os.path.join(ctx.tmp, label + ".src")
+    with open(srcp, "wb") as f:
+        f.write(os.urandom(3 * 1024 * 1024 + 123))
+    h = hashlib.sha256(open(srcp, "rb").read()).hexdigest()
+    dst = "/folder 0/A brand new disk image with a long name.img"
+    n, a, b, tried = 1, 1, 2, 0
+    while True:
+        shutil.copyfile(pristine, img.path)
+        kw = {"TINYDEFRAG_CRASH_AFTER": n}
+        if torn:
+            kw["TINYDEFRAG_CRASH_TORN"] = 1
+        r = ctx.tinydefrag("copy", srcp, img.path + ":" + dst, check=False, **kw)
+        if r.returncode == 0:
+            break
+        if r.returncode != 99:
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        rr = ctx.tinydefrag("recover", img.path, check=False)
+        if rr.returncode != 0:
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        ok, out = img.fsck(fs)
+        if not ok:
+            raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
+        got = image_contents(img.path)
+        new = got.pop(dst, None)
+        if got != before:
+            raise AssertionError("%s: existing files changed after crash at %d" % (label, n))
+        if new is not None and new != h:
+            raise AssertionError("%s: half-written file visible after crash at %d" % (label, n))
+        tried += 1
+        n += 1  # copy makes few writes: try every single crash point
+    got = image_contents(img.path)
+    assert got.pop(dst) == h and got == before
+    os.remove(pristine)
+    os.remove(img.path)
+    return "%d crash points survived" % tried
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--seeds", type=int, default=0)
+    args = ap.parse_args()
+    if not os.path.exists(TINYDEFRAG):
+        sys.exit("build tinydefrag first (make)")
+    if not IS_MAC and os.geteuid() != 0:
+        sys.exit("on Linux the tests need root (losetup/mount)")
+    ctx = Ctx(args)
+
+    seeds = list(range(1, (args.seeds or (2 if args.quick else 4)) + 1))
+    cases = []
+    for s in seeds:
+        cases.append(("defrag", case_defrag, ("exfat", 64, 1, s)))      # 512 B clusters
+        cases.append(("defrag", case_defrag, ("exfat", 96, 8, s)))      # 4 KiB clusters
+        cases.append(("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",))))
+        cases.append(("defrag", case_defrag, ("fat32", 96, 1, s)))
+        cases.append(("defrag", case_defrag, ("fat16", 48, 4, s)))
+        cases.append(("defrag", case_defrag, ("fat12", 6, 2, s)))
+    cases.append(("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",))))
+    cases.append(("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",))))
+    cases.append(("args", case_args, ("exfat", 64, 8, 51)))
+    cases.append(("args", case_args, ("fat32", 96, 1, 52)))
+    cases.append(("cli", case_cli, ("exfat", 64, 8, 41)))
+    cases.append(("cli", case_cli, ("fat32", 96, 1, 42)))
+    cases.append(("select", case_select, ("exfat", 64, 8, 31)))
+    cases.append(("select", case_select, ("fat32", 96, 1, 32)))
+    cases.append(("copy", case_copy, ("exfat", 64, 1, 5)))
+    cases.append(("copy", case_copy, ("exfat", 64, 8, 6)))
+    cases.append(("copy", case_copy, ("fat32", 96, 1, 7)))
+    cases.append(("copy", case_copy, ("fat16", 32, 1, 8)))
+    for torn in (False, True):
+        cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
+        cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))
+        cases.append(("crash", case_crash, ("exfat", 32, 4, 11, torn)))
+        cases.append(("crash", case_crash, ("fat32", 64, 1, 12, torn)))
+        if not args.quick:
+            cases.append(("crash", case_crash, ("fat16", 32, 4, 13, torn)))
+
+    for kind, fn, a in cases:
+        name = "%s %s" % (kind, " ".join(str(x) for x in a))
+        if args.only and args.only not in name:
+            continue
+        t0 = time.time()
+        try:
+            info = fn(ctx, *a)
+            ctx.passed += 1
+            print("PASS  %-46s %5.1fs  %s" % (name, time.time() - t0, info), flush=True)
+        except Exception as e:  # noqa: BLE001
+            if not isinstance(e, AssertionError):
+                import traceback
+                e = RuntimeError(traceback.format_exc())
+            ctx.failures.append((name, e))
+            print("FAIL  %-46s %5.1fs\n%s" % (name, time.time() - t0, e), flush=True)
+    for name, e in ctx.failures:
+        print("\n--- FAILED: %s\n%s" % (name, e))
+    if ctx.refused:
+        print("\nThe OS driver corrupted %d test volume(s) while filling them; tinydefrag refused "
+              "each one and left it untouched (%d were then repaired with fsck and tested)."
+              % (ctx.refused, ctx.repaired))
+    print("\n%d passed, %d failed" % (ctx.passed, len(ctx.failures)))
+    if not ctx.failures and not args.keep:
+        shutil.rmtree(ctx.tmp, ignore_errors=True)
+    else:
+        print("work directory:", ctx.tmp)
+    sys.exit(1 if ctx.failures else 0)
+
+
+if __name__ == "__main__":
+    main()

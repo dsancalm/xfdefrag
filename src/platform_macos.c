@@ -1,0 +1,454 @@
+/* SPDX-License-Identifier: Unlicense
+ *
+ * macOS specifics: device names, unmount/remount through diskutil,
+ * privilege escalation through authopen(1), disk ioctls and volume
+ * discovery through DiskArbitration.
+ */
+#include "tinydefrag.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/disk.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/param.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/ucred.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <DiskArbitration/DiskArbitration.h>
+#include <IOKit/IOBSD.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/storage/IOMedia.h>
+
+extern char **environ;
+
+static int run_cmd(const char *const argv[], bool quiet)
+{
+	pid_t pid;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (quiet) {
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	}
+	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0)
+		return -1;
+	int st;
+	while (waitpid(pid, &st, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* "disk4s1", "/dev/disk4s1", "/dev/rdisk4s1" -> "disk4s1" */
+static bool bsd_name(const char *spec, char *bsd, size_t n)
+{
+	const char *p = spec;
+	if (!strncmp(p, "/dev/", 5))
+		p += 5;
+	if (p[0] == 'r' && !strncmp(p + 1, "disk", 4))
+		p++;
+	if (strncmp(p, "disk", 4) != 0)
+		return false;
+	const char *q = p + 4;
+	if (*q < '0' || *q > '9')
+		return false;
+	while (*q >= '0' && *q <= '9')
+		q++;
+	if (*q == 's') {
+		q++;
+		if (*q < '0' || *q > '9')
+			return false;
+		while (*q >= '0' && *q <= '9')
+			q++;
+	}
+	if (*q)
+		return false;
+	snprintf(bsd, n, "%s", p);
+	return true;
+}
+
+void plat_resolve(disk_t *d)
+{
+	char bsd[64];
+	struct stat st;
+	/* "disk4s1" without /dev/ is accepted unless such a file exists here */
+	if (bsd_name(d->spec, bsd, sizeof bsd) &&
+	    (!strncmp(d->spec, "/dev/", 5) || stat(d->spec, &st) != 0)) {
+		snprintf(d->bsd, sizeof d->bsd, "%s", bsd);
+		snprintf(d->path, sizeof d->path, "/dev/r%s", bsd); /* raw: uncached, fast */
+		d->whole = strchr(bsd + 4, 's') == NULL;
+	}
+}
+
+int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
+{
+	if (mnt && n)
+		mnt[0] = 0;
+	if (!d->bsd[0])
+		return 0;
+	struct statfs *fs;
+	int cnt = getmntinfo(&fs, MNT_NOWAIT);
+	size_t bl = strlen(d->bsd);
+	for (int i = 0; i < cnt; i++) {
+		const char *from = fs[i].f_mntfromname;
+		if (strncmp(from, "/dev/", 5) != 0)
+			continue;
+		from += 5;
+		if (!strcmp(from, d->bsd) || (d->whole && !strncmp(from, d->bsd, bl) && from[bl] == 's')) {
+			if (mnt)
+				snprintf(mnt, n, "%s", fs[i].f_mntonname);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Remember which volumes of this disk are mounted, so that exactly those
+ * (and not, say, a hidden EFI partition) are mounted again afterwards. */
+static void note_mounted(disk_t *d)
+{
+	struct statfs *fs;
+	int cnt = getmntinfo(&fs, MNT_NOWAIT);
+	size_t bl = strlen(d->bsd);
+	d->nwas_mounted = 0;
+	for (int i = 0; i < cnt && d->nwas_mounted < 8; i++) {
+		const char *from = fs[i].f_mntfromname;
+		if (strncmp(from, "/dev/", 5) != 0)
+			continue;
+		from += 5;
+		if (!strcmp(from, d->bsd) || (d->whole && !strncmp(from, d->bsd, bl) && from[bl] == 's'))
+			snprintf(d->was_mounted[d->nwas_mounted++], sizeof d->was_mounted[0], "%s", from);
+	}
+}
+
+int plat_unmount(disk_t *d)
+{
+	char dev[80];
+	snprintf(dev, sizeof dev, "/dev/%s", d->bsd);
+	note_mounted(d);
+	msg("Unmounting %s (%s)...\n", dev, d->mountpoint);
+	const char *argv[] = { "/usr/sbin/diskutil", d->whole ? "unmountDisk" : "unmount", dev,
+			       NULL };
+	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
+		errmsg("could not unmount %s. Close any files or apps using it and try again.\n",
+		       dev);
+		return -1;
+	}
+	d->we_unmounted = true;
+	return 0;
+}
+
+static bool is_mounted_bsd(const char *bsd, char *mnt, size_t n)
+{
+	struct statfs *fs;
+	int cnt = getmntinfo(&fs, MNT_NOWAIT);
+	for (int i = 0; i < cnt; i++)
+		if (!strncmp(fs[i].f_mntfromname, "/dev/", 5) && !strcmp(fs[i].f_mntfromname + 5, bsd)) {
+			snprintf(mnt, n, "%s", fs[i].f_mntonname);
+			return true;
+		}
+	return false;
+}
+
+int plat_remount(disk_t *d)
+{
+	if (!d->we_unmounted)
+		return 0;
+	d->we_unmounted = false;
+	int rc = 0;
+	for (int k = 0; k < d->nwas_mounted; k++) {
+		char dev[80], mnt[1024];
+		snprintf(dev, sizeof dev, "/dev/%s", d->was_mounted[k]);
+		bool whole = strchr(d->was_mounted[k] + 4, 's') == NULL;
+		const char *argv[] = { "/usr/sbin/diskutil", whole ? "mountDisk" : "mount", dev, NULL };
+		bool ok = false;
+		/* diskutil can report success before the volume appears */
+		for (int attempt = 0; attempt < 5 && !ok; attempt++) {
+			if (run_cmd(argv, true) == 0)
+				for (int i = 0; i < 10 && !ok; i++) {
+					ok = is_mounted_bsd(d->was_mounted[k], mnt, sizeof mnt);
+					if (!ok)
+						usleep(200000);
+				}
+			if (!ok)
+				sleep(1);
+		}
+		if (ok) {
+			msg("Remounted %s at %s.\n", dev, mnt);
+		} else {
+			warnmsg("could not remount %s; eject and reconnect the drive\n", dev);
+			rc = -1;
+		}
+	}
+	return rc;
+}
+
+/* Ask authopen(1) to open the device for us.  It shows the standard
+ * administrator dialog and hands back the descriptor over a socket. */
+static int authopen_fd(const char *path, int flags)
+{
+	int sv[2];
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) < 0)
+		return -1;
+	char fl[16];
+	snprintf(fl, sizeof fl, "%d", flags);
+	pid_t pid = fork();
+	if (pid < 0) {
+		close(sv[0]);
+		close(sv[1]);
+		return -1;
+	}
+	if (pid == 0) {
+		close(sv[0]);
+		dup2(sv[1], STDOUT_FILENO);
+		close(sv[1]);
+		execl("/usr/libexec/authopen", "authopen", "-stdoutpipe", "-o", fl, path,
+		      (char *)NULL);
+		_exit(127);
+	}
+	close(sv[1]);
+	int fd = -1;
+	char data[64];
+	struct iovec iov = { data, sizeof data };
+	union {
+		struct cmsghdr h;
+		char buf[CMSG_SPACE(sizeof(int))];
+	} u;
+	struct msghdr m;
+	memset(&m, 0, sizeof m);
+	m.msg_iov = &iov;
+	m.msg_iovlen = 1;
+	m.msg_control = u.buf;
+	m.msg_controllen = sizeof u.buf;
+	ssize_t r;
+	do {
+		r = recvmsg(sv[0], &m, 0);
+	} while (r < 0 && errno == EINTR);
+	if (r > 0) {
+		struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+		if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+			memcpy(&fd, CMSG_DATA(c), sizeof fd);
+	}
+	close(sv[0]);
+	int st;
+	while (waitpid(pid, &st, 0) < 0 && errno == EINTR)
+		;
+	if (fd < 0)
+		errno = EACCES;
+	return fd;
+}
+
+int plat_open(disk_t *d, int mode)
+{
+	int flags = (mode == DISK_RW ? O_RDWR : O_RDONLY) | O_CLOEXEC;
+	int fd = open(d->path, flags);
+	if (fd < 0 && (errno == EACCES || errno == EPERM) && d->is_dev) {
+		msg("Requesting access to %s (you may be asked for an administrator "
+		    "password)...\n", d->path);
+		fd = authopen_fd(d->path, mode == DISK_RW ? O_RDWR : O_RDONLY);
+	}
+	return fd;
+}
+
+const char *plat_access_hint(void)
+{
+	return "Try again and allow access, or run with sudo.";
+}
+
+void plat_geometry(disk_t *d)
+{
+	uint32_t bs = 0;
+	uint64_t cnt = 0;
+	if (ioctl(d->fd, DKIOCGETBLOCKSIZE, &bs) == 0 && bs)
+		d->blksz = bs;
+	if (ioctl(d->fd, DKIOCGETBLOCKCOUNT, &cnt) == 0)
+		d->size = cnt * d->blksz;
+}
+
+int plat_sync(disk_t *d)
+{
+	if (!d->is_dev)
+		return plat_fsync_file(d->fd);
+	fsync(d->fd);
+	dk_synchronize_t s;
+	memset(&s, 0, sizeof s);
+	if (ioctl(d->fd, DKIOCSYNCHRONIZE, &s) < 0 && errno != ENOTTY && errno != ENOTSUP &&
+	    errno != EINVAL)
+		return -1;
+	return 0;
+}
+
+void plat_drop_cache(disk_t *d, uint64_t off, uint64_t len)
+{
+	/* raw devices are not cached */
+	(void)d;
+	(void)off;
+	(void)len;
+}
+
+int plat_fsync_file(int fd)
+{
+	if (fcntl(fd, F_FULLFSYNC) == 0)
+		return 0;
+	return fsync(fd);
+}
+
+void plat_state_dir(char *out, size_t n)
+{
+	const char *home = getenv("HOME");
+	if (home && *home)
+		snprintf(out, n, "%s/Library/Application Support/tinydefrag", home);
+	else
+		snprintf(out, n, "/var/db/tinydefrag");
+}
+
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
+{
+	struct statfs sf;
+	if (statfs(path, &sf) != 0)
+		return false;
+	if (strcmp(sf.f_fstypename, "exfat") && strcmp(sf.f_fstypename, "msdos"))
+		return false;
+	if (strncmp(sf.f_mntfromname, "/dev/disk", 9) != 0)
+		return false;
+	snprintf(dev, devsz, "%s", sf.f_mntfromname);
+	snprintf(mnt, mntsz, "%s", sf.f_mntonname);
+	return true;
+}
+
+bool plat_fstype_of(const char *path, char *out, size_t n)
+{
+	struct statfs sf;
+	if (statfs(path, &sf) != 0)
+		return false;
+	snprintf(out, n, "%s", sf.f_fstypename);
+	return true;
+}
+
+bool plat_names_equal(const char *a, size_t alen, const char *b)
+{
+	CFStringRef x = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)a,
+						(CFIndex)alen, kCFStringEncodingUTF8, false);
+	CFStringRef y = CFStringCreateWithCString(kCFAllocatorDefault, b, kCFStringEncodingUTF8);
+	bool eq = x && y &&
+		  CFStringCompare(x, y, kCFCompareCaseInsensitive | kCFCompareNonliteral) ==
+			  kCFCompareEqualTo;
+	if (x)
+		CFRelease(x);
+	if (y)
+		CFRelease(y);
+	return eq;
+}
+
+const char *plat_list_hint(void)
+{
+	return NULL; /* DiskArbitration sees every disk */;
+}
+
+bool plat_utf8_default(void)
+{
+	return true; /* Terminal.app and iTerm2 default to UTF-8 */
+}
+
+/* ------------------------------------------------------------------ */
+/* Volume discovery                                                   */
+/* ------------------------------------------------------------------ */
+
+static void cfstr(CFTypeRef s, char *out, size_t n)
+{
+	out[0] = 0;
+	if (s && CFGetTypeID(s) == CFStringGetTypeID())
+		CFStringGetCString((CFStringRef)s, out, (CFIndex)n, kCFStringEncodingUTF8);
+}
+
+static bool cfbool(CFTypeRef b)
+{
+	return b && CFGetTypeID(b) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)b);
+}
+
+int list_volumes(volinfo_t **out, bool all)
+{
+	volinfo_t *arr = NULL;
+	int n = 0, cap = 0;
+	*out = NULL;
+	DASessionRef s = DASessionCreate(kCFAllocatorDefault);
+	io_iterator_t it;
+	if (!s)
+		return 0;
+	if (IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching(kIOMediaClass), &it) !=
+	    KERN_SUCCESS) {
+		CFRelease(s);
+		return 0;
+	}
+	io_object_t o;
+	while ((o = IOIteratorNext(it))) {
+		CFTypeRef bsd = IORegistryEntryCreateCFProperty(o, CFSTR(kIOBSDNameKey),
+								kCFAllocatorDefault, 0);
+		char name[64];
+		cfstr(bsd, name, sizeof name);
+		DADiskRef dk = name[0] ? DADiskCreateFromBSDName(kCFAllocatorDefault, s, name) : NULL;
+		CFDictionaryRef d = dk ? DADiskCopyDescription(dk) : NULL;
+		char kind[32] = "";
+		if (d)
+			cfstr(CFDictionaryGetValue(d, kDADiskDescriptionVolumeKindKey), kind,
+			      sizeof kind);
+		char content[64] = "";
+		if (d)
+			cfstr(CFDictionaryGetValue(d, kDADiskDescriptionMediaContentKey), content,
+			      sizeof content);
+		bool esp = !strcmp(content, "C12A7328-F81F-11D2-BA4B-00A0C93EC93B") ||
+			   !strcmp(content, "EFI");
+		if (!esp && (!strcmp(kind, "exfat") || !strcmp(kind, "msdos"))) {
+			volinfo_t vi;
+			memset(&vi, 0, sizeof vi);
+			snprintf(vi.dev, sizeof vi.dev, "/dev/%s", name);
+			snprintf(vi.fstype, sizeof vi.fstype, "%s",
+				 !strcmp(kind, "exfat") ? "exFAT" : "FAT");
+			cfstr(CFDictionaryGetValue(d, kDADiskDescriptionVolumeNameKey), vi.label,
+			      sizeof vi.label);
+			CFTypeRef sz = CFDictionaryGetValue(d, kDADiskDescriptionMediaSizeKey);
+			if (sz && CFGetTypeID(sz) == CFNumberGetTypeID()) {
+				long long x = 0;
+				CFNumberGetValue((CFNumberRef)sz, kCFNumberLongLongType, &x);
+				vi.size = (uint64_t)x;
+			}
+			CFTypeRef url = CFDictionaryGetValue(d, kDADiskDescriptionVolumePathKey);
+			if (url && CFGetTypeID(url) == CFURLGetTypeID())
+				CFURLGetFileSystemRepresentation((CFURLRef)url, true, (UInt8 *)vi.mount,
+								 sizeof vi.mount);
+			vi.internal = cfbool(CFDictionaryGetValue(d, kDADiskDescriptionDeviceInternalKey));
+			vi.removable = !vi.internal ||
+				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaRemovableKey)) ||
+				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaEjectableKey));
+			if (all || !vi.internal) {
+				if (n == cap) {
+					cap = cap ? cap * 2 : 16;
+					arr = xrealloc(arr, (size_t)cap * sizeof *arr);
+				}
+				arr[n++] = vi;
+			}
+		}
+		if (d)
+			CFRelease(d);
+		if (dk)
+			CFRelease(dk);
+		if (bsd)
+			CFRelease(bsd);
+		IOObjectRelease(o);
+	}
+	IOObjectRelease(it);
+	CFRelease(s);
+	*out = arr;
+	return n;
+}

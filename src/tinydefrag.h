@@ -1,0 +1,432 @@
+/* SPDX-License-Identifier: Unlicense
+ *
+ * tinydefrag - defragmenter for exFAT and FAT12/16/32 volumes (macOS, Linux)
+ *
+ * Shared definitions.
+ */
+#ifndef TINYDEFRAG_H
+#define TINYDEFRAG_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/types.h>
+
+#define TINYDEFRAG_NAME    "tinydefrag"
+#define TINYDEFRAG_VERSION "1.0.0"
+
+/* ------------------------------------------------------------------ */
+/* Little-endian helpers                                              */
+/* ------------------------------------------------------------------ */
+
+static inline uint16_t rd16(const uint8_t *p)
+{
+	return (uint16_t)(p[0] | (uint16_t)p[1] << 8);
+}
+
+static inline uint32_t rd32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+	       (uint32_t)p[3] << 24;
+}
+
+static inline uint64_t rd64(const uint8_t *p)
+{
+	return (uint64_t)rd32(p) | (uint64_t)rd32(p + 4) << 32;
+}
+
+static inline void wr16(uint8_t *p, uint16_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+}
+
+static inline void wr32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+	p[2] = (uint8_t)(v >> 16);
+	p[3] = (uint8_t)(v >> 24);
+}
+
+static inline void wr64(uint8_t *p, uint64_t v)
+{
+	wr32(p, (uint32_t)v);
+	wr32(p + 4, (uint32_t)(v >> 32));
+}
+
+/* ------------------------------------------------------------------ */
+/* Bitsets                                                            */
+/* ------------------------------------------------------------------ */
+
+static inline bool bit_get(const uint64_t *b, uint64_t i)
+{
+	return (b[i >> 6] >> (i & 63)) & 1;
+}
+
+static inline void bit_set(uint64_t *b, uint64_t i)
+{
+	b[i >> 6] |= 1ULL << (i & 63);
+}
+
+static inline void bit_clr(uint64_t *b, uint64_t i)
+{
+	b[i >> 6] &= ~(1ULL << (i & 63));
+}
+
+/* ------------------------------------------------------------------ */
+/* util.c                                                             */
+/* ------------------------------------------------------------------ */
+
+extern int g_verbose;
+extern bool g_quiet;
+extern volatile int g_stop; /* set by SIGINT: finish current step, then stop */
+extern volatile int g_ui_live; /* the live map is on screen */
+extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
+
+void msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void vmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void warnmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void errmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+void *xmalloc(size_t n);
+void *xcalloc(size_t n, size_t m);
+void *xrealloc(void *p, size_t n);
+char *xstrdup(const char *s);
+void *xmalloc_aligned(size_t n); /* page aligned; free() to release */
+
+const char *human_size(uint64_t bytes, char buf[32]);
+size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz);
+size_t utf8_to_utf16(const char *in, uint16_t *out, size_t outmax); /* returns units, 0 on error */
+bool ask_yes_no(const char *prompt, bool def);
+uint32_t crc32_update(uint32_t crc, const void *buf, size_t len);
+uint64_t hash64(const void *buf, size_t len, uint64_t h);
+double now_seconds(void);
+
+/* ------------------------------------------------------------------ */
+/* disk.c - raw device / image access                                 */
+/* ------------------------------------------------------------------ */
+
+typedef struct disk {
+	int fd;
+	char spec[1024];        /* what the user typed */
+	char path[1024];        /* what was opened (raw device on macOS) */
+	char bsd[64];           /* macOS BSD name (disk4s1) or "" */
+	char mountpoint[1024];  /* where it was mounted before we started */
+	bool is_dev;            /* block or character device */
+	bool whole;             /* whole disk (has partition table) */
+	bool writable;
+	bool dry_run;           /* writes are silently dropped */
+	bool we_unmounted;
+	char was_mounted[8][32]; /* volumes to mount again afterwards */
+	int nwas_mounted;
+	uint64_t base;          /* byte offset of the filesystem */
+	uint64_t size;          /* size of the device/file in bytes */
+	uint32_t blksz;         /* device logical block size (I/O alignment) */
+	uint64_t bytes_read, bytes_written;
+	long long crash_after;  /* testing: simulate power loss after N writes */
+	long long nwrites;
+	bool crash_torn;        /* testing: tear the crashing write */
+	uint8_t *bounce;
+	size_t bounce_sz;
+} disk_t;
+
+enum { DISK_RO = 0, DISK_RW = 1 };
+
+int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount);
+int disk_select_partition(disk_t *d, int partno); /* finds FAT/exFAT; sets base */
+void disk_close(disk_t *d);
+int disk_read(disk_t *d, uint64_t off, void *buf, size_t len);
+int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len);
+int disk_sync(disk_t *d);
+void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len);
+int disk_remount(disk_t *d);
+
+/* platform_macos.c / platform_linux.c */
+void plat_resolve(disk_t *d);            /* map user spec to the node to open */
+int plat_mountpoint(const disk_t *d, char *mnt, size_t n);
+int plat_unmount(disk_t *d);
+int plat_remount(disk_t *d);
+int plat_open(disk_t *d, int mode);
+const char *plat_access_hint(void);
+void plat_geometry(disk_t *d);           /* block size and device size */
+int plat_sync(disk_t *d);                /* write barrier incl. device cache */
+void plat_drop_cache(disk_t *d, uint64_t off, uint64_t len);
+int plat_fsync_file(int fd);             /* durable fsync for the journal */
+void plat_state_dir(char *out, size_t n);
+bool plat_utf8_default(void);
+const char *plat_list_hint(void);       /* NULL if none */
+/* If 'path' is on a mounted FAT/exFAT volume: its device node and mount point. */
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz);
+/* Filesystem type name ("apfs", "ntfs", ...) of the volume holding 'path'. */
+bool plat_fstype_of(const char *path, char *out, size_t n);
+/* File names equal, ignoring case and Unicode composition (é vs e + ́)? */
+bool plat_names_equal(const char *a, size_t alen, const char *b);
+
+/* Volume listing (platform_*.c) */
+typedef struct volinfo {
+	char dev[128];      /* /dev/disk4s1, /dev/sdb1 */
+	char fstype[16];    /* exfat, msdos/vfat, "" */
+	char label[128];
+	char mount[512];
+	uint64_t size;
+	bool removable;     /* removable / external media */
+	bool internal;
+} volinfo_t;
+
+int list_volumes(volinfo_t **out, bool all);
+
+/* ------------------------------------------------------------------ */
+/* vol.c - in-memory filesystem model (common to FAT and exFAT)       */
+/* ------------------------------------------------------------------ */
+
+enum fstype { FS_UNKNOWN = 0, FS_FAT12, FS_FAT16, FS_FAT32, FS_EXFAT };
+
+typedef struct extent {
+	uint32_t lstart; /* logical cluster index within the file */
+	uint32_t pstart; /* physical cluster number */
+	uint32_t len;
+} extent_t;
+
+enum nodetype { N_ROOT, N_DIR, N_FILE, N_SYS };
+
+#define NF_MOVABLE    0x01 /* we may relocate its clusters */
+#define NF_NOFATCHAIN 0x02 /* exFAT: contiguous, FAT chain not used */
+#define NF_FIXEDROOT  0x04 /* FAT12/16 root directory region */
+#define NF_SELECTED   0x08 /* chosen for processing (--file) */
+
+typedef struct node {
+	char *name;          /* UTF-8; NULL for root */
+	uint32_t parent;     /* index of parent directory node */
+	uint8_t type;
+	uint8_t flags;
+	uint16_t nentries;   /* exFAT: entries in set; FAT: LFN entries + 1 */
+	uint64_t entry_off;  /* offset of primary (exFAT) / short (FAT) entry in parent */
+	uint64_t size;       /* data length in bytes */
+	uint64_t valid;      /* bytes that contain data (exFAT ValidDataLength) */
+	uint32_t nclusters;
+	uint32_t next;       /* number of extents */
+	uint32_t cap;
+	extent_t *ext;
+} node_t;
+
+#define OWNER_NONE 0xFFFFFFFFu
+
+typedef struct span {
+	uint64_t off;     /* filesystem-relative byte offset */
+	uint32_t len;
+	uint8_t *before;
+	uint8_t *after;
+} span_t;
+
+#define MAX_SPANS 8
+
+typedef struct commit {
+	int n;
+	span_t s[MAX_SPANS];
+} commit_t;
+
+struct journal;
+struct vol;
+
+/* UI callback events */
+enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3, EV_STATUS = 4 };
+typedef void (*ui_cb)(struct vol *v, int ev, uint32_t start, uint32_t len);
+
+typedef struct vol {
+	disk_t *d;
+	int fs;
+	const char *fsname;
+	char label[96];
+	uint32_t serial;
+	uint32_t ss;          /* bytes per sector */
+	uint32_t cs;          /* bytes per cluster */
+	uint32_t ncl;         /* cluster count; valid cluster numbers are 2..ncl+1 */
+	uint64_t heap_off;    /* byte offset of cluster 2 */
+	uint64_t vol_bytes;   /* size of the filesystem */
+
+	/* FAT (all types) */
+	uint64_t fat_off;     /* offset of FAT #0 */
+	uint32_t fat_bytes;   /* size of one FAT on disk */
+	uint32_t fat_mem;     /* bytes of the FAT held in memory (sector multiple) */
+	uint32_t nfats;
+	uint32_t fat_active;  /* FAT copy we read */
+	bool fat_mirror;      /* write all copies */
+	uint8_t *fat;
+	uint8_t *fat_dirty;   /* one byte per FAT sector */
+
+	/* allocation: bit (c-2) set if allocated or bad */
+	uint64_t *busy;
+
+	/* exFAT allocation bitmap */
+	uint8_t *bmp;
+	uint8_t *bmp_dirty;
+	uint32_t bmp_mem;
+	uint32_t bmp_node;
+
+	/* exFAT up-case table (loaded on demand) */
+	uint16_t *upcase;
+
+	/* FAT32 FSInfo sector (0 = none) */
+	uint32_t fsinfo_sec;
+
+	/* FAT12/16 fixed root directory */
+	uint64_t root_off;
+	uint32_t root_bytes;
+
+	/* dirty-flag handling */
+	bool was_dirty;
+	bool we_marked_dirty;
+
+	/* the tree */
+	node_t *nodes;
+	uint32_t nnodes, capnodes;
+	uint32_t *owner;      /* per cluster: node index or OWNER_NONE */
+
+	/* statistics */
+	uint32_t nfiles, ndirs, nlost, nbad;
+
+	struct journal *j;
+	ui_cb ui;
+	bool verify;          /* read back moved data */
+	bool readonly;
+} vol_t;
+
+static inline bool cl_valid(const vol_t *v, uint32_t c)
+{
+	return c >= 2 && c - 2 < v->ncl;
+}
+
+static inline bool cl_busy(const vol_t *v, uint32_t c)
+{
+	return bit_get(v->busy, c - 2);
+}
+
+static inline uint64_t cl_off(const vol_t *v, uint32_t c)
+{
+	return v->heap_off + (uint64_t)(c - 2) * v->cs;
+}
+
+int vol_open(vol_t *v, disk_t *d, bool force);
+void vol_close(vol_t *v);
+int vol_probe(const uint8_t *sec0); /* returns FS_* type of a boot sector */
+
+uint32_t fat_get(const vol_t *v, uint32_t c);
+void fat_set(vol_t *v, uint32_t c, uint32_t val);
+bool fat_is_eoc(const vol_t *v, uint32_t val);
+uint32_t fat_eoc(const vol_t *v);
+uint32_t fat_bad(const vol_t *v);
+int fat_flush(vol_t *v);
+int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf);
+
+void vol_alloc(vol_t *v, uint32_t c);
+void vol_release(vol_t *v, uint32_t c);
+int vol_flush(vol_t *v);
+int vol_set_dirty(vol_t *v, bool dirty);
+uint32_t vol_free_count(const vol_t *v);
+
+uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
+void node_append(node_t *n, uint32_t pstart, uint32_t len);
+uint32_t node_cluster_at(const node_t *n, uint32_t lidx);
+int node_find_extent(const node_t *n, uint32_t lidx);
+void node_replace(node_t *n, uint32_t lidx, uint32_t cnt, uint32_t dst);
+char *node_path(const vol_t *v, uint32_t ni);
+int node_dir_disk_off(const vol_t *v, uint32_t dir, uint64_t off, uint64_t *out);
+int node_read_data(vol_t *v, uint32_t ni, uint8_t **buf, uint64_t *len);
+int vol_find_path(vol_t *v, const char *path, uint32_t *out);
+
+int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what);
+int vol_claim(vol_t *v, uint32_t ni);
+
+int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
+int fatlink_prepare(vol_t *v, uint32_t cl, uint32_t val, commit_t *c);
+int commit_write(vol_t *v, const commit_t *c);
+void commit_free(commit_t *c);
+int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
+		    const uint8_t *after);
+
+/* exfat.c */
+int exfat_load(vol_t *v, const uint8_t *boot);
+uint16_t exfat_set_checksum(const uint8_t *set, size_t len);
+int exfat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
+int exfat_set_dirty(vol_t *v, bool dirty);
+int exfat_load_upcase(vol_t *v);
+uint16_t exfat_name_hash(const vol_t *v, const uint16_t *name, size_t n);
+
+/* fat.c */
+int fat_load(vol_t *v, const uint8_t *boot);
+int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c);
+int fat_set_dirty(vol_t *v, bool dirty);
+
+/* ------------------------------------------------------------------ */
+/* journal.c                                                          */
+/* ------------------------------------------------------------------ */
+
+typedef struct journal {
+	int fd;
+	char path[1024];
+	uint32_t seq;
+	uint32_t since_reset;
+} journal_t;
+
+int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
+int journal_begin(journal_t *j, vol_t *v, const char *dir);
+int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
+		const extent_t *old, uint32_t nold);
+int journal_checkpoint(journal_t *j);
+void journal_end(journal_t *j, bool remove_file);
+/* returns 0 = nothing to do, 1 = recovered, -1 = error */
+int journal_recover(disk_t *d, const char *dir, bool force, bool interactive);
+
+/* ------------------------------------------------------------------ */
+/* defrag.c                                                           */
+/* ------------------------------------------------------------------ */
+
+typedef struct dfopts {
+	bool dry_run;
+	bool consolidate;     /* also pack files to consolidate free space */
+	bool set_contig_flag; /* exFAT: mark contiguous files NoFatChain */
+	bool only_selected;   /* restrict to NF_SELECTED nodes */
+} dfopts_t;
+
+typedef struct dfstats {
+	uint64_t bytes_copied;
+	uint32_t moves;
+	uint32_t files_fixed;
+	uint32_t files_failed;
+	uint32_t flags_set;
+	uint32_t files_packed;
+} dfstats_t;
+
+int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst);
+int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st);
+bool node_fragmented(const node_t *n);
+bool node_needs_flag(const vol_t *v, const node_t *n);
+
+/* free-run helpers */
+typedef struct run {
+	uint32_t start, len;
+} run_t;
+uint32_t free_runs(const vol_t *v, run_t **out, uint32_t *largest);
+
+/* ------------------------------------------------------------------ */
+/* report.c / ui                                                      */
+/* ------------------------------------------------------------------ */
+
+void report_volume(vol_t *v);
+void report_fragmentation(vol_t *v, bool list_all, int max_list);
+void map_print(vol_t *v, FILE *f, int width, int rows);
+
+void ui_live_begin(vol_t *v, const dfstats_t *st);
+void ui_live_end(void);
+void ui_clear_region(void);
+void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void ui_progress_set_total(uint64_t total_bytes);
+bool ui_live_active(void);
+
+/* copy.c */
+int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
+	      const char *jdir);
+
+#endif /* TINYDEFRAG_H */
