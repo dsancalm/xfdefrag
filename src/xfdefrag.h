@@ -411,7 +411,8 @@ bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
-/* Does the data at 'off' start with a journal header (ours, not a user's file)? */
+/* Does the data at 'off' start with a journal header, or 512 zero bytes
+ * (ours, not a user's file)? */
 bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* returns 0 = nothing to do, 1 = recovered, -1 = error */
@@ -467,6 +468,9 @@ bool ui_live_active(void);
  * Returns 0 also when there is no room: the run then has only the host
  * journal. */
 int journal_file_setup(vol_t *v, uint32_t keep);
+/* Wipe the header of a journal file an earlier run left on the volume (it
+ * was repaired by other tools since).  Call before marking the volume dirty. */
+int journal_file_invalidate(vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,

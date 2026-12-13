@@ -650,7 +650,12 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 bool journal_header_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(512);
-	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8);
+	bool ok = disk_read(d, off, b, 512) == 0;
+	/* all zero: cut off while journal_attach_disk was wiping it for reuse */
+	bool zero = true;
+	for (int i = 0; ok && i < 512; i++)
+		zero &= b[i] == 0;
+	ok = ok && (zero || !memcmp(b, J_MAGIC, 8));
 	free(b);
 	return ok;
 }

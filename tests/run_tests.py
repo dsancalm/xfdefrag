@@ -810,6 +810,19 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     finally:
         img.unmount()
     img.contents = None  # the volume was written through the OS after the baseline
+    if fs != "exfat":
+        # with the system attribute, as xfdefrag's own journal has: still the
+        # user's file, since it does not start with a journal header
+        insp = fsinspect.FS(img.path)
+        insp.files()
+        dircl, i = insp.where["/xfdefrag.jnl"]
+        off = insp.root_off + i if dircl is None else \
+            insp.heap + (dircl[i // insp.cs] - 2) * insp.cs + i % insp.cs
+        with open(img.path, "r+b") as f:
+            f.seek(off + 11)
+            a = f.read(1)[0]
+            f.seek(off + 11)
+            f.write(bytes([a | 0x04]))
     before = open(img.path, "rb").read()
     img.mount(readonly=True)
     try:

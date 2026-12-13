@@ -644,6 +644,20 @@ static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
 	return first;
 }
 
+int journal_file_invalidate(vol_t *v)
+{
+	/* else a crash before journal_file_setup rewrites it would leave recovery
+	 * a dirty volume and this stale copy, which it takes for the current one */
+	uint32_t ni = journal_node(v);
+	if (!ni)
+		return 0;
+	uint8_t *z = xcalloc(1, 512);
+	int r = disk_write(v->d, cl_off(v, v->nodes[ni].ext[0].pstart), z, 512) < 0 ||
+			disk_sync(v->d) < 0 ? -1 : 0;
+	free(z);
+	return r;
+}
+
 int journal_file_setup(vol_t *v, uint32_t keep)
 {
 	journal_t *j = v->j;
@@ -858,7 +872,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	/* a file copied to the journal's own name: keep the journal on the host only,
 	 * so the root never holds two entries of that name */
 	bool own_name = dir == 0 && is_journal_file(0, name, false);
-	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
+	if (journal_file_invalidate(v) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
 	    (!own_name && journal_file_setup(v, ncl) < 0)) {
 		/* keep the journal: recovery marks the volume clean again */
 		v->j = NULL;

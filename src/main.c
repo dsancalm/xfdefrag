@@ -338,7 +338,8 @@ static int cmd_defrag(const opts_t *o)
 	if (write) {
 		if (journal_begin(&j, &v, o->jdir) < 0)
 			goto out_vol;
-		if (vol_set_dirty(&v, true) < 0 || disk_sync(&d) < 0) {
+		if (journal_file_invalidate(&v) < 0 || vol_set_dirty(&v, true) < 0 ||
+		    disk_sync(&d) < 0) {
 			journal_end(&j, true);
 			goto out_vol;
 		}
