@@ -654,7 +654,11 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	if (fsr < 0)
 		return -1;
 
-	/* best fit that leaves a free run of at least 'keep' clusters */
+	/* At the very end of the highest free run that can hold it: the
+	 * defragmenter fills free space from the start of the volume, so the
+	 * end is the space it is least likely to want.  The run it lands in
+	 * (or another one) must still leave 'keep' free clusters in one
+	 * piece for the largest file being defragmented. */
 	run_t *fr;
 	uint32_t nfr = free_runs(v, &fr, NULL), big1 = 0, big2 = 0, bigi = UINT32_MAX;
 	for (uint32_t i = 0; i < nfr; i++) {
@@ -675,10 +679,10 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 			rest = fr[i].len - ncl;
 		if (rest < keep)
 			continue;
-		if (best == UINT32_MAX || fr[i].len < fr[best].len)
+		if (best == UINT32_MAX || fr[i].start > fr[best].start)
 			best = i;
 	}
-	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start;
+	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start + fr[best].len - ncl;
 	free(fr);
 	if (!first) {
 		vmsg("No suitable free space for a recovery journal on the volume.\n");
