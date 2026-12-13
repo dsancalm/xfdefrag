@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * exFAT support (Microsoft exFAT File System Specification, 2019).
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <stdlib.h>
 #include <string.h>

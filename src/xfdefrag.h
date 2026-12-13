@@ -1,11 +1,11 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
- * tinydefrag - defragmenter for exFAT and FAT12/16/32 volumes (macOS, Linux)
+ * xfdefrag - defragmenter for exFAT and FAT12/16/32 volumes (macOS, Linux)
  *
  * Shared definitions.
  */
-#ifndef TINYDEFRAG_H
-#define TINYDEFRAG_H
+#ifndef XFDEFRAG_H
+#define XFDEFRAG_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,8 +13,8 @@
 #include <stdio.h>
 #include <sys/types.h>
 
-#define TINYDEFRAG_NAME    "tinydefrag"
-#define TINYDEFRAG_VERSION "1.0.0"
+#define XFDEFRAG_NAME    "xfdefrag"
+#define XFDEFRAG_VERSION "1.0.0"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */
@@ -103,6 +103,14 @@ size_t utf8_to_utf16(const char *in, uint16_t *out, size_t outmax); /* returns u
 bool ask_yes_no(const char *prompt, bool def);
 uint32_t crc32_update(uint32_t crc, const void *buf, size_t len);
 uint64_t hash64(const void *buf, size_t len, uint64_t h);
+
+/* Sort node indices without global state: by k1 descending, then k2
+ * descending, then idx ascending. */
+typedef struct sortkey {
+	uint64_t k1, k2;
+	uint32_t idx;
+} sortkey_t;
+void sort_keys(sortkey_t *k, size_t n);
 double now_seconds(void);
 
 /* ------------------------------------------------------------------ */
@@ -120,7 +128,7 @@ typedef struct disk {
 	bool writable;
 	bool dry_run;           /* writes are silently dropped */
 	bool we_unmounted;
-	char was_mounted[8][32]; /* volumes to mount again afterwards */
+	char was_mounted[8][64]; /* volumes to mount again afterwards (BSD names) */
 	int nwas_mounted;
 	uint64_t base;          /* byte offset of the filesystem */
 	uint64_t size;          /* size of the device/file in bytes */
@@ -230,6 +238,7 @@ typedef struct commit {
 
 struct journal;
 struct vol;
+struct dfstats;
 
 /* UI callback events */
 enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3, EV_STATUS = 4 };
@@ -289,6 +298,9 @@ typedef struct vol {
 	uint32_t nfiles, ndirs, nlost, nbad;
 
 	struct journal *j;
+	struct dfstats *stats; /* defrag statistics, or NULL */
+	uint8_t *iobuf;       /* data copy buffer (defrag) */
+	size_t iobuf_sz;
 	ui_cb ui;
 	bool verify;          /* read back moved data */
 	bool readonly;
@@ -430,4 +442,4 @@ bool ui_live_active(void);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 
-#endif /* TINYDEFRAG_H */
+#endif /* XFDEFRAG_H */

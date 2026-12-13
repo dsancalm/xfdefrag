@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Independent, read-only exFAT/FAT reader used to cross-check tinydefrag.
+# SPDX-License-Identifier: MIT
+"""Independent, read-only exFAT/FAT reader used to cross-check xfdefrag.
 
-It shares no code with tinydefrag: it walks the directory tree of an image file
+It shares no code with xfdefrag: it walks the directory tree of an image file
 and reports, for every file, its cluster extents and (exFAT) whether the
 NoFatChain flag is set.  It also validates exFAT entry-set checksums.
 

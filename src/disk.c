@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Device and image access.
  *
@@ -6,7 +6,7 @@
  * offsets relative to the start of the filesystem and handle alignment to
  * the device block size.  OS-specific parts live in platform_*.c.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -24,10 +24,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	snprintf(d->path, sizeof d->path, "%s", spec);
 	d->writable = mode == DISK_RW;
 
-	const char *ca = getenv("TINYDEFRAG_CRASH_AFTER"); /* testing only */
+	const char *ca = getenv("XFDEFRAG_CRASH_AFTER"); /* testing only */
 	if (ca && *ca) {
 		d->crash_after = atoll(ca);
-		d->crash_torn = getenv("TINYDEFRAG_CRASH_TORN") != NULL;
+		d->crash_torn = getenv("XFDEFRAG_CRASH_TORN") != NULL;
 	}
 
 	plat_resolve(d);

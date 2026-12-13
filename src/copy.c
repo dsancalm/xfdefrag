@@ -1,12 +1,12 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
- * "tinydefrag copy": put a file onto the volume in one contiguous piece.
+ * "xfdefrag copy": put a file onto the volume in one contiguous piece.
  *
  * Same crash-safety pattern as defragmentation: the data is written to
  * free clusters first, then a single commit (the new directory entry, or
  * the existing entry when overwriting) makes it visible.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -530,7 +530,7 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 	free(fr);
 	if (best == UINT32_MAX) {
 		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
-		       "       Run 'tinydefrag defrag -c %s' to consolidate free space first.\n",
+		       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
 		       human_size(size, a), human_size((uint64_t)largest * v->cs, b), v->d->spec);
 		return -1;
 	}
@@ -787,7 +787,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 
 	/* 3. commit: the entry now points at the data */
 	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
-		errmsg("failed while committing; run 'tinydefrag recover %s'\n", v->d->spec);
+		errmsg("failed while committing; run 'xfdefrag recover %s'\n", v->d->spec);
 		v->j = NULL;
 		journal_end(&j, false);
 		commit_free(&c);
@@ -824,6 +824,6 @@ out:
 	v->j = NULL;
 	journal_end(&j, false);
 	if (journal_recover(v->d, jdir, true, false) < 0)
-		errmsg("run 'tinydefrag recover %s'\n", v->d->spec);
+		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 	return -1;
 }

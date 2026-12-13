@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Crash-recovery journal.
  *
- * Every change tinydefrag makes to a volume is a "move": file data is copied to
+ * Every change xfdefrag makes to a volume is a "move": file data is copied to
  * free clusters, then a single commit (a directory entry or FAT entry write)
  * switches the file over, then the old clusters are freed.  Before a move
  * touches the disk, a record is appended to a journal file on the host:
@@ -19,7 +19,7 @@
  * repaired and mounted since (flag clear), the journal is stale and is
  * discarded rather than applied.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,7 +48,7 @@ static void ident_of(const vol_t *v, ident_t *id)
 
 static void default_dir(char *out, size_t n)
 {
-	const char *e = getenv("TINYDEFRAG_STATE_DIR");
+	const char *e = getenv("XFDEFRAG_STATE_DIR");
 	if (e && *e) {
 		snprintf(out, n, "%s", e);
 		return;
@@ -494,7 +494,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		return 0;
 	}
 
-	msg("An interrupted tinydefrag run was found for this volume (%d pending step%s).\n",
+	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
 		for (int i = 0; i < nrec; i++)

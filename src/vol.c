@@ -1,10 +1,10 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * In-memory filesystem model shared by FAT12/16/32 and exFAT:
  * FAT and allocation bitmap caches, files as extent lists, cluster
  * ownership and the "commit" records used to make each change atomic.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -642,6 +642,7 @@ void vol_close(vol_t *v)
 	free(v->bmp);
 	free(v->bmp_dirty);
 	free(v->upcase);
+	free(v->iobuf);
 	memset(v, 0, sizeof *v);
 }
 

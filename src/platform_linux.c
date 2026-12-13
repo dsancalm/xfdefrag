@@ -1,9 +1,9 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Linux specifics: mount detection through /proc, exclusive opens,
  * block device ioctls and volume discovery through sysfs.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -142,11 +142,11 @@ void plat_state_dir(char *out, size_t n)
 {
 	const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
 	if (xdg && *xdg)
-		snprintf(out, n, "%s/tinydefrag", xdg);
+		snprintf(out, n, "%s/xfdefrag", xdg);
 	else if (home && *home)
-		snprintf(out, n, "%s/.local/state/tinydefrag", home);
+		snprintf(out, n, "%s/.local/state/xfdefrag", home);
 	else
-		snprintf(out, n, "/var/lib/tinydefrag");
+		snprintf(out, n, "/var/lib/xfdefrag");
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
@@ -301,6 +301,8 @@ int list_volumes(volinfo_t **out, bool all)
 		    (!all && !strncmp(name, "loop", 4)))
 			continue;
 		char p[PATH_MAX], buf[64];
+		if (strlen(name) + 5 >= sizeof ((volinfo_t *)0)->dev)
+			continue; /* not a name the kernel gives block devices */
 		volinfo_t vi;
 		memset(&vi, 0, sizeof vi);
 		snprintf(vi.dev, sizeof vi.dev, "/dev/%s", name);

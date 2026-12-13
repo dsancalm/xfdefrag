@@ -1,6 +1,7 @@
+# SPDX-License-Identifier: MIT
 # defragmenter for exFAT and FAT volumes
 #
-#   make                 build ./tinydefrag for this machine
+#   make                 build ./xfdefrag for this machine
 #   make universal       macOS: build an arm64 + x86_64 binary
 #   make test            run the test suite (needs root on Linux)
 #   make install         install to $(PREFIX)/bin (default /usr/local)
@@ -28,23 +29,23 @@ endif
 SRCS := $(filter-out src/platform_%.c,$(wildcard src/*.c)) $(PLATFORM)
 OBJS := $(SRCS:.c=.o)
 
-tinydefrag: $(OBJS)
+xfdefrag: $(OBJS)
 	$(CC) $(TD_CFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(TD_LDLIBS) $(LDLIBS)
 
-src/%.o: src/%.c src/tinydefrag.h
+src/%.o: src/%.c src/xfdefrag.h
 	$(CC) $(TD_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 universal: clean
-	$(MAKE) CFLAGS="-O2 -arch arm64 -arch x86_64" tinydefrag
+	$(MAKE) CFLAGS="-O2 -arch arm64 -arch x86_64" xfdefrag
 
-test: tinydefrag
+test: xfdefrag
 	python3 tests/run_tests.py
 
-install: tinydefrag
+install: xfdefrag
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 tinydefrag $(DESTDIR)$(PREFIX)/bin/tinydefrag
+	install -m 755 xfdefrag $(DESTDIR)$(PREFIX)/bin/xfdefrag
 
 clean:
-	rm -f tinydefrag src/*.o
+	rm -f xfdefrag src/*.o
 
 .PHONY: universal test install clean

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Stress test: a nearly full volume (about 97%) with heavily interleaved files.
 
 Big disk images are written in parallel in small chunks after half of many
 small files were deleted, which is about the worst layout a volume can get.
-tinydefrag is run twice; after each run the OS fsck must pass, every file must
+xfdefrag is run twice; after each run the OS fsck must pass, every file must
 be byte-identical, and no file that was in one piece may have been split.
 
     python3 tests/stress_full.py [exfat|fat32 ...]
@@ -27,8 +28,8 @@ def pieces(path):
 
 def main():
     kinds = sys.argv[1:] or ["exfat", "fat32"]
-    work = tempfile.mkdtemp(prefix="tinydefrag-stress-")
-    env = dict(os.environ, TINYDEFRAG_STATE_DIR=os.path.join(work, "state"))
+    work = tempfile.mkdtemp(prefix="xfdefrag-stress-")
+    env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(work, "state"))
     ok_all = True
     for fs in kinds:
         p = os.path.join(work, "full-%s.img" % fs)
@@ -61,7 +62,7 @@ def main():
         for rnd_no in (1, 2):
             start = pieces(p)
             t0 = time.time()
-            r = subprocess.run([T.TINYDEFRAG, "defrag", p, "-y", "--no-map"], capture_output=True,
+            r = subprocess.run([T.XFDEFRAG, "defrag", p, "-y", "--no-map"], capture_output=True,
                                text=True, env=env)
             el = time.time() - t0
             end = pieces(p)

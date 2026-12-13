@@ -1,0 +1,17 @@
+# build output
+/xfdefrag
+*.o
+*.dSYM/
+
+# test leftovers
+*.img
+*.journal
+__pycache__/
+*.pyc
+
+# editors and OS
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/

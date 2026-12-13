@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Small helpers: messages, allocation, text, checksums.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -16,8 +16,8 @@ int g_verbose;
 bool g_quiet;
 volatile int g_stop;
 volatile int g_ui_live;
-char g_abort_msg[512] = "\nAborted. Your files are intact; run 'tinydefrag recover' on the "
-			"drive to tidy up\nthe unfinished step (tinydefrag also does this "
+char g_abort_msg[512] = "\nAborted. Your files are intact; run 'xfdefrag recover' on the "
+			"drive to tidy up\nthe unfinished step (xfdefrag also does this "
 			"by itself the next time).\n";
 
 static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
@@ -296,4 +296,19 @@ double now_seconds(void)
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static int cmp_key(const void *a, const void *b)
+{
+	const sortkey_t *x = a, *y = b;
+	if (x->k1 != y->k1)
+		return x->k1 > y->k1 ? -1 : 1;
+	if (x->k2 != y->k2)
+		return x->k2 > y->k2 ? -1 : 1;
+	return x->idx < y->idx ? -1 : x->idx > y->idx;
+}
+
+void sort_keys(sortkey_t *k, size_t n)
+{
+	qsort(k, n, sizeof *k, cmp_key);
 }

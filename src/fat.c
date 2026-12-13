@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * FAT12 / FAT16 / FAT32 support (Microsoft FAT specification, 2005).
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <stdlib.h>
 #include <string.h>
