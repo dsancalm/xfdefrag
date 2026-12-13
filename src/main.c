@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
- * tinydefrag - defragment exFAT and FAT12/16/32 volumes on macOS and Linux.
+ * xfdefrag - defragment exFAT and FAT12/16/32 volumes on macOS and Linux.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <getopt.h>
@@ -31,17 +31,17 @@ typedef struct opts {
 static void usage(FILE *f)
 {
 	fprintf(f,
-"tinydefrag %s - defragment FAT and exFAT drives, partitions and images\n"
+"xfdefrag %s - defragment FAT and exFAT drives, partitions and images\n"
 "\n"
 "Usage:\n"
-"  tinydefrag                           interactive: pick a drive and defragment\n"
-"  tinydefrag list                      list FAT/exFAT volumes\n"
-"  tinydefrag check   DEVICE [-f PATH]  report fragmentation (read-only)\n"
-"  tinydefrag map     DEVICE            show a map of the volume\n"
-"  tinydefrag defrag  DEVICE [-f PATH]  defragment (everything, or only PATH)\n"
-"  tinydefrag copy    FILE DEST         copy a file onto the volume in one piece\n"
-"  tinydefrag recover DEVICE            repair after an interrupted run\n"
-"  tinydefrag FILE... or DEVICE         the same as 'tinydefrag defrag ...'\n"
+"  xfdefrag                           interactive: pick a drive and defragment\n"
+"  xfdefrag list                      list FAT/exFAT volumes\n"
+"  xfdefrag check   DEVICE [-f PATH]  report fragmentation (read-only)\n"
+"  xfdefrag map     DEVICE            show a map of the volume\n"
+"  xfdefrag defrag  DEVICE [-f PATH]  defragment (everything, or only PATH)\n"
+"  xfdefrag copy    FILE DEST         copy a file onto the volume in one piece\n"
+"  xfdefrag recover DEVICE            repair after an interrupted run\n"
+"  xfdefrag FILE... or DEVICE         the same as 'xfdefrag defrag ...'\n"
 "\n"
 "DEVICE is a partition (macOS: /dev/disk4s1 or disk4s1, Linux: /dev/sdb1,\n"
 "/dev/mmcblk0p1), a whole disk with one FAT/exFAT partition, or an image file.\n"
@@ -49,11 +49,11 @@ static void usage(FILE *f)
 "\n"
 "Files and folders can also be given as they appear on the mounted drive;\n"
 "the drive is then found automatically (you can drag them in from Finder):\n"
-"  tinydefrag defrag /Volumes/MYDRIVE/disk.img\n"
-"  tinydefrag defrag -f /Volumes/MYDRIVE/a.img -f /Volumes/MYDRIVE/b.img\n"
-"  tinydefrag copy image.iso /Volumes/MYDRIVE/   (DEST may also be DEVICE:/PATH)\n"
+"  xfdefrag defrag /Volumes/MYDRIVE/disk.img\n"
+"  xfdefrag defrag -f /Volumes/MYDRIVE/a.img -f /Volumes/MYDRIVE/b.img\n"
+"  xfdefrag copy image.iso /Volumes/MYDRIVE/   (DEST may also be DEVICE:/PATH)\n"
 "Paths inside the volume work too:\n"
-"  tinydefrag defrag disk4s1 -f \"/Disk Images/a.img\"\n"
+"  xfdefrag defrag disk4s1 -f \"/Disk Images/a.img\"\n"
 "\n"
 "Options:\n"
 "  -f, --file PATH     only this file or folder (repeatable)\n"
@@ -66,15 +66,15 @@ static void usage(FILE *f)
 "      --no-map        no live map while defragmenting\n"
 "      --keep-chains   exFAT: don't set the contiguous flag (NoFatChain)\n"
 "      --no-verify     don't read copied data back to verify it\n"
-"      --no-remount    macOS: leave the volume unmounted afterwards\n"
+"      --no-remount    leave the volume unmounted afterwards\n"
 "      --partition N   use partition N of a partitioned disk or image\n"
 "      --force         work on a volume marked dirty (repair it first!)\n"
 "      --overwrite     copy: replace an existing file\n"
 "      --journal-dir D where to keep the crash-recovery journal\n"
 "  -h, --help, -V, --version\n"
 "\n"
-"Make a backup first. tinydefrag never leaves a file half-moved, but drives fail.\n",
-		TINYDEFRAG_VERSION);
+"Make a backup first. xfdefrag never leaves a file half-moved, but drives fail.\n",
+		XFDEFRAG_VERSION);
 }
 
 /* ------------------------------------------------------------------ */
@@ -102,8 +102,8 @@ static void install_signals(const char *dev)
 {
 	snprintf(g_abort_msg, sizeof g_abort_msg,
 		 "\nAborted. Your files are intact. To tidy up the unfinished step, run:\n"
-		 "    tinydefrag recover %s\n"
-		 "(tinydefrag also does this by itself the next time it is used on this drive.)\n",
+		 "    xfdefrag recover %s\n"
+		 "(xfdefrag also does this by itself the next time it is used on this drive.)\n",
 		 dev);
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
@@ -124,32 +124,57 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 		return -1;
 	if (disk_select_partition(d, o->partition) < 0) {
 		disk_close(d);
+		disk_remount(d); /* if it was unmounted for us, mount it again */
 		return -1;
 	}
 	return 0;
 }
 
-static void select_subtree(vol_t *v, uint32_t ni)
-{
-	v->nodes[ni].flags |= NF_SELECTED;
-	if (v->nodes[ni].type != N_DIR && v->nodes[ni].type != N_ROOT)
-		return;
-	for (uint32_t i = 1; i < v->nnodes; i++)
-		if (v->nodes[i].parent == ni && i != ni)
-			select_subtree(v, i);
-}
-
+/* Mark the given paths and everything below them.  Children lists are
+ * built once, so this is linear in the number of nodes (it used to scan
+ * every node for every folder: quadratic on large volumes), and the walk
+ * uses an explicit stack instead of recursion. */
 static int select_files(vol_t *v, const opts_t *o)
 {
-	for (int i = 0; i < o->nfiles; i++) {
-		uint32_t ni;
-		if (vol_find_path(v, o->files[i], &ni) < 0) {
-			errmsg("%s: no such file or folder on the volume\n", o->files[i]);
-			return -1;
-		}
-		select_subtree(v, ni);
+	uint32_t nn = v->nnodes;
+	uint32_t *first = xmalloc(((size_t)nn + 1) * sizeof *first);
+	uint32_t *next = xmalloc(((size_t)nn + 1) * sizeof *next);
+	uint32_t *stack = xmalloc(((size_t)nn + 1) * sizeof *stack);
+	for (uint32_t i = 0; i < nn; i++)
+		first[i] = OWNER_NONE;
+	for (uint32_t i = nn; i-- > 1;) { /* keep children in index order */
+		uint32_t p = v->nodes[i].parent;
+		if (p == i || p >= nn)
+			continue;
+		next[i] = first[p];
+		first[p] = i;
 	}
-	return 0;
+	int rc = 0;
+	for (int k = 0; k < o->nfiles && rc == 0; k++) {
+		uint32_t ni;
+		if (vol_find_path(v, o->files[k], &ni) < 0) {
+			errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			rc = -1;
+			break;
+		}
+		uint32_t sp = 0;
+		stack[sp++] = ni;
+		while (sp) {
+			uint32_t x = stack[--sp];
+			if (v->nodes[x].flags & NF_SELECTED)
+				continue; /* already done (overlapping -f paths) */
+			v->nodes[x].flags |= NF_SELECTED;
+			if (v->nodes[x].type != N_DIR && v->nodes[x].type != N_ROOT)
+				continue;
+			for (uint32_t c = first[x]; c != OWNER_NONE; c = next[c])
+				if (!(v->nodes[c].flags & NF_SELECTED))
+					stack[sp++] = c;
+		}
+	}
+	free(first);
+	free(next);
+	free(stack);
+	return rc;
 }
 
 static void report_selected(vol_t *v)
@@ -182,8 +207,8 @@ static void journal_hint(vol_t *v, const opts_t *o)
 	char jp[1024];
 	journal_path(v, o->jdir, jp, sizeof jp);
 	if (access(jp, F_OK) == 0)
-		warnmsg("an interrupted tinydefrag run was recorded for this volume.\n"
-			"         Your files are intact; run 'tinydefrag recover %s' to tidy up.\n",
+		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
+			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
 			o->dev);
 }
 
@@ -317,6 +342,23 @@ static int cmd_defrag(const opts_t *o)
 			journal_end(&j, true);
 			goto out_vol;
 		}
+		/* a copy of the journal on the volume itself, placed so that the
+		 * largest file to defragment still fits in one free run */
+		uint32_t keep = 0;
+		for (uint32_t i = 1; i < v.nnodes; i++) {
+			const node_t *n = &v.nodes[i];
+			if ((n->flags & NF_MOVABLE) && n->next > 1 && n->nclusters > keep &&
+			    (!o->nfiles || (n->flags & NF_SELECTED)))
+				keep = n->nclusters;
+		}
+		if (journal_file_setup(&v, keep) < 0) {
+			errmsg("could not set up the recovery journal on the volume; run "
+			       "'xfdefrag recover %s'\n", o->dev);
+			v.j = NULL;
+			journal_end(&j, false);
+			rc = EXIT_RECOVER;
+			goto out_vol;
+		}
 	}
 	install_signals(o->dev);
 	dfopts_t dfo = {
@@ -334,7 +376,7 @@ static int cmd_defrag(const opts_t *o)
 	ui_live_end();
 
 	if (r == -9) {
-		errmsg("stopped because of a write error. The volume needs 'tinydefrag recover %s'.\n",
+		errmsg("stopped because of a write error. The volume needs 'xfdefrag recover %s'.\n",
 		       o->dev);
 		v.j = NULL;
 		journal_end(&j, false);
@@ -342,9 +384,10 @@ static int cmd_defrag(const opts_t *o)
 		goto out_vol;
 	}
 	if (write) {
-		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
+		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
+		    vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
 		    disk_sync(&d) < 0) {
-			errmsg("could not finish writing; run 'tinydefrag recover %s'\n", o->dev);
+			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
 			v.j = NULL;
 			journal_end(&j, false);
 			rc = EXIT_RECOVER;
@@ -410,10 +453,10 @@ static int cmd_recover(const opts_t *o)
 		vol_t v;
 		if (vol_open(&v, &d, true) == 0) {
 			if (v.was_dirty)
-				msg("No interrupted tinydefrag run found. The volume is marked dirty: "
+				msg("No interrupted xfdefrag run found. The volume is marked dirty: "
 				    "repair it with Disk Utility First Aid or fsck.\n");
 			else
-				msg("No interrupted tinydefrag run found; the volume is clean.\n");
+				msg("No interrupted xfdefrag run found; the volume is clean.\n");
 			vol_close(&v);
 		}
 	}
@@ -469,6 +512,10 @@ static int cmd_list(const opts_t *o)
 		return EXIT_OK;
 	}
 	char a[32];
+	for (int i = 0; i < n; i++) {
+		sanitize_display(vi[i].label);
+		sanitize_display(vi[i].mount);
+	}
 	msg("  %-16s %-6s %-10s %-20s %s\n", "DEVICE", "TYPE", "SIZE", "NAME", "MOUNTED AT");
 	for (int i = 0; i < n; i++)
 		msg("  %-16s %-6s %-10s %-20s %s\n", vi[i].dev, vi[i].fstype,
@@ -482,14 +529,16 @@ static int interactive(opts_t *o)
 {
 	volinfo_t *vi;
 	int n = list_volumes(&vi, false);
-	printf("tinydefrag %s - defragment FAT and exFAT drives\n\n", TINYDEFRAG_VERSION);
+	printf("xfdefrag %s - defragment FAT and exFAT drives\n\n", XFDEFRAG_VERSION);
 	if (n == 0) {
-		printf("No removable FAT or exFAT volume found. Connect the drive and run tinydefrag "
-		       "again,\nor run 'tinydefrag --help' for command-line use.\n");
+		printf("No removable FAT or exFAT volume found. Connect the drive and run xfdefrag "
+		       "again,\nor run 'xfdefrag --help' for command-line use.\n");
 		free(vi);
 		return EXIT_OK;
 	}
 	char a[32], line[64];
+	for (int i = 0; i < n; i++)
+		sanitize_display(vi[i].label);
 	for (int i = 0; i < n; i++)
 		printf("  %d) %-14s %-6s %-10s %s\n", i + 1, vi[i].dev, vi[i].fstype,
 		       human_size(vi[i].size, a), vi[i].label[0] ? vi[i].label : "");
@@ -543,9 +592,11 @@ static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, s
 		else
 			snprintf(parent, sizeof parent, ".");
 		char rp[PATH_MAX];
-		if (!*name || !realpath(parent, rp))
+		if (!*name || !realpath(parent, rp) || strlen(rp) + 1 + strlen(name) >= sizeof real)
 			return false;
-		snprintf(real, sizeof real, "%s/%s", rp, name);
+		memcpy(real, rp, strlen(rp));
+		real[strlen(rp)] = '/';
+		memcpy(real + strlen(rp) + 1, name, strlen(name) + 1);
 	}
 	char probe[PATH_MAX];
 	snprintf(probe, sizeof probe, "%s", real);
@@ -588,9 +639,9 @@ static bool not_fat_hint(const char *path)
 		return false;
 	if (S_ISREG(st.st_mode))
 		errmsg("%s is not a FAT/exFAT disk image, and the drive it is on is formatted "
-		       "\"%s\".\n       tinydefrag works only on FAT and exFAT drives.\n", path, fst);
+		       "\"%s\".\n       xfdefrag works only on FAT and exFAT drives.\n", path, fst);
 	else
-		errmsg("%s is on a drive formatted \"%s\"; tinydefrag works only on FAT and exFAT "
+		errmsg("%s is on a drive formatted \"%s\"; xfdefrag works only on FAT and exFAT "
 		       "drives.\n", path, fst);
 	return true;
 }
@@ -619,6 +670,36 @@ static bool same_device(const char *a, const char *b)
 	if (b[0] == 'r' && !strncmp(b + 1, "disk", 4))
 		b++;
 	return !strcmp(a, b);
+}
+
+/* "-f -n FILE" is accepted and means "-n -f FILE".  Rather than undoing
+ * getopt's work halfway (stepping optind back relies on internals that
+ * differ between glibc and the BSD getopt of macOS), reorder the arguments
+ * first: options that sit between -f and its PATH are moved before -f,
+ * together with the argument of an option that takes one. */
+static void reorder_file_args(int argc, char **argv)
+{
+	for (int i = 1; i < argc - 1; i++) {
+		if (!strcmp(argv[i], "--"))
+			return;
+		if (strcmp(argv[i], "-f") && strcmp(argv[i], "--file"))
+			continue;
+		int k = i + 1; /* first token after -f */
+		while (k < argc && argv[k][0] == '-' && argv[k][1] && strcmp(argv[k], "--") &&
+		       access(argv[k], F_OK) != 0) {
+			bool takes_arg = !strcmp(argv[k], "--partition") ||
+					 !strcmp(argv[k], "--journal-dir") ||
+					 !strcmp(argv[k], "-f") || !strcmp(argv[k], "--file");
+			k += takes_arg && k + 1 < argc ? 2 : 1;
+		}
+		if (k == i + 1 || k > argc)
+			continue;
+		/* rotate argv[i .. k-1] so that the -f goes last */
+		char *f = argv[i];
+		memmove(&argv[i], &argv[i + 1], (size_t)(k - i - 1) * sizeof *argv);
+		argv[k - 1] = f;
+		i = k - 1;
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -652,19 +733,17 @@ int main(int argc, char **argv)
 		{ "overwrite", no_argument, 0, O_OVERWRITE },
 		{ 0, 0, 0, 0 },
 	};
+	reorder_file_args(argc, argv);
 	/* allow options before and after the command and arguments */
 	const char *pos[64];
-	int npos = 0, pending_f = 0;
+	int npos = 0;
 	for (;;) {
 		int c = getopt_long(argc, argv, "-f:nycvqhV", lo, NULL);
 		if (c == -1)
 			break;
 		switch (c) {
 		case 1:
-			if (pending_f) { /* the file that belonged to "-f -n FILE" */
-				o.files[o.nfiles++] = optarg;
-				pending_f--;
-			} else if (npos < 64)
+			if (npos < 64)
 				pos[npos++] = optarg;
 			else {
 				errmsg("too many arguments\n");
@@ -672,12 +751,6 @@ int main(int argc, char **argv)
 			}
 			break;
 		case 'f':
-			/* "-f -n FILE": -f took "-n" as its file; treat it as an option */
-			if (optarg[0] == '-' && optarg[1] && access(optarg, F_OK) != 0) {
-				optind--;
-				pending_f++;
-				break;
-			}
 			o.files[o.nfiles++] = optarg;
 			break;
 		case 'n': o.dry_run = true; break;
@@ -686,7 +759,7 @@ int main(int argc, char **argv)
 		case 'v': g_verbose++; break;
 		case 'q': g_quiet = true; break;
 		case 'h': usage(stdout); return EXIT_OK;
-		case 'V': printf("tinydefrag %s\n", TINYDEFRAG_VERSION); return EXIT_OK;
+		case 'V': printf("xfdefrag %s\n", XFDEFRAG_VERSION); return EXIT_OK;
 		case O_MAP: o.map = true; break;
 		case O_NOMAP: o.no_map = true; break;
 		case O_KEEP: o.keep_chains = true; break;
@@ -703,7 +776,7 @@ int main(int argc, char **argv)
 	if (npos == 0 && !o.nfiles)
 		return interactive(&o);
 
-	/* The command word is optional: "tinydefrag FILE" or "tinydefrag disk4s1"
+	/* The command word is optional: "xfdefrag FILE" or "xfdefrag disk4s1"
 	 * means defrag (which shows the plan and asks before changing anything). */
 	static const char *cmds[] = { "list", "check", "analyze", "status", "map", "defrag",
 				      "run", "copy", "recover", NULL };
@@ -722,7 +795,7 @@ int main(int argc, char **argv)
 
 	if (!strcmp(o.cmd, "copy")) {
 		if (nargs != 2) {
-			errmsg("usage: tinydefrag copy FILE DEVICE:/PATH   or   tinydefrag copy FILE "
+			errmsg("usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE "
 			       "/Volumes/MYDRIVE/PATH\n");
 			return EXIT_USAGE;
 		}

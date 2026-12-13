@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * The defragmentation engine.
  *
@@ -25,7 +25,7 @@
  *   - as a last resort, relocates whole contiguous files out of a window
  *     (never fragmenting them) to make room.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -37,9 +37,6 @@
 
 enum { MV_OK = 0, MV_STOPPED = 1, MV_ERR = -1, MV_NOSPACE = -2, MV_FATAL = -9 };
 
-static dfstats_t *S;
-static uint8_t *iobuf;
-static size_t iobuf_sz;
 
 /* ------------------------------------------------------------------ */
 /* Bit helpers                                                        */
@@ -124,11 +121,12 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 	const node_t *f = &v->nodes[ni];
 	uint64_t valid_cl = (f->valid + v->cs - 1) / v->cs;
 	size_t chunk = CHUNK < v->cs ? v->cs : CHUNK / v->cs * v->cs;
-	if (iobuf_sz < chunk) {
-		free(iobuf);
-		iobuf = xmalloc_aligned(chunk);
-		iobuf_sz = chunk;
+	if (v->iobuf_sz < chunk) {
+		free(v->iobuf);
+		v->iobuf = xmalloc_aligned(chunk);
+		v->iobuf_sz = chunk;
 	}
+	uint8_t *iobuf = v->iobuf;
 	vchunk_t *vc = NULL;
 	uint32_t nvc = 0, cap = 0;
 	for (uint32_t i = 0; i < nold; i++) {
@@ -168,8 +166,8 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 				vc[nvc].h = hash64(iobuf, bytes, 0);
 				nvc++;
 			}
-			if (S)
-				S->bytes_copied += bytes;
+			if (v->stats)
+				v->stats->bytes_copied += bytes;
 			sc += k;
 			dc += k;
 			left -= k;
@@ -186,9 +184,9 @@ static int verify_data(vol_t *v, const vchunk_t *vc, uint32_t nvc)
 		if (g_stop)
 			return MV_STOPPED; /* the step is rolled back; nothing changes */
 		disk_drop_cache(v->d, vc[i].off, vc[i].len);
-		if (disk_read(v->d, vc[i].off, iobuf, vc[i].len) < 0)
+		if (disk_read(v->d, vc[i].off, v->iobuf, vc[i].len) < 0)
 			return -1;
-		if (hash64(iobuf, vc[i].len, 0) != vc[i].h) {
+		if (hash64(v->iobuf, vc[i].len, 0) != vc[i].h) {
 			errmsg("verification failed: data read back from offset %llu differs from what "
 			       "was written.\n       The drive may be failing; nothing was changed for "
 			       "this file.\n", (unsigned long long)vc[i].off);
@@ -217,7 +215,7 @@ static void fat_entry_clean(vol_t *v, uint32_t c)
 
 static int maybe_checkpoint(vol_t *v)
 {
-	if (!v->j || v->j->since_reset < 64)
+	if (!v->j || !journal_wants_checkpoint(v->j))
 		return 0;
 	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
 		return -1;
@@ -339,13 +337,13 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 		}
 		if (commit_write(v, &c) < 0 || disk_sync(d) < 0) {
 			rc = MV_FATAL;
-			errmsg("failed while committing a change; run 'tinydefrag recover' on this "
+			errmsg("failed while committing a change; run 'xfdefrag recover' on this "
 			       "volume before using it\n");
 			goto out;
 		}
-	} else if (S) {
+	} else if (v->stats) {
 		for (uint32_t i = 0; i < nold; i++)
-			S->bytes_copied += (uint64_t)old[i].len * v->cs;
+			v->stats->bytes_copied += (uint64_t)old[i].len * v->cs;
 	}
 
 	/* the commit is on disk: update the in-memory model to match */
@@ -370,8 +368,8 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 		}
 	}
 	ui(v, EV_DONE, dst, n);
-	if (S)
-		S->moves++;
+	if (v->stats)
+		v->stats->moves++;
 	rc = maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
 	goto out;
 
@@ -792,17 +790,6 @@ static int place(planner_t *P, uint32_t ni, uint32_t s)
 
 /* Move contiguous files down into gaps until the largest free run is at
  * least 'goal' clusters (0 = until nothing more can be packed). */
-static vol_t *sort_vol;
-
-static int cmp_cand(const void *a, const void *b)
-{
-	const node_t *x = &sort_vol->nodes[*(const uint32_t *)a];
-	const node_t *y = &sort_vol->nodes[*(const uint32_t *)b];
-	if (x->nclusters != y->nclusters)
-		return x->nclusters > y->nclusters ? -1 : 1;
-	return x->ext[0].pstart > y->ext[0].pstart ? -1 : x->ext[0].pstart < y->ext[0].pstart;
-}
-
 static int consolidate(vol_t *v, uint32_t goal)
 {
 	for (int pass = 0; pass < 256; pass++) {
@@ -813,14 +800,19 @@ static int consolidate(vol_t *v, uint32_t goal)
 			free(fr);
 			return MV_OK;
 		}
-		uint32_t *cand = xmalloc(((size_t)v->nnodes + 1) * sizeof *cand), nc = 0;
+		/* candidates: files in one piece, largest (then highest) first */
+		sortkey_t *keys = xmalloc(((size_t)v->nnodes + 1) * sizeof *keys);
+		uint32_t nc = 0;
 		for (uint32_t i = 1; i < v->nnodes; i++) {
 			const node_t *g = &v->nodes[i];
 			if ((g->flags & NF_MOVABLE) && g->next == 1)
-				cand[nc++] = i;
+				keys[nc++] = (sortkey_t){ g->nclusters, g->ext[0].pstart, i };
 		}
-		sort_vol = v;
-		qsort(cand, nc, sizeof *cand, cmp_cand);
+		sort_keys(keys, nc);
+		uint32_t *cand = xmalloc(((size_t)nc + 1) * sizeof *cand);
+		for (uint32_t k = 0; k < nc; k++)
+			cand[k] = keys[k].idx;
+		free(keys);
 		uint8_t *used = xcalloc(nc + 1, 1);
 		bool moved = false;
 		int rc = MV_OK;
@@ -861,8 +853,8 @@ static int consolidate(vol_t *v, uint32_t goal)
 				pos += gn;
 				rem -= gn;
 				moved = true;
-				if (S)
-					S->files_packed++;
+				if (v->stats)
+					v->stats->files_packed++;
 			}
 			if (goal && rc == MV_OK) {
 				uint32_t b2;
@@ -886,19 +878,10 @@ static int consolidate(vol_t *v, uint32_t goal)
 /* Driver                                                             */
 /* ------------------------------------------------------------------ */
 
-static int cmp_target(const void *a, const void *b)
-{
-	const node_t *x = &sort_vol->nodes[*(const uint32_t *)a];
-	const node_t *y = &sort_vol->nodes[*(const uint32_t *)b];
-	if (x->nclusters != y->nclusters)
-		return x->nclusters > y->nclusters ? -1 : 1;
-	return *(const uint32_t *)a < *(const uint32_t *)b ? -1 : 1;
-}
-
 int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 {
 	memset(st, 0, sizeof *st);
-	S = st;
+	v->stats = st;
 	planner_t P;
 	memset(&P, 0, sizeof P);
 	P.v = v;
@@ -920,8 +903,15 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 			target[i] = 1;
 		}
 	}
-	sort_vol = v;
-	qsort(q, nq, sizeof *q, cmp_target);
+	{ /* largest first */
+		sortkey_t *keys = xmalloc(((size_t)nq + 1) * sizeof *keys);
+		for (uint32_t k = 0; k < nq; k++)
+			keys[k] = (sortkey_t){ v->nodes[q[k]].nclusters, 0, q[k] };
+		sort_keys(keys, nq);
+		for (uint32_t k = 0; k < nq; k++)
+			q[k] = keys[k].idx;
+		free(keys);
+	}
 	uint32_t ntargets = nq;
 
 	int rc = MV_OK;
@@ -1027,7 +1017,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 			st->files_failed++;
 			warnmsg("could not defragment %s: it needs %s in one piece and the volume has "
 				"only %s free.\n         Free up some space, or copy the file off the "
-				"drive and back with 'tinydefrag copy'.\n", p,
+				"drive and back with 'xfdefrag copy'.\n", p,
 				human_size((uint64_t)v->nodes[i].nclusters * v->cs, hs),
 				human_size((uint64_t)vol_free_count(v) * v->cs, fs));
 		} else {
@@ -1064,10 +1054,10 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 			}
 		}
 	}
-	S = NULL;
-	free(iobuf);
-	iobuf = NULL;
-	iobuf_sz = 0;
+	v->stats = NULL;
+	free(v->iobuf);
+	v->iobuf = NULL;
+	v->iobuf_sz = 0;
 	if (rc == MV_STOPPED)
 		return 1;
 	if (rc == MV_FATAL)

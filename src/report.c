@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Reports, the cluster map and the live progress display.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -39,14 +39,6 @@ void report_volume(vol_t *v)
 		msg("Note:        %u bad cluster%s\n", v->nbad, v->nbad == 1 ? "" : "s");
 }
 
-static vol_t *rv;
-static int cmp_frag(const void *a, const void *b)
-{
-	const node_t *x = &rv->nodes[*(const uint32_t *)a], *y = &rv->nodes[*(const uint32_t *)b];
-	if (x->next != y->next)
-		return x->next > y->next ? -1 : 1;
-	return x->size > y->size ? -1 : x->size < y->size;
-}
 
 void report_fragmentation(vol_t *v, bool list_all, int max_list)
 {
@@ -89,12 +81,18 @@ void report_fragmentation(vol_t *v, bool list_all, int max_list)
 		msg("Not flagged:   %u contiguous file%s without the exFAT \"contiguous\" flag\n"
 		    "               (some exFAT readers treat these as fragmented)\n", flag, flag == 1 ? "" : "s");
 	if (fixed_frag)
-		msg("Left in place: %u folder%s/system area%s in pieces (not moved by tinydefrag)\n",
+		msg("Left in place: %u folder%s/system area%s in pieces (not moved by xfdefrag)\n",
 		    fixed_frag, fixed_frag == 1 ? "" : "s", fixed_frag == 1 ? "" : "s");
 
 	if (nf) {
-		rv = v;
-		qsort(fr, nf, sizeof *fr, cmp_frag);
+		/* most pieces first, then largest */
+		sortkey_t *keys = xmalloc((size_t)nf * sizeof *keys);
+		for (uint32_t k = 0; k < nf; k++)
+			keys[k] = (sortkey_t){ v->nodes[fr[k]].next, v->nodes[fr[k]].size, fr[k] };
+		sort_keys(keys, nf);
+		for (uint32_t k = 0; k < nf; k++)
+			fr[k] = keys[k].idx;
+		free(keys);
 		uint32_t show = list_all || max_list < 0 || nf <= (uint32_t)max_list ? nf : (uint32_t)max_list;
 		msg("\n  Pieces  Size        Path\n");
 		for (uint32_t i = 0; i < show; i++) {

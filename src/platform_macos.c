@@ -1,10 +1,10 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * macOS specifics: device names, unmount/remount through diskutil,
  * privilege escalation through authopen(1), disk ioctls and volume
  * discovery through DiskArbitration.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -308,9 +308,9 @@ void plat_state_dir(char *out, size_t n)
 {
 	const char *home = getenv("HOME");
 	if (home && *home)
-		snprintf(out, n, "%s/Library/Application Support/tinydefrag", home);
+		snprintf(out, n, "%s/Library/Application Support/xfdefrag", home);
 	else
-		snprintf(out, n, "/var/db/tinydefrag");
+		snprintf(out, n, "/var/db/xfdefrag");
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)

@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Crash-recovery journal.
  *
- * Every change tinydefrag makes to a volume is a "move": file data is copied to
+ * Every change xfdefrag makes to a volume is a "move": file data is copied to
  * free clusters, then a single commit (a directory entry or FAT entry write)
  * switches the file over, then the old clusters are freed.  Before a move
  * touches the disk, a record is appended to a journal file on the host:
@@ -19,13 +19,14 @@
  * repaired and mounted since (flag clear), the journal is stale and is
  * discarded rather than applied.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define J_MAGIC     "TDFRAGJ1"
@@ -48,7 +49,7 @@ static void ident_of(const vol_t *v, ident_t *id)
 
 static void default_dir(char *out, size_t n)
 {
-	const char *e = getenv("TINYDEFRAG_STATE_DIR");
+	const char *e = getenv("XFDEFRAG_STATE_DIR");
 	if (e && *e) {
 		snprintf(out, n, "%s", e);
 		return;
@@ -57,13 +58,39 @@ static void default_dir(char *out, size_t n)
 }
 
 /* When running under sudo, keep files owned by the invoking user so that
- * later runs without sudo can still use them. */
-static void fix_owner(const char *path)
+ * later runs without sudo can still use them.  The state directory is
+ * usually in that user's home, so never follow symbolic links here: a
+ * planted link must not make root chown (or truncate) another file. */
+static bool sudo_ids(uid_t *uid, gid_t *gid)
 {
 	if (geteuid() != 0)
-		return;
+		return false;
 	const char *u = getenv("SUDO_UID"), *g = getenv("SUDO_GID");
-	if (u && g && chown(path, (uid_t)atoi(u), (gid_t)atoi(g)) < 0) {
+	if (!u || !g || !*u || !*g)
+		return false;
+	char *e1, *e2;
+	unsigned long a = strtoul(u, &e1, 10), b = strtoul(g, &e2, 10);
+	if (*e1 || *e2)
+		return false;
+	*uid = (uid_t)a;
+	*gid = (gid_t)b;
+	return true;
+}
+
+static void fix_owner(const char *path)
+{
+	uid_t u;
+	gid_t g;
+	if (sudo_ids(&u, &g) && lchown(path, u, g) < 0) {
+		/* not fatal */
+	}
+}
+
+static void fix_owner_fd(int fd)
+{
+	uid_t u;
+	gid_t g;
+	if (sudo_ids(&u, &g) && fchown(fd, u, g) < 0) {
 		/* not fatal */
 	}
 }
@@ -127,7 +154,31 @@ static int write_all(int fd, const void *buf, size_t len, off_t off)
 	return 0;
 }
 
-static void encode_header(uint8_t *h, const ident_t *id)
+#define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
+
+/* Header: magic, version, volume identity, generation, flags, CRC.  Only
+ * records carrying the header's generation belong to it, so leftovers of
+ * an earlier generation further on in the file are never replayed. */
+/* A run identity: unpredictable, so a journal can tell its own records
+ * from those another run left in the same place. */
+static uint32_t random_gen(void)
+{
+	uint32_t g = 0;
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		if (read(fd, &g, sizeof g) != (ssize_t)sizeof g)
+			g = 0;
+		close(fd);
+	}
+	if (!g) {
+		struct timespec ts;
+		clock_gettime(CLOCK_REALTIME, &ts);
+		g = (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec * 2654435761u ^ (uint32_t)getpid() << 16;
+	}
+	return g;
+}
+
+static void encode_header(uint8_t *h, const ident_t *id, uint32_t gen, uint32_t flags)
 {
 	memset(h, 0, J_HDR_SIZE);
 	memcpy(h, J_MAGIC, 8);
@@ -137,13 +188,17 @@ static void encode_header(uint8_t *h, const ident_t *id)
 	wr32(h + 20, id->ncl);
 	wr32(h + 24, id->cs);
 	wr64(h + 28, id->heap_off);
+	wr32(h + 36, gen);
+	wr32(h + 40, flags);
 	wr32(h + 60, crc32_update(0, h, 60));
 }
+
 
 int journal_begin(journal_t *j, vol_t *v, const char *dir)
 {
 	memset(j, 0, sizeof *j);
 	j->fd = -1;
+	j->gen = random_gen(); /* records of other runs can never match */
 	ident_t id;
 	ident_of(v, &id);
 	path_for(&id, dir, j->path, sizeof j->path);
@@ -156,14 +211,22 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 		errmsg("cannot create journal directory %s: %s\n", d, strerror(errno));
 		return -1;
 	}
-	j->fd = open(j->path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+	/* Any older journal has been dealt with by recovery.  Remove it and
+	 * create a fresh file exclusively: opening an existing path with
+	 * O_TRUNC would follow a planted symlink or hard link. */
+	if (unlink(j->path) < 0 && errno != ENOENT) {
+		errmsg("cannot replace journal %s: %s\n", j->path, strerror(errno));
+		return -1;
+	}
+	j->fd = open(j->path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (j->fd < 0) {
 		errmsg("cannot create journal %s: %s\n", j->path, strerror(errno));
 		return -1;
 	}
-	fix_owner(j->path);
+	fix_owner_fd(j->fd);
 	uint8_t h[J_HDR_SIZE];
-	encode_header(h, &id);
+	j->v = v;
+	encode_header(h, &id, j->gen, 0);
 	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
 		errmsg("cannot write journal %s: %s\n", j->path, strerror(errno));
 		return -1;
@@ -176,6 +239,8 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	v->j = j;
 	return 0;
 }
+
+static int write_disk_header(journal_t *j);
 
 int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
 		const extent_t *old, uint32_t nold)
@@ -193,7 +258,7 @@ int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t ne
 	wr32(p + 16, new_start);
 	wr32(p + 20, new_len);
 	wr32(p + 24, nold);
-	wr32(p + 28, 0);
+	wr32(p + 28, j->gen);
 	p += 32;
 	for (int i = 0; i < c->n; i++) {
 		wr64(p, c->s[i].off);
@@ -217,9 +282,75 @@ int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t ne
 		errmsg("cannot write journal: %s\n", strerror(errno));
 		rc = -1;
 	}
+	if (rc == 0 && j->doff && !j->doverflow) {
+		if (len <= j->dcap - j->dused) {
+			/* the record must be on the media before the commit it
+			 * describes: callers write the commit later */
+			if (disk_write(j->d, j->doff + j->dused, r, len) < 0 || disk_sync(j->d) < 0)
+				rc = -1;
+			else
+				j->dused += (uint32_t)len;
+		} else {
+			/* does not fit even after the last checkpoint: say so in the
+			 * on-volume header; the host journal still has everything */
+			j->doverflow = true;
+			if (write_disk_header(j) < 0)
+				rc = -1;
+		}
+	}
 	free(r);
 	j->since_reset++;
 	return rc;
+}
+
+static int write_disk_header(journal_t *j)
+{
+	ident_t id;
+	ident_of(j->v, &id);
+	uint8_t h[J_HDR_SIZE];
+	encode_header(h, &id, j->gen, j->doverflow ? JH_FLAG_INCOMPLETE : 0);
+	if (disk_write(j->d, j->doff, h, sizeof h) < 0 || disk_sync(j->d) < 0)
+		return -1;
+	return 0;
+}
+
+int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
+{
+	if (cap < 4096)
+		return -1;
+	j->d = v->d;
+	j->doff = off;
+	j->dcap = cap;
+	j->dused = J_HDR_SIZE;
+	j->doverflow = false;
+	/* wipe what an earlier run left there (records of a run are also told
+	 * apart by its generation, but stale bytes should not even look valid) */
+	uint8_t *z = xcalloc(1, 1 << 20);
+	for (uint32_t o = 0; o < cap; o += 1u << 20) {
+		uint32_t l = cap - o < (1u << 20) ? cap - o : 1u << 20;
+		if (disk_write(j->d, off + o, z, l) < 0) {
+			free(z);
+			j->doff = 0;
+			return -1;
+		}
+	}
+	free(z);
+	if (write_disk_header(j) < 0) {
+		j->doff = 0;
+		return -1;
+	}
+	return 0;
+}
+
+void journal_detach_disk(journal_t *j)
+{
+	j->doff = 0;
+}
+
+/* Checkpoint early when the on-volume copy is half full. */
+bool journal_wants_checkpoint(const journal_t *j)
+{
+	return j->since_reset >= 64 || (j->doff && (j->doverflow || j->dused > j->dcap / 2));
 }
 
 /* All logged moves are complete on disk: forget them. */
@@ -227,9 +358,21 @@ int journal_checkpoint(journal_t *j)
 {
 	if (j->fd < 0)
 		return 0;
-	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || full_sync(j->fd) < 0) {
+	ident_t id;
+	ident_of(j->v, &id);
+	uint8_t h[J_HDR_SIZE];
+	j->gen++;
+	encode_header(h, &id, j->gen, 0);
+	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || write_all(j->fd, h, sizeof h, 0) < 0 ||
+	    full_sync(j->fd) < 0) {
 		errmsg("cannot truncate journal: %s\n", strerror(errno));
 		return -1;
+	}
+	if (j->doff) {
+		j->doverflow = false;
+		j->dused = J_HDR_SIZE;
+		if (write_disk_header(j) < 0)
+			return -1;
 	}
 	j->since_reset = 0;
 	return 0;
@@ -258,11 +401,11 @@ typedef struct rec {
 
 static uint8_t *read_file(const char *path, size_t *len)
 {
-	int fd = open(path, O_RDONLY);
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0)
 		return NULL;
 	struct stat st;
-	if (fstat(fd, &st) < 0 || st.st_size > (off_t)1 << 30) {
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size > (off_t)1 << 30) {
 		close(fd);
 		return NULL;
 	}
@@ -281,7 +424,7 @@ static uint8_t *read_file(const char *path, size_t *len)
 	return b;
 }
 
-static int parse_records(const uint8_t *b, size_t len, rec_t **out)
+static int parse_records(const uint8_t *b, size_t len, uint32_t gen, rec_t **out)
 {
 	int n = 0, cap = 0;
 	rec_t *recs = NULL;
@@ -290,23 +433,30 @@ static int parse_records(const uint8_t *b, size_t len, rec_t **out)
 		const uint8_t *p = b + off;
 		uint32_t rl = rd32(p + 4);
 		if (rd32(p) != J_REC_MAGIC || rl < 36 || off + rl > len ||
-		    crc32_update(0, p, rl - 4) != rd32(p + rl - 4))
-			break; /* incomplete trailing record: that move never started */
+		    crc32_update(0, p, rl - 4) != rd32(p + rl - 4) || rd32(p + 28) != gen)
+			break; /* incomplete trailing record (that move never started),
+				* or one left over from before the last checkpoint */
 		rec_t r;
 		memset(&r, 0, sizeof r);
-		r.nspans = (int)rd32(p + 12);
+		uint32_t nspans = rd32(p + 12);
 		r.new_start = rd32(p + 16);
 		r.new_len = rd32(p + 20);
 		r.nold = rd32(p + 24);
-		if (r.nspans > MAX_SPANS)
+		if (nspans > MAX_SPANS)
 			break;
+		r.nspans = (int)nspans;
 		const uint8_t *q = p + 32;
 		bool ok = true;
 		for (int i = 0; i < r.nspans && ok; i++) {
+			/* span header, then before + after images, all before the CRC */
+			if ((size_t)(q - p) + 16 + 4 > rl) {
+				ok = false;
+				break;
+			}
 			r.s[i].off = rd64(q);
 			r.s[i].len = rd32(q + 8);
 			q += 16;
-			if ((size_t)(q - p) + 2 * (size_t)r.s[i].len > rl) {
+			if ((size_t)(q - p) + 2 * (size_t)r.s[i].len + 4 > rl) {
 				ok = false;
 				break;
 			}
@@ -335,8 +485,12 @@ static int parse_records(const uint8_t *b, size_t len, rec_t **out)
 
 static void free_cluster_range(vol_t *v, uint32_t start, uint32_t len, uint32_t *freed)
 {
-	for (uint32_t k = 0; k < len; k++) {
-		uint32_t c = start + k;
+	/* only the part inside the volume (the journal may be damaged) */
+	uint64_t end = (uint64_t)start + len;
+	if (end > (uint64_t)v->ncl + 2)
+		end = (uint64_t)v->ncl + 2;
+	for (uint64_t k = start < 2 ? 2 : start; k < end; k++) {
+		uint32_t c = (uint32_t)k;
 		if (!cl_valid(v, c))
 			continue;
 		if (cl_busy(v, c) && v->owner[c - 2] == OWNER_NONE &&
@@ -345,6 +499,170 @@ static void free_cluster_range(vol_t *v, uint32_t start, uint32_t len, uint32_t 
 			(*freed)++;
 		}
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* The copy of the journal kept on the volume                         */
+/* ------------------------------------------------------------------ */
+
+#define DJ_MAX ((uint64_t)16 << 20)
+
+/* Next cluster in a FAT chain, read straight from the active FAT. */
+static int raw_fat_next(disk_t *d, int fs, uint64_t fat0, uint32_t c, uint32_t *nx)
+{
+	uint8_t e[4];
+	if (fs == FS_FAT16) {
+		if (disk_read(d, fat0 + (uint64_t)c * 2, e, 2) < 0)
+			return -1;
+		*nx = rd16(e);
+		*nx = *nx >= 0xFFF8u ? 0xFFFFFFFFu : *nx;
+		return 0;
+	}
+	if (disk_read(d, fat0 + (uint64_t)c * 4, e, 4) < 0)
+		return -1;
+	*nx = rd32(e);
+	if (fs == FS_FAT32) {
+		*nx &= 0x0FFFFFFF;
+		*nx = *nx >= 0x0FFFFFF8u ? 0xFFFFFFFFu : *nx;
+	}
+	return 0;
+}
+
+static bool name_is_journal(const uint16_t *u, size_t n)
+{
+	const char *want = JOURNAL_FILE_NAME;
+	if (n != strlen(want))
+		return false;
+	for (size_t i = 0; i < n; i++) {
+		uint16_t c = u[i] >= 'a' && u[i] <= 'z' ? (uint16_t)(u[i] - 32) : u[i];
+		if (c != (uint8_t)want[i])
+			return false;
+	}
+	return true;
+}
+
+/* Find the on-volume journal by reading the root folder directly (a full
+ * scan of the volume may fail while a step is half done) and read it.
+ * 'b' is the boot sector. */
+static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *outlen)
+{
+	uint32_t ss, cs, ncl, root_cl = 0;
+	uint64_t heap, fat0, root_off = 0, root_len = 0;
+	if (fs == FS_EXFAT) {
+		ss = 1u << b[108];
+		cs = ss << b[109];
+		ncl = rd32(b + 92);
+		heap = (uint64_t)rd32(b + 88) * ss;
+		fat0 = (uint64_t)rd32(b + 80) * ss;
+		root_cl = rd32(b + 96);
+	} else {
+		ss = rd16(b + 11);
+		uint32_t spc = b[13], rsvd = rd16(b + 14), nf = b[16], rootent = rd16(b + 17);
+		uint32_t tot = rd16(b + 19) ? rd16(b + 19) : rd32(b + 32);
+		uint32_t fatsz = rd16(b + 22) ? rd16(b + 22) : rd32(b + 36);
+		uint64_t first = rsvd + (uint64_t)nf * fatsz + ((uint64_t)rootent * 32 + ss - 1) / ss;
+		cs = ss * spc;
+		ncl = (uint32_t)((tot - first) / spc);
+		heap = first * ss;
+		uint32_t active = fs == FS_FAT32 && (rd16(b + 40) & 0x80) ? rd16(b + 40) & 0x0F : 0;
+		if (active >= nf)
+			return NULL;
+		fat0 = ((uint64_t)rsvd + (uint64_t)active * fatsz) * ss;
+		if (fs == FS_FAT32) {
+			root_cl = rd32(b + 44);
+		} else {
+			root_off = ((uint64_t)rsvd + (uint64_t)nf * fatsz) * ss;
+			root_len = (uint64_t)rootent * 32;
+		}
+	}
+	if (fs == FS_FAT12)
+		return NULL; /* FAT12 volumes are too small to get a journal file */
+
+	/* the root folder's bytes (at most DJ_MAX) */
+	uint8_t *rd = NULL;
+	size_t rlen = 0;
+	if (root_cl) {
+		uint32_t c = root_cl;
+		for (uint32_t k = 0; k < ncl && rlen + cs <= DJ_MAX; k++) {
+			if (c < 2 || c - 2 >= ncl)
+				break;
+			rd = xrealloc(rd, rlen + cs);
+			if (disk_read(d, heap + (uint64_t)(c - 2) * cs, rd + rlen, cs) < 0)
+				break;
+			rlen += cs;
+			if (raw_fat_next(d, fs, fat0, c, &c) < 0)
+				break;
+		}
+	} else if (root_len && root_len <= DJ_MAX) {
+		rd = xmalloc((size_t)root_len);
+		if (disk_read(d, root_off, rd, (size_t)root_len) == 0)
+			rlen = (size_t)root_len;
+	}
+
+	uint32_t fc = 0;
+	uint64_t size = 0;
+	for (size_t o = 0; o + 32 <= rlen && !fc;) {
+		const uint8_t *e = rd + o;
+		if (e[0] == 0)
+			break;
+		if (fs == FS_EXFAT) {
+			size_t step = 32;
+			if (e[0] == 0x85) {
+				uint8_t sc = e[1];
+				step = 32u * (1u + sc);
+				const uint8_t *s = e + 32;
+				if (sc >= 2 && o + step <= rlen && s[0] == 0xC0 && s[3] == 12 &&
+				    e[64] == 0xC1) {
+					uint16_t u[15];
+					for (int i = 0; i < 15; i++)
+						u[i] = rd16(e + 66 + 2 * i);
+					if (name_is_journal(u, 12) && !(rd16(e + 4) & 0x10) &&
+					    exfat_set_checksum(e, step) == rd16(e + 2)) {
+						fc = rd32(s + 20);
+						size = rd64(s + 24);
+					}
+				}
+			}
+			o += step;
+		} else {
+			uint8_t sfn[12] = "XFDEFRAGJNL";
+			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && !(e[11] & 0x18) &&
+			    !memcmp(e, sfn, 11)) {
+				fc = rd16(e + 26) | (fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
+				size = rd32(e + 28);
+			}
+			o += 32;
+		}
+	}
+	free(rd);
+	if (!fc || fc < 2 || fc - 2 >= ncl || size < J_HDR_SIZE || size > DJ_MAX ||
+	    (size + cs - 1) / cs > (uint64_t)ncl - (fc - 2))
+		return NULL;
+	uint8_t *jb = xmalloc((size_t)size);
+	if (disk_read(d, heap + (uint64_t)(fc - 2) * cs, jb, (size_t)size) < 0) {
+		free(jb);
+		return NULL;
+	}
+	*outlen = (size_t)size;
+	return jb;
+}
+
+/* Header valid and for this volume?  Returns its generation, -1 if not. */
+static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, uint32_t *flags)
+{
+	if (jlen < J_HDR_SIZE || memcmp(jb, J_MAGIC, 8) || crc32_update(0, jb, 60) != rd32(jb + 60))
+		return -1;
+	ident_t jid;
+	memset(&jid, 0, sizeof jid);
+	jid.fs = rd32(jb + 12);
+	jid.serial = rd32(jb + 16);
+	jid.ncl = rd32(jb + 20);
+	jid.cs = rd32(jb + 24);
+	jid.heap_off = rd64(jb + 28);
+	if (memcmp(&jid, id, sizeof jid) != 0)
+		return -1;
+	*flags = rd32(jb + 40);
+	return rd32(jb + 36);
 }
 
 int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
@@ -360,12 +678,16 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	ident_t id;
 	memset(&id, 0, sizeof id);
 	bool dirty = false;
-	uint64_t fat_start = 0, fat_bytes = 0;
+	uint64_t fat_start = 0, fat_bytes = 0, vol_bytes = 0;
 	uint32_t nfats = 1, active = 0;
+	if (fs == FS_EXFAT && (b[108] < 9 || b[108] > 12 || b[109] > 25 - b[108]))
+		fs = FS_UNKNOWN; /* not a usable exFAT boot sector (exfat_load says why) */
 	if (fs == FS_EXFAT) {
 		uint32_t ss = 1u << b[108];
 		fat_start = (uint64_t)rd32(b + 80) * ss;
 		fat_bytes = (uint64_t)rd32(b + 84) * ss;
+		uint64_t vl = rd64(b + 72);
+		vol_bytes = vl > (UINT64_MAX >> b[108]) ? UINT64_MAX : vl << b[108];
 		id.fs = FS_EXFAT;
 		id.serial = rd32(b + 100);
 		id.ncl = rd32(b + 92);
@@ -385,6 +707,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		id.heap_off = first * ss;
 		fat_start = (uint64_t)rsvd * ss;
 		fat_bytes = (uint64_t)fatsz * ss;
+		vol_bytes = (uint64_t)tot * ss;
 		nfats = nf;
 		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80))
 			active = rd16(b + 40) & 0x0F;
@@ -409,37 +732,68 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 			dirty = true; /* FAT12 without a state byte: cannot tell */
 		}
 	}
-	free(b);
-	if (fs == FS_UNKNOWN)
+	if (fs == FS_UNKNOWN) {
+		free(b);
 		return 0;
+	}
 
+	/* The journal on this computer, else the copy on the volume (written
+	 * by the same steps: it lets any computer finish the recovery). */
 	char path[1024];
 	path_for(&id, dir, path, sizeof path);
-	size_t jlen;
+	size_t jlen = 0;
+	uint32_t jflags = 0;
+	int64_t gen = -1;
 	uint8_t *jb = read_file(path, &jlen);
+	if (jb && (gen = check_header(jb, jlen, &id, &jflags)) < 0) {
+		warnmsg("ignoring unreadable or foreign journal %s\n", path);
+		free(jb);
+		jb = NULL;
+	}
+	bool on_disk = false;
+	if (dirty) {
+		size_t dlen = 0;
+		uint32_t dflags = 0;
+		int64_t dgen = -1;
+		uint8_t *db = read_disk_journal(d, b, fs, &dlen);
+		if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
+			free(db);
+			db = NULL;
+		}
+		/* Both copies of the same run carry the same generation: then the
+		 * host copy is used (it is never incomplete).  A different one on
+		 * the drive means the host journal is from an older run that was
+		 * recovered elsewhere: the drive's copy is the current one. */
+		if (db && (!jb || dgen != gen)) {
+			if (jb)
+				warnmsg("the journal on this computer is from an older run; using the "
+					"one on the drive\n");
+			free(jb);
+			jb = db;
+			jlen = dlen;
+			gen = dgen;
+			jflags = dflags;
+			on_disk = true;
+		} else {
+			free(db);
+		}
+	}
+	free(b);
 	if (!jb)
 		return 0;
-
-	ident_t jid;
-	memset(&jid, 0, sizeof jid);
-	if (jlen < J_HDR_SIZE || memcmp(jb, J_MAGIC, 8) ||
-	    crc32_update(0, jb, 60) != rd32(jb + 60)) {
-		warnmsg("ignoring unreadable journal %s\n", path);
+	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
+		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
+		       "       large for it) and the one on the computer that ran it is not here.\n"
+		       "       Run xfdefrag on that computer, or repair the volume with Disk Utility\n"
+		       "       First Aid (macOS) or fsck (Linux).\n");
 		free(jb);
-		return 0;
+		return -1;
 	}
-	jid.fs = rd32(jb + 12);
-	jid.serial = rd32(jb + 16);
-	jid.ncl = rd32(jb + 20);
-	jid.cs = rd32(jb + 24);
-	jid.heap_off = rd64(jb + 28);
-	if (memcmp(&jid, &id, sizeof id) != 0) {
-		free(jb);
-		return 0;
-	}
+	if (on_disk)
+		msg("Using the recovery journal stored on the drive.\n");
 
 	rec_t *recs = NULL;
-	int nrec = parse_records(jb, jlen, &recs);
+	int nrec = parse_records(jb, jlen, (uint32_t)gen, &recs);
 
 	(void)force; /* a journal is never applied to a volume that was cleanly unmounted */
 	if (!dirty) {
@@ -453,7 +807,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		return 0;
 	}
 
-	msg("An interrupted tinydefrag run was found for this volume (%d pending step%s).\n",
+	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
 		for (int i = 0; i < nrec; i++)
@@ -480,6 +834,13 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		const uint32_t ss = 512;
 		for (int i = 0; i < r->nspans && !foreign; i++) {
 			uint64_t off = r->s[i].off;
+			/* commits only ever touch the FATs and folders: never write
+			 * outside them, whatever a (possibly crafted) journal says */
+			if (off < fat_start || off > vol_bytes || !r->s[i].len ||
+			    r->s[i].len > vol_bytes - off) {
+				foreign = true;
+				break;
+			}
 			bool is_fat = off >= fat_start && off < fat_start + fat_bytes * nfats;
 			if (is_fat && fat_bytes && (off - fat_start) / fat_bytes != active)
 				continue;
@@ -504,7 +865,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		if (foreign) {
 			errmsg("the volume was changed after the interrupted run, so the journal\n"
 			       "       cannot be applied safely. Repair the volume with Disk Utility\n"
-			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n", path);
+			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n",
+			       on_disk ? "the copy stored on the drive (" JOURNAL_FILE_NAME ")" : path);
 			goto out;
 		}
 		if (any_after && !all_after) {
@@ -525,6 +887,10 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		goto out;
 	}
 	uint32_t freed = 0;
+	if (journal_file_remove(&v) < 0) {
+		vol_close(&v);
+		goto out;
+	}
 	for (int i = 0; i < nrec; i++) {
 		free_cluster_range(&v, recs[i].new_start, recs[i].new_len, &freed);
 		for (uint32_t k = 0; k < recs[i].nold; k++)

@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Small helpers: messages, allocation, text, checksums.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -16,8 +16,8 @@ int g_verbose;
 bool g_quiet;
 volatile int g_stop;
 volatile int g_ui_live;
-char g_abort_msg[512] = "\nAborted. Your files are intact; run 'tinydefrag recover' on the "
-			"drive to tidy up\nthe unfinished step (tinydefrag also does this "
+char g_abort_msg[512] = "\nAborted. Your files are intact; run 'xfdefrag recover' on the "
+			"drive to tidy up\nthe unfinished step (xfdefrag also does this "
 			"by itself the next time).\n";
 
 static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
@@ -126,6 +126,21 @@ const char *human_size(uint64_t b, char buf[32])
 	else
 		snprintf(buf, 32, "%.*f %s", x < 10 ? 2 : x < 100 ? 1 : 0, x, u[i]);
 	return buf;
+}
+
+/* Names and labels come from the volume and are untrusted: replace C0/C1
+ * control characters so they cannot inject terminal escape sequences. */
+void sanitize_display(char *s)
+{
+	for (unsigned char *p = (unsigned char *)s; *p; p++) {
+		if (*p < 0x20 || *p == 0x7F) {
+			*p = '?';
+		} else if (*p == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F) {
+			p[0] = '?'; /* U+0080..U+009F (C1 controls, e.g. CSI) */
+			p[1] = '?';
+			p++;
+		}
+	}
 }
 
 size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz)
@@ -281,4 +296,19 @@ double now_seconds(void)
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+static int cmp_key(const void *a, const void *b)
+{
+	const sortkey_t *x = a, *y = b;
+	if (x->k1 != y->k1)
+		return x->k1 > y->k1 ? -1 : 1;
+	if (x->k2 != y->k2)
+		return x->k2 > y->k2 ? -1 : 1;
+	return x->idx < y->idx ? -1 : x->idx > y->idx;
+}
+
+void sort_keys(sortkey_t *k, size_t n)
+{
+	qsort(k, n, sizeof *k, cmp_key);
 }

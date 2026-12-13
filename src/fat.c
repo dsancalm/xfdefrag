@@ -1,8 +1,8 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * FAT12 / FAT16 / FAT32 support (Microsoft FAT specification, 2005).
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +71,8 @@ static void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
 	(*q)[(*n)++] = v;
 }
 
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
+		     uint64_t *dircl)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -127,6 +128,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
 					tmp[i] = 0;
 				snprintf(v->label, sizeof v->label, "%s", tmp);
+				sanitize_display(v->label);
 			}
 			lfn_next = -1;
 			continue;
@@ -171,11 +173,23 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			}
 			n = &v->nodes[ni];
 			n->size = n->valid = (uint64_t)n->nclusters * v->cs;
+			/* folders never share clusters in a sound volume; more than
+			 * the volume holds means a folder contains itself */
+			*dircl += n->nclusters;
+			if (*dircl > v->ncl) {
+				errmsg("%s: folder structure loops back on itself (cross-linked "
+				       "folders); repair the volume first\n", path);
+				free(path);
+				goto out;
+			}
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
+			bool jf = is_journal_file(dni, name, false);
 			n->size = n->valid = size;
-			n->flags = NF_MOVABLE;
+			n->flags = jf ? 0 : NF_MOVABLE;
+			if (jf)
+				n->type = N_SYS; /* ours: never moved, not reported */
 			uint32_t cnt = (uint32_t)(((uint64_t)size + v->cs - 1) / v->cs);
 			if (cnt == 0 && fc != 0) {
 				errmsg("%s: empty file has clusters allocated\n", path);
@@ -188,7 +202,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				free(path);
 				goto out;
 			}
-			v->nfiles++;
+			if (!jf)
+				v->nfiles++;
 		}
 		free(path);
 	}
@@ -209,6 +224,10 @@ int fat_load(vol_t *v, const uint8_t *b)
 	uint64_t first = rsvd + (uint64_t)nfats * fatsz + rootsec;
 
 	v->fs = vol_probe(b);
+	if ((uint64_t)fatsz * ss > UINT32_MAX) {
+		errmsg("FAT size in the boot sector is out of range\n");
+		return -1;
+	}
 	v->fsname = v->fs == FS_FAT12 ? "FAT12" : v->fs == FS_FAT16 ? "FAT16" : "FAT32";
 	v->ss = ss;
 	v->cs = ss * spc;
@@ -261,11 +280,17 @@ int fat_load(vol_t *v, const uint8_t *b)
 			tmp[i] = 0;
 		if (strcmp(tmp, "NO NAME"))
 			snprintf(v->label, sizeof v->label, "%s", tmp);
+		sanitize_display(v->label);
 	}
 
 	uint64_t need = v->fs == FS_FAT32 ? ((uint64_t)v->ncl + 2) * 4
 		      : v->fs == FS_FAT16 ? ((uint64_t)v->ncl + 2) * 2
 					  : (((uint64_t)v->ncl + 2) * 3 + 1) / 2;
+	if (v->fs == FS_FAT32 && v->ncl > 0x0FFFFFF5u) {
+		/* higher cluster numbers collide with the bad/end-of-chain markers */
+		errmsg("too many clusters for FAT32\n");
+		return -1;
+	}
 	if (need > v->fat_bytes) {
 		errmsg("FAT is too small for the number of clusters\n");
 		return -1;
@@ -312,9 +337,10 @@ int fat_load(vol_t *v, const uint8_t *b)
 	}
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
+	uint64_t dircl = v->nodes[r].nclusters;
 	push_queue(&queue, &qn, &qcap, r);
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
 			free(queue);
 			return -1;
 		}
@@ -380,9 +406,12 @@ int fat_set_dirty(vol_t *v, bool dirty)
 		return -1;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
 		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;
+		/* anything else still pending goes out in the normal order first */
+		if (!dirty && fat_flush(v) < 0)
+			return -1;
 		uint32_t f1 = fat_get(v, 1);
 		fat_set(v, 1, dirty ? (f1 & ~bit) : (f1 | bit));
-		return fat_flush(v);
+		return dirty ? fat_flush(v) : fat_flush_mirrors_first(v);
 	}
 	/* FAT12: use the boot sector state byte (as Linux does) */
 	uint8_t *b = xmalloc_aligned(v->ss);

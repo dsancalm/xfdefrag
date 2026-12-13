@@ -1,12 +1,12 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
- * "tinydefrag copy": put a file onto the volume in one contiguous piece.
+ * "xfdefrag copy": put a file onto the volume in one contiguous piece.
  *
  * Same crash-safety pattern as defragmentation: the data is written to
  * free clusters first, then a single commit (the new directory entry, or
  * the existing entry when overwriting) makes it visible.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -95,6 +95,14 @@ static uint32_t dos_stamp(time_t t, uint8_t *tenms, int8_t *tz15)
 		tm.tm_mon = 0;
 		tm.tm_mday = 1;
 		tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+	} else if (tm.tm_year > 207) {
+		/* DOS dates end in 2107; the 7-bit year would wrap */
+		tm.tm_year = 207;
+		tm.tm_mon = 11;
+		tm.tm_mday = 31;
+		tm.tm_hour = 23;
+		tm.tm_min = 59;
+		tm.tm_sec = 58;
 	}
 	if (tenms)
 		*tenms = (uint8_t)((tm.tm_sec & 1) * 100);
@@ -136,7 +144,9 @@ static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size
 	uint16_t w[600];
 	for (uint32_t i = 1; i < v->nnodes; i++) {
 		const node_t *c = &v->nodes[i];
-		if (c->parent != dir || !c->name || (c->type != N_FILE && c->type != N_DIR))
+		if (c->parent != dir || !c->name ||
+		    (c->type != N_FILE && c->type != N_DIR &&
+		     !(c->type == N_SYS && is_journal_file(c->parent, c->name, false))))
 			continue;
 		size_t m = utf8_to_utf16(c->name, w, 600);
 		if (m != n)
@@ -522,12 +532,224 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 	free(fr);
 	if (best == UINT32_MAX) {
 		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
-		       "       Run 'tinydefrag defrag -c %s' to consolidate free space first.\n",
+		       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
 		       human_size(size, a), human_size((uint64_t)largest * v->cs, b), v->d->spec);
 		return -1;
 	}
 	return 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* The journal file on the volume                                     */
+/* ------------------------------------------------------------------ */
+
+static uint32_t journal_node(const vol_t *v)
+{
+	for (uint32_t i = 1; i < v->nnodes; i++)
+		if (v->nodes[i].type == N_SYS && is_journal_file(v->nodes[i].parent, v->nodes[i].name,
+								 false))
+			return i;
+	return 0;
+}
+
+static void patch_delete(vol_t *v, uint8_t *e, size_t len, void *ctx)
+{
+	(void)ctx;
+	for (size_t o = 0; o + 32 <= len; o += 32) {
+		if (v->fs == FS_EXFAT)
+			e[o] &= 0x7F; /* clear InUse */
+		else
+			e[o] = 0xE5;
+	}
+}
+
+int journal_file_remove(vol_t *v)
+{
+	uint32_t ni = journal_node(v);
+	if (!ni)
+		return 0;
+	node_t *n = &v->nodes[ni];
+	uint64_t off = n->entry_off;
+	size_t len = 32u * n->nentries;
+	if (v->fs != FS_EXFAT) /* FAT: long-name entries come before the short one */
+		off -= 32u * (n->nentries - 1u);
+	commit_t c;
+	memset(&c, 0, sizeof c);
+	if (dir_patch(v, n->parent, off, len, patch_delete, NULL, &c) < 0 ||
+	    do_commit(v, &c, 0, 0, n->ext, n->next) < 0) {
+		commit_free(&c);
+		return -1;
+	}
+	if (v->j)
+		journal_detach_disk(v->j);
+	n = &v->nodes[ni];
+	for (uint32_t i = 0; i < n->next; i++)
+		for (uint32_t k = 0; k < n->ext[i].len; k++) {
+			uint32_t cl = n->ext[i].pstart + k;
+			if (cl_valid(v, cl) && v->owner[cl - 2] == ni) {
+				v->owner[cl - 2] = OWNER_NONE;
+				vol_release(v, cl);
+			}
+		}
+	free(n->name);
+	n->name = NULL;
+	n->next = 0;
+	n->nclusters = 0;
+	n->size = n->valid = 0;
+	return 0;
+}
+
+/* At the very end of the highest free run that can hold the journal (0 if
+ * none can): the defragmenter fills free space from the start of the
+ * volume, so the end is the space it is least likely to want.  The run it
+ * lands in (or another one) must still leave 'keep' free clusters in one
+ * piece for the largest file being defragmented. */
+static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
+{
+	run_t *fr;
+	uint32_t nfr = free_runs(v, &fr, NULL), big1 = 0, big2 = 0, bigi = UINT32_MAX;
+	for (uint32_t i = 0; i < nfr; i++) {
+		if (fr[i].len > big1) {
+			big2 = big1;
+			big1 = fr[i].len;
+			bigi = i;
+		} else if (fr[i].len > big2) {
+			big2 = fr[i].len;
+		}
+	}
+	uint32_t best = UINT32_MAX;
+	for (uint32_t i = 0; i < nfr; i++) {
+		if (fr[i].len < ncl)
+			continue;
+		uint32_t rest = i == bigi ? big2 : big1;
+		if (fr[i].len - ncl > rest)
+			rest = fr[i].len - ncl;
+		if (rest < keep)
+			continue;
+		if (best == UINT32_MAX || fr[i].start > fr[best].start)
+			best = i;
+	}
+	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start + fr[best].len - ncl;
+	free(fr);
+	return first;
+}
+
+int journal_file_setup(vol_t *v, uint32_t keep)
+{
+	journal_t *j = v->j;
+	if (!j || v->fs == FS_FAT12 || v->d->dry_run)
+		return 0;
+	uint64_t want = v->vol_bytes / 128;
+	if (want < ((uint64_t)256 << 10))
+		want = (uint64_t)256 << 10;
+	if (want > ((uint64_t)4 << 20))
+		want = (uint64_t)4 << 20;
+	uint32_t ncl = (uint32_t)((want + v->cs - 1) / v->cs);
+	uint64_t cap = (uint64_t)ncl * v->cs;
+	if (cap > ((uint64_t)16 << 20)) { /* huge clusters: one is enough */
+		ncl = 1;
+		cap = (uint64_t)16 << 20;
+	}
+
+	/* left over from an interrupted run that was recovered: reuse it */
+	uint32_t ni = journal_node(v);
+	if (ni) {
+		node_t *n = &v->nodes[ni];
+		if (n->next == 1 && n->size >= 4096 && n->size <= ((uint64_t)16 << 20))
+			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0
+				       ? -1 : 0;
+		if (journal_file_remove(v) < 0)
+			return -1;
+	}
+	if ((uint64_t)vol_free_count(v) < 4ull * ncl) {
+		vmsg("Not enough free space for a recovery journal on the volume.\n");
+		return 0;
+	}
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
+		return -1;
+
+	if (!journal_space(v, ncl, keep)) {
+		vmsg("No suitable free space for a recovery journal on the volume.\n");
+		return 0;
+	}
+
+	/* the directory entry's slot first: growing the root folder takes a
+	 * cluster, which must not come out of the space chosen below */
+	uint16_t u[16];
+	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
+	uint32_t count = v->fs == FS_EXFAT ? 3 : 1;
+	uint64_t slot, dlen;
+	uint8_t *ddata = NULL;
+	int fsr;
+	while ((fsr = find_slots(v, 0, count, &slot, &ddata, &dlen)) == 1) {
+		free(ddata);
+		ddata = NULL;
+		if (v->nodes[0].flags & NF_FIXEDROOT) {
+			warnmsg("no room in the root folder for the recovery journal; keeping it "
+				"on this computer only\n");
+			return 0;
+		}
+		/* a failure here may have left the step half done (on disk and
+		 * in memory): stop, and let recovery finish it */
+		if (grow_dir(v, 0) < 0)
+			return -1;
+	}
+	free(ddata);
+	if (fsr < 0)
+		return -1;
+
+	uint32_t first = journal_space(v, ncl, keep);
+	if (!first) {
+		vmsg("No suitable free space for a recovery journal on the volume.\n");
+		return 0;
+	}
+
+	for (uint32_t k = 0; k < ncl; k++) {
+		vol_alloc(v, first + k);
+		fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
+	}
+	newent_t ne;
+	if (v->fs == FS_EXFAT) {
+		build_exfat(v, &ne, u, n, first, cap, time(NULL));
+		wr16(ne.set + 4, 0x26); /* archive, system, hidden */
+		wr16(ne.set + 2, exfat_set_checksum(ne.set, ne.len));
+	} else {
+		uint8_t sfn[11];
+		memcpy(sfn, "XFDEFRAGJNL", 11);
+		build_fat(v, &ne, u, n, sfn, false, first, (uint32_t)cap, time(NULL));
+		ne.set[11] = 0x26;
+	}
+	/* Data before the entry, as for any file: the header goes into the
+	 * clusters first, so the file never exists without a valid journal.
+	 * The step itself is journaled like any other: if it is cut short,
+	 * recovery frees the clusters again. */
+	commit_t c;
+	memset(&c, 0, sizeof c);
+	if (journal_attach_disk(j, v, cl_off(v, first), (uint32_t)cap) < 0 ||
+	    dir_patch(v, 0, slot, ne.len, patch_copy, &ne, &c) < 0 ||
+	    do_commit(v, &c, first, ncl, NULL, 0) < 0) {
+		journal_detach_disk(j);
+		commit_free(&c);
+		for (uint32_t k = 0; k < ncl; k++)
+			vol_release(v, first + k);
+		return -1;
+	}
+	ni = node_new(v, 0, N_SYS, JOURNAL_FILE_NAME);
+	node_t *jn = &v->nodes[ni];
+	jn->entry_off = slot;
+	jn->nentries = (uint16_t)(ne.len / 32);
+	jn->size = jn->valid = cap;
+	if (v->fs == FS_EXFAT)
+		jn->flags |= NF_NOFATCHAIN;
+	node_append(jn, first, ncl);
+	for (uint32_t k = 0; k < ncl; k++)
+		v->owner[first + k - 2] = ni;
+	return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* copy                                                               */
+/* ------------------------------------------------------------------ */
 
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir)
@@ -607,8 +829,20 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	}
 
 	journal_t j;
-	if (journal_begin(&j, v, jdir) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+	if (journal_begin(&j, v, jdir) < 0) {
+		v->j = NULL;
+		journal_end(&j, false);
 		close(sfd);
+		return -1;
+	}
+	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
+	    journal_file_setup(v, ncl) < 0) {
+		/* keep the journal: recovery marks the volume clean again */
+		v->j = NULL;
+		journal_end(&j, false);
+		close(sfd);
+		if (journal_recover(v->d, jdir, true, false) < 0)
+			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 		return -1;
 	}
 	int rc = -1;
@@ -770,7 +1004,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 
 	/* 3. commit: the entry now points at the data */
 	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
-		errmsg("failed while committing; run 'tinydefrag recover %s'\n", v->d->spec);
+		errmsg("failed while committing; run 'xfdefrag recover %s'\n", v->d->spec);
 		v->j = NULL;
 		journal_end(&j, false);
 		commit_free(&c);
@@ -792,7 +1026,8 @@ out:
 	/* on failure the newly allocated clusters (if any) are released again
 	 * by recovery; on success old clusters are freed here */
 	if (rc == 0) {
-		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || vol_set_dirty(v, false) < 0 ||
+		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
+		    vol_flush(v) < 0 || disk_sync(v->d) < 0 || vol_set_dirty(v, false) < 0 ||
 		    disk_sync(v->d) < 0) {
 			v->j = NULL;
 			journal_end(&j, false);
@@ -807,6 +1042,6 @@ out:
 	v->j = NULL;
 	journal_end(&j, false);
 	if (journal_recover(v->d, jdir, true, false) < 0)
-		errmsg("run 'tinydefrag recover %s'\n", v->d->spec);
+		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 	return -1;
 }

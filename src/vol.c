@@ -1,14 +1,15 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * In-memory filesystem model shared by FAT12/16/32 and exFAT:
  * FAT and allocation bitmap caches, files as extent lists, cluster
  * ownership and the "commit" records used to make each change atomic.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ------------------------------------------------------------------ */
 /* Probing                                                            */
@@ -154,8 +155,9 @@ uint32_t fat_bad(const vol_t *v)
 	}
 }
 
-/* Write dirty FAT sectors: the active copy first, then the mirrors. */
-int fat_flush(vol_t *v)
+/* Write dirty FAT sectors to the active copy and/or the mirrors (in that
+ * order), and forget that they are dirty when 'done'. */
+static int fat_write_dirty(vol_t *v, bool active, bool mirrors, bool done)
 {
 	uint32_t nsec = v->fat_mem / v->ss;
 	for (uint32_t s = 0; s < nsec;) {
@@ -168,16 +170,35 @@ int fat_flush(vol_t *v)
 			e++;
 		for (uint32_t k = 0; k < v->nfats; k++) {
 			uint32_t copy = (v->fat_active + k) % v->nfats;
-			if (!v->fat_mirror && copy != v->fat_active)
+			if (copy == v->fat_active ? !active : (!mirrors || !v->fat_mirror))
 				continue;
 			uint64_t off = v->fat_off + (uint64_t)copy * v->fat_bytes + (uint64_t)s * v->ss;
 			if (disk_write(v->d, off, v->fat + (size_t)s * v->ss, (size_t)(e - s) * v->ss) < 0)
 				return -1;
 		}
-		memset(v->fat_dirty + s, 0, e - s);
+		if (done)
+			memset(v->fat_dirty + s, 0, e - s);
 		s = e;
 	}
 	return 0;
+}
+
+/* The active copy first, then the mirrors, so a crash in between leaves the
+ * active FAT ahead (recovery copies it over the mirrors). */
+int fat_flush(vol_t *v)
+{
+	return fat_write_dirty(v, true, true, true);
+}
+
+/* The other way round, with a barrier in between: used to mark the volume
+ * clean, so that however a crash cuts it the active FAT either still says
+ * "dirty" (and recovery re-syncs the copies) or every copy is written. */
+int fat_flush_mirrors_first(vol_t *v)
+{
+	if (v->fat_mirror && v->nfats > 1 &&
+	    (fat_write_dirty(v, false, true, false) < 0 || disk_sync(v->d) < 0))
+		return -1;
+	return fat_write_dirty(v, true, false, true);
 }
 
 int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf)
@@ -284,6 +305,11 @@ uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name)
 	n->type = (uint8_t)type;
 	n->name = name ? xstrdup(name) : NULL;
 	return v->nnodes++;
+}
+
+bool is_journal_file(uint32_t parent, const char *name, bool isdir)
+{
+	return parent == 0 && !isdir && name && !strcasecmp(name, JOURNAL_FILE_NAME);
 }
 
 void node_append(node_t *n, uint32_t pstart, uint32_t len)
@@ -395,6 +421,7 @@ char *node_path(const vol_t *v, uint32_t ni)
 		o += l;
 	}
 	s[o] = 0;
+	sanitize_display(s);
 	return s;
 }
 
@@ -583,12 +610,12 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 	}
 	free(b);
 	if (r < 0)
-		return -1;
+		goto fail;
 
 	/* Ownership: every cluster belongs to at most one object... */
 	for (uint32_t i = 0; i < v->nnodes; i++)
 		if (vol_claim(v, i) < 0)
-			return -1;
+			goto fail;
 	/* ...and every owned cluster must be marked allocated. */
 	for (uint32_t c = 2; c < v->ncl + 2; c++) {
 		uint32_t o = v->owner[c - 2];
@@ -599,14 +626,14 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 			char *p = node_path(v, o);
 			errmsg("%s uses cluster %u, which is marked free\n", p, c);
 			free(p);
-			return -1;
+			goto fail;
 		}
 		if (o != OWNER_NONE && fat_get(v, c) == fat_bad(v) &&
 		    !(v->nodes[o].flags & NF_NOFATCHAIN)) {
 			char *p = node_path(v, o);
 			errmsg("%s uses cluster %u, which is marked bad\n", p, c);
 			free(p);
-			return -1;
+			goto fail;
 		}
 		if (busy && o == OWNER_NONE) {
 			if (fat_get(v, c) == fat_bad(v))
@@ -619,9 +646,12 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
 		       "       Repair it first (macOS: Disk Utility > First Aid; Linux: fsck),\n"
 		       "       or use --force if you are sure it is consistent.\n");
-		return -1;
+		goto fail;
 	}
 	return 0;
+fail:
+	vol_close(v); /* free what the failed load allocated */
+	return -1;
 }
 
 void vol_close(vol_t *v)
@@ -638,6 +668,7 @@ void vol_close(vol_t *v)
 	free(v->bmp);
 	free(v->bmp_dirty);
 	free(v->upcase);
+	free(v->iobuf);
 	memset(v, 0, sizeof *v);
 }
 

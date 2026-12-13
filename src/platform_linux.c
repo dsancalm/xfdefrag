@@ -1,10 +1,11 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Linux specifics: mount detection through /proc, exclusive opens,
  * block device ioctls and volume discovery through sysfs.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -15,12 +16,39 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <spawn.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 void plat_resolve(disk_t *d)
 {
 	(void)d; /* device paths are used as given */
+}
+
+/* Is 'name' a partition of the whole-disk node 'disk'?  The kernel names
+ * partitions disk + N, or disk + "p" + N when the disk name ends in a digit
+ * (nvme0n1p1, mmcblk0p1, loop0p1).  So /dev/loop10 is not part of /dev/loop1
+ * and /dev/sdb10 is not part of /dev/sdb1. */
+static bool partition_name_of(const char *name, const char *disk)
+{
+	size_t dl = strlen(disk);
+	if (!dl || strncmp(name, disk, dl) != 0)
+		return false;
+	const char *p = name + dl;
+	if (disk[dl - 1] >= '0' && disk[dl - 1] <= '9') {
+		if (*p != 'p')
+			return false;
+		p++;
+	}
+	if (*p < '0' || *p > '9')
+		return false;
+	while (*p >= '0' && *p <= '9')
+		p++;
+	return *p == 0;
 }
 
 /* Is the device, or (for a whole disk) any of its partitions, mounted? */
@@ -37,7 +65,6 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 		return 0;
 	struct mntent *me;
 	int found = 0;
-	size_t rl = strlen(real);
 	while (!found && (me = getmntent(f))) {
 		char r2[PATH_MAX];
 		struct stat s2;
@@ -46,8 +73,7 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 		bool same = S_ISBLK(st.st_mode) && stat(r2, &s2) == 0 && S_ISBLK(s2.st_mode) &&
 			    s2.st_rdev == st.st_rdev;
 		/* whole disk: /dev/sdb vs /dev/sdb1, /dev/mmcblk0 vs /dev/mmcblk0p1 */
-		bool part = !strncmp(r2, real, rl) &&
-			    ((r2[rl] >= '0' && r2[rl] <= '9') || r2[rl] == 'p');
+		bool part = partition_name_of(r2, real);
 		if (same || part) {
 			if (mnt)
 				snprintf(mnt, n, "%s", me->mnt_dir);
@@ -63,17 +89,217 @@ int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 	return mountpoint_of(d->path, mnt, n);
 }
 
+/* ------------------------------------------------------------------ */
+/* Unmounting and mounting again                                      */
+/* ------------------------------------------------------------------ */
+
+/* First of the candidate paths that is an executable file. */
+static const char *find_tool(const char *const *cands)
+{
+	for (int i = 0; cands[i]; i++)
+		if (access(cands[i], X_OK) == 0)
+			return cands[i];
+	return NULL;
+}
+
+static const char *udisksctl_path(void)
+{
+	static const char *const c[] = { "/usr/bin/udisksctl", "/bin/udisksctl", NULL };
+	return find_tool(c);
+}
+
+static const char *mount_path(void)
+{
+	static const char *const c[] = { "/usr/bin/mount", "/bin/mount", "/usr/sbin/mount",
+					  "/sbin/mount", NULL };
+	return find_tool(c);
+}
+
+/* Run a program (absolute path, no shell) and return its exit status. */
+static int run_cmd(const char *const argv[], bool quiet)
+{
+	pid_t pid;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (quiet) {
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	}
+	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0)
+		return -1;
+	int st;
+	while (waitpid(pid, &st, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* Remember every mounted volume of this device (or of its partitions). */
+static void note_mounted(disk_t *d)
+{
+	char real[PATH_MAX];
+	struct stat st;
+	d->nwas_mounted = 0;
+	if (!realpath(d->path, real) || stat(real, &st) < 0)
+		return;
+	FILE *f = setmntent("/proc/self/mounts", "r");
+	if (!f)
+		return;
+	struct mntent *me;
+	while (d->nwas_mounted < 8 && (me = getmntent(f))) {
+		char r2[PATH_MAX];
+		struct stat s2;
+		if (strncmp(me->mnt_fsname, "/dev/", 5) != 0 || !realpath(me->mnt_fsname, r2))
+			continue;
+		bool same = S_ISBLK(st.st_mode) && stat(r2, &s2) == 0 && S_ISBLK(s2.st_mode) &&
+			    s2.st_rdev == st.st_rdev;
+		if (!same && !partition_name_of(r2, real))
+			continue;
+		if (strlen(r2) >= sizeof d->was_mounted[0] ||
+		    strlen(me->mnt_dir) >= sizeof d->mnt_info[0].dir ||
+		    strlen(me->mnt_type) >= sizeof d->mnt_info[0].type ||
+		    strlen(me->mnt_opts) >= sizeof d->mnt_info[0].opts)
+			continue; /* cannot be remembered exactly: left for the user */
+		int k = d->nwas_mounted++;
+		/* lengths checked above */
+		memcpy(d->was_mounted[k], r2, strlen(r2) + 1);
+		memcpy(d->mnt_info[k].dir, me->mnt_dir, strlen(me->mnt_dir) + 1);
+		memcpy(d->mnt_info[k].type, me->mnt_type, strlen(me->mnt_type) + 1);
+		memcpy(d->mnt_info[k].opts, me->mnt_opts, strlen(me->mnt_opts) + 1);
+		d->mnt_info[k].udisks = false;
+	}
+	endmntent(f);
+}
+
+/* Unmount every volume of the device, the way macOS does with diskutil.
+ * As root this uses umount(2); as a normal user it asks udisks (the
+ * desktop's automounter), which allows it for removable drives. */
 int plat_unmount(disk_t *d)
 {
-	errmsg("%s is mounted at %s.\n       Unmount it first:  sudo umount %s\n", d->spec,
-	       d->mountpoint, d->mountpoint);
-	return -1;
+	note_mounted(d);
+	if (d->nwas_mounted == 0) {
+		errmsg("%s is mounted at %s, but its mount entry could not be read.\n"
+		       "       Unmount it first:  sudo umount %s\n", d->spec, d->mountpoint,
+		       d->mountpoint);
+		return -1;
+	}
+	const char *udisks = geteuid() != 0 ? udisksctl_path() : NULL;
+	for (int k = 0; k < d->nwas_mounted; k++) {
+		const char *dev = d->was_mounted[k], *dir = d->mnt_info[k].dir;
+		msg("Unmounting %s (%s)...\n", dev, dir);
+		int ok;
+		if (udisks) {
+			const char *argv[] = { udisks, "unmount", "--no-user-interaction", "-b", dev,
+					       NULL };
+			ok = run_cmd(argv, false) == 0;
+			d->mnt_info[k].udisks = ok;
+		} else {
+			ok = umount(dir) == 0;
+			if (!ok && errno == EPERM) {
+				errmsg("%s is mounted at %s.\n       Run xfdefrag with sudo, or "
+				       "unmount it first:  sudo umount %s\n", d->spec, dir, dir);
+				d->nwas_mounted = k; /* remount what was already unmounted */
+				d->we_unmounted = k > 0;
+				return -1;
+			}
+		}
+		if (!ok) {
+			errmsg("could not unmount %s%s%s%s. Close any files or apps using it and "
+			       "try again.\n", dev, udisks ? "" : " (", udisks ? "" : strerror(errno),
+			       udisks ? "" : ")");
+			d->nwas_mounted = k;
+			d->we_unmounted = k > 0;
+			return -1;
+		}
+		d->we_unmounted = true;
+	}
+	/* FUSE drivers can take a moment to let go */
+	for (int i = 0; i < 20 && mountpoint_of(d->path, NULL, 0); i++)
+		usleep(100000);
+	if (mountpoint_of(d->path, NULL, 0)) {
+		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
+		       d->spec);
+		return -1;
+	}
+	return 0;
+}
+
+/* Options to pass when mounting again: FUSE mounts list options of the
+ * FUSE layer (user_id=, blksize=, ...) that the helper rejects, so keep
+ * only ro/rw there. */
+static void remount_opts(const char *type, const char *opts, char *out, size_t n)
+{
+	if (strcmp(type, "fuseblk") && strncmp(type, "fuse.", 5)) {
+		snprintf(out, n, "%s", opts);
+		return;
+	}
+	bool ro = !strncmp(opts, "ro", 2) && (opts[2] == ',' || !opts[2]);
+	snprintf(out, n, "%s", ro ? "ro" : "rw");
+}
+
+static int mkdirs_for_mount(const char *dir)
+{
+	char tmp[PATH_MAX];
+	if (snprintf(tmp, sizeof tmp, "%s", dir) >= (int)sizeof tmp)
+		return -1;
+	for (char *p = tmp + 1; *p; p++) {
+		if (*p != '/')
+			continue;
+		*p = 0;
+		mkdir(tmp, 0755);
+		*p = '/';
+	}
+	mkdir(tmp, 0755);
+	struct stat st;
+	return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : -1;
 }
 
 int plat_remount(disk_t *d)
 {
-	(void)d;
-	return 0;
+	if (!d->we_unmounted)
+		return 0;
+	d->we_unmounted = false;
+	int rc = 0;
+	const char *mnt = mount_path(), *udisks = udisksctl_path();
+	for (int k = 0; k < d->nwas_mounted; k++) {
+		const char *dev = d->was_mounted[k], *dir = d->mnt_info[k].dir;
+		const char *type = d->mnt_info[k].type;
+		bool ok = false;
+		char where[PATH_MAX] = "";
+		if (d->mnt_info[k].udisks && udisks) {
+			const char *argv[] = { udisks, "mount", "--no-user-interaction", "-b", dev,
+					       NULL };
+			ok = run_cmd(argv, true) == 0;
+		} else if (mnt) {
+			/* the automounter may have removed its mount point */
+			char opts[512];
+			remount_opts(type, d->mnt_info[k].opts, opts, sizeof opts);
+			bool fuse = !strcmp(type, "fuseblk") || !strncmp(type, "fuse.", 5);
+			if (mkdirs_for_mount(dir) == 0) {
+				/* /proc/mounts says only "fuseblk" for FUSE drivers: let mount
+				 * detect the type, then try the usual exFAT helpers */
+				static const char *const fuse_types[] = { NULL, "exfat", "exfat-fuse" };
+				for (int t = 0; t < (fuse ? 3 : 1) && !ok; t++) {
+					const char *ty = fuse ? fuse_types[t] : type;
+					const char *a1[] = { mnt, "-t", ty, "-o", opts, dev, dir, NULL };
+					const char *a2[] = { mnt, "-o", opts, dev, dir, NULL };
+					ok = run_cmd(ty ? a1 : a2, true) == 0;
+				}
+			}
+		}
+		if (ok)
+			ok = mountpoint_of(dev, where, sizeof where) != 0;
+		if (ok) {
+			msg("Remounted %s at %s.\n", dev, where);
+		} else {
+			warnmsg("could not mount %s again; mount it yourself (or reconnect the "
+				"drive)\n", dev);
+			rc = -1;
+		}
+	}
+	return rc;
 }
 
 int plat_open(disk_t *d, int mode)
@@ -121,11 +347,11 @@ void plat_state_dir(char *out, size_t n)
 {
 	const char *xdg = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
 	if (xdg && *xdg)
-		snprintf(out, n, "%s/tinydefrag", xdg);
+		snprintf(out, n, "%s/xfdefrag", xdg);
 	else if (home && *home)
-		snprintf(out, n, "%s/.local/state/tinydefrag", home);
+		snprintf(out, n, "%s/.local/state/xfdefrag", home);
 	else
-		snprintf(out, n, "/var/lib/tinydefrag");
+		snprintf(out, n, "/var/lib/xfdefrag");
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
@@ -173,10 +399,85 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 	return found;
 }
 
+/* Next code point of a UTF-8 string; invalid bytes stand for themselves.
+ * Overlong forms, surrogates and values past U+10FFFF are invalid too, so
+ * that, say, C1 81 never matches "A". */
+static uint32_t utf8_next(const unsigned char **p, const unsigned char *end)
+{
+	static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
+	const unsigned char *s = *p;
+	uint32_t c = *s++;
+	if (c < 0x80) {
+		*p = s;
+		return c;
+	}
+	int more = c >= 0xF8 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+	if (more && end - s >= more) {
+		uint32_t u = c & (0x3Fu >> more);
+		int k = 0;
+		for (; k < more && (s[k] & 0xC0) == 0x80; k++)
+			u = u << 6 | (s[k] & 0x3F);
+		if (k == more && u >= min[more] && u <= 0x10FFFF && (u < 0xD800 || u > 0xDFFF)) {
+			*p = s + more;
+			return u;
+		}
+	}
+	*p = s;
+	return c | 0x80000000u; /* never equal to a decoded code point */
+}
+
+/* Simple uppercase mapping for the scripts people name files in most
+ * often: Latin-1, Latin Extended-A, Greek and Cyrillic. */
+static uint32_t fold_upper(uint32_t c)
+{
+	if (c >= 'a' && c <= 'z')
+		return c - 32;
+	if (c < 0x80)
+		return c;
+	if (c >= 0xE0 && c <= 0xFE && c != 0xF7)
+		return c - 32;
+	if (c == 0xFF)
+		return 0x178;
+	if (c >= 0x100 && c <= 0x17F) {
+		if (c == 0x131)
+			return 'I';
+		if (c == 0x17F)
+			return 'S';
+		if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E))
+			return (c & 1) ? c : c - 1;
+		if (c == 0x130 || c == 0x138 || c == 0x149 || c == 0x178)
+			return c;
+		return c & ~1u;
+	}
+	if (c == 0x3C2)
+		return 0x3A3;
+	if (c >= 0x3B1 && c <= 0x3CB)
+		return c - 32;
+	if (c == 0x3AC)
+		return 0x386;
+	if (c >= 0x3AD && c <= 0x3AF)
+		return c - 37;
+	if (c == 0x3CC)
+		return 0x38C;
+	if (c == 0x3CD || c == 0x3CE)
+		return c - 63;
+	if (c >= 0x430 && c <= 0x44F)
+		return c - 32;
+	if (c >= 0x450 && c <= 0x45F)
+		return c - 80;
+	return c;
+}
+
 bool plat_names_equal(const char *a, size_t alen, const char *b)
 {
-	/* ASCII case folding only; names are compared byte for byte otherwise */
-	return strlen(b) == alen && !strncasecmp(a, b, alen);
+	/* Case-insensitive like the file systems themselves; Linux hands out
+	 * names precomposed, so no Unicode normalization is needed. */
+	const unsigned char *p = (const unsigned char *)a, *pe = p + alen;
+	const unsigned char *q = (const unsigned char *)b, *qe = q + strlen(b);
+	while (p < pe && q < qe)
+		if (fold_upper(utf8_next(&p, pe)) != fold_upper(utf8_next(&q, qe)))
+			return false;
+	return p == pe && q == qe;
 }
 
 const char *plat_list_hint(void)
@@ -249,7 +550,8 @@ static void label_for(const char *name, char *out, size_t n)
 		size_t o = 0; /* udev escapes characters as \xNN */
 		for (const char *s = e->d_name; *s && o + 1 < n; s++) {
 			unsigned x;
-			if (s[0] == '\\' && s[1] == 'x' && sscanf(s + 2, "%2x", &x) == 1) {
+			if (s[0] == '\\' && s[1] == 'x' && isxdigit((unsigned char)s[2]) &&
+			    isxdigit((unsigned char)s[3]) && sscanf(s + 2, "%2x", &x) == 1) {
 				out[o++] = (char)x;
 				s += 3;
 			} else {
@@ -257,6 +559,7 @@ static void label_for(const char *name, char *out, size_t n)
 			}
 		}
 		out[o] = 0;
+		sanitize_display(out);
 		break;
 	}
 	closedir(d);
@@ -278,9 +581,12 @@ int list_volumes(volinfo_t **out, bool all)
 		    (!all && !strncmp(name, "loop", 4)))
 			continue;
 		char p[PATH_MAX], buf[64];
+		if (strlen(name) + 5 >= sizeof ((volinfo_t *)0)->dev)
+			continue; /* not a name the kernel gives block devices */
 		volinfo_t vi;
 		memset(&vi, 0, sizeof vi);
-		snprintf(vi.dev, sizeof vi.dev, "/dev/%s", name);
+		memcpy(vi.dev, "/dev/", 5); /* length checked above */
+		memcpy(vi.dev + 5, name, strlen(name) + 1);
 		snprintf(p, sizeof p, "/sys/class/block/%s/size", name);
 		if (read_line(p, buf, sizeof buf))
 			vi.size = strtoull(buf, NULL, 10) * 512;

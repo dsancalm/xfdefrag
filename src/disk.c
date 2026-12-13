@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: Unlicense
+/* SPDX-License-Identifier: MIT
  *
  * Device and image access.
  *
@@ -6,7 +6,7 @@
  * offsets relative to the start of the filesystem and handle alignment to
  * the device block size.  OS-specific parts live in platform_*.c.
  */
-#include "tinydefrag.h"
+#include "xfdefrag.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -24,10 +24,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	snprintf(d->path, sizeof d->path, "%s", spec);
 	d->writable = mode == DISK_RW;
 
-	const char *ca = getenv("TINYDEFRAG_CRASH_AFTER"); /* testing only */
+	const char *ca = getenv("XFDEFRAG_CRASH_AFTER"); /* testing only */
 	if (ca && *ca) {
 		d->crash_after = atoll(ca);
-		d->crash_torn = getenv("TINYDEFRAG_CRASH_TORN") != NULL;
+		d->crash_torn = getenv("XFDEFRAG_CRASH_TORN") != NULL;
 	}
 
 	plat_resolve(d);
@@ -48,8 +48,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 			errmsg("%s is mounted at %s; unmount it first\n", d->spec, d->mountpoint);
 			return -1;
 		}
-		if (plat_unmount(d) < 0)
+		if (plat_unmount(d) < 0) {
+			plat_remount(d); /* whatever was unmounted before the failure */
 			return -1;
+		}
 	}
 
 	d->fd = plat_open(d, mode);
@@ -60,6 +62,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 			fprintf(stderr, "       %s\n", plat_access_hint());
 		if (e == EBUSY)
 			fprintf(stderr, "       The device is in use (mounted?).\n");
+		plat_remount(d); /* do not leave it unmounted */
 		return -1;
 	}
 
@@ -154,7 +157,7 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 	uint64_t abs = d->base + off;
 	if (len == 0)
 		return 0;
-	if (d->size && abs + len > d->size) {
+	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
 		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -186,7 +189,7 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		errno = EROFS;
 		return -1;
 	}
-	if (d->size && abs + len > d->size) {
+	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
 		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -266,7 +269,7 @@ static int probe_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(4096);
 	int fs = FS_UNKNOWN;
-	if ((!d->size || off + 4096 <= d->size) && read_abs(d, off, b, 4096) == 0)
+	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
 		fs = vol_probe(b);
 	free(b);
 	return fs;
@@ -391,6 +394,10 @@ int disk_select_partition(disk_t *d, int partno)
 		return -1;
 	}
 	d->base = p[pick].off;
+	/* every read and write stays inside the partition, whatever the
+	 * (untrusted) filesystem in it claims about its own size */
+	if (p[pick].size && (!d->size || d->size - d->base > p[pick].size))
+		d->size = d->base + p[pick].size;
 	if (d->base % d->blksz)
 		warnmsg("partition %d is not aligned to the device block size\n", p[pick].no);
 	vmsg("Using partition %d (%s) at offset %llu\n", p[pick].no, fs_name(p[pick].fs),

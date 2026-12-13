@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end tests for tinydefrag using real filesystem drivers.
+# SPDX-License-Identifier: MIT
+"""End-to-end tests for xfdefrag using real filesystem drivers.
 
 For each case an image is formatted with the system's own mkfs, mounted,
 fragmented by writing files through the OS driver, and unmounted.  Then:
 
-  tinydefrag check / defrag  ->  OS fsck must pass
+  xfdefrag check / defrag  ->  OS fsck must pass
                          ->  every file's SHA-256 must match (mounted by the OS)
                          ->  an independent reader (fsinspect.py) must agree
                              that nothing is fragmented any more
 
-Crash tests interrupt tinydefrag after N device writes (optionally tearing the
-last write), run 'tinydefrag recover', and check the same invariants.
+Crash tests interrupt xfdefrag after N device writes (optionally tearing the
+last write), run 'xfdefrag recover', and check the same invariants.
 
 macOS: runs as a normal user (hdiutil/diskutil).
 Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
@@ -32,7 +33,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TINYDEFRAG = os.path.join(os.path.dirname(HERE), "tinydefrag")
+XFDEFRAG = os.path.join(os.path.dirname(HERE), "xfdefrag")
 sys.path.insert(0, HERE)
 import fsinspect  # noqa: E402
 
@@ -110,16 +111,24 @@ class Image:
         finally:
             self.detach()
 
-    def mount(self):
+    def mount(self, readonly=False):
+        """Mount the volume.  Checks that only read use readonly: on a
+        read-write mount macOS writes .fseventsd, and its msdosfs can then
+        hand out that new file's data for an existing empty file."""
         self.attach()
         if IS_MAC:
-            run(["diskutil", "mount", self.dev])
+            run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])
             out = run(["mount"]).stdout
             m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
             self.mnt = m.group(1)
         else:
-            self.mnt = tempfile.mkdtemp(prefix="tinydefrag-mnt-")
-            run(["mount", self.dev, self.mnt])
+            self.mnt = tempfile.mkdtemp(prefix="xfdefrag-mnt-")
+            # names are UTF-8 everywhere in these tests; vfat's default
+            # iocharset depends on the kernel build
+            ro = ["-o", "ro"] if readonly else []
+            if run(["mount", "-o", "iocharset=utf8"] + ro + [self.dev, self.mnt],
+                   check=False).returncode != 0:
+                run(["mount"] + ro + [self.dev, self.mnt])
         return self.mnt
 
     def unmount(self):
@@ -317,25 +326,25 @@ def norm(m):
 class Ctx:
     def __init__(self, args):
         self.args = args
-        self.tmp = tempfile.mkdtemp(prefix="tinydefrag-test-")
+        self.tmp = tempfile.mkdtemp(prefix="xfdefrag-test-")
         self.state = os.path.join(self.tmp, "state")
         os.makedirs(self.state)
         self.failures = []
         self.passed = 0
-        self.refused = 0   # OS-corrupted volumes tinydefrag correctly refused
+        self.refused = 0   # OS-corrupted volumes xfdefrag correctly refused
         self.repaired = 0
 
     def env(self, **kw):
         e = dict(os.environ)
-        e["TINYDEFRAG_STATE_DIR"] = self.state
-        e.pop("TINYDEFRAG_CRASH_AFTER", None)
-        e.pop("TINYDEFRAG_CRASH_TORN", None)
+        e["XFDEFRAG_STATE_DIR"] = self.state
+        e.pop("XFDEFRAG_CRASH_AFTER", None)
+        e.pop("XFDEFRAG_CRASH_TORN", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
 
-    def tinydefrag(self, *a, check=True, **kw):
-        return run([TINYDEFRAG] + list(a), check=check, env=self.env(**kw))
+    def xfdefrag(self, *a, check=True, **kw):
+        return run([XFDEFRAG] + list(a), check=check, env=self.env(**kw))
 
 
 class OSCorrupted(Exception):
@@ -347,21 +356,21 @@ class OSCorrupted(Exception):
 
 
 def refuses_corrupt(ctx, e, keep=False):
-    """tinydefrag must refuse to touch a volume the OS left corrupt."""
+    """xfdefrag must refuse to touch a volume the OS left corrupt."""
     img = e.img
     before = open(img.path, "rb").read()
-    r1 = ctx.tinydefrag("check", img.path, check=False)
-    r2 = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", check=False)
+    r1 = ctx.xfdefrag("check", img.path, check=False)
+    r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
     if r1.returncode == 0 or r2.returncode == 0:
-        raise AssertionError("tinydefrag accepted a volume that fsck reports as corrupt:\n%s\n%s"
+        raise AssertionError("xfdefrag accepted a volume that fsck reports as corrupt:\n%s\n%s"
                              % (e, r2.stdout))
     if open(img.path, "rb").read() != before:
-        raise AssertionError("tinydefrag modified a corrupt volume")
+        raise AssertionError("xfdefrag modified a corrupt volume")
     ctx.refused += 1
     if keep:
         return None
     os.remove(img.path)
-    return "OS driver corrupted the volume while filling it; tinydefrag refused (correct)"
+    return "OS driver corrupted the volume while filling it; xfdefrag refused (correct)"
 
 
 def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
@@ -381,7 +390,7 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
     ok, out = img.fsck(fs)
     if not ok:
         # The OS driver itself damaged the volume while we filled it (seen with
-        # macOS msdosfs on FAT16).  tinydefrag must refuse it and leave it alone;
+        # macOS msdosfs on FAT16).  xfdefrag must refuse it and leave it alone;
         # then repair it with the OS fsck and carry on with the test.
         refuses_corrupt(ctx, OSCorrupted(img, fs, out), keep=True)
         img.repair(fs)
@@ -390,7 +399,7 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
             raise OSCorrupted(img, fs, out)
         ctx.repaired += 1
     # reference = what actually reached the disk (fresh mount, no caches)
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         man = norm(manifest(mnt))
     finally:
@@ -408,7 +417,7 @@ def verify(ctx, img, fs, man, label, expect_clean=True):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed:\n%s" % (label, out))
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         got = norm(manifest(mnt))
     finally:
@@ -436,15 +445,15 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
         return refuses_corrupt(ctx, e)
     shutil.copyfile(img.path, img.path + ".orig")
     before = [f for f in fsinspect.FS(img.path).files() if len(fsinspect.extents(f[3])) > 1]
-    r = ctx.tinydefrag("check", img.path)
+    r = ctx.xfdefrag("check", img.path)
     assert "Fragmentation" in r.stdout, r.stdout
-    r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", *extra)
+    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", *extra)
     frag, unflag = verify(ctx, img, fs, man, label)
     if frag and "could not be defragmented" not in r.stdout:
         raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.stdout))
     if unflag and "--keep-chains" not in extra:
         raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
-    r2 = ctx.tinydefrag("defrag", img.path, "-y", "--no-map",
+    r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map",
                     *[x for x in extra if x != "-c"])
     if "Nothing to do" not in r2.stdout and not frag:
         raise AssertionError("%s: second run was not a no-op:\n%s" % (label, r2.stdout))
@@ -453,32 +462,67 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     return "%d fragmented before, %d after" % (len(before), len(frag))
 
 
-def case_crash(ctx, fs, size_mb, spc, seed, torn):
-    label = "crash-%s-%dM-seed%d%s" % (fs, size_mb, seed, "-torn" if torn else "")
+def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
+    """Interrupt a defrag after N device writes, recover, verify.  With
+    'elsewhere' the recovery runs without this computer's journal, as on
+    another computer: only the copy kept on the volume is available."""
+    label = "crash-%s-%dM-seed%d%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
+                                         "-elsewhere" if elsewhere else "")
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
+    if elsewhere:
+        # An earlier, successful run leaves its old journal records in the
+        # clusters the next run's on-volume journal will likely reuse; they
+        # must never be mistaken for the interrupted run's.  Overwriting a
+        # file with its own contents is such a run that changes nothing.
+        insp = fsinspect.FS(img.path)
+        f = min((f for f in insp.files() if not f[1] and f[2] > 0), key=lambda f: f[2])
+        tmpf = os.path.join(ctx.tmp, "same-content")
+        with open(tmpf, "wb") as fh:
+            fh.write(insp.data(f[3])[:f[2]])
+        ctx.xfdefrag("copy", "-y", "--overwrite", tmpf, "%s:%s" % (img.path, f[0]))
+        os.remove(tmpf)
     pristine = img.path + ".orig"
     shutil.copyfile(img.path, pristine)
     n, a, b = 1, 1, 2
     tried = 0
     while True:
         shutil.copyfile(pristine, img.path)
-        kw = {"TINYDEFRAG_CRASH_AFTER": n}
+        kw = {"XFDEFRAG_CRASH_AFTER": n}
         if torn:
-            kw["TINYDEFRAG_CRASH_TORN"] = 1
-        r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", "-c", check=False, **kw)
+            kw["XFDEFRAG_CRASH_TORN"] = 1
+        r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", check=False, **kw)
         if r.returncode == 0:
             break
         if r.returncode != 99:
             raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
-        rr = ctx.tinydefrag("recover", img.path, check=False)
+        if elsewhere:
+            shutil.rmtree(ctx.state)
+            os.makedirs(ctx.state)
+        rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        if elsewhere and "No interrupted" in rr.stdout:
+            # cut off before the journal file existed: only the dirty flag
+            # had been set, which fsck clears.  If the cut came after the
+            # journal file's clusters were reserved but before its entry was
+            # written, fsck saves that chain as a file of its own: delete it.
+            img.repair(fs)
+            mnt = img.mount()
+            try:
+                for e in os.listdir(mnt):
+                    p = os.path.join(mnt, e)
+                    if re.fullmatch(r"(?i)(FSCK\d+\.REC|FILE\d+\.CHK)", e):
+                        os.remove(p)
+                    elif e.upper() == "LOST.DIR" and os.path.isdir(p):
+                        shutil.rmtree(p)
+            finally:
+                img.unmount()
         verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
         # finishing the job afterwards must work too
-        ctx.tinydefrag("defrag", img.path, "-y", "--no-map")
+        ctx.xfdefrag("defrag", img.path, "-y", "--no-map")
         verify(ctx, img, fs, man, "%s re-run after crash at write %d" % (label, n))
         tried += 1
         a, b = b, a + b
@@ -509,11 +553,11 @@ def case_select(ctx, fs, size_mb, spc, seed):
         mnt = img.mount()
         try:
             p = unicodedata.normalize("NFD", mnt + target)
-            r = ctx.tinydefrag("defrag", p, "-y", "--no-map")
+            r = ctx.xfdefrag("defrag", p, "-y", "--no-map")
         finally:
             img.unmount()
     else:
-        r = ctx.tinydefrag("defrag", img.path, "-y", "--no-map", "-f", target.upper())
+        r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-f", target.upper())
     assert "Plan: defragment 1 item" in r.stdout, r.stdout
     left, _ = verify(ctx, img, fs, man, label)
     after = fsinspect.FS(img.path).files()
@@ -546,12 +590,12 @@ def case_args(ctx, fs, size_mb, spc, seed):
     forms = [["-f", "-n", rel, img.path], [img.path, "-f", "-n", rel], [img.path, rel, "-n"],
              ["-n", rel, img.path], ["defrag", img.path, "-f", target, "-n"]]
     for form in forms:
-        r = run([TINYDEFRAG] + form, env=ctx.env(), cwd=elsewhere)
+        r = run([XFDEFRAG] + form, env=ctx.env(), cwd=elsewhere)
         assert "Would defragment 1 item" in r.stdout, (form, r.stdout)
-    r = run([TINYDEFRAG, img.path, "-n", "no such file.img"], env=ctx.env(), cwd=elsewhere,
+    r = run([XFDEFRAG, img.path, "-n", "no such file.img"], env=ctx.env(), cwd=elsewhere,
             check=False)
     assert r.returncode != 0 and "no such file or folder on the volume" in r.stdout, r.stdout
-    run([TINYDEFRAG, img.path, "-f", rel, "-y", "--no-map"], env=ctx.env(), cwd=elsewhere)
+    run([XFDEFRAG, img.path, "-f", rel, "-y", "--no-map"], env=ctx.env(), cwd=elsewhere)
     verify(ctx, img, fs, man, label)
     pieces = {f[0]: len(fsinspect.extents(f[3])) for f in fsinspect.FS(img.path).files()}
     assert pieces[target] == 1, "%s still in %d pieces" % (target, pieces[target])
@@ -562,7 +606,7 @@ def case_args(ctx, fs, size_mb, spc, seed):
 def case_cli(ctx, fs, size_mb, spc, seed):
     """Command-line forms people actually type, on a mounted volume that has
     just been written to (so it is flagged dirty while mounted):
-    'tinydefrag -f -n FILE', 'tinydefrag FILE -y', 'tinydefrag check FILE'."""
+    'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'."""
     if not IS_MAC:
         return "mounted-volume forms are macOS only (Linux needs an unmounted device)"
     label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
@@ -576,11 +620,11 @@ def case_cli(ctx, fs, size_mb, spc, seed):
         os.makedirs(os.path.dirname(big[0]), exist_ok=True)
         write_interleaved(big, [6 << 20, 4 << 20], 64 << 10, random.Random(seed))
         man = norm(manifest(mnt))
-        r = ctx.tinydefrag("-f", "-n", big[0])
+        r = ctx.xfdefrag("-f", "-n", big[0])
         assert "Would defragment 1 item" in r.stdout, r.stdout
-        r = ctx.tinydefrag(big[0], "-y", "--no-map")
+        r = ctx.xfdefrag(big[0], "-y", "--no-map")
         assert "Defragmented 1 item" in r.stdout and "Remounted" in r.stdout, r.stdout
-        r = ctx.tinydefrag("check", big[0])
+        r = ctx.xfdefrag("check", big[0])
         last = [l for l in r.stdout.splitlines() if "ubuntu" in l][-1]
         assert last.split()[0] == "1", r.stdout
     finally:
@@ -592,7 +636,7 @@ def case_cli(ctx, fs, size_mb, spc, seed):
 
 
 def case_copy(ctx, fs, size_mb, spc, seed):
-    """tinydefrag copy: names, short-name aliases, folder growth, overwrite."""
+    """xfdefrag copy: names, short-name aliases, folder growth, overwrite."""
     label = "copy-%s-%dM-spc%d" % (fs, size_mb, spc)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.25)
@@ -626,17 +670,17 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         jobs.append(("/Growing Folder/file number %02d with a long name.bin" % i, rnd.randint(0, 3 * cs)))
     for dst, size in jobs:
         p = src("f%d" % len(expect), size)
-        ctx.tinydefrag("copy", p, img.path + ":" + dst)
+        ctx.xfdefrag("copy", p, img.path + ":" + dst)
         expect[dst] = hashlib.sha256(open(p, "rb").read()).hexdigest()
     # refusing to clobber, then overwriting
     p = src("over", 3 * 1024 * 1024 + 5)
-    r = ctx.tinydefrag("copy", p, img.path + ":/readme.TXT.BAK", check=False)
+    r = ctx.xfdefrag("copy", p, img.path + ":/readme.TXT.BAK", check=False)
     assert r.returncode != 0 and "already exists" in r.stdout, r.stdout
-    ctx.tinydefrag("copy", p, img.path + ":/readme.TXT.BAK", "--overwrite")
+    ctx.xfdefrag("copy", p, img.path + ":/readme.TXT.BAK", "--overwrite")
     expect["/readme.txt.bak"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
-    r = ctx.tinydefrag("copy", p, img.path + ":/no such folder/x.bin", check=False)
+    r = ctx.xfdefrag("copy", p, img.path + ":/no such folder/x.bin", check=False)
     assert r.returncode != 0 and "does not exist" in r.stdout, r.stdout
-    r = ctx.tinydefrag("copy", p, img.path + ":/bad:name", check=False)
+    r = ctx.xfdefrag("copy", p, img.path + ":/bad:name", check=False)
     assert r.returncode != 0 and "not a valid" in r.stdout, r.stdout
 
     ok, out = img.fsck(fs)
@@ -650,7 +694,7 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         f = files[key]
         assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
         assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         got = norm(manifest(mnt))
     finally:
@@ -668,7 +712,7 @@ def case_copy(ctx, fs, size_mb, spc, seed):
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
-    """Interrupt 'tinydefrag copy' at many points; the new file must be either
+    """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
     label = "copycrash-%s-%dM%s" % (fs, size_mb, "-torn" if torn else "")
     try:
@@ -686,15 +730,15 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     n, a, b, tried = 1, 1, 2, 0
     while True:
         shutil.copyfile(pristine, img.path)
-        kw = {"TINYDEFRAG_CRASH_AFTER": n}
+        kw = {"XFDEFRAG_CRASH_AFTER": n}
         if torn:
-            kw["TINYDEFRAG_CRASH_TORN"] = 1
-        r = ctx.tinydefrag("copy", srcp, img.path + ":" + dst, check=False, **kw)
+            kw["XFDEFRAG_CRASH_TORN"] = 1
+        r = ctx.xfdefrag("copy", srcp, img.path + ":" + dst, check=False, **kw)
         if r.returncode == 0:
             break
         if r.returncode != 99:
             raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
-        rr = ctx.tinydefrag("recover", img.path, check=False)
+        rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
         ok, out = img.fsck(fs)
@@ -722,8 +766,8 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--seeds", type=int, default=0)
     args = ap.parse_args()
-    if not os.path.exists(TINYDEFRAG):
-        sys.exit("build tinydefrag first (make)")
+    if not os.path.exists(XFDEFRAG):
+        sys.exit("build xfdefrag first (make)")
     if not IS_MAC and os.geteuid() != 0:
         sys.exit("on Linux the tests need root (losetup/mount)")
     ctx = Ctx(args)
@@ -736,7 +780,7 @@ def main():
         cases.append(("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",))))
         cases.append(("defrag", case_defrag, ("fat32", 96, 1, s)))
         cases.append(("defrag", case_defrag, ("fat16", 48, 4, s)))
-        cases.append(("defrag", case_defrag, ("fat12", 6, 2, s)))
+        cases.append(("defrag", case_defrag, ("fat12", 6, 4, s)))     # < 4085 clusters
     cases.append(("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",))))
     cases.append(("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",))))
     cases.append(("args", case_args, ("exfat", 64, 8, 51)))
@@ -754,6 +798,8 @@ def main():
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))
         cases.append(("crash", case_crash, ("exfat", 32, 4, 11, torn)))
         cases.append(("crash", case_crash, ("fat32", 64, 1, 12, torn)))
+        cases.append(("crash", case_crash, ("exfat", 32, 4, 14, torn, True)))
+        cases.append(("crash", case_crash, ("fat32", 64, 1, 15, torn, True)))
         if not args.quick:
             cases.append(("crash", case_crash, ("fat16", 32, 4, 13, torn)))
 
@@ -775,7 +821,7 @@ def main():
     for name, e in ctx.failures:
         print("\n--- FAILED: %s\n%s" % (name, e))
     if ctx.refused:
-        print("\nThe OS driver corrupted %d test volume(s) while filling them; tinydefrag refused "
+        print("\nThe OS driver corrupted %d test volume(s) while filling them; xfdefrag refused "
               "each one and left it untouched (%d were then repaired with fsck and tested)."
               % (ctx.refused, ctx.repaired))
     print("\n%d passed, %d failed" % (ctx.passed, len(ctx.failures)))
