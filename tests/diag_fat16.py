@@ -61,6 +61,7 @@ for img in imgs:
                         continue
                     p = os.path.join(root, fn)
                     rel = "/" + os.path.relpath(p, mnt)
+                    if os.path.isdir(p): continue
                     data = open(p, "rb").read()
                     r = rawfiles.get(key(rel))
                     if r is None:

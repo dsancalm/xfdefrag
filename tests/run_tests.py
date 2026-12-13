@@ -111,10 +111,13 @@ class Image:
         finally:
             self.detach()
 
-    def mount(self):
+    def mount(self, readonly=False):
+        """Mount the volume.  Checks that only read use readonly: on a
+        read-write mount macOS writes .fseventsd, and its msdosfs can then
+        hand out that new file's data for an existing empty file."""
         self.attach()
         if IS_MAC:
-            run(["diskutil", "mount", self.dev])
+            run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])
             out = run(["mount"]).stdout
             m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
             self.mnt = m.group(1)
@@ -122,9 +125,10 @@ class Image:
             self.mnt = tempfile.mkdtemp(prefix="xfdefrag-mnt-")
             # names are UTF-8 everywhere in these tests; vfat's default
             # iocharset depends on the kernel build
-            if run(["mount", "-o", "iocharset=utf8", self.dev, self.mnt],
+            ro = ["-o", "ro"] if readonly else []
+            if run(["mount", "-o", "iocharset=utf8"] + ro + [self.dev, self.mnt],
                    check=False).returncode != 0:
-                run(["mount", self.dev, self.mnt])
+                run(["mount"] + ro + [self.dev, self.mnt])
         return self.mnt
 
     def unmount(self):
@@ -395,7 +399,7 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
             raise OSCorrupted(img, fs, out)
         ctx.repaired += 1
     # reference = what actually reached the disk (fresh mount, no caches)
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         man = norm(manifest(mnt))
     finally:
@@ -413,7 +417,7 @@ def verify(ctx, img, fs, man, label, expect_clean=True):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed:\n%s" % (label, out))
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         got = norm(manifest(mnt))
     finally:
@@ -690,7 +694,7 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         f = files[key]
         assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
         assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
-    mnt = img.mount()
+    mnt = img.mount(readonly=True)
     try:
         got = norm(manifest(mnt))
     finally:
