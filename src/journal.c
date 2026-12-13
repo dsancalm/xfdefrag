@@ -665,7 +665,7 @@ static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, u
 	return rd32(jb + 36);
 }
 
-int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
+int journal_recover(disk_t *d, const char *dir, bool interactive)
 {
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
@@ -795,7 +795,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	rec_t *recs = NULL;
 	int nrec = parse_records(jb, jlen, (uint32_t)gen, &recs);
 
-	(void)force; /* a journal is never applied to a volume that was cleanly unmounted */
+	/* a journal is never applied to a volume that was cleanly unmounted */
 	if (!dirty) {
 		warnmsg("found an old journal for this volume, but the volume has been cleanly\n"
 			"         unmounted since; discarding it (%s)\n", path);
@@ -834,8 +834,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		const uint32_t ss = 512;
 		for (int i = 0; i < r->nspans && !foreign; i++) {
 			uint64_t off = r->s[i].off;
-			/* commits only ever touch the FATs and folders: never write
-			 * outside them, whatever a (possibly crafted) journal says */
+			/* commits only ever touch the FATs and folders: at least
+			 * never write before the FAT or past the volume's end */
 			if (off < fat_start || off > vol_bytes || !r->s[i].len ||
 			    r->s[i].len > vol_bytes - off) {
 				foreign = true;
@@ -849,6 +849,21 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 				free(cur);
 				goto out;
 			}
+			if (is_fat) {
+				/* only the bits the commit changes: the rest of a FAT
+				 * sector may change right after it (old clusters freed) */
+				for (uint32_t k = 0; k < r->s[i].len; k++) {
+					uint8_t m = r->s[i].before[k] ^ r->s[i].after[k];
+					if (!m)
+						continue;
+					if (!((cur[k] ^ r->s[i].after[k]) & m))
+						any_after = true;
+					else
+						all_after = false;
+				}
+				free(cur);
+				continue;
+			}
 			for (uint32_t o = 0; o < r->s[i].len; o += ss) {
 				uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
 				bool is_after = !memcmp(cur + o, r->s[i].after + o, l);
@@ -857,7 +872,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 					any_after = true;
 				else
 					all_after = false;
-				if (!is_fat && !is_after && !is_before)
+				if (!is_after && !is_before)
 					foreign = true;
 			}
 			free(cur);

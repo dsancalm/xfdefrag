@@ -7,6 +7,7 @@
 #ifndef XFDEFRAG_H
 #define XFDEFRAG_H
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -81,7 +82,7 @@ static inline void bit_clr(uint64_t *b, uint64_t i)
 
 extern int g_verbose;
 extern bool g_quiet;
-extern volatile int g_stop; /* set by SIGINT: finish current step, then stop */
+extern volatile sig_atomic_t g_stop; /* set by SIGINT: finish current step, then stop */
 extern volatile int g_ui_live; /* the live map is on screen */
 extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
 
@@ -177,7 +178,7 @@ const char *plat_list_hint(void);       /* NULL if none */
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz);
 /* Filesystem type name ("apfs", "ntfs", ...) of the volume holding 'path'. */
 bool plat_fstype_of(const char *path, char *out, size_t n);
-/* File names equal, ignoring case and Unicode composition (é vs e + ́)? */
+/* File names equal, ignoring case (and, on macOS, Unicode composition: é vs e + ́)? */
 bool plat_names_equal(const char *a, size_t alen, const char *b);
 
 /* Volume listing (platform_*.c) */
@@ -414,7 +415,7 @@ int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
 void journal_end(journal_t *j, bool remove_file);
 /* returns 0 = nothing to do, 1 = recovered, -1 = error */
-int journal_recover(disk_t *d, const char *dir, bool force, bool interactive);
+int journal_recover(disk_t *d, const char *dir, bool interactive);
 
 /* ------------------------------------------------------------------ */
 /* defrag.c                                                           */
@@ -459,7 +460,6 @@ void ui_live_begin(vol_t *v, const dfstats_t *st);
 void ui_live_end(void);
 void ui_clear_region(void);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void ui_progress_set_total(uint64_t total_bytes);
 bool ui_live_active(void);
 
 /* copy.c */

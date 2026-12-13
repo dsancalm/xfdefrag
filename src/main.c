@@ -280,7 +280,7 @@ static int cmd_defrag(const opts_t *o)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
 
-	if (write && journal_recover(&d, o->jdir, false, !o->yes) < 0)
+	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
 		goto out_disk;
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
@@ -442,7 +442,7 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	if (open_volume(o, &d, DISK_RW, true) < 0)
 		return EXIT_ERR;
-	int r = journal_recover(&d, o->jdir, o->force, false);
+	int r = journal_recover(&d, o->jdir, false);
 	if (r == 1 && d.bsd[0] && !d.mountpoint[0] && !d.we_unmounted) {
 		/* an aborted run left the volume unmounted: mount it again */
 		d.we_unmounted = true;
@@ -474,7 +474,7 @@ static int cmd_copy(const opts_t *o)
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	if (write && journal_recover(&d, o->jdir, false, !o->yes) < 0)
+	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
 		goto out;
 	vol_t v;
 	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)

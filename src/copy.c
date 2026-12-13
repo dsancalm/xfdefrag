@@ -661,6 +661,13 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		if (journal_file_remove(v) < 0)
 			return -1;
 	}
+	uint16_t u[16];
+	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
+	if (find_child(v, 0, u, n) != OWNER_NONE) {
+		warnmsg("the root folder already has a file named " JOURNAL_FILE_NAME "; keeping the "
+			"recovery journal on this computer only\n");
+		return 0;
+	}
 	if ((uint64_t)vol_free_count(v) < 4ull * ncl) {
 		vmsg("Not enough free space for a recovery journal on the volume.\n");
 		return 0;
@@ -675,8 +682,6 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 
 	/* the directory entry's slot first: growing the root folder takes a
 	 * cluster, which must not come out of the space chosen below */
-	uint16_t u[16];
-	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
 	uint32_t count = v->fs == FS_EXFAT ? 3 : 1;
 	uint64_t slot, dlen;
 	uint8_t *ddata = NULL;
@@ -808,6 +813,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			close(sfd);
 			return -1;
 		}
+		if (v->nodes[existing].type == N_SYS) {
+			errmsg("%s is xfdefrag's recovery journal; choose another name\n", dst_path);
+			close(sfd);
+			return -1;
+		}
 		if (!overwrite) {
 			errmsg("%s already exists on the volume (use --overwrite to replace it)\n",
 			       dst_path);
@@ -841,7 +851,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		v->j = NULL;
 		journal_end(&j, false);
 		close(sfd);
-		if (journal_recover(v->d, jdir, true, false) < 0)
+		if (journal_recover(v->d, jdir, false) < 0)
 			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 		return -1;
 	}
@@ -1041,7 +1051,7 @@ out:
 	/* undo in-memory allocations and finish cleanly via recovery */
 	v->j = NULL;
 	journal_end(&j, false);
-	if (journal_recover(v->d, jdir, true, false) < 0)
+	if (journal_recover(v->d, jdir, false) < 0)
 		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 	return -1;
 }

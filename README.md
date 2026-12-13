@@ -266,8 +266,9 @@ El diario se guarda en dos sitios:
   256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más
   cercano al final del volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si
   la unidad se desconecta a mitad y la conectas a otro ordenador, `xfdefrag recover` usa esta
-  copia. No se crea en FAT12 (volúmenes de pocos MiB) ni si no hay espacio libre suficiente;
-  en ese caso solo queda el diario del ordenador.
+  copia. No se crea en FAT12 (volúmenes de pocos MiB), ni si no hay espacio libre suficiente,
+  ni si ya hay en la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo
+  queda el diario del ordenador.
 
 ### Códigos de salida
 

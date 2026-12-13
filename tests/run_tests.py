@@ -86,7 +86,7 @@ class Image:
     def raw(self):
         return self.dev.replace("/dev/disk", "/dev/rdisk") if IS_MAC else self.dev
 
-    def mkfs(self, fs, label, spc=None):
+    def mkfs(self, fs, label, spc=None, ss=None):
         self.attach()
         try:
             if IS_MAC:
@@ -107,6 +107,8 @@ class Image:
                     cmd = ["mkfs.vfat", "-F", fs[3:], "-n", label]
                     if spc:
                         cmd += ["-s", str(spc)]
+                    if ss:
+                        cmd += ["-S", str(ss)]
             run(cmd + [self.raw()])
         finally:
             self.detach()
@@ -218,7 +220,6 @@ def fragment(mnt, seed, budget, cs):
     names = ["data", "Disk Image", "Hard Disk 10", "very long file name with spaces and"
              " more words than eight dot three allows", "\u00e9t\u00e9 caf\u00e9", "x"]
     made = []
-    used = 0
     counter = [0]
 
     def newname(ext):
@@ -437,12 +438,12 @@ def refuses_corrupt(ctx, e, keep=False):
     return "OS driver corrupted the volume while filling it; xfdefrag refused (correct)"
 
 
-def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
+def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7, ss=None):
     path = os.path.join(ctx.tmp, name + ".img")
     with open(path, "wb") as f:
         f.truncate(size_mb << 20)
     img = Image(path)
-    img.mkfs(fs, "T%d" % (seed % 100000), spc)
+    img.mkfs(fs, "T%d" % (seed % 100000), spc, ss)
     mnt = img.mount()
     try:
         st = os.statvfs(mnt)
@@ -530,14 +531,18 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     return "%d fragmented before, %d after" % (len(before), len(frag))
 
 
-def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
+def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     """Interrupt a defrag after N device writes, recover, verify.  With
     'elsewhere' the recovery runs without this computer's journal, as on
-    another computer: only the copy kept on the volume is available."""
-    label = "crash-%s-%dM-seed%d%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
-                                         "-elsewhere" if elsewhere else "")
+    another computer: only the copy kept on the volume is available.
+    'ss': sector size (Linux only), e.g. 4096 as on 4Kn drives."""
+    if ss and IS_MAC:
+        return "sector size option is Linux only (skipped)"
+    label = "crash-%s-%dM-seed%d%s%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
+                                           "-elsewhere" if elsewhere else "",
+                                           "-ss%d" % ss if ss else "")
     try:
-        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, ss=ss)
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
     if elsewhere:
@@ -788,6 +793,39 @@ def case_copy(ctx, fs, size_mb, spc, seed):
     return "%d files copied" % len(expect)
 
 
+def case_guards(ctx, fs, size_mb, spc, seed):
+    """What xfdefrag must leave alone: a user's own file named like its
+    journal on the volume, and (Linux) an image that is mounted through a
+    loop device."""
+    label = "guards-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    mnt = img.mount()
+    try:
+        with open(os.path.join(mnt, "xfdefrag.jnl"), "wb") as f:
+            f.write(os.urandom(300000))
+        man = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    img.contents = None  # the volume was written through the OS after the baseline
+    if not IS_MAC:
+        before = open(img.path, "rb").read()
+        img.mount(readonly=True)
+        try:
+            r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
+        finally:
+            img.unmount()
+        assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
+        assert open(img.path, "rb").read() == before, "a mounted image was modified"
+    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c")
+    assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
+    verify(ctx, img, fs, man, label)
+    os.remove(img.path)
+    return "own file named like the journal kept%s" % ("" if IS_MAC else "; mounted image refused")
+
+
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
@@ -870,6 +908,9 @@ def main():
     cases.append(("copy", case_copy, ("exfat", 64, 8, 6)))
     cases.append(("copy", case_copy, ("fat32", 96, 1, 7)))
     cases.append(("copy", case_copy, ("fat16", 32, 1, 8)))
+    cases.append(("guards", case_guards, ("exfat", 64, 8, 61)))
+    cases.append(("guards", case_guards, ("fat32", 96, 1, 62)))
+    cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
     for torn in (False, True):
         cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))

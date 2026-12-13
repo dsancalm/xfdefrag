@@ -14,7 +14,7 @@
 
 int g_verbose;
 bool g_quiet;
-volatile int g_stop;
+volatile sig_atomic_t g_stop;
 volatile int g_ui_live;
 char g_abort_msg[512] = "\nAborted. Your files are intact; run 'xfdefrag recover' on the "
 			"drive to tidy up\nthe unfinished step (xfdefrag also does this "
@@ -214,6 +214,10 @@ size_t utf8_to_utf16(const char *s, uint16_t *out, size_t outmax)
 				return 0;
 			c = c << 6 | (*p & 0x3F);
 		}
+		/* overlong forms, UTF-16 surrogates and values past U+10FFFF */
+		static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
+		if (c < min[extra] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF)
+			return 0;
 		if (c >= 0x10000) {
 			if (o + 2 > outmax)
 				return 0;

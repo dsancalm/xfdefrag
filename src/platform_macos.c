@@ -95,7 +95,7 @@ int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 {
 	if (mnt && n)
 		mnt[0] = 0;
-	if (!d->bsd[0])
+	if (!d->bsd[0]) /* shortcut: an image attached with hdiutil and mounted is not detected */
 		return 0;
 	struct statfs *fs;
 	int cnt = getmntinfo(&fs, MNT_NOWAIT);
@@ -353,7 +353,7 @@ bool plat_names_equal(const char *a, size_t alen, const char *b)
 
 const char *plat_list_hint(void)
 {
-	return NULL; /* DiskArbitration sees every disk */;
+	return NULL; /* DiskArbitration sees every disk */
 }
 
 bool plat_utf8_default(void)

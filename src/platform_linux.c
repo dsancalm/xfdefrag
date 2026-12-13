@@ -84,9 +84,44 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 	return found;
 }
 
+/* An image file: is it the backing file of a loop device that is mounted? */
+static int image_mountpoint(const char *path, char *mnt, size_t n)
+{
+	struct stat st, s2;
+	if (mnt && n)
+		mnt[0] = 0;
+	if (stat(path, &st) < 0)
+		return 0;
+	DIR *dir = opendir("/sys/block");
+	if (!dir)
+		return 0;
+	int found = 0;
+	struct dirent *de;
+	while (!found && (de = readdir(dir))) {
+		if (strncmp(de->d_name, "loop", 4) != 0)
+			continue;
+		char p[PATH_MAX], back[PATH_MAX];
+		snprintf(p, sizeof p, "/sys/block/%s/loop/backing_file", de->d_name);
+		FILE *f = fopen(p, "r");
+		if (!f)
+			continue;
+		bool ok = fgets(back, sizeof back, f) != NULL;
+		fclose(f);
+		if (!ok)
+			continue;
+		back[strcspn(back, "\n")] = 0;
+		if (stat(back, &s2) == 0 && s2.st_dev == st.st_dev && s2.st_ino == st.st_ino) {
+			snprintf(p, sizeof p, "/dev/%s", de->d_name);
+			found = mountpoint_of(p, mnt, n);
+		}
+	}
+	closedir(dir);
+	return found;
+}
+
 int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 {
-	return mountpoint_of(d->path, mnt, n);
+	return d->is_dev ? mountpoint_of(d->path, mnt, n) : image_mountpoint(d->path, mnt, n);
 }
 
 /* ------------------------------------------------------------------ */
