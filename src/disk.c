@@ -48,8 +48,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 			errmsg("%s is mounted at %s; unmount it first\n", d->spec, d->mountpoint);
 			return -1;
 		}
-		if (plat_unmount(d) < 0)
+		if (plat_unmount(d) < 0) {
+			plat_remount(d); /* whatever was unmounted before the failure */
 			return -1;
+		}
 	}
 
 	d->fd = plat_open(d, mode);
@@ -60,6 +62,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 			fprintf(stderr, "       %s\n", plat_access_hint());
 		if (e == EBUSY)
 			fprintf(stderr, "       The device is in use (mounted?).\n");
+		plat_remount(d); /* do not leave it unmounted */
 		return -1;
 	}
 

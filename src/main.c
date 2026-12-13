@@ -124,6 +124,7 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 		return -1;
 	if (disk_select_partition(d, o->partition) < 0) {
 		disk_close(d);
+		disk_remount(d); /* if it was unmounted for us, mount it again */
 		return -1;
 	}
 	return 0;

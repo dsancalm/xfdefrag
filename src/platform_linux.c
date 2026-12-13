@@ -163,10 +163,11 @@ static void note_mounted(disk_t *d)
 		    strlen(me->mnt_opts) >= sizeof d->mnt_info[0].opts)
 			continue; /* cannot be remembered exactly: left for the user */
 		int k = d->nwas_mounted++;
-		snprintf(d->was_mounted[k], sizeof d->was_mounted[k], "%s", r2);
-		snprintf(d->mnt_info[k].dir, sizeof d->mnt_info[k].dir, "%s", me->mnt_dir);
-		snprintf(d->mnt_info[k].type, sizeof d->mnt_info[k].type, "%s", me->mnt_type);
-		snprintf(d->mnt_info[k].opts, sizeof d->mnt_info[k].opts, "%s", me->mnt_opts);
+		/* lengths checked above */
+		memcpy(d->was_mounted[k], r2, strlen(r2) + 1);
+		memcpy(d->mnt_info[k].dir, me->mnt_dir, strlen(me->mnt_dir) + 1);
+		memcpy(d->mnt_info[k].type, me->mnt_type, strlen(me->mnt_type) + 1);
+		memcpy(d->mnt_info[k].opts, me->mnt_opts, strlen(me->mnt_opts) + 1);
 		d->mnt_info[k].udisks = false;
 	}
 	endmntent(f);
@@ -509,7 +510,8 @@ int list_volumes(volinfo_t **out, bool all)
 			continue; /* not a name the kernel gives block devices */
 		volinfo_t vi;
 		memset(&vi, 0, sizeof vi);
-		snprintf(vi.dev, sizeof vi.dev, "/dev/%s", name);
+		memcpy(vi.dev, "/dev/", 5); /* length checked above */
+		memcpy(vi.dev + 5, name, strlen(name) + 1);
 		snprintf(p, sizeof p, "/sys/class/block/%s/size", name);
 		if (read_line(p, buf, sizeof buf))
 			vi.size = strtoull(buf, NULL, 10) * 512;

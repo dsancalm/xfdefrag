@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define J_MAGIC     "TDFRAGJ1"
@@ -158,6 +159,25 @@ static int write_all(int fd, const void *buf, size_t len, off_t off)
 /* Header: magic, version, volume identity, generation, flags, CRC.  Only
  * records carrying the header's generation belong to it, so leftovers of
  * an earlier generation further on in the file are never replayed. */
+/* A run identity: unpredictable, so a journal can tell its own records
+ * from those another run left in the same place. */
+static uint32_t random_gen(void)
+{
+	uint32_t g = 0;
+	int fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		if (read(fd, &g, sizeof g) != (ssize_t)sizeof g)
+			g = 0;
+		close(fd);
+	}
+	if (!g) {
+		struct timespec ts;
+		clock_gettime(CLOCK_REALTIME, &ts);
+		g = (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec * 2654435761u ^ (uint32_t)getpid() << 16;
+	}
+	return g;
+}
+
 static void encode_header(uint8_t *h, const ident_t *id, uint32_t gen, uint32_t flags)
 {
 	memset(h, 0, J_HDR_SIZE);
@@ -178,6 +198,7 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 {
 	memset(j, 0, sizeof *j);
 	j->fd = -1;
+	j->gen = random_gen(); /* records of other runs can never match */
 	ident_t id;
 	ident_of(v, &id);
 	path_for(&id, dir, j->path, sizeof j->path);
@@ -302,6 +323,18 @@ int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
 	j->dcap = cap;
 	j->dused = J_HDR_SIZE;
 	j->doverflow = false;
+	/* wipe what an earlier run left there (records of a run are also told
+	 * apart by its generation, but stale bytes should not even look valid) */
+	uint8_t *z = xcalloc(1, 1 << 20);
+	for (uint32_t o = 0; o < cap; o += 1u << 20) {
+		uint32_t l = cap - o < (1u << 20) ? cap - o : 1u << 20;
+		if (disk_write(j->d, off + o, z, l) < 0) {
+			free(z);
+			j->doff = 0;
+			return -1;
+		}
+	}
+	free(z);
 	if (write_disk_header(j) < 0) {
 		j->doff = 0;
 		return -1;
@@ -711,13 +744,32 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		jb = NULL;
 	}
 	bool on_disk = false;
-	if (!jb && dirty) {
-		jb = read_disk_journal(d, b, fs, &jlen);
-		if (jb && (gen = check_header(jb, jlen, &id, &jflags)) < 0) {
-			free(jb);
-			jb = NULL;
+	if (dirty) {
+		size_t dlen = 0;
+		uint32_t dflags = 0;
+		int64_t dgen = -1;
+		uint8_t *db = read_disk_journal(d, b, fs, &dlen);
+		if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
+			free(db);
+			db = NULL;
 		}
-		on_disk = jb != NULL;
+		/* Both copies of the same run carry the same generation: then the
+		 * host copy is used (it is never incomplete).  A different one on
+		 * the drive means the host journal is from an older run that was
+		 * recovered elsewhere: the drive's copy is the current one. */
+		if (db && (!jb || dgen != gen)) {
+			if (jb)
+				warnmsg("the journal on this computer is from an older run; using the "
+					"one on the drive\n");
+			free(jb);
+			jb = db;
+			jlen = dlen;
+			gen = dgen;
+			jflags = dflags;
+			on_disk = true;
+		} else {
+			free(db);
+		}
 	}
 	free(b);
 	if (!jb)
@@ -799,7 +851,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		if (foreign) {
 			errmsg("the volume was changed after the interrupted run, so the journal\n"
 			       "       cannot be applied safely. Repair the volume with Disk Utility\n"
-			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n", path);
+			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n",
+			       on_disk ? "the copy stored on the drive (" JOURNAL_FILE_NAME ")" : path);
 			goto out;
 		}
 		if (any_after && !all_after) {

@@ -464,6 +464,18 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
+    if elsewhere:
+        # An earlier, successful run leaves its old journal records in the
+        # clusters the next run's on-volume journal will likely reuse; they
+        # must never be mistaken for the interrupted run's.  Overwriting a
+        # file with its own contents is such a run that changes nothing.
+        insp = fsinspect.FS(img.path)
+        f = min((f for f in insp.files() if not f[1] and f[2] > 0), key=lambda f: f[2])
+        tmpf = os.path.join(ctx.tmp, "same-content")
+        with open(tmpf, "wb") as fh:
+            fh.write(insp.data(f[3])[:f[2]])
+        ctx.xfdefrag("copy", "-y", "--overwrite", tmpf, "%s:%s" % (img.path, f[0]))
+        os.remove(tmpf)
     pristine = img.path + ".orig"
     shutil.copyfile(img.path, pristine)
     n, a, b = 1, 1, 2
