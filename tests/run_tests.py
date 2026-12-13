@@ -113,8 +113,8 @@ class Image:
 
     def mount(self, readonly=False):
         """Mount the volume.  Checks that only read use readonly: on a
-        read-write mount macOS writes .fseventsd, and its msdosfs can then
-        hand out that new file's data for an existing empty file."""
+        read-write mount macOS writes .fseventsd, whose new entries
+        can collide with existing ones (see macos_misread)."""
         self.attach()
         if IS_MAC:
             run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])

@@ -104,6 +104,16 @@ python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
   `sudo python3 tests/run_tests.py`.
 - **macOS**: funcionan como usuario normal (usan `hdiutil` y `diskutil`).
 
+En FAT12/16, macOS lee mal algunos archivos aunque el volumen esté sano: su controlador FAT
+guarda en caché cada elemento según la posición de su entrada de directorio, pero en el
+directorio raíz de FAT12/16 cuenta esa posición desde 0, así que una entrada de una carpeta
+guardada en los primeros clústeres choca con una del raíz y macOS devuelve la que leyó antes
+(otro contenido, o una carpeta donde hay un archivo). Es un fallo de macOS: `fsck`, Linux y
+`fsinspect.py` leen bien esos volúmenes. Las pruebas calculan qué rutas chocan
+(`macos_misread` en `tests/run_tests.py`, con las referencias al código de Apple), no las
+comparan a través de macOS y lo dicen en la salida; su contenido se sigue comprobando leyendo
+la imagen directamente.
+
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
 `-Werror` y ejecuta `--quick` en Linux y en macOS en cada PR (`.github/workflows/ci.yml`), así
 que verás si se rompe el sistema que no tienes. Si tocas el motor, el
