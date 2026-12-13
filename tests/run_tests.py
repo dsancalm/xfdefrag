@@ -454,8 +454,12 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     return "%d fragmented before, %d after" % (len(before), len(frag))
 
 
-def case_crash(ctx, fs, size_mb, spc, seed, torn):
-    label = "crash-%s-%dM-seed%d%s" % (fs, size_mb, seed, "-torn" if torn else "")
+def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
+    """Interrupt a defrag after N device writes, recover, verify.  With
+    'elsewhere' the recovery runs without this computer's journal, as on
+    another computer: only the copy kept on the volume is available."""
+    label = "crash-%s-%dM-seed%d%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
+                                         "-elsewhere" if elsewhere else "")
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
     except OSCorrupted as e:
@@ -474,9 +478,16 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn):
             break
         if r.returncode != 99:
             raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        if elsewhere:
+            shutil.rmtree(ctx.state)
+            os.makedirs(ctx.state)
         rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        if elsewhere and "No interrupted" in rr.stdout:
+            # cut off before the journal file existed: only the dirty flag
+            # had been set, which fsck clears
+            img.repair(fs)
         verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
         # finishing the job afterwards must work too
         ctx.xfdefrag("defrag", img.path, "-y", "--no-map")
@@ -755,6 +766,8 @@ def main():
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))
         cases.append(("crash", case_crash, ("exfat", 32, 4, 11, torn)))
         cases.append(("crash", case_crash, ("fat32", 64, 1, 12, torn)))
+        cases.append(("crash", case_crash, ("exfat", 32, 4, 14, torn, True)))
+        cases.append(("crash", case_crash, ("fat32", 64, 1, 15, torn, True)))
         if not args.quick:
             cases.append(("crash", case_crash, ("fat16", 32, 4, 13, torn)))
 

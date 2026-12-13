@@ -215,7 +215,7 @@ static void fat_entry_clean(vol_t *v, uint32_t c)
 
 static int maybe_checkpoint(vol_t *v)
 {
-	if (!v->j || v->j->since_reset < 64)
+	if (!v->j || !journal_wants_checkpoint(v->j))
 		return 0;
 	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
 		return -1;

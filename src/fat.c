@@ -185,8 +185,11 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
+			bool jf = is_journal_file(dni, name, false);
 			n->size = n->valid = size;
-			n->flags = NF_MOVABLE;
+			n->flags = jf ? 0 : NF_MOVABLE;
+			if (jf)
+				n->type = N_SYS; /* ours: never moved, not reported */
 			uint32_t cnt = (uint32_t)(((uint64_t)size + v->cs - 1) / v->cs);
 			if (cnt == 0 && fc != 0) {
 				errmsg("%s: empty file has clusters allocated\n", path);
@@ -199,7 +202,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				free(path);
 				goto out;
 			}
-			v->nfiles++;
+			if (!jf)
+				v->nfiles++;
 		}
 		free(path);
 	}

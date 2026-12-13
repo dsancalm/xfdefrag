@@ -128,8 +128,15 @@ typedef struct disk {
 	bool writable;
 	bool dry_run;           /* writes are silently dropped */
 	bool we_unmounted;
-	char was_mounted[8][64]; /* volumes to mount again afterwards (BSD names) */
+	char was_mounted[8][64]; /* volumes to mount again afterwards (macOS: BSD
+				  * name, Linux: device node) */
 	int nwas_mounted;
+	struct {                 /* Linux: how each one was mounted */
+		char dir[512];
+		char type[32];
+		char opts[512];
+		bool udisks;     /* unmounted through udisks (no root needed) */
+	} mnt_info[8];
 	uint64_t base;          /* byte offset of the filesystem */
 	uint64_t size;          /* size of the device/file in bytes */
 	uint32_t blksz;         /* device logical block size (I/O alignment) */
@@ -340,6 +347,8 @@ int vol_set_dirty(vol_t *v, bool dirty);
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
+/* Our own recovery journal file (root folder, JOURNAL_FILE_NAME)? */
+bool is_journal_file(uint32_t parent, const char *name, bool isdir);
 void node_append(node_t *n, uint32_t pstart, uint32_t len);
 uint32_t node_cluster_at(const node_t *n, uint32_t lidx);
 int node_find_extent(const node_t *n, uint32_t lidx);
@@ -381,13 +390,27 @@ typedef struct journal {
 	char path[1024];
 	uint32_t seq;
 	uint32_t since_reset;
+	uint32_t gen;         /* bumped at each checkpoint; records carry it */
+	struct vol *v;
+	/* copy kept in a hidden file on the volume itself (JOURNAL_FILE_NAME),
+	 * so that another computer can recover too */
+	disk_t *d;
+	uint64_t doff;        /* filesystem offset of that file's data, 0 = none */
+	uint32_t dcap, dused;
+	bool doverflow;       /* a record did not fit: the copy is incomplete */
 } journal_t;
+
+#define JOURNAL_FILE_NAME "XFDEFRAG.JNL" /* in the root folder, hidden + system */
 
 int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
 int journal_begin(journal_t *j, vol_t *v, const char *dir);
 int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
 		const extent_t *old, uint32_t nold);
 int journal_checkpoint(journal_t *j);
+bool journal_wants_checkpoint(const journal_t *j);
+/* Start keeping the copy on the volume, in cap bytes at offset off. */
+int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
+void journal_detach_disk(journal_t *j);
 void journal_end(journal_t *j, bool remove_file);
 /* returns 0 = nothing to do, 1 = recovered, -1 = error */
 int journal_recover(disk_t *d, const char *dir, bool force, bool interactive);
@@ -439,6 +462,13 @@ void ui_progress_set_total(uint64_t total_bytes);
 bool ui_live_active(void);
 
 /* copy.c */
+/* Create (or reuse) the hidden journal file on the volume and attach it to
+ * v->j.  'keep' clusters of contiguous free space must stay available.
+ * Returns 0 also when there is no room: the run then has only the host
+ * journal. */
+int journal_file_setup(vol_t *v, uint32_t keep);
+/* Delete the journal file from the volume, if there is one. */
+int journal_file_remove(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 

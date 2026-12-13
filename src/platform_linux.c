@@ -16,8 +16,13 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <spawn.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 void plat_resolve(disk_t *d)
 {
@@ -84,17 +89,216 @@ int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 	return mountpoint_of(d->path, mnt, n);
 }
 
+/* ------------------------------------------------------------------ */
+/* Unmounting and mounting again                                      */
+/* ------------------------------------------------------------------ */
+
+/* First of the candidate paths that is an executable file. */
+static const char *find_tool(const char *const *cands)
+{
+	for (int i = 0; cands[i]; i++)
+		if (access(cands[i], X_OK) == 0)
+			return cands[i];
+	return NULL;
+}
+
+static const char *udisksctl_path(void)
+{
+	static const char *const c[] = { "/usr/bin/udisksctl", "/bin/udisksctl", NULL };
+	return find_tool(c);
+}
+
+static const char *mount_path(void)
+{
+	static const char *const c[] = { "/usr/bin/mount", "/bin/mount", "/usr/sbin/mount",
+					  "/sbin/mount", NULL };
+	return find_tool(c);
+}
+
+/* Run a program (absolute path, no shell) and return its exit status. */
+static int run_cmd(const char *const argv[], bool quiet)
+{
+	pid_t pid;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (quiet) {
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	}
+	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0)
+		return -1;
+	int st;
+	while (waitpid(pid, &st, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* Remember every mounted volume of this device (or of its partitions). */
+static void note_mounted(disk_t *d)
+{
+	char real[PATH_MAX];
+	struct stat st;
+	d->nwas_mounted = 0;
+	if (!realpath(d->path, real) || stat(real, &st) < 0)
+		return;
+	FILE *f = setmntent("/proc/self/mounts", "r");
+	if (!f)
+		return;
+	struct mntent *me;
+	while (d->nwas_mounted < 8 && (me = getmntent(f))) {
+		char r2[PATH_MAX];
+		struct stat s2;
+		if (strncmp(me->mnt_fsname, "/dev/", 5) != 0 || !realpath(me->mnt_fsname, r2))
+			continue;
+		bool same = S_ISBLK(st.st_mode) && stat(r2, &s2) == 0 && S_ISBLK(s2.st_mode) &&
+			    s2.st_rdev == st.st_rdev;
+		if (!same && !partition_name_of(r2, real))
+			continue;
+		if (strlen(r2) >= sizeof d->was_mounted[0] ||
+		    strlen(me->mnt_dir) >= sizeof d->mnt_info[0].dir ||
+		    strlen(me->mnt_type) >= sizeof d->mnt_info[0].type ||
+		    strlen(me->mnt_opts) >= sizeof d->mnt_info[0].opts)
+			continue; /* cannot be remembered exactly: left for the user */
+		int k = d->nwas_mounted++;
+		snprintf(d->was_mounted[k], sizeof d->was_mounted[k], "%s", r2);
+		snprintf(d->mnt_info[k].dir, sizeof d->mnt_info[k].dir, "%s", me->mnt_dir);
+		snprintf(d->mnt_info[k].type, sizeof d->mnt_info[k].type, "%s", me->mnt_type);
+		snprintf(d->mnt_info[k].opts, sizeof d->mnt_info[k].opts, "%s", me->mnt_opts);
+		d->mnt_info[k].udisks = false;
+	}
+	endmntent(f);
+}
+
+/* Unmount every volume of the device, the way macOS does with diskutil.
+ * As root this uses umount(2); as a normal user it asks udisks (the
+ * desktop's automounter), which allows it for removable drives. */
 int plat_unmount(disk_t *d)
 {
-	errmsg("%s is mounted at %s.\n       Unmount it first:  sudo umount %s\n", d->spec,
-	       d->mountpoint, d->mountpoint);
-	return -1;
+	note_mounted(d);
+	if (d->nwas_mounted == 0) {
+		errmsg("%s is mounted at %s, but its mount entry could not be read.\n"
+		       "       Unmount it first:  sudo umount %s\n", d->spec, d->mountpoint,
+		       d->mountpoint);
+		return -1;
+	}
+	const char *udisks = geteuid() != 0 ? udisksctl_path() : NULL;
+	for (int k = 0; k < d->nwas_mounted; k++) {
+		const char *dev = d->was_mounted[k], *dir = d->mnt_info[k].dir;
+		msg("Unmounting %s (%s)...\n", dev, dir);
+		int ok;
+		if (udisks) {
+			const char *argv[] = { udisks, "unmount", "--no-user-interaction", "-b", dev,
+					       NULL };
+			ok = run_cmd(argv, false) == 0;
+			d->mnt_info[k].udisks = ok;
+		} else {
+			ok = umount(dir) == 0;
+			if (!ok && errno == EPERM) {
+				errmsg("%s is mounted at %s.\n       Run xfdefrag with sudo, or "
+				       "unmount it first:  sudo umount %s\n", d->spec, dir, dir);
+				d->nwas_mounted = k; /* remount what was already unmounted */
+				d->we_unmounted = k > 0;
+				return -1;
+			}
+		}
+		if (!ok) {
+			errmsg("could not unmount %s%s%s%s. Close any files or apps using it and "
+			       "try again.\n", dev, udisks ? "" : " (", udisks ? "" : strerror(errno),
+			       udisks ? "" : ")");
+			d->nwas_mounted = k;
+			d->we_unmounted = k > 0;
+			return -1;
+		}
+		d->we_unmounted = true;
+	}
+	/* FUSE drivers can take a moment to let go */
+	for (int i = 0; i < 20 && mountpoint_of(d->path, NULL, 0); i++)
+		usleep(100000);
+	if (mountpoint_of(d->path, NULL, 0)) {
+		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
+		       d->spec);
+		return -1;
+	}
+	return 0;
+}
+
+/* Options to pass when mounting again: FUSE mounts list options of the
+ * FUSE layer (user_id=, blksize=, ...) that the helper rejects, so keep
+ * only ro/rw there. */
+static void remount_opts(const char *type, const char *opts, char *out, size_t n)
+{
+	if (strcmp(type, "fuseblk") && strncmp(type, "fuse.", 5)) {
+		snprintf(out, n, "%s", opts);
+		return;
+	}
+	bool ro = !strncmp(opts, "ro", 2) && (opts[2] == ',' || !opts[2]);
+	snprintf(out, n, "%s", ro ? "ro" : "rw");
+}
+
+static int mkdirs_for_mount(const char *dir)
+{
+	char tmp[PATH_MAX];
+	if (snprintf(tmp, sizeof tmp, "%s", dir) >= (int)sizeof tmp)
+		return -1;
+	for (char *p = tmp + 1; *p; p++) {
+		if (*p != '/')
+			continue;
+		*p = 0;
+		mkdir(tmp, 0755);
+		*p = '/';
+	}
+	mkdir(tmp, 0755);
+	struct stat st;
+	return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : -1;
 }
 
 int plat_remount(disk_t *d)
 {
-	(void)d;
-	return 0;
+	if (!d->we_unmounted)
+		return 0;
+	d->we_unmounted = false;
+	int rc = 0;
+	const char *mnt = mount_path(), *udisks = udisksctl_path();
+	for (int k = 0; k < d->nwas_mounted; k++) {
+		const char *dev = d->was_mounted[k], *dir = d->mnt_info[k].dir;
+		const char *type = d->mnt_info[k].type;
+		bool ok = false;
+		char where[PATH_MAX] = "";
+		if (d->mnt_info[k].udisks && udisks) {
+			const char *argv[] = { udisks, "mount", "--no-user-interaction", "-b", dev,
+					       NULL };
+			ok = run_cmd(argv, true) == 0;
+		} else if (mnt) {
+			/* the automounter may have removed its mount point */
+			char opts[512];
+			remount_opts(type, d->mnt_info[k].opts, opts, sizeof opts);
+			bool fuse = !strcmp(type, "fuseblk") || !strncmp(type, "fuse.", 5);
+			if (mkdirs_for_mount(dir) == 0) {
+				/* /proc/mounts says only "fuseblk" for FUSE drivers: let mount
+				 * detect the type, then try the usual exFAT helpers */
+				static const char *const fuse_types[] = { NULL, "exfat", "exfat-fuse" };
+				for (int t = 0; t < (fuse ? 3 : 1) && !ok; t++) {
+					const char *ty = fuse ? fuse_types[t] : type;
+					const char *a1[] = { mnt, "-t", ty, "-o", opts, dev, dir, NULL };
+					const char *a2[] = { mnt, "-o", opts, dev, dir, NULL };
+					ok = run_cmd(ty ? a1 : a2, true) == 0;
+				}
+			}
+		}
+		if (ok)
+			ok = mountpoint_of(dev, where, sizeof where) != 0;
+		if (ok) {
+			msg("Remounted %s at %s.\n", dev, where);
+		} else {
+			warnmsg("could not mount %s again; mount it yourself (or reconnect the "
+				"drive)\n", dev);
+			rc = -1;
+		}
+	}
+	return rc;
 }
 
 int plat_open(disk_t *d, int mode)

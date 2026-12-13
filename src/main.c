@@ -66,7 +66,7 @@ static void usage(FILE *f)
 "      --no-map        no live map while defragmenting\n"
 "      --keep-chains   exFAT: don't set the contiguous flag (NoFatChain)\n"
 "      --no-verify     don't read copied data back to verify it\n"
-"      --no-remount    macOS: leave the volume unmounted afterwards\n"
+"      --no-remount    leave the volume unmounted afterwards\n"
 "      --partition N   use partition N of a partitioned disk or image\n"
 "      --force         work on a volume marked dirty (repair it first!)\n"
 "      --overwrite     copy: replace an existing file\n"
@@ -341,6 +341,23 @@ static int cmd_defrag(const opts_t *o)
 			journal_end(&j, true);
 			goto out_vol;
 		}
+		/* a copy of the journal on the volume itself, placed so that the
+		 * largest file to defragment still fits in one free run */
+		uint32_t keep = 0;
+		for (uint32_t i = 1; i < v.nnodes; i++) {
+			const node_t *n = &v.nodes[i];
+			if ((n->flags & NF_MOVABLE) && n->next > 1 && n->nclusters > keep &&
+			    (!o->nfiles || (n->flags & NF_SELECTED)))
+				keep = n->nclusters;
+		}
+		if (journal_file_setup(&v, keep) < 0) {
+			errmsg("could not set up the recovery journal on the volume; run "
+			       "'xfdefrag recover %s'\n", o->dev);
+			v.j = NULL;
+			journal_end(&j, false);
+			rc = EXIT_RECOVER;
+			goto out_vol;
+		}
 	}
 	install_signals(o->dev);
 	dfopts_t dfo = {
@@ -366,7 +383,8 @@ static int cmd_defrag(const opts_t *o)
 		goto out_vol;
 	}
 	if (write) {
-		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
+		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
+		    vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
 		    disk_sync(&d) < 0) {
 			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
 			v.j = NULL;

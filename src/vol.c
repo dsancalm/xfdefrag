@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ------------------------------------------------------------------ */
 /* Probing                                                            */
@@ -284,6 +285,11 @@ uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name)
 	n->type = (uint8_t)type;
 	n->name = name ? xstrdup(name) : NULL;
 	return v->nnodes++;
+}
+
+bool is_journal_file(uint32_t parent, const char *name, bool isdir)
+{
+	return parent == 0 && !isdir && name && !strcasecmp(name, JOURNAL_FILE_NAME);
 }
 
 void node_append(node_t *n, uint32_t pstart, uint32_t len)

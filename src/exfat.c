@@ -197,13 +197,14 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		utf16_to_utf8(uname, namelen, name, sizeof name);
 
 		bool isdir = attrs & EX_ATTR_DIR;
-		uint32_t ni = node_new(v, dni, isdir ? N_DIR : N_FILE, name);
+		bool jf = is_journal_file(dni, name, isdir);
+		uint32_t ni = node_new(v, dni, isdir ? N_DIR : jf ? N_SYS : N_FILE, name);
 		node_t *n = &v->nodes[ni];
 		n->entry_off = off;
 		n->nentries = (uint16_t)(1 + sc);
 		n->size = dlen;
 		n->valid = isdir ? dlen : vdl;
-		n->flags = NF_MOVABLE;
+		n->flags = jf ? 0 : NF_MOVABLE; /* our journal file is never moved */
 		char *path = node_path(v, ni);
 
 		/* extra secondary entries (vendor extensions) */
@@ -278,7 +279,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				*queue = xrealloc(*queue, *qcap * sizeof(uint32_t));
 			}
 			(*queue)[(*qn)++] = ni;
-		} else {
+		} else if (!jf) {
 			v->nfiles++;
 		}
 		off += setlen;
