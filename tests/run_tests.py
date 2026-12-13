@@ -825,6 +825,34 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     return "mounted image refused; own file named like the journal kept"
 
 
+def case_mbr4k(ctx):
+    """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors."""
+    if IS_MAC:
+        return "needs losetup -b (Linux only, skipped)"
+    fsimg = os.path.join(ctx.tmp, "fs4k.img")
+    with open(fsimg, "wb") as f:
+        f.truncate(32 << 20)
+    run(["mkfs.vfat", "-F", "16", "-S", "4096", "-s", "1", "-n", "MBR4K", fsimg])
+    disk = os.path.join(ctx.tmp, "mbr4k.img")
+    mbr = bytearray(1 << 20)
+    mbr[446 + 4] = 0x0E
+    mbr[446 + 8:446 + 16] = ((1 << 20) // 4096).to_bytes(4, "little") + \
+        ((32 << 20) // 4096).to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(disk, "wb") as f:
+        f.write(mbr)
+        f.write(open(fsimg, "rb").read())
+    dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
+    try:
+        r = ctx.xfdefrag("check", dev)
+    finally:
+        run(["losetup", "-d", dev], check=False)
+    assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+    os.remove(fsimg)
+    os.remove(disk)
+    return "partition found at LBA 256 x 4096"
+
+
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
@@ -910,6 +938,7 @@ def main():
     cases.append(("guards", case_guards, ("exfat", 64, 8, 61)))
     cases.append(("guards", case_guards, ("fat32", 96, 1, 62)))
     cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
+    cases.append(("mbr4k", case_mbr4k, ()))
     for torn in (False, True):
         cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))

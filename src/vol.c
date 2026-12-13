@@ -283,10 +283,7 @@ int vol_flush(vol_t *v)
 
 int vol_set_dirty(vol_t *v, bool dirty)
 {
-	int r = v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
-	if (r == 0)
-		v->we_marked_dirty = dirty;
-	return r;
+	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
 }
 
 /* ------------------------------------------------------------------ */
@@ -592,7 +589,6 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 {
 	memset(v, 0, sizeof *v);
 	v->d = d;
-	v->readonly = !d->writable || d->dry_run;
 	uint8_t *b = xmalloc_aligned(4096);
 	if (disk_read(d, 0, b, 4096) < 0) {
 		free(b);

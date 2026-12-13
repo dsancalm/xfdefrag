@@ -249,7 +249,7 @@ struct vol;
 struct dfstats;
 
 /* UI callback events */
-enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3, EV_STATUS = 4 };
+enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3 };
 typedef void (*ui_cb)(struct vol *v, int ev, uint32_t start, uint32_t len);
 
 typedef struct vol {
@@ -295,7 +295,6 @@ typedef struct vol {
 
 	/* dirty-flag handling */
 	bool was_dirty;
-	bool we_marked_dirty;
 
 	/* the tree */
 	node_t *nodes;
@@ -311,7 +310,6 @@ typedef struct vol {
 	size_t iobuf_sz;
 	ui_cb ui;
 	bool verify;          /* read back moved data */
-	bool readonly;
 } vol_t;
 
 static inline bool cl_valid(const vol_t *v, uint32_t c)
@@ -413,6 +411,8 @@ bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
+/* Does the data at 'off' start with a journal header (ours, not a user's file)? */
+bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* returns 0 = nothing to do, 1 = recovered, -1 = error */
 int journal_recover(disk_t *d, const char *dir, bool interactive);
@@ -439,7 +439,6 @@ typedef struct dfstats {
 
 int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst);
 int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st);
-bool node_fragmented(const node_t *n);
 bool node_needs_flag(const vol_t *v, const node_t *n);
 
 /* free-run helpers */

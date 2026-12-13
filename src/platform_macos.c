@@ -139,9 +139,9 @@ static int image_mountpoint(const char *path, char *mnt, size_t n)
 					       ? CFDictionaryGetValue((CFDictionaryRef)en, CFSTR("mount-point"))
 					       : NULL;
 			if (mp && CFGetTypeID(mp) == CFStringGetTypeID()) {
-				if (mnt && n)
-					CFStringGetCString((CFStringRef)mp, mnt, (CFIndex)n,
-							   kCFStringEncodingUTF8);
+				if (mnt && n && !CFStringGetCString((CFStringRef)mp, mnt, (CFIndex)n,
+								    kCFStringEncodingUTF8))
+					snprintf(mnt, n, "?");
 				found = 1;
 			}
 		}

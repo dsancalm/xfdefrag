@@ -553,10 +553,12 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 
 static uint32_t journal_node(const vol_t *v)
 {
-	for (uint32_t i = 1; i < v->nnodes; i++)
-		if (v->nodes[i].type == N_SYS && is_journal_file(v->nodes[i].parent, v->nodes[i].name,
-								 false))
-			return i;
+	for (uint32_t i = 1; i < v->nnodes; i++) {
+		const node_t *n = &v->nodes[i];
+		if (n->type == N_SYS && is_journal_file(n->parent, n->name, false))
+			/* a user's own system file of that name is not ours */
+			return n->next && journal_header_at(v->d, cl_off(v, n->ext[0].pstart)) ? i : 0;
+	}
 	return 0;
 }
 
@@ -672,7 +674,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	uint16_t u[16];
 	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
 	if (find_child(v, 0, u, n) != OWNER_NONE) {
-		warnmsg("the root folder already has a file named " JOURNAL_FILE_NAME "; keeping the "
+		warnmsg("the root folder already has an entry named " JOURNAL_FILE_NAME "; keeping the "
 			"recovery journal on this computer only\n");
 		return 0;
 	}
@@ -853,8 +855,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		close(sfd);
 		return -1;
 	}
+	/* a file copied to the journal's own name: keep the journal on the host only,
+	 * so the root never holds two entries of that name */
+	bool own_name = dir == 0 && is_journal_file(0, name, false);
 	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
-	    journal_file_setup(v, ncl) < 0) {
+	    (!own_name && journal_file_setup(v, ncl) < 0)) {
 		/* keep the journal: recovery marks the volume clean again */
 		v->j = NULL;
 		journal_end(&j, false);

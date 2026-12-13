@@ -647,6 +647,14 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 	return jb;
 }
 
+bool journal_header_at(disk_t *d, uint64_t off)
+{
+	uint8_t *b = xmalloc_aligned(512);
+	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8);
+	free(b);
+	return ok;
+}
+
 /* Header valid and for this volume?  Returns its generation, -1 if not. */
 static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, uint32_t *flags)
 {

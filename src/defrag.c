@@ -88,11 +88,6 @@ uint32_t free_runs(const vol_t *v, run_t **out, uint32_t *largest)
 	return n;
 }
 
-bool node_fragmented(const node_t *n)
-{
-	return n->next > 1;
-}
-
 bool node_needs_flag(const vol_t *v, const node_t *n)
 {
 	return v->fs == FS_EXFAT && (n->flags & NF_MOVABLE) && n->next == 1 &&
