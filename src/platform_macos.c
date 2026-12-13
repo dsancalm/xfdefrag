@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -91,12 +92,71 @@ void plat_resolve(disk_t *d)
 	}
 }
 
+static bool same_file(CFTypeRef path, const struct stat *st)
+{
+	char p[PATH_MAX];
+	struct stat s2;
+	return path && CFGetTypeID(path) == CFStringGetTypeID() &&
+	       CFStringGetFileSystemRepresentation((CFStringRef)path, p, sizeof p) &&
+	       stat(p, &s2) == 0 && s2.st_dev == st->st_dev && s2.st_ino == st->st_ino;
+}
+
+/* An image file attached with hdiutil (Finder does it on a double-click):
+ * is one of its volumes mounted?  Asks 'hdiutil info -plist'. */
+static int image_mountpoint(const char *path, char *mnt, size_t n)
+{
+	struct stat st;
+	if (stat(path, &st) < 0)
+		return 0;
+	FILE *f = popen("/usr/bin/hdiutil info -plist 2>/dev/null", "r");
+	if (!f)
+		return 0;
+	CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
+	uint8_t buf[4096];
+	size_t k;
+	while ((k = fread(buf, 1, sizeof buf, f)) > 0)
+		CFDataAppendBytes(data, buf, (CFIndex)k);
+	pclose(f);
+	CFPropertyListRef pl = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable,
+							   NULL, NULL);
+	CFRelease(data);
+	int found = 0;
+	CFTypeRef imgs = pl && CFGetTypeID(pl) == CFDictionaryGetTypeID()
+				 ? CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images")) : NULL;
+	CFIndex ni = imgs && CFGetTypeID(imgs) == CFArrayGetTypeID()
+			     ? CFArrayGetCount((CFArrayRef)imgs) : 0;
+	for (CFIndex i = 0; i < ni && !found; i++) {
+		CFTypeRef im = CFArrayGetValueAtIndex((CFArrayRef)imgs, i);
+		if (CFGetTypeID(im) != CFDictionaryGetTypeID() ||
+		    !same_file(CFDictionaryGetValue((CFDictionaryRef)im, CFSTR("image-path")), &st))
+			continue;
+		CFTypeRef ents = CFDictionaryGetValue((CFDictionaryRef)im, CFSTR("system-entities"));
+		CFIndex ne = ents && CFGetTypeID(ents) == CFArrayGetTypeID()
+				     ? CFArrayGetCount((CFArrayRef)ents) : 0;
+		for (CFIndex e = 0; e < ne && !found; e++) {
+			CFTypeRef en = CFArrayGetValueAtIndex((CFArrayRef)ents, e);
+			CFTypeRef mp = CFGetTypeID(en) == CFDictionaryGetTypeID()
+					       ? CFDictionaryGetValue((CFDictionaryRef)en, CFSTR("mount-point"))
+					       : NULL;
+			if (mp && CFGetTypeID(mp) == CFStringGetTypeID()) {
+				if (mnt && n)
+					CFStringGetCString((CFStringRef)mp, mnt, (CFIndex)n,
+							   kCFStringEncodingUTF8);
+				found = 1;
+			}
+		}
+	}
+	if (pl)
+		CFRelease(pl);
+	return found;
+}
+
 int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 {
 	if (mnt && n)
 		mnt[0] = 0;
-	if (!d->bsd[0]) /* shortcut: an image attached with hdiutil and mounted is not detected */
-		return 0;
+	if (!d->bsd[0])
+		return d->is_dev ? 0 : image_mountpoint(d->path, mnt, n);
 	struct statfs *fs;
 	int cnt = getmntinfo(&fs, MNT_NOWAIT);
 	size_t bl = strlen(d->bsd);

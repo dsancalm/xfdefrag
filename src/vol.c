@@ -469,8 +469,8 @@ fail:
 static bool name_eq(const char *a, size_t alen, const char *b)
 {
 	/* FAT and exFAT names are case-insensitive.  Fast path: ASCII case
-	 * folding; names with other characters also ignore Unicode
-	 * composition (macOS hands out "é" as "e" + combining accent). */
+	 * folding; other names go to plat_names_equal, which on macOS also
+	 * ignores Unicode composition (it hands out "é" as "e" + accent). */
 	bool ascii = true;
 	for (size_t k = 0; k < alen; k++)
 		ascii &= (unsigned char)a[k] < 0x80;

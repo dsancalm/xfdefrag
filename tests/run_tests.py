@@ -795,8 +795,8 @@ def case_copy(ctx, fs, size_mb, spc, seed):
 
 def case_guards(ctx, fs, size_mb, spc, seed):
     """What xfdefrag must leave alone: a user's own file named like its
-    journal on the volume, and (Linux) an image that is mounted through a
-    loop device."""
+    journal on the volume, and an image file that is mounted (through a
+    loop device on Linux, hdiutil on macOS)."""
     label = "guards-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
@@ -810,20 +810,19 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     finally:
         img.unmount()
     img.contents = None  # the volume was written through the OS after the baseline
-    if not IS_MAC:
-        before = open(img.path, "rb").read()
-        img.mount(readonly=True)
-        try:
-            r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
-        finally:
-            img.unmount()
-        assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
-        assert open(img.path, "rb").read() == before, "a mounted image was modified"
+    before = open(img.path, "rb").read()
+    img.mount(readonly=True)
+    try:
+        r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
+    finally:
+        img.unmount()
+    assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
+    assert open(img.path, "rb").read() == before, "a mounted image was modified"
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c")
     assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
-    return "own file named like the journal kept%s" % ("" if IS_MAC else "; mounted image refused")
+    return "mounted image refused; own file named like the journal kept"
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):

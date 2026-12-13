@@ -42,8 +42,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		return -1;
 	}
 
-	if (plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) && mode == DISK_RW) {
-		if (!allow_unmount || !d->is_dev) { /* an image: through a loop device */
+	/* image files only when writing: finding their loop/hdiutil attachment costs */
+	if ((d->is_dev || mode == DISK_RW) && plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) &&
+	    mode == DISK_RW) {
+		if (!allow_unmount || !d->is_dev) { /* an image: loop device or hdiutil */
 			errmsg("%s is mounted at %s; unmount it first\n", d->spec, d->mountpoint);
 			return -1;
 		}
@@ -287,28 +289,20 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		if (s[446 + 16 * i + 4] == 0xEE)
 			gpt = true;
 	if (!gpt) {
-		/* LBAs count logical sectors: 512 bytes, or 4096 on 4Kn drives.
-		 * If neither finds a filesystem, list the table as 512-byte. */
-		const uint32_t lbs[3] = { 512, 4096, 512 };
-		bool found = false;
-		for (int t = 0; t < 3 && !found; t++) {
-			uint32_t lb = lbs[t];
-			n = 0;
-			for (int i = 0; i < 4 && n < max; i++) {
-				const uint8_t *e = s + 446 + 16 * i;
-				uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
-				if (!e[4] || !lba || !cnt)
-					continue;
-				if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85)
-					continue; /* extended partitions are not supported */
-				p[n].no = i + 1;
-				p[n].off = (uint64_t)lba * lb;
-				p[n].size = (uint64_t)cnt * lb;
-				p[n].fs = probe_at(d, p[n].off);
-				p[n].esp = e[4] == 0xEF;
-				found |= p[n].fs != FS_UNKNOWN;
-				n++;
-			}
+		for (int i = 0; i < 4 && n < max; i++) {
+			const uint8_t *e = s + 446 + 16 * i;
+			uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
+			if (!e[4] || !lba || !cnt)
+				continue;
+			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85)
+				continue; /* extended partitions are not supported */
+			p[n].no = i + 1;
+			/* LBAs count the drive's logical sectors (4096 bytes on 4Kn) */
+			p[n].off = (uint64_t)lba * d->blksz;
+			p[n].size = (uint64_t)cnt * d->blksz;
+			p[n].fs = probe_at(d, p[n].off);
+			p[n].esp = e[4] == 0xEF;
+			n++;
 		}
 		free(s);
 		return n;

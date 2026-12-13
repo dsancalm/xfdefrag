@@ -142,12 +142,20 @@ static uint16_t up(const vol_t *v, uint16_t c)
 static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
 {
 	uint16_t w[600];
+	char u8[2048];
+	if (!v->upcase) /* FAT: no upcase table; ignore case beyond ASCII too */
+		utf16_to_utf8(u, n, u8, sizeof u8);
 	for (uint32_t i = 1; i < v->nnodes; i++) {
 		const node_t *c = &v->nodes[i];
 		if (c->parent != dir || !c->name ||
 		    (c->type != N_FILE && c->type != N_DIR &&
 		     !(c->type == N_SYS && is_journal_file(c->parent, c->name, false))))
 			continue;
+		if (!v->upcase) {
+			if (plat_names_equal(c->name, strlen(c->name), u8))
+				return i;
+			continue;
+		}
 		size_t m = utf8_to_utf16(c->name, w, 600);
 		if (m != n)
 			continue;
