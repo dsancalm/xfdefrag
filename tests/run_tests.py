@@ -335,7 +335,7 @@ def macos_misread(path):
     msdosItem.m computes as dosDirEntryDirBlockNum * dirBlockSize + offset.
     In a folder that is cluster * cluster size + offset in the cluster, but in
     the FAT12/16 root directory the block number is always 0
-    (iterateDirEntriesAtOffset: "start = end = 0"), so the key is just the
+    (msdosItem.m iterateFromOffset: "start = end = 0"), so the key is just the
     offset in the root.  An entry in a folder stored in cluster C with
     C * cluster size < root directory size therefore gets the same key as a
     root entry, and macOS hands out whichever of the two it looked up first:
@@ -762,6 +762,11 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         f = files[key]
         assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
         assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
+    # the existing files are untouched, read from the image (the check
+    # through the OS below skips the paths macOS misreads)
+    got_img = image_contents(img.path)
+    for k, v in img.contents.items():
+        assert got_img.get(k) == v, "pre-existing %s changed (raw comparison)" % k
     bad = img.misread | macos_misread(img.path)
     note_misread(ctx, label, bad)
     mnt = img.mount(readonly=True)
