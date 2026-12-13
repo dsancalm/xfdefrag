@@ -399,24 +399,25 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 	return found;
 }
 
-/* Next code point of a UTF-8 string; invalid bytes stand for themselves. */
+/* Next code point of a UTF-8 string; invalid bytes stand for themselves.
+ * Overlong forms, surrogates and values past U+10FFFF are invalid too, so
+ * that, say, C1 81 never matches "A". */
 static uint32_t utf8_next(const unsigned char **p, const unsigned char *end)
 {
+	static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
 	const unsigned char *s = *p;
 	uint32_t c = *s++;
 	if (c < 0x80) {
 		*p = s;
 		return c;
 	}
-	int more = c >= 0xF0 && c < 0xF8 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-	if (c >= 0x80 && c < 0xC0)
-		more = 0;
+	int more = c >= 0xF8 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
 	if (more && end - s >= more) {
 		uint32_t u = c & (0x3Fu >> more);
 		int k = 0;
 		for (; k < more && (s[k] & 0xC0) == 0x80; k++)
 			u = u << 6 | (s[k] & 0x3F);
-		if (k == more) {
+		if (k == more && u >= min[more] && u <= 0x10FFFF && (u < 0xD800 || u > 0xDFFF)) {
 			*p = s + more;
 			return u;
 		}

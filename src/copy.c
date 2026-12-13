@@ -599,6 +599,41 @@ int journal_file_remove(vol_t *v)
 	return 0;
 }
 
+/* At the very end of the highest free run that can hold the journal (0 if
+ * none can): the defragmenter fills free space from the start of the
+ * volume, so the end is the space it is least likely to want.  The run it
+ * lands in (or another one) must still leave 'keep' free clusters in one
+ * piece for the largest file being defragmented. */
+static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
+{
+	run_t *fr;
+	uint32_t nfr = free_runs(v, &fr, NULL), big1 = 0, big2 = 0, bigi = UINT32_MAX;
+	for (uint32_t i = 0; i < nfr; i++) {
+		if (fr[i].len > big1) {
+			big2 = big1;
+			big1 = fr[i].len;
+			bigi = i;
+		} else if (fr[i].len > big2) {
+			big2 = fr[i].len;
+		}
+	}
+	uint32_t best = UINT32_MAX;
+	for (uint32_t i = 0; i < nfr; i++) {
+		if (fr[i].len < ncl)
+			continue;
+		uint32_t rest = i == bigi ? big2 : big1;
+		if (fr[i].len - ncl > rest)
+			rest = fr[i].len - ncl;
+		if (rest < keep)
+			continue;
+		if (best == UINT32_MAX || fr[i].start > fr[best].start)
+			best = i;
+	}
+	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start + fr[best].len - ncl;
+	free(fr);
+	return first;
+}
+
 int journal_file_setup(vol_t *v, uint32_t keep)
 {
 	journal_t *j = v->j;
@@ -633,6 +668,11 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
 		return -1;
 
+	if (!journal_space(v, ncl, keep)) {
+		vmsg("No suitable free space for a recovery journal on the volume.\n");
+		return 0;
+	}
+
 	/* the directory entry's slot first: growing the root folder takes a
 	 * cluster, which must not come out of the space chosen below */
 	uint16_t u[16];
@@ -644,46 +684,21 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	while ((fsr = find_slots(v, 0, count, &slot, &ddata, &dlen)) == 1) {
 		free(ddata);
 		ddata = NULL;
-		if (grow_dir(v, 0) < 0) {
+		if (v->nodes[0].flags & NF_FIXEDROOT) {
 			warnmsg("no room in the root folder for the recovery journal; keeping it "
 				"on this computer only\n");
 			return 0;
 		}
+		/* a failure here may have left the step half done (on disk and
+		 * in memory): stop, and let recovery finish it */
+		if (grow_dir(v, 0) < 0)
+			return -1;
 	}
 	free(ddata);
 	if (fsr < 0)
 		return -1;
 
-	/* At the very end of the highest free run that can hold it: the
-	 * defragmenter fills free space from the start of the volume, so the
-	 * end is the space it is least likely to want.  The run it lands in
-	 * (or another one) must still leave 'keep' free clusters in one
-	 * piece for the largest file being defragmented. */
-	run_t *fr;
-	uint32_t nfr = free_runs(v, &fr, NULL), big1 = 0, big2 = 0, bigi = UINT32_MAX;
-	for (uint32_t i = 0; i < nfr; i++) {
-		if (fr[i].len > big1) {
-			big2 = big1;
-			big1 = fr[i].len;
-			bigi = i;
-		} else if (fr[i].len > big2) {
-			big2 = fr[i].len;
-		}
-	}
-	uint32_t best = UINT32_MAX;
-	for (uint32_t i = 0; i < nfr; i++) {
-		if (fr[i].len < ncl)
-			continue;
-		uint32_t rest = i == bigi ? big2 : big1;
-		if (fr[i].len - ncl > rest)
-			rest = fr[i].len - ncl;
-		if (rest < keep)
-			continue;
-		if (best == UINT32_MAX || fr[i].start > fr[best].start)
-			best = i;
-	}
-	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start + fr[best].len - ncl;
-	free(fr);
+	uint32_t first = journal_space(v, ncl, keep);
 	if (!first) {
 		vmsg("No suitable free space for a recovery journal on the volume.\n");
 		return 0;
@@ -826,6 +841,8 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		v->j = NULL;
 		journal_end(&j, false);
 		close(sfd);
+		if (journal_recover(v->d, jdir, true, false) < 0)
+			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 		return -1;
 	}
 	int rc = -1;

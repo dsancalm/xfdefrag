@@ -264,7 +264,7 @@ El diario se guarda en dos sitios:
 
 - **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (entre
   256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más
-  cercano al final del volumen (la zona que la desfragmentación no usa), y se borra al terminar. Si
+  cercano al final del volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si
   la unidad se desconecta a mitad y la conectas a otro ordenador, `xfdefrag recover` usa esta
   copia. No se crea en FAT12 (volúmenes de pocos MiB) ni si no hay espacio libre suficiente;
   en ese caso solo queda el diario del ordenador.

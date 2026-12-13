@@ -394,6 +394,10 @@ int disk_select_partition(disk_t *d, int partno)
 		return -1;
 	}
 	d->base = p[pick].off;
+	/* every read and write stays inside the partition, whatever the
+	 * (untrusted) filesystem in it claims about its own size */
+	if (p[pick].size && (!d->size || d->size - d->base > p[pick].size))
+		d->size = d->base + p[pick].size;
 	if (d->base % d->blksz)
 		warnmsg("partition %d is not aligned to the device block size\n", p[pick].no);
 	vmsg("Using partition %d (%s) at offset %llu\n", p[pick].no, fs_name(p[pick].fs),

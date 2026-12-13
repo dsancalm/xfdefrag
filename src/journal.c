@@ -485,8 +485,12 @@ static int parse_records(const uint8_t *b, size_t len, uint32_t gen, rec_t **out
 
 static void free_cluster_range(vol_t *v, uint32_t start, uint32_t len, uint32_t *freed)
 {
-	for (uint32_t k = 0; k < len; k++) {
-		uint32_t c = start + k;
+	/* only the part inside the volume (the journal may be damaged) */
+	uint64_t end = (uint64_t)start + len;
+	if (end > (uint64_t)v->ncl + 2)
+		end = (uint64_t)v->ncl + 2;
+	for (uint64_t k = start < 2 ? 2 : start; k < end; k++) {
+		uint32_t c = (uint32_t)k;
 		if (!cl_valid(v, c))
 			continue;
 		if (cl_busy(v, c) && v->owner[c - 2] == OWNER_NONE &&
@@ -674,7 +678,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	ident_t id;
 	memset(&id, 0, sizeof id);
 	bool dirty = false;
-	uint64_t fat_start = 0, fat_bytes = 0;
+	uint64_t fat_start = 0, fat_bytes = 0, vol_bytes = 0;
 	uint32_t nfats = 1, active = 0;
 	if (fs == FS_EXFAT && (b[108] < 9 || b[108] > 12 || b[109] > 25 - b[108]))
 		fs = FS_UNKNOWN; /* not a usable exFAT boot sector (exfat_load says why) */
@@ -682,6 +686,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		uint32_t ss = 1u << b[108];
 		fat_start = (uint64_t)rd32(b + 80) * ss;
 		fat_bytes = (uint64_t)rd32(b + 84) * ss;
+		uint64_t vl = rd64(b + 72);
+		vol_bytes = vl > (UINT64_MAX >> b[108]) ? UINT64_MAX : vl << b[108];
 		id.fs = FS_EXFAT;
 		id.serial = rd32(b + 100);
 		id.ncl = rd32(b + 92);
@@ -701,6 +707,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		id.heap_off = first * ss;
 		fat_start = (uint64_t)rsvd * ss;
 		fat_bytes = (uint64_t)fatsz * ss;
+		vol_bytes = (uint64_t)tot * ss;
 		nfats = nf;
 		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80))
 			active = rd16(b + 40) & 0x0F;
@@ -827,6 +834,13 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		const uint32_t ss = 512;
 		for (int i = 0; i < r->nspans && !foreign; i++) {
 			uint64_t off = r->s[i].off;
+			/* commits only ever touch the FATs and folders: never write
+			 * outside them, whatever a (possibly crafted) journal says */
+			if (off < fat_start || off > vol_bytes || !r->s[i].len ||
+			    r->s[i].len > vol_bytes - off) {
+				foreign = true;
+				break;
+			}
 			bool is_fat = off >= fat_start && off < fat_start + fat_bytes * nfats;
 			if (is_fat && fat_bytes && (off - fat_start) / fat_bytes != active)
 				continue;

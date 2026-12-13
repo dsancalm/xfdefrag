@@ -155,12 +155,9 @@ uint32_t fat_bad(const vol_t *v)
 	}
 }
 
-/* Write dirty FAT sectors: the active copy first, then the mirrors, so a
- * crash in between leaves the active FAT ahead (recovery copies it over the
- * mirrors).  With mirrors_first the order is reversed: used to mark the
- * volume clean, so that a crash in between leaves the active FAT still
- * saying "dirty" and recovery still runs. */
-static int fat_flush_order(vol_t *v, bool mirrors_first)
+/* Write dirty FAT sectors to the active copy and/or the mirrors (in that
+ * order), and forget that they are dirty when 'done'. */
+static int fat_write_dirty(vol_t *v, bool active, bool mirrors, bool done)
 {
 	uint32_t nsec = v->fat_mem / v->ss;
 	for (uint32_t s = 0; s < nsec;) {
@@ -172,27 +169,36 @@ static int fat_flush_order(vol_t *v, bool mirrors_first)
 		while (e < nsec && v->fat_dirty[e])
 			e++;
 		for (uint32_t k = 0; k < v->nfats; k++) {
-			uint32_t copy = (v->fat_active + (mirrors_first ? k + 1 : k)) % v->nfats;
-			if (!v->fat_mirror && copy != v->fat_active)
+			uint32_t copy = (v->fat_active + k) % v->nfats;
+			if (copy == v->fat_active ? !active : (!mirrors || !v->fat_mirror))
 				continue;
 			uint64_t off = v->fat_off + (uint64_t)copy * v->fat_bytes + (uint64_t)s * v->ss;
 			if (disk_write(v->d, off, v->fat + (size_t)s * v->ss, (size_t)(e - s) * v->ss) < 0)
 				return -1;
 		}
-		memset(v->fat_dirty + s, 0, e - s);
+		if (done)
+			memset(v->fat_dirty + s, 0, e - s);
 		s = e;
 	}
 	return 0;
 }
 
+/* The active copy first, then the mirrors, so a crash in between leaves the
+ * active FAT ahead (recovery copies it over the mirrors). */
 int fat_flush(vol_t *v)
 {
-	return fat_flush_order(v, false);
+	return fat_write_dirty(v, true, true, true);
 }
 
+/* The other way round, with a barrier in between: used to mark the volume
+ * clean, so that however a crash cuts it the active FAT either still says
+ * "dirty" (and recovery re-syncs the copies) or every copy is written. */
 int fat_flush_mirrors_first(vol_t *v)
 {
-	return fat_flush_order(v, true);
+	if (v->fat_mirror && v->nfats > 1 &&
+	    (fat_write_dirty(v, false, true, false) < 0 || disk_sync(v->d) < 0))
+		return -1;
+	return fat_write_dirty(v, true, false, true);
 }
 
 int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf)
