@@ -284,14 +284,19 @@ def _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs):
             raise DiskFull() from e
 
 
-def manifest(mnt):
+def manifest(mnt, skip=frozenset()):
+    """{path: sha256} as the OS reads it.  'skip': paths (see macos_misread)
+    not to read, nor descend into."""
     m = {}
     for root, ds, fs in os.walk(mnt):
-        ds[:] = [d for d in ds if d not in SKIP_DIRS]
+        ds[:] = [d for d in ds if d not in SKIP_DIRS and
+                 vkey("/" + os.path.relpath(os.path.join(root, d), mnt)) not in skip]
         rel = os.path.relpath(root, mnt)
         m[rel + "/"] = "dir"
         for f in fs:
             if f.startswith("._") or f == ".DS_Store":
+                continue
+            if vkey("/" + os.path.relpath(os.path.join(root, f), mnt)) in skip:
                 continue
             p = os.path.join(root, f)
             h = hashlib.sha256()
@@ -311,6 +316,64 @@ def image_contents(path):
             continue
         out[p] = "dir" if isdir else hashlib.sha256(fs.data(cl)[:size]).hexdigest()
     return out
+
+
+def vkey(p):
+    """A path on the volume, "/folder/file", in one form for comparing."""
+    import unicodedata
+    return unicodedata.normalize("NFC", p).lower()
+
+
+def macos_misread(path):
+    """Paths whose contents macOS may get wrong on this FAT12/16 image.
+
+    This is a bug in macOS, not damage: fsck, Linux and fsinspect read these
+    volumes correctly.  macOS's msdos driver (FSKit module msdos_appex in
+    Apple's msdosfs sources, checked at tag msdosfs-788.0.6.0.1) caches the
+    items it has looked up under the position of their short-name entry:
+    ItemCache.m insertItem uses calcFirstEntryOffsetInVolume, which
+    msdosItem.m computes as dosDirEntryDirBlockNum * dirBlockSize + offset.
+    In a folder that is cluster * cluster size + offset in the cluster, but in
+    the FAT12/16 root directory the block number is always 0
+    (iterateDirEntriesAtOffset: "start = end = 0"), so the key is just the
+    offset in the root.  An entry in a folder stored in cluster C with
+    C * cluster size < root directory size therefore gets the same key as a
+    root entry, and macOS hands out whichever of the two it looked up first:
+    another file's data, or a folder where a file is.
+
+    Returns the colliding paths in vkey form (on Linux and on other file
+    systems, none).  Their contents are still checked by reading the image
+    directly; only the comparison through the OS skips them and what is
+    inside them."""
+    if not IS_MAC:
+        return frozenset()
+    fs = fsinspect.FS(path)
+    if fs.kind not in ("fat12", "fat16"):
+        return frozenset()
+    by_key = {}
+    for f in fs.files():
+        dircl, off = fs.where[f[0]]
+        key = off if dircl is None else dircl[off // fs.cs] * fs.cs + off % fs.cs
+        by_key.setdefault(key, []).append(f[0])
+    return frozenset(vkey(p) for ps in by_key.values() if len(ps) > 1 for p in ps)
+
+
+def trusted(m, bad):
+    """The entries of manifest 'm' that macos_misread did not flag, nor are
+    inside a flagged folder."""
+    def ok(k):
+        k = k.rstrip("/")
+        p = vkey(k[1:] if k.startswith("./") else "" if k == "." else "/" + k)
+        return not any(p == b or p.startswith(b + "/") for b in bad)
+    return {k: v for k, v in m.items() if ok(k)}
+
+
+def note_misread(ctx, label, bad):
+    if bad:
+        ctx.misread += 1
+        print("      %s: macOS misreads %d path(s) here (macOS bug, see macos_misread); "
+              "checked by reading the image only: %s" % (label, len(bad), sorted(bad)[:6]),
+              flush=True)
 
 
 def norm(m):
@@ -333,6 +396,7 @@ class Ctx:
         self.passed = 0
         self.refused = 0   # OS-corrupted volumes xfdefrag correctly refused
         self.repaired = 0
+        self.misread = 0   # checks that had to skip paths macOS misreads
 
     def env(self, **kw):
         e = dict(os.environ)
@@ -399,9 +463,10 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
             raise OSCorrupted(img, fs, out)
         ctx.repaired += 1
     # reference = what actually reached the disk (fresh mount, no caches)
+    img.misread = macos_misread(img.path)
     mnt = img.mount(readonly=True)
     try:
-        man = norm(manifest(mnt))
+        man = norm(manifest(mnt, img.misread))
     finally:
         img.unmount()
     img.contents = image_contents(img.path)
@@ -417,11 +482,14 @@ def verify(ctx, img, fs, man, label, expect_clean=True):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed:\n%s" % (label, out))
+    bad = img.misread | macos_misread(img.path)
+    note_misread(ctx, label, bad)
     mnt = img.mount(readonly=True)
     try:
-        got = norm(manifest(mnt))
+        got = trusted(norm(manifest(mnt, bad)), bad)
     finally:
         img.unmount()
+    man = trusted(man, bad)
     if got != man:
         missing = set(man) - set(got)
         extra = set(got) - set(man)
@@ -694,18 +762,22 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         f = files[key]
         assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
         assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
+    bad = img.misread | macos_misread(img.path)
+    note_misread(ctx, label, bad)
     mnt = img.mount(readonly=True)
     try:
-        got = norm(manifest(mnt))
+        got = trusted(norm(manifest(mnt, bad)), bad)
     finally:
         img.unmount()
     import unicodedata
     for dst, h in expect.items():
         k = unicodedata.normalize("NFC", "." + dst if dst.count("/") == 1 else dst.lstrip("/"))
+        if not trusted({k: h}, bad):
+            continue
         k = k if k in got else next((x for x in got if x.lower() == k.lower()), k)
         assert got.get(k) == h, "%s: wrong content via the OS (%s)" % (dst, k)
     # the existing files are untouched
-    for k, v in man.items():
+    for k, v in trusted(man, bad).items():
         assert got.get(k) == v, "pre-existing %s changed" % k
     os.remove(img.path)
     return "%d files copied" % len(expect)
@@ -824,6 +896,10 @@ def main():
         print("\nThe OS driver corrupted %d test volume(s) while filling them; xfdefrag refused "
               "each one and left it untouched (%d were then repaired with fsck and tested)."
               % (ctx.refused, ctx.repaired))
+    if ctx.misread:
+        print("\nIn %d check(s) macOS misread some paths of a FAT12/16 volume (a macOS bug, "
+              "see macos_misread in this file); those paths were checked by reading the image only."
+              % ctx.misread)
     print("\n%d passed, %d failed" % (ctx.passed, len(ctx.failures)))
     if not ctx.failures and not args.keep:
         shutil.rmtree(ctx.tmp, ignore_errors=True)

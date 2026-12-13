@@ -129,7 +129,9 @@ class FS:
         self.root_len = rootent * 32
         self.root = struct.unpack_from("<I", b, 44)[0] if self.kind == "fat32" else None
 
-    def walk_fat(self, raw, path, out):
+    def walk_fat(self, raw, path, out, dircl=None):
+        """dircl: the folder's clusters (None for the FAT12/16 root).  Records
+        where each short-name entry lies in self.where[path] = (dircl, offset)."""
         lfn = {}
         for i in range(0, len(raw) - 31, 32):
             e = raw[i:i + 32]
@@ -169,15 +171,18 @@ class FS:
                 n = (size + self.cs - 1) // self.cs
                 cl = self.chain(fc, n) if n else []
             out.append((p, isdir, size, cl, False))
+            self.where[p] = (dircl, i)
             if isdir:
-                self.walk_fat(self.data(cl), p, out)
+                self.walk_fat(self.data(cl), p, out, cl)
 
     def files(self):
         out = []
+        self.where = {}
         if self.kind == "exfat":
             self.walk_exfat(self.chain(self.root), "", out)
         elif self.kind == "fat32":
-            self.walk_fat(self.data(self.chain(self.root)), "", out)
+            root = self.chain(self.root)
+            self.walk_fat(self.data(root), "", out, root)
         else:
             self.walk_fat(self.read(self.root_off, self.root_len), "", out)
         return out
