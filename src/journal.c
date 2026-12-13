@@ -324,11 +324,13 @@ int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
 	j->dused = J_HDR_SIZE;
 	j->doverflow = false;
 	/* wipe what an earlier run left there (records of a run are also told
-	 * apart by its generation, but stale bytes should not even look valid) */
+	 * apart by its generation, but stale bytes should not even look valid).
+	 * The magic stays: a reused file cut off here is still known as ours. */
 	uint8_t *z = xcalloc(1, 1 << 20);
 	for (uint32_t o = 0; o < cap; o += 1u << 20) {
 		uint32_t l = cap - o < (1u << 20) ? cap - o : 1u << 20;
-		if (disk_write(j->d, off + o, z, l) < 0) {
+		uint32_t skip = o ? 0 : 8;
+		if (disk_write(j->d, off + o + skip, z, l - skip) < 0) {
 			free(z);
 			j->doff = 0;
 			return -1;
@@ -650,12 +652,7 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 bool journal_header_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(512);
-	bool ok = disk_read(d, off, b, 512) == 0;
-	/* all zero: cut off while journal_attach_disk was wiping it for reuse */
-	bool zero = true;
-	for (int i = 0; ok && i < 512; i++)
-		zero &= b[i] == 0;
-	ok = ok && (zero || !memcmp(b, J_MAGIC, 8));
+	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8);
 	free(b);
 	return ok;
 }
@@ -955,7 +952,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		msg("Recovered: nothing had been changed yet; the volume is marked clean again.\n");
 	else
 		msg("Recovered: %s; released %u orphaned cluster%s%s.\n",
-		    rolled_back ? "rolled back the interrupted step" : "the last step had completed",
+		    rolled_back ? "rolled back the interrupted step"
+		    : nrec ? "the last step had completed" : "no step had been started",
 		    freed, freed == 1 ? "" : "s",
 		    resynced ? "; re-synchronised the FAT copies" : "");
 	rc = 1;

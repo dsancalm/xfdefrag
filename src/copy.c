@@ -651,8 +651,8 @@ int journal_file_invalidate(vol_t *v)
 	uint32_t ni = journal_node(v);
 	if (!ni)
 		return 0;
-	uint8_t *z = xcalloc(1, 512);
-	int r = disk_write(v->d, cl_off(v, v->nodes[ni].ext[0].pstart), z, 512) < 0 ||
+	uint8_t *z = xcalloc(1, 512); /* the magic stays: see journal_header_at */
+	int r = disk_write(v->d, cl_off(v, v->nodes[ni].ext[0].pstart) + 8, z, 504) < 0 ||
 			disk_sync(v->d) < 0 ? -1 : 0;
 	free(z);
 	return r;
