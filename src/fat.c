@@ -406,9 +406,12 @@ int fat_set_dirty(vol_t *v, bool dirty)
 		return -1;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
 		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;
+		/* anything else still pending goes out in the normal order first */
+		if (!dirty && fat_flush(v) < 0)
+			return -1;
 		uint32_t f1 = fat_get(v, 1);
 		fat_set(v, 1, dirty ? (f1 & ~bit) : (f1 | bit));
-		return fat_flush(v);
+		return dirty ? fat_flush(v) : fat_flush_mirrors_first(v);
 	}
 	/* FAT12: use the boot sector state byte (as Linux does) */
 	uint8_t *b = xmalloc_aligned(v->ss);

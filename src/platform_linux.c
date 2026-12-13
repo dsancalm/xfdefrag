@@ -399,10 +399,84 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 	return found;
 }
 
+/* Next code point of a UTF-8 string; invalid bytes stand for themselves. */
+static uint32_t utf8_next(const unsigned char **p, const unsigned char *end)
+{
+	const unsigned char *s = *p;
+	uint32_t c = *s++;
+	if (c < 0x80) {
+		*p = s;
+		return c;
+	}
+	int more = c >= 0xF0 && c < 0xF8 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+	if (c >= 0x80 && c < 0xC0)
+		more = 0;
+	if (more && end - s >= more) {
+		uint32_t u = c & (0x3Fu >> more);
+		int k = 0;
+		for (; k < more && (s[k] & 0xC0) == 0x80; k++)
+			u = u << 6 | (s[k] & 0x3F);
+		if (k == more) {
+			*p = s + more;
+			return u;
+		}
+	}
+	*p = s;
+	return c | 0x80000000u; /* never equal to a decoded code point */
+}
+
+/* Simple uppercase mapping for the scripts people name files in most
+ * often: Latin-1, Latin Extended-A, Greek and Cyrillic. */
+static uint32_t fold_upper(uint32_t c)
+{
+	if (c >= 'a' && c <= 'z')
+		return c - 32;
+	if (c < 0x80)
+		return c;
+	if (c >= 0xE0 && c <= 0xFE && c != 0xF7)
+		return c - 32;
+	if (c == 0xFF)
+		return 0x178;
+	if (c >= 0x100 && c <= 0x17F) {
+		if (c == 0x131)
+			return 'I';
+		if (c == 0x17F)
+			return 'S';
+		if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E))
+			return (c & 1) ? c : c - 1;
+		if (c == 0x130 || c == 0x138 || c == 0x149 || c == 0x178)
+			return c;
+		return c & ~1u;
+	}
+	if (c == 0x3C2)
+		return 0x3A3;
+	if (c >= 0x3B1 && c <= 0x3CB)
+		return c - 32;
+	if (c == 0x3AC)
+		return 0x386;
+	if (c >= 0x3AD && c <= 0x3AF)
+		return c - 37;
+	if (c == 0x3CC)
+		return 0x38C;
+	if (c == 0x3CD || c == 0x3CE)
+		return c - 63;
+	if (c >= 0x430 && c <= 0x44F)
+		return c - 32;
+	if (c >= 0x450 && c <= 0x45F)
+		return c - 80;
+	return c;
+}
+
 bool plat_names_equal(const char *a, size_t alen, const char *b)
 {
-	/* ASCII case folding only; names are compared byte for byte otherwise */
-	return strlen(b) == alen && !strncasecmp(a, b, alen);
+	/* Case-insensitive like the file systems themselves; Linux hands out
+	 * names precomposed, so no Unicode normalization is needed. */
+	const unsigned char *p = (const unsigned char *)a, *pe = p + alen;
+	const unsigned char *q = (const unsigned char *)b, *qe = q + strlen(b);
+	while (p < pe && q < qe)
+		if (fold_upper(utf8_next(&p, pe)) != fold_upper(utf8_next(&q, qe)))
+			return false;
+	return p == pe && q == qe;
 }
 
 const char *plat_list_hint(void)

@@ -155,8 +155,12 @@ uint32_t fat_bad(const vol_t *v)
 	}
 }
 
-/* Write dirty FAT sectors: the active copy first, then the mirrors. */
-int fat_flush(vol_t *v)
+/* Write dirty FAT sectors: the active copy first, then the mirrors, so a
+ * crash in between leaves the active FAT ahead (recovery copies it over the
+ * mirrors).  With mirrors_first the order is reversed: used to mark the
+ * volume clean, so that a crash in between leaves the active FAT still
+ * saying "dirty" and recovery still runs. */
+static int fat_flush_order(vol_t *v, bool mirrors_first)
 {
 	uint32_t nsec = v->fat_mem / v->ss;
 	for (uint32_t s = 0; s < nsec;) {
@@ -168,7 +172,7 @@ int fat_flush(vol_t *v)
 		while (e < nsec && v->fat_dirty[e])
 			e++;
 		for (uint32_t k = 0; k < v->nfats; k++) {
-			uint32_t copy = (v->fat_active + k) % v->nfats;
+			uint32_t copy = (v->fat_active + (mirrors_first ? k + 1 : k)) % v->nfats;
 			if (!v->fat_mirror && copy != v->fat_active)
 				continue;
 			uint64_t off = v->fat_off + (uint64_t)copy * v->fat_bytes + (uint64_t)s * v->ss;
@@ -179,6 +183,16 @@ int fat_flush(vol_t *v)
 		s = e;
 	}
 	return 0;
+}
+
+int fat_flush(vol_t *v)
+{
+	return fat_flush_order(v, false);
+}
+
+int fat_flush_mirrors_first(vol_t *v)
+{
+	return fat_flush_order(v, true);
 }
 
 int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf)

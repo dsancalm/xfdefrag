@@ -338,6 +338,7 @@ bool fat_is_eoc(const vol_t *v, uint32_t val);
 uint32_t fat_eoc(const vol_t *v);
 uint32_t fat_bad(const vol_t *v);
 int fat_flush(vol_t *v);
+int fat_flush_mirrors_first(vol_t *v);
 int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf);
 
 void vol_alloc(vol_t *v, uint32_t c);

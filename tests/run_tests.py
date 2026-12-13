@@ -120,7 +120,11 @@ class Image:
             self.mnt = m.group(1)
         else:
             self.mnt = tempfile.mkdtemp(prefix="xfdefrag-mnt-")
-            run(["mount", self.dev, self.mnt])
+            # names are UTF-8 everywhere in these tests; vfat's default
+            # iocharset depends on the kernel build
+            if run(["mount", "-o", "iocharset=utf8", self.dev, self.mnt],
+                   check=False).returncode != 0:
+                run(["mount", self.dev, self.mnt])
         return self.mnt
 
     def unmount(self):
@@ -498,8 +502,20 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
         if elsewhere and "No interrupted" in rr.stdout:
             # cut off before the journal file existed: only the dirty flag
-            # had been set, which fsck clears
+            # had been set, which fsck clears.  If the cut came after the
+            # journal file's clusters were reserved but before its entry was
+            # written, fsck saves that chain as a file of its own: delete it.
             img.repair(fs)
+            mnt = img.mount()
+            try:
+                for e in os.listdir(mnt):
+                    p = os.path.join(mnt, e)
+                    if re.fullmatch(r"(?i)(FSCK\d+\.REC|FILE\d+\.CHK)", e):
+                        os.remove(p)
+                    elif e.upper() == "LOST.DIR" and os.path.isdir(p):
+                        shutil.rmtree(p)
+            finally:
+                img.unmount()
         verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
         # finishing the job afterwards must work too
         ctx.xfdefrag("defrag", img.path, "-y", "--no-map")
@@ -760,7 +776,7 @@ def main():
         cases.append(("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",))))
         cases.append(("defrag", case_defrag, ("fat32", 96, 1, s)))
         cases.append(("defrag", case_defrag, ("fat16", 48, 4, s)))
-        cases.append(("defrag", case_defrag, ("fat12", 6, 2, s)))
+        cases.append(("defrag", case_defrag, ("fat12", 6, 4, s)))     # < 4085 clusters
     cases.append(("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",))))
     cases.append(("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",))))
     cases.append(("args", case_args, ("exfat", 64, 8, 51)))
