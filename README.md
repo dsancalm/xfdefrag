@@ -40,6 +40,44 @@ Which one? [1-1, q to quit]
 
 ## Instalación
 
+Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae
+binarios listos para usar, sin dependencias:
+
+| Sistema                                         | Archivo                           |
+|-------------------------------------------------|-----------------------------------|
+| Linux x86_64                                    | `xfdefrag-linux-x86_64.tar.gz`    |
+| Linux ARM de 64 bits (aarch64)                  | `xfdefrag-linux-arm64.tar.gz`     |
+| macOS 10.13 o posterior (Apple Silicon e Intel) | `xfdefrag-macos-universal.tar.gz` |
+
+Los de Linux están enlazados de forma estática, así que funcionan en cualquier distribución.
+
+```sh
+# Linux (en ARM cambia x86_64 por arm64)
+curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-x86_64.tar.gz
+tar xzf xfdefrag-linux-x86_64.tar.gz
+sudo install -m 755 xfdefrag-linux-x86_64/xfdefrag /usr/local/bin/
+
+# macOS
+curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-macos-universal.tar.gz
+tar xzf xfdefrag-macos-universal.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/
+```
+
+El binario de macOS no está firmado con un certificado de Apple. Si macOS lo bloquea la primera
+vez (puede pasar si descargas el archivo con el navegador en vez de con `curl`), quítale la marca
+de cuarentena con `sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag`.
+
+Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
+
+```sh
+curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS         # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
+
+## How to build
+
 `xfdefrag` es un programa de terminal. Se compila desde el código fuente igual en Linux y en
 macOS; solo cambian las herramientas que necesitas tener instaladas.
 
@@ -321,6 +359,8 @@ python3 tests/stress_full.py exfat     # prueba de estrés
 
 Cada *pull request* se compila y se prueba automáticamente con GitHub Actions en Linux (gcc y
 clang) y en macOS (incluido el binario universal).
+Al subir una etiqueta de versión (`vX.Y.Z`), GitHub Actions compila los binarios y los publica
+en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 Más detalles en [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: MIT
+#
+# Builds ready-to-run binaries and publishes them as a GitHub Release.
+#
+#   git tag v1.2.3 && git push origin v1.2.3
+#
+# The tag must match XFDEFRAG_VERSION in src/xfdefrag.h; a version with a
+# "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that change
+# the code, the Makefile or this file build the packages too, but publish
+# nothing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['src/**', 'Makefile', '.github/workflows/release.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version and check it against the tag
+        id: v
+        run: |
+          version=$(sed -n 's/^#define XFDEFRAG_VERSION "\(.*\)"$/\1/p' src/xfdefrag.h)
+          # Also keeps the value safe to use in shell commands below.
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match XFDEFRAG_VERSION $version (expected v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04,     file: x86-64 }
+          - { arch: arm64,  runner: ubuntu-24.04-arm, file: aarch64 }
+    steps:
+      - uses: actions/checkout@v4
+      # Static musl binary: runs on any distribution, whatever its glibc.
+      - name: Build (static, musl, in Alpine)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -c '
+            apk add --no-cache build-base linux-headers &&
+            make CFLAGS="-O2 -Werror" LDFLAGS="-static -s"'
+      - name: Check the binary
+        run: |
+          file xfdefrag
+          file xfdefrag | grep -q 'statically linked'
+          file xfdefrag | grep -q '${{ matrix.file }}'
+          test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+      - name: Package
+        run: |
+          d=xfdefrag-linux-${{ matrix.arch }}
+          mkdir "$d"
+          cp xfdefrag README.md LICENSE "$d"/
+          tar czf "$d.tar.gz" --owner=0 --group=0 "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xfdefrag-linux-${{ matrix.arch }}
+          path: xfdefrag-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: macOS universal
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
+      - name: Build (arm64 + x86_64)
+        run: |
+          make universal
+          codesign --force --sign - xfdefrag
+      - name: Check the binary
+        run: |
+          lipo -archs xfdefrag
+          lipo xfdefrag -verify_arch arm64 x86_64
+          codesign --verify xfdefrag
+          test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
+          test "$(arch -x86_64 ./xfdefrag --version)" = "xfdefrag $VERSION"
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+      - name: Package
+        run: |
+          d=xfdefrag-macos-universal
+          mkdir "$d"
+          cp xfdefrag README.md LICENSE "$d"/
+          COPYFILE_DISABLE=1 tar czf "$d.tar.gz" --uid 0 --gid 0 "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xfdefrag-macos-universal
+          path: xfdefrag-macos-universal.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: [version, linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xfdefrag-*
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sha256sum xfdefrag-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "xfdefrag $VERSION" --generate-notes "${pre[@]}" \
+            xfdefrag-*.tar.gz SHA256SUMS
