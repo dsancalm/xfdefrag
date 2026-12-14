@@ -387,6 +387,7 @@ static void draw_json(double t)
 	json_u64("items", L.items);
 	json_u64("bytes_copied", L.st ? L.st->bytes_copied : 0);
 	json_u64("files_done", L.st ? L.st->files_fixed : 0);
+	json_u64("files_packed", L.st ? L.st->files_packed : 0);
 	json_u64("steps", L.st ? L.st->moves : 0);
 	json_num("elapsed", t - L.t0);
 	json_bool("stopping", g_stop && !L.finished);
@@ -433,7 +434,7 @@ static void draw(bool force)
 	lines++;
 	if (g_stop && !L.finished)
 		fprintf(f, "\r  %.*s\033[K\n", L.w,
-			"Stopping after the current step... (Ctrl-C twice more aborts at once)");
+			"Stopping; nothing is left half-moved... (Ctrl-C twice more aborts at once)");
 	else
 		fprintf(f, "\r  %.*s\033[K\n", L.w, L.status);
 	lines++;

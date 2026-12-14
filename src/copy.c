@@ -566,6 +566,11 @@ static uint32_t journal_node(const vol_t *v)
 	return 0;
 }
 
+bool journal_file_present(const vol_t *v)
+{
+	return journal_node(v) != 0;
+}
+
 static void patch_delete(vol_t *v, uint8_t *e, size_t len, void *ctx)
 {
 	(void)ctx;

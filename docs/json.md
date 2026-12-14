@@ -37,9 +37,10 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
 ## Parar
 
 Mientras xfdefrag corre con `--json`, lee la entrada estándar. La línea `stop`
-(o que se cierre la entrada estándar) equivale al primer Ctrl-C: termina el paso
-en curso y para. El volumen queda consistente y la salida es `3`. Nunca aborta a
-medias.
+(o que se cierre la entrada estándar) equivale al primer Ctrl-C: abandona el
+movimiento en curso (el archivo se queda donde estaba; si ya estaba escribiendo el
+cambio en la FAT o en la carpeta, lo termina) y para. Nada queda a medias, el
+volumen queda consistente y la salida es `3`.
 
 Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
 proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida (en un análisis
@@ -160,6 +161,10 @@ carpetas elegidos) y `listed` (cuántos `file` siguen, como mucho 500). Detrás,
 | `movable`   | booleano | xfdefrag puede moverlo                               |
 | `unflagged` | booleano | exFAT: contiguo pero sin *NoFatChain*                |
 
+**`folder`** (solo `check`/`analyze`/`status`), uno por carpeta del volumen,
+después de los `file`: `path`. La raíz `/` no se lista. Sirve para elegir dónde
+deja `copy` el archivo sin montar la unidad.
+
 **`map`** (con `check --map`, con `map`, y al empezar `defrag`), el mapa de
 clústeres:
 
@@ -205,6 +210,13 @@ El plan de `-n` y el de la ejecución real coinciden (salvo `dry_run`) si el
 volumen no ha cambiado entre medias. La aplicación los compara y envía `stop` si
 no coinciden.
 
+Los totales que solo se conocen simulando (bytes que se copiarán, pasos, archivos
+que se moverán para agrupar) no están en `plan`: salen del `result` de la
+ejecución con `-n`, que hace toda la simulación sin escribir (`bytes_copied`,
+`steps`, `defragmented`, `packed`, `marked_contiguous`). La ejecución real puede
+dar cifras algo distintas (reserva sitio para el diario en la unidad), así que
+sirven para el porcentaje y no para comparar.
+
 **`progress`**, como mucho unas cuatro veces por segundo, más uno al empezar y otro
 al acabar:
 
@@ -216,9 +228,10 @@ al acabar:
 | `items`        | entero   | Con `defragment`: archivos a desfragmentar en total  |
 | `bytes_copied` | entero   | Bytes copiados hasta ahora                           |
 | `files_done`   | entero   | Archivos ya desfragmentados                          |
+| `files_packed` | entero   | Archivos ya movidos para agrupar el espacio libre (`-c`) |
 | `steps`        | entero   | Pasos (movimientos) hechos                           |
 | `elapsed`      | número   | Segundos desde el principio                          |
-| `stopping`     | booleano | Se ha pedido parar: acabará tras el paso en curso    |
+| `stopping`     | booleano | Se ha pedido parar: está dejando el movimiento en curso |
 | `cells`        | cadena   | El mapa ahora, con la misma geometría que `map`      |
 
 `item` puede repetirse o no llegar a `items`: los archivos que se parten al hacer
@@ -308,7 +321,7 @@ archivo existente, `--overwrite`) y `dry_run`.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | Hay una ejecución interrumpida pendiente (`check`, `defrag -n`)        |
+| `interrupted_run`   | Hay una ejecución interrumpida pendiente (`check`, `defrag -n`): por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador) |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |

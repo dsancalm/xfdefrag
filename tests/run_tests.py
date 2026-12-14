@@ -1092,7 +1092,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert not plan["nothing_to_do"], plan
     assert open(img.path, "rb").read() == pristine, "--dry-run changed the volume"
 
-    # "stop" on stdin, and stdin closed: stop after the current step (exit 3)
+    # "stop" on stdin, and stdin closed: stop without leaving anything half-moved (exit 3)
     for how in ("stop", "closed"):
         c = copy_of(how)
         if how == "stop":
@@ -1187,14 +1187,24 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 0 and cp["size"] == 700000 and not cp["dry_run"], ev[-3:]
     assert [e for e in ev if e["event"] == "progress"][-1]["bytes_copied"] == 700000, ev[-4:]
     assert ev1(ev, "recheck")["consistent"], ev[-3:]
-    os.remove(src)
     rc, ev, _ = xjson(ctx, "recover", img.path)
     assert rc == 0 and not ev1(ev, "recover")["found"], ev
-    rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", img.path,
-                      env=ctx.env(XFDEFRAG_CRASH_AFTER=3), done=False)
+    # a copy cut short, as if on another computer: only the journal kept on
+    # the volume is left, and check must still say a run was interrupted
+    rc, ev, _ = xjson(ctx, "copy", "-y", src, img.path + ":/CUT.BIN",
+                      env=ctx.env(XFDEFRAG_CRASH_AFTER=9), done=False)
     assert rc == 99, "crash run exited %d" % rc
+    for j in os.listdir(ctx.state):
+        os.remove(os.path.join(ctx.state, j))
+    rc, ev, _ = xjson(ctx, "check", img.path)
+    assert rc == 0 and "interrupted_run" in codes(ev, "warning"), ev[:3]
     rc, ev, _ = xjson(ctx, "recover", img.path)
     assert rc == 0 and ev1(ev, "recover")["found"], ev
+    rc, ev, _ = xjson(ctx, "check", img.path)
+    assert "interrupted_run" not in codes(ev, "warning"), ev[:3]
+    assert {e["path"] for e in ev if e["event"] == "folder"} == \
+        {e[0] for e in fsinspect.FS(img.path).files() if e[1]}, "folder events"
+    os.remove(src)
     ok, out = img.fsck(fs)
     assert ok, out
     rc, ev, _ = xjson(ctx, "list")

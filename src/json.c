@@ -5,8 +5,8 @@
  * Messages for people go to stderr meanwhile.
  *
  * Stopping: in this mode stdin is read in the background; the line "stop",
- * or stdin being closed, works like the first Ctrl-C (finish the current
- * step, then stop).  If the reader of stdout goes away, the run stops the
+ * or stdin being closed, works like the first Ctrl-C (stop without leaving
+ * anything half-moved).  If the reader of stdout goes away, the run stops the
  * same way instead of being killed by SIGPIPE halfway through a step.
  */
 #include "xfdefrag.h"

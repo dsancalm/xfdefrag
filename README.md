@@ -288,7 +288,8 @@ corte de luz, cable desconectado), al volver a ejecutar `xfdefrag` sobre esa uni
 2. liberan los clústeres del diario que ya no pertenecen a ningún archivo,
 3. resincronizan las copias de la FAT y se marca el volumen como limpio.
 
-Con un Ctrl-C, el programa termina el paso en curso y se detiene limpiamente.
+Con un Ctrl-C, el programa se detiene limpiamente: abandona el movimiento en curso (el archivo se
+queda donde estaba; si ya estaba escribiendo el cambio, lo termina), así que nada queda a medias.
 
 El diario se guarda en dos sitios:
 

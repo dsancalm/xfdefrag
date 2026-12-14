@@ -87,8 +87,8 @@ static void usage(FILE *f)
 static void on_signal(int sig)
 {
 	(void)sig;
-	static const char m1[] = "\nStopping after the current step (press Ctrl-C twice more "
-				 "to abort at once)...\n";
+	static const char m1[] = "\nStopping; nothing is left half-moved (press Ctrl-C twice "
+				 "more to abort at once)...\n";
 	g_stop++;
 	if (g_stop == 1 && !g_ui_live) { /* the live map shows it in its status line */
 		ssize_t r = write(STDERR_FILENO, m1, sizeof m1 - 1);
@@ -227,7 +227,9 @@ static void journal_hint(vol_t *v, const opts_t *o)
 {
 	char jp[1024];
 	journal_path(v, o->jdir, jp, sizeof jp);
-	if (access(jp, F_OK) == 0) {
+	/* this computer's journal, or the copy on the volume (a run cut short
+	 * on another computer) while the volume is still marked dirty */
+	if (access(jp, F_OK) == 0 || (v->was_dirty && journal_file_present(v))) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
@@ -269,6 +271,16 @@ static int cmd_check(const opts_t *o, bool map_only)
 			report_selected(&v);
 		} else {
 			report_fragmentation(&v, g_verbose > 0, 25);
+		}
+		/* --json: the folders, to choose where 'copy' puts a file */
+		for (uint32_t i = 1; g_json && i < v.nnodes; i++) {
+			if (v.nodes[i].type != N_DIR)
+				continue;
+			char *p = node_path(&v, i);
+			json_begin("folder");
+			json_str("path", p);
+			json_end();
+			free(p);
 		}
 	}
 	if (o->map || map_only)

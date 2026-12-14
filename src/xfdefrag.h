@@ -83,7 +83,8 @@ static inline void bit_clr(uint64_t *b, uint64_t i)
 
 extern int g_verbose;
 extern bool g_quiet;
-extern volatile sig_atomic_t g_stop; /* set by SIGINT: finish current step, then stop */
+extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progress is
+				      * abandoned (or finished if already committing) */
 extern volatile int g_ui_live; /* the live map is on screen */
 extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
 
@@ -506,6 +507,8 @@ int journal_file_setup(vol_t *v, uint32_t keep);
 /* Wipe the header of a journal file an earlier run left on the volume (it
  * was repaired by other tools since).  Call before marking the volume dirty. */
 int journal_file_invalidate(vol_t *v);
+/* Is there a journal file from a run on the volume? */
+bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
