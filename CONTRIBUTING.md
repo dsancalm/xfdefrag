@@ -199,6 +199,10 @@ Las versiones las publica el workflow `.github/workflows/release.yml`:
    git push origin v1.1.0
    ```
 
+   O, sin terminal, desde la web de GitHub: pestaña *Actions* → *Release* → *Run workflow*,
+   con la rama `main`. El workflow crea él mismo la etiqueta `v` + `XFDEFRAG_VERSION` en el
+   último *commit* de `main` (falla sin publicar nada si esa etiqueta ya existe).
+
 El workflow comprueba que la etiqueta coincide con `XFDEFRAG_VERSION` (si no, falla sin publicar
 nada), compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine) y el binario
 universal de macOS, comprueba que arrancan y crea la *release* con los `.tar.gz`, `SHA256SUMS` y

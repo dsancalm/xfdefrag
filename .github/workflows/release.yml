@@ -4,6 +4,9 @@
 #
 #   git tag v1.2.3 && git push origin v1.2.3
 #
+# or, from the browser: Actions > Release > Run workflow on main, which
+# creates the tag v<XFDEFRAG_VERSION> on the commit it builds.
+#
 # The tag must match XFDEFRAG_VERSION in src/xfdefrag.h; a version with a
 # "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that change
 # the code, the Makefile or this file build the packages too, but publish
@@ -15,6 +18,7 @@ on:
     tags: ['v*']
   pull_request:
     paths: ['src/**', 'Makefile', '.github/workflows/release.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,6 +40,16 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match XFDEFRAG_VERSION $version (expected v$version)"
             exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
+              echo "::error::Run this workflow on main, not on $GITHUB_REF"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+              echo "::error::Tag v$version already exists: bump XFDEFRAG_VERSION first"
+              exit 1
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -110,7 +124,7 @@ jobs:
 
   publish:
     name: Publish
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: [version, linux, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -127,8 +141,12 @@ jobs:
         run: |
           sha256sum xfdefrag-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          pre=()
-          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "xfdefrag $VERSION" --generate-notes "${pre[@]}" \
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag=v$VERSION; how=(--target "$GITHUB_SHA")    # creates the tag
+          else
+            tag=$GITHUB_REF_NAME; how=(--verify-tag)
+          fi
+          case "$VERSION" in *-*) how+=(--prerelease) ;; esac
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${how[@]}" \
+            --title "xfdefrag $VERSION" --generate-notes \
             xfdefrag-*.tar.gz SHA256SUMS
