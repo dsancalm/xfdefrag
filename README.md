@@ -66,11 +66,15 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/
 
 El binario de macOS no está firmado con un certificado de Apple. Si macOS lo bloquea la primera
 vez (puede pasar si descargas el archivo con el navegador en vez de con `curl`), quítale la marca
-de cuarentena con `xattr -d com.apple.quarantine /usr/local/bin/xfdefrag`.
+de cuarentena con `sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag`.
 
-Cada versión incluye también `SHA256SUMS` para comprobar las descargas
-(`sha256sum -c --ignore-missing SHA256SUMS` en Linux, `shasum -a 256 -c --ignore-missing
-SHA256SUMS` en macOS).
+Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
+
+```sh
+curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS         # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
 
 ## How to build
 

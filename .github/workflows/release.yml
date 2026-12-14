@@ -4,15 +4,17 @@
 #
 #   git tag v1.2.3 && git push origin v1.2.3
 #
-# The tag must match XFDEFRAG_VERSION in src/xfdefrag.h.  Pull requests that
-# change this file build the packages too, but publish nothing.
+# The tag must match XFDEFRAG_VERSION in src/xfdefrag.h; a version with a
+# "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that change
+# the code, the Makefile or this file build the packages too, but publish
+# nothing.
 name: Release
 
 on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['.github/workflows/release.yml']
+    paths: ['src/**', 'Makefile', '.github/workflows/release.yml']
 
 permissions:
   contents: read
@@ -125,6 +127,8 @@ jobs:
         run: |
           sha256sum xfdefrag-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "xfdefrag $VERSION" --generate-notes \
+            --title "xfdefrag $VERSION" --generate-notes "${pre[@]}" \
             xfdefrag-*.tar.gz SHA256SUMS
