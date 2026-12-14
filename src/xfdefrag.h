@@ -345,6 +345,12 @@ void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
+/* End of a run: mark the volume clean, unless it was dirty before the run
+ * (--force): it then stays dirty for the user's repair tool. */
+int vol_mark_clean(vol_t *v, bool was_dirty);
+#define DIRTY_KEPT                                                                   \
+	"The volume was marked dirty before xfdefrag started and stays marked dirty: " \
+	"repair it (macOS: Disk Utility > First Aid; Linux: fsck).\n"
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
@@ -381,6 +387,7 @@ uint16_t exfat_name_hash(const vol_t *v, const uint16_t *name, size_t n);
 int fat_load(vol_t *v, const uint8_t *boot);
 int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c);
 int fat_set_dirty(vol_t *v, bool dirty);
+int fat_update_fsinfo(vol_t *v);
 
 /* ------------------------------------------------------------------ */
 /* journal.c                                                          */

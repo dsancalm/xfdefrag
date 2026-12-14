@@ -286,6 +286,13 @@ int vol_set_dirty(vol_t *v, bool dirty)
 	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
 }
 
+int vol_mark_clean(vol_t *v, bool was_dirty)
+{
+	if (!was_dirty)
+		return vol_set_dirty(v, false);
+	return v->fs == FS_EXFAT ? 0 : fat_update_fsinfo(v); /* free count still matters */
+}
+
 /* ------------------------------------------------------------------ */
 /* Nodes and extents                                                  */
 /* ------------------------------------------------------------------ */

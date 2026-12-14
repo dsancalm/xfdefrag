@@ -15,11 +15,6 @@
 
 enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
 
-/* --force on a volume that was already dirty: we don't clear the flag */
-#define DIRTY_KEPT                                                                   \
-	"The volume was marked dirty before this run and stays marked dirty: repair it " \
-	"(macOS: Disk Utility > First Aid; Linux: fsck).\n"
-
 typedef struct opts {
 	const char *cmd;
 	const char *dev;
@@ -393,7 +388,7 @@ static int cmd_defrag(const opts_t *o)
 	if (write) {
 		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
 		    vol_flush(&v) < 0 || disk_sync(&d) < 0 ||
-		    (!v.was_dirty && vol_set_dirty(&v, false) < 0) || disk_sync(&d) < 0) {
+		    vol_mark_clean(&v, v.was_dirty) < 0 || disk_sync(&d) < 0) {
 			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
 			v.j = NULL;
 			journal_end(&j, false);

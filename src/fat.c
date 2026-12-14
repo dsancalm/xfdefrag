@@ -385,7 +385,7 @@ out:
 }
 
 /* Keep the FAT32 FSInfo free-cluster count accurate (fsck checks it). */
-static int update_fsinfo(vol_t *v)
+int fat_update_fsinfo(vol_t *v)
 {
 	if (v->fs != FS_FAT32 || !v->fsinfo_sec)
 		return 0;
@@ -405,7 +405,7 @@ static int update_fsinfo(vol_t *v)
 
 int fat_set_dirty(vol_t *v, bool dirty)
 {
-	if (!dirty && update_fsinfo(v) < 0)
+	if (!dirty && fat_update_fsinfo(v) < 0)
 		return -1;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
 		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;

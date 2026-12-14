@@ -525,11 +525,12 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     if unflag and "--keep-chains" not in extra:
         raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
     if "--keep-chains" in extra:
-        # the user asked us not to set NoFatChain: no file may gain it
+        # the user asked us to leave NoFatChain alone: no file may gain or lose it
         had = {f[0] for f in files0 if f[4]}
-        gained = [f[0] for f in fsinspect.FS(img.path).files() if f[4] and f[0] not in had]
-        if gained:
-            raise AssertionError("%s: --keep-chains set NoFatChain on: %s" % (label, gained[:5]))
+        has = {f[0] for f in fsinspect.FS(img.path).files() if f[4]}
+        if had != has:
+            raise AssertionError("%s: --keep-chains changed NoFatChain: gained %s, lost %s" % (
+                label, sorted(has - had)[:5], sorted(had - has)[:5]))
     r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map",
                     *[x for x in extra if x != "-c"])
     if "Nothing to do" not in r2.stdout and not frag:
