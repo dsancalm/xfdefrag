@@ -22,6 +22,7 @@ Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
 """
 import argparse
 import hashlib
+import json
 import os
 import platform
 import random
@@ -999,6 +1000,199 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
     return "journal in ~/.xfdefrag; old location still recovered"
 
 
+# ---------------------------------------------------------------------------
+# --json (docs/json.md): what the GUI relies on
+# ---------------------------------------------------------------------------
+
+def parse_events(out, rc, done=True):
+    """Every line of stdout is a JSON object of format 1 with an "event";
+    the last one, and only that one, is "done" with the exit code."""
+    evs = [json.loads(l) for l in out.decode("utf-8").splitlines()]
+    for e in evs:
+        assert isinstance(e, dict) and e.get("v") == 1 and isinstance(e.get("event"), str), e
+    kinds = [e["event"] for e in evs]
+    if done:
+        assert kinds.count("done") == 1 and kinds[-1] == "done", kinds[-5:]
+        assert evs[-1]["exit"] == rc, (evs[-1], rc)
+    return evs
+
+
+def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
+    """Run 'xfdefrag --json ...'.  stdin stays open until it exits (closed
+    stdin means "stop"), unless 'stdin' is given.  Returns (exit code,
+    events, stderr)."""
+    with tempfile.TemporaryFile() as err:
+        p = subprocess.Popen([XFDEFRAG, "--json"] + list(a), stdout=subprocess.PIPE,
+                             stderr=err, stdin=subprocess.PIPE if stdin is None else stdin,
+                             env=env or ctx.env(), pass_fds=pass_fds)
+        out = p.stdout.read()
+        rc = p.wait(timeout=1800)
+        if p.stdin:
+            p.stdin.close()
+        err.seek(0)
+        etext = err.read().decode("utf-8", "replace")
+    return rc, parse_events(out, rc, done), etext
+
+
+def ev1(evs, kind):
+    got = [e for e in evs if e["event"] == kind]
+    assert len(got) == 1, "expected one %r event, got %d: %s" % (kind, len(got), evs[-5:])
+    return got[0]
+
+
+def codes(evs, kind="error"):
+    return [e["code"] for e in evs if e["event"] == kind]
+
+
+def case_json(ctx, fs, size_mb, spc, seed):
+    """--json: the events, error codes, "stop" on stdin, a closed stdout and
+    --fd.  A --json run must leave the volume exactly as a run without it."""
+    label = "json-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    pristine = open(img.path, "rb").read()
+
+    def copy_of(tag):
+        c = Image(img.path + "." + tag)
+        with open(c.path, "wb") as f:
+            f.write(pristine)
+        c.contents, c.misread = img.contents, img.misread
+        return c
+
+    # analysis: what the GUI shows before asking
+    rc, ev, _ = xjson(ctx, "check", "--map", img.path)
+    assert rc == 0, ev
+    info, frag, m = ev1(ev, "info"), ev1(ev, "fragmentation"), ev1(ev, "map")
+    assert info["fs"].lower() == fs and info["clusters"] == m["clusters"], (info, fs)
+    files = [e for e in ev if e["event"] == "file"]
+    assert len(files) == frag["listed"] <= 500 and frag["files"] + frag["folders"] > 0, frag
+    assert all(f["pieces"] > 1 for f in files), files[:3]
+    ncells = -(-m["clusters"] // m["per"])
+    assert len(m["cells"]) == ncells and set(m["cells"]) <= set("0123"), m["per"]
+
+    # mistakes the GUI must be told about by code, with the volume untouched
+    rc, ev, _ = xjson(ctx, "defrag", img.path)
+    assert rc == 2 and codes(ev) == ["usage"], ev
+    rc, ev, _ = xjson(ctx)
+    assert rc == 2 and codes(ev) == ["usage"], ev
+    rc, ev, _ = xjson(ctx, "check", "/dev/xfdefrag-no-such-device")
+    assert rc == 1 and codes(ev) == ["not_found"], ev
+    rc, ev, _ = xjson(ctx, "check", img.path, "-f", "/no/such/file")
+    assert rc == 1 and codes(ev) == ["no_such_file"], ev
+    rc, ev, _ = xjson(ctx, "-V")
+    assert rc == 0 and ev1(ev, "version")["version"], ev
+    assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
+
+    # the plan of a dry run is the plan of the real run
+    rc, ev, _ = xjson(ctx, "defrag", "-n", "-c", img.path)
+    plan = ev1(ev, "plan")
+    assert rc == 0 and plan["dry_run"] and ev1(ev, "result")["dry_run"], ev[-3:]
+    assert not plan["nothing_to_do"], plan
+    assert open(img.path, "rb").read() == pristine, "--dry-run changed the volume"
+
+    # "stop" on stdin, and stdin closed: stop after the current step (exit 3)
+    for how in ("stop", "closed"):
+        c = copy_of(how)
+        if how == "stop":
+            p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, env=ctx.env())
+            p.stdin.write(b"stop\n")
+            p.stdin.flush()
+            out = p.stdout.read()
+            rc = p.wait(timeout=1800)
+            p.stdin.close()
+            ev = parse_events(out, rc)
+        else:
+            rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", c.path, stdin=subprocess.DEVNULL)
+        assert rc == 3 and ev1(ev, "result")["stopped"], (how, rc, ev[-3:])
+        p2 = dict(ev1(ev, "plan"), dry_run=True)
+        assert p2 == plan, (how, p2, plan)
+        assert ev1(ev, "recheck")["consistent"], ev[-3:]
+        verify(ctx, c, fs, man, "%s stopped (%s)" % (label, how))
+        os.remove(c.path)
+
+    # the reader of stdout goes away: stop cleanly instead of dying of SIGPIPE
+    c = copy_of("pipe")
+    p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, env=ctx.env())
+    json.loads(p.stdout.readline())  # gone after the first line
+    p.stdout.close()
+    rc = p.wait(timeout=1800)
+    p.stdin.close()
+    assert rc == 3, "closed stdout: exit %d, expected 3 (stopped)" % rc
+    verify(ctx, c, fs, man, label + " stdout closed")
+    os.remove(c.path)
+
+    # --fd: the descriptor must be DEVICE, and open for writing to write
+    c = copy_of("fd")
+    other = copy_of("other")
+    ro = os.open(c.path, os.O_RDONLY)
+    wrong = os.open(other.path, os.O_RDWR)
+    try:
+        rc, ev, _ = xjson(ctx, "defrag", "-y", "--fd", str(wrong), c.path, pass_fds=(wrong,))
+        assert rc == 1 and codes(ev) == ["fd_mismatch"], ev
+        rc, ev, _ = xjson(ctx, "defrag", "-y", "--fd", str(ro), c.path, pass_fds=(ro,))
+        assert rc == 1 and codes(ev) == ["fd_mismatch"], ev
+        rc, ev, _ = xjson(ctx, "check", "--fd", str(ro), c.path, pass_fds=(ro,))
+        assert rc == 0 and ev1(ev, "info"), ev[-3:]
+    finally:
+        os.close(ro)
+        os.close(wrong)
+    assert open(c.path, "rb").read() == pristine, "a refused --fd run changed the volume"
+    fd = os.open(c.path, os.O_RDWR)
+    try:
+        rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", "--fd", str(fd), c.path, pass_fds=(fd,))
+    finally:
+        os.close(fd)
+    assert rc == 0 and ev1(ev, "recheck")["consistent"], ev[-3:]
+    verify(ctx, c, fs, man, label + " --fd")
+    os.remove(other.path)
+
+    # the full run: progress, result; the same volume as without --json
+    rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", img.path)
+    assert rc == 0 and not ev1(ev, "result")["stopped"], ev[-3:]
+    prog = [e for e in ev if e["event"] == "progress"]
+    assert prog and prog[-1]["phase"] == "done", prog[-1:]
+    phases = {"start", "defragment", "make_room", "consolidate", "mark_contiguous", "done"}
+    assert {e["phase"] for e in prog} <= phases, {e["phase"] for e in prog}
+    assert all(len(e["cells"]) == ncells and set(e["cells"]) <= set("012345") for e in prog)
+    plain = copy_of("plain")
+    ctx.xfdefrag("defrag", "-y", "--no-map", "-c", plain.path)
+    assert open(img.path, "rb").read() == open(plain.path, "rb").read() == \
+        open(c.path, "rb").read(), "--json or --fd changed what defrag does"
+    os.remove(c.path)
+    os.remove(plain.path)
+    verify(ctx, img, fs, man, label)
+
+    # copy, then an interrupted run and its recovery
+    src = os.path.join(ctx.tmp, "json-src.bin")
+    with open(src, "wb") as f:
+        f.write(random.Random(seed).randbytes(700000))
+    rc, ev, _ = xjson(ctx, "copy", "-y", src, img.path + ":/JSONCOPY.BIN")
+    cp = ev1(ev, "copy")
+    assert rc == 0 and cp["size"] == 700000 and not cp["dry_run"], ev[-3:]
+    assert [e for e in ev if e["event"] == "progress"][-1]["bytes_copied"] == 700000, ev[-4:]
+    assert ev1(ev, "recheck")["consistent"], ev[-3:]
+    os.remove(src)
+    rc, ev, _ = xjson(ctx, "recover", img.path)
+    assert rc == 0 and not ev1(ev, "recover")["found"], ev
+    rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", img.path,
+                      env=ctx.env(XFDEFRAG_CRASH_AFTER=3), done=False)
+    assert rc == 99, "crash run exited %d" % rc
+    rc, ev, _ = xjson(ctx, "recover", img.path)
+    assert rc == 0 and ev1(ev, "recover")["found"], ev
+    ok, out = img.fsck(fs)
+    assert ok, out
+    rc, ev, _ = xjson(ctx, "list")
+    assert rc == 0 and {e["event"] for e in ev} <= {"volume", "done"}, ev
+    os.remove(img.path)
+    return "events, codes, stop by stdin/EOF/closed stdout, --fd; same volume as without --json"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -1038,6 +1232,8 @@ def main():
     cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
     cases.append(("mbr4k", case_mbr4k, ()))
     cases.append(("crash", case_journal_home, ("fat32", 64, 1, 17)))
+    cases.append(("json", case_json, ("exfat", 64, 8, 71)))
+    cases.append(("json", case_json, ("fat32", 96, 1, 72)))
     for torn in (False, True):
         cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))

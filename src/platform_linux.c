@@ -189,7 +189,11 @@ static int run_cmd(const char *const argv[], bool quiet)
 	if (quiet) {
 		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	} else if (g_json) { /* stdout carries only our JSON */
+		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
 	}
+	if (g_json) /* stdin carries "stop" for us */
+		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
 	posix_spawn_file_actions_destroy(&fa);
 	if (rc != 0)
@@ -245,6 +249,7 @@ int plat_unmount(disk_t *d)
 {
 	note_mounted(d);
 	if (d->nwas_mounted == 0) {
+		errcode("unmount_failed");
 		errmsg("%s is mounted at %s, but its mount entry could not be read.\n"
 		       "       Unmount it first:  sudo umount %s\n", d->spec, d->mountpoint,
 		       d->mountpoint);
@@ -263,6 +268,7 @@ int plat_unmount(disk_t *d)
 		} else {
 			ok = umount(dir) == 0;
 			if (!ok && errno == EPERM) {
+				errcode("permission");
 				errmsg("%s is mounted at %s.\n       Run xfdefrag with sudo, or "
 				       "unmount it first:  sudo umount %s\n", d->spec, dir, dir);
 				d->nwas_mounted = k; /* remount what was already unmounted */
@@ -271,6 +277,7 @@ int plat_unmount(disk_t *d)
 			}
 		}
 		if (!ok) {
+			errcode("unmount_failed");
 			errmsg("could not unmount %s%s%s%s. Close any files or apps using it and "
 			       "try again.\n", dev, udisks ? "" : " (", udisks ? "" : strerror(errno),
 			       udisks ? "" : ")");
@@ -284,6 +291,7 @@ int plat_unmount(disk_t *d)
 	for (int i = 0; i < 20 && mountpoint_of(d->path, NULL, 0); i++)
 		usleep(100000);
 	if (mountpoint_of(d->path, NULL, 0)) {
+		errcode("unmount_failed");
 		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
 		       d->spec);
 		return -1;
@@ -359,6 +367,7 @@ int plat_remount(disk_t *d)
 		if (ok) {
 			msg("Remounted %s at %s.\n", dev, where);
 		} else {
+			errcode("remount_failed");
 			warnmsg("could not mount %s again; mount it yourself (or reconnect the "
 				"drive)\n", dev);
 			rc = -1;

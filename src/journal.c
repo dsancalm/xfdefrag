@@ -274,10 +274,12 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	if (slash)
 		*slash = 0;
 	if (mkdirs(d) < 0) {
+		errcode("journal");
 		errmsg("cannot create journal directory %s: %s\n", d, strerror(errno));
 		return -1;
 	}
 	if (!dir_chosen(dir) && !default_dir_safe(d)) {
+		errcode("journal");
 		errmsg("not using journal directory " UNSAFE_DIR_MSG, d);
 		return -1;
 	}
@@ -285,11 +287,13 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	 * create a fresh file exclusively: opening an existing path with
 	 * O_TRUNC would follow a planted symlink or hard link. */
 	if (unlink(j->path) < 0 && errno != ENOENT) {
+		errcode("journal");
 		errmsg("cannot replace journal %s: %s\n", j->path, strerror(errno));
 		return -1;
 	}
 	j->fd = open(j->path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (j->fd < 0) {
+		errcode("journal");
 		errmsg("cannot create journal %s: %s\n", j->path, strerror(errno));
 		return -1;
 	}
@@ -298,6 +302,7 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	j->v = v;
 	encode_header(h, &id, j->gen, v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
 	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
+		errcode("journal");
 		errmsg("cannot write journal %s: %s\n", j->path, strerror(errno));
 		return -1;
 	}
@@ -349,6 +354,7 @@ int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t ne
 	off_t end = lseek(j->fd, 0, SEEK_END);
 	int rc = 0;
 	if (end < 0 || write_all(j->fd, r, len, end) < 0 || full_sync(j->fd) < 0) {
+		errcode("journal");
 		errmsg("cannot write journal: %s\n", strerror(errno));
 		rc = -1;
 	}
@@ -439,6 +445,7 @@ int journal_checkpoint(journal_t *j)
 	encode_header(h, &id, j->gen, j->v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
 	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || write_all(j->fd, h, sizeof h, 0) < 0 ||
 	    full_sync(j->fd) < 0) {
+		errcode("journal");
 		errmsg("cannot truncate journal: %s\n", strerror(errno));
 		return -1;
 	}
@@ -864,6 +871,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	if (!jb)
 		return 0;
 	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
+		errcode("journal");
 		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
 		       "       large for it) and the one on the computer that ran it is not here.\n"
 		       "       Run xfdefrag on that computer, or repair the volume with Disk Utility\n"
@@ -892,8 +900,10 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
-		if (!isatty(STDIN_FILENO))
+		if (!isatty(STDIN_FILENO)) {
+			errcode("usage");
 			errmsg("not running interactively; run 'xfdefrag recover' or add --yes\n");
+		}
 		for (int i = 0; i < nrec; i++)
 			free(recs[i].old);
 		free(recs);
@@ -968,6 +978,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free(cur);
 		}
 		if (foreign) {
+			errcode("inconsistent");
 			errmsg("the volume was changed after the interrupted run, so the journal\n"
 			       "       cannot be applied safely. Repair the volume with Disk Utility\n"
 			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n",
@@ -987,6 +998,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	/* 2. full scan, then free journaled clusters nobody owns */
 	vol_t v;
 	if (vol_open(&v, d, true) < 0) {
+		errcode("inconsistent");
 		errmsg("the volume could not be read after rolling back the last step.\n"
 		       "       Run Disk Utility First Aid (macOS) or fsck (Linux).\n");
 		goto out;
@@ -1036,8 +1048,20 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		    : nrec ? "the last step had completed" : "no step had been started",
 		    freed, freed == 1 ? "" : "s",
 		    resynced ? "; re-synchronised the FAT copies" : "");
-	if (keep_dirty)
+	if (g_json) {
+		json_begin("recover");
+		json_bool("found", true);
+		json_u64("steps", (uint64_t)nrec);
+		json_bool("rolled_back", rolled_back);
+		json_u64("released_clusters", freed);
+		json_bool("resynced", resynced != 0);
+		json_bool("dirty", keep_dirty);
+		json_end();
+	}
+	if (keep_dirty) {
+		errcode("dirty_kept");
 		warnmsg(DIRTY_KEPT);
+	}
 	rc = 1;
 out:
 	for (int i = 0; i < nrec; i++)

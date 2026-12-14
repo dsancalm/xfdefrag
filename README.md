@@ -11,7 +11,7 @@ quede en una sola pieza.
 
 ```
 $ xfdefrag
-xfdefrag 1.0.0 - defragment FAT and exFAT drives
+xfdefrag 1.1.0 - defragment FAT and exFAT drives
 
   1) disk4s1        exFAT  64.0 GB    PENDRIVE
 
@@ -220,6 +220,8 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `--overwrite`         | `copy`: reemplaza un archivo existente                               |
 | `--journal-dir D`     | Directorio donde guardar el diario de recuperación                   |
 | `--all`               | `list`: incluye también los volúmenes no extraíbles                  |
+| `--json`              | Salida para programas: un objeto JSON por línea; la línea `stop` en la entrada estándar para como Ctrl-C (ver [docs/json.md](docs/json.md)) |
+| `--fd N`              | Usa el descriptor abierto `N` para `DEVICE` en lugar de abrirlo (ver [docs/json.md](docs/json.md#--fd-n-un-descriptor-ya-abierto)) |
 | `-h`, `--help`        | Ayuda                                                                |
 | `-V`, `--version`     | Versión                                                              |
 
@@ -337,12 +339,15 @@ src/
   journal.c           diario de recuperación ante fallos
   report.c            informes, mapa y vista en vivo
   util.c              utilidades (mensajes, memoria, UTF-16, CRC…)
+  json.c              salida --json y parada por la entrada estándar
   platform_linux.c    integración con Linux (montajes, listado de volúmenes)
   platform_macos.c    integración con macOS (DiskArbitration, IOKit)
 tests/
   run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
   stress_full.py      prueba de estrés con un volumen casi lleno
   fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
+docs/
+  json.md             contrato de la salida --json (eventos, campos, códigos)
 ```
 
 ## Pruebas

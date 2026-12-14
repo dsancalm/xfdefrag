@@ -592,7 +592,19 @@ int vol_claim(vol_t *v, uint32_t ni)
 /* Open                                                               */
 /* ------------------------------------------------------------------ */
 
+static int vol_load(vol_t *v, disk_t *d, bool force);
+
+/* Errors while reading the filesystem are "inconsistent" unless they say
+ * otherwise (--json codes). */
 int vol_open(vol_t *v, disk_t *d, bool force)
+{
+	const char *prev = errcode_scope("inconsistent");
+	int r = vol_load(v, d, force);
+	errcode_scope(prev);
+	return r;
+}
+
+static int vol_load(vol_t *v, disk_t *d, bool force)
 {
 	memset(v, 0, sizeof *v);
 	v->d = d;
@@ -608,6 +620,7 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 	} else if (fs != FS_UNKNOWN) {
 		r = fat_load(v, b);
 	} else {
+		errcode("not_fat");
 		errmsg("%s: no FAT or exFAT filesystem found\n", d->spec);
 		r = -1;
 	}
@@ -646,6 +659,7 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 		}
 	}
 	if (v->was_dirty && !force) {
+		errcode("dirty");
 		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
 		       "       Repair it first (macOS: Disk Utility > First Aid; Linux: fsck),\n"
 		       "       or use --force if you are sure it is consistent.\n");

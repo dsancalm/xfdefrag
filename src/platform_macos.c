@@ -39,7 +39,11 @@ static int run_cmd(const char *const argv[], bool quiet)
 	if (quiet) {
 		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
 		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	} else if (g_json) { /* stdout carries only our JSON */
+		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
 	}
+	if (g_json) /* stdin carries "stop" for us */
+		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
 	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
 	posix_spawn_file_actions_destroy(&fa);
 	if (rc != 0)
@@ -201,6 +205,7 @@ int plat_unmount(disk_t *d)
 	const char *argv[] = { "/usr/sbin/diskutil", d->whole ? "unmountDisk" : "unmount", dev,
 			       NULL };
 	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
+		errcode("unmount_failed");
 		errmsg("could not unmount %s. Close any files or apps using it and try again.\n",
 		       dev);
 		return -1;
@@ -247,6 +252,7 @@ int plat_remount(disk_t *d)
 		if (ok) {
 			msg("Remounted %s at %s.\n", dev, mnt);
 		} else {
+			errcode("remount_failed");
 			warnmsg("could not remount %s; eject and reconnect the drive\n", dev);
 			rc = -1;
 		}

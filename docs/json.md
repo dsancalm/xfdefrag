@@ -1,0 +1,335 @@
+# Salida para programas: `--json`
+
+Con `--json`, xfdefrag escribe en la salida estándar un objeto JSON por línea
+([JSON Lines](https://jsonlines.org/)) y nada más. Es la interfaz que usa la
+aplicación gráfica, y la que puede usar cualquier otro programa. Este documento
+es el contrato: nombres de eventos, campos, códigos de error y cómo parar.
+
+```
+xfdefrag check --map --json /dev/sdb1
+xfdefrag defrag -n -c --json /dev/sdb1        # plan, sin cambiar nada
+xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
+```
+
+## Reglas generales
+
+- Cada línea es un objeto con `"v"` (versión del formato, hoy `1`) y `"event"`
+  (qué es). Un programa debe ignorar los eventos y campos que no conozca: se
+  pueden añadir en versiones futuras sin cambiar `"v"`. Un cambio incompatible sí
+  sube `"v"`.
+- La última línea es siempre `done`, con el código de salida. Si falta, el
+  proceso murió (por ejemplo, tres Ctrl-C seguidos o un fallo grave): usar el
+  código de salida del proceso.
+- Los textos para personas (los mismos que sin `--json`) van a la salida de
+  error. Sirven de registro; no forman parte del contrato.
+- Todas las cadenas son UTF-8 válido. Los nombres que no lo son en el volumen
+  llegan con `U+FFFD` en lugar de los bytes inválidos.
+- Los números son enteros sin signo, salvo `elapsed` (segundos, con decimales).
+- Las rutas de archivos y carpetas son rutas dentro del volumen (`/Fotos/a.jpg`).
+- Los mensajes (`message`) están en inglés. Para mostrar un texto traducido, el
+  programa usa `code`.
+- `--json` exige un comando (sin comando, xfdefrag sería interactivo). `defrag`
+  y `copy` que vayan a escribir exigen `-y` (o `-n`): no se puede preguntar
+  porque la entrada estándar se usa para parar.
+- `--no-map` no tiene efecto con `--json`: siempre hay eventos `progress`.
+- `-q` calla los textos informativos de la salida de error, no los eventos.
+
+## Parar
+
+Mientras xfdefrag corre con `--json`, lee la entrada estándar. La línea `stop`
+(o que se cierre la entrada estándar) equivale al primer Ctrl-C: termina el paso
+en curso y para. El volumen queda consistente y la salida es `3`. Nunca aborta a
+medias.
+
+Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
+proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida (en un análisis
+de solo lectura no tiene efecto).
+
+Si quien lee la salida estándar desaparece (la tubería se cierra), xfdefrag para
+igual que con `stop` en lugar de morir por `SIGPIPE`.
+
+## `--fd N`: un descriptor ya abierto
+
+`--fd N` hace que xfdefrag use el descriptor `N`, heredado del proceso que lo
+lanza, en lugar de abrir `DEVICE`. Es lo que necesita la aplicación en Linux, que
+obtiene el descriptor de udisks2 (`OpenDevice`) y no tiene permiso para abrir el
+dispositivo por sí misma. `DEVICE` se sigue indicando:
+
+```
+xfdefrag defrag -y --json --fd 3 /dev/sdb1
+```
+
+- El descriptor tiene que ser `DEVICE`: el mismo dispositivo (`st_rdev`) o, con
+  una imagen, el mismo archivo. Si no, error `fd_mismatch`.
+- Para escribir (`defrag`, `copy`, `recover`) tiene que estar abierto para
+  lectura y escritura. Si no, error `fd_mismatch`.
+- Con `--fd`, xfdefrag no desmonta ni vuelve a montar nada: si el volumen está
+  montado y hay que escribir, error `mounted`. Desmontar y montar es cosa de
+  quien lanza xfdefrag.
+- xfdefrag usa una copia del descriptor y marca el original para que no lo
+  hereden los procesos que lance.
+
+## Códigos de salida
+
+Los mismos que sin `--json` (y el campo `exit` de `done`):
+
+| Código | Significado                                                         |
+|--------|---------------------------------------------------------------------|
+| `0`    | Correcto                                                            |
+| `1`    | Error (ver los eventos `error`)                                     |
+| `2`    | Uso incorrecto (argumentos)                                         |
+| `3`    | Parado (`stop`, Ctrl-C o salida cerrada); los archivos están intactos |
+| `4`    | Hace falta `xfdefrag recover DEVICE`                                |
+
+## Eventos
+
+### Comunes
+
+**`error`** y **`warning`**: un error o un aviso.
+
+| Campo     | Tipo   | Descripción                                   |
+|-----------|--------|-----------------------------------------------|
+| `code`    | cadena | Qué pasó (tabla de códigos más abajo)          |
+| `message` | cadena | El mensaje en inglés, como en la terminal      |
+
+**`done`**: siempre la última línea. `exit`: código de salida.
+
+**`version`** (con `-V`): `version`, por ejemplo `"1.1.0"`.
+
+### `list`
+
+**`volume`**, uno por volumen FAT/exFAT encontrado (ninguno si no hay):
+
+| Campo        | Tipo     | Descripción                                    |
+|--------------|----------|------------------------------------------------|
+| `device`     | cadena   | `/dev/sdb1`, `/dev/disk4s1`                    |
+| `fs`         | cadena   | Tipo de sistema de archivos                    |
+| `label`      | cadena   | Nombre del volumen (`""` si no tiene)          |
+| `mounted_at` | cadena   | Punto de montaje (`""` si no está montado)     |
+| `size`       | entero   | Tamaño en bytes                                |
+| `removable`  | booleano | Extraíble o externo                            |
+| `internal`   | booleano | Disco interno                                  |
+
+### `check` (también `analyze`, `status`), `map` y el principio de `defrag`
+
+**`info`**, el volumen:
+
+| Campo           | Descripción                                          |
+|-----------------|------------------------------------------------------|
+| `device`        | Lo indicado como `DEVICE`                            |
+| `fs`            | `FAT12`, `FAT16`, `FAT32` o `exFAT`                  |
+| `label`         | Nombre del volumen                                   |
+| `cluster_size`  | Bytes por clúster                                    |
+| `clusters`      | Número de clústeres                                  |
+| `total_bytes`   | Capacidad (clústeres × tamaño)                       |
+| `free_bytes`    | Espacio libre                                        |
+| `files`         | Archivos                                             |
+| `folders`       | Carpetas                                             |
+| `free_pieces`   | Trozos en que está partido el espacio libre          |
+| `largest_free`  | Bytes del trozo libre más grande                     |
+| `lost_clusters` | Clústeres ocupados que no son de ningún archivo      |
+| `bad_clusters`  | Clústeres defectuosos                                |
+
+**`fragmentation`** (sin `-f`), el resumen:
+
+| Campo           | Descripción                                                    |
+|-----------------|----------------------------------------------------------------|
+| `files`         | Archivos fragmentados                                          |
+| `folders`       | Carpetas fragmentadas                                          |
+| `bytes`         | Bytes de los fragmentados                                      |
+| `pieces`        | Trozos que suman                                               |
+| `unflagged`     | exFAT: archivos contiguos sin el indicador *NoFatChain*        |
+| `left_in_place` | Carpetas o áreas del sistema fragmentadas que no se mueven     |
+| `listed`        | Cuántos eventos `file` siguen (como mucho 500)                 |
+
+Detrás van los eventos **`file`** de los fragmentados, los de más trozos
+primero.
+
+**`selection`** (con `-f`), en lugar de `fragmentation`: `items` (archivos y
+carpetas elegidos) y `listed` (cuántos `file` siguen, como mucho 500). Detrás, un
+`file` por cada uno, fragmentado o no.
+
+**`file`**:
+
+| Campo       | Tipo     | Descripción                                          |
+|-------------|----------|------------------------------------------------------|
+| `path`      | cadena   | Ruta dentro del volumen                              |
+| `folder`    | booleano | Es una carpeta                                       |
+| `size`      | entero   | Bytes                                                |
+| `pieces`    | entero   | Trozos (1 = contiguo)                                |
+| `movable`   | booleano | xfdefrag puede moverlo                               |
+| `unflagged` | booleano | exFAT: contiguo pero sin *NoFatChain*                |
+
+**`map`** (con `check --map`, con `map`, y al empezar `defrag`), el mapa de
+clústeres:
+
+| Campo          | Descripción                                               |
+|----------------|-----------------------------------------------------------|
+| `per`          | Clústeres por celda                                       |
+| `cluster_size` | Bytes por clúster                                         |
+| `clusters`     | Número de clústeres                                       |
+| `cells`        | Una cifra por celda (unas 2048 celdas; la última puede tener menos clústeres) |
+
+Cifras de `cells`, de la primera celda (clúster 2) a la última:
+
+| Cifra | Significado                                                  |
+|-------|--------------------------------------------------------------|
+| `0`   | Libre                                                        |
+| `1`   | En uso                                                       |
+| `2`   | Contiene parte de un archivo fragmentado                     |
+| `3`   | Sistema o no movible (carpeta raíz, diario, clúster perdido)  |
+| `4`   | Leyéndose ahora (solo en `progress`)                         |
+| `5`   | Escribiéndose ahora (solo en `progress`)                     |
+
+Una celda de varios clústeres toma la clase más importante de los suyos: `2` si
+alguno es de un archivo fragmentado; si no, `1` si alguno está en uso; si no, `3`
+si alguno es del sistema; si no, `0`.
+
+### `defrag` (también `run`)
+
+Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
+`fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
+`map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`.
+
+**`plan`**, siempre, también si no hay nada que hacer:
+
+| Campo             | Tipo     | Descripción                                        |
+|-------------------|----------|----------------------------------------------------|
+| `defragment`      | entero   | Archivos y carpetas a desfragmentar                |
+| `mark_contiguous` | entero   | exFAT: archivos contiguos a marcar *NoFatChain*    |
+| `consolidate`     | booleano | Se agrupará el espacio libre (`-c`)                |
+| `nothing_to_do`   | booleano | No hay nada que hacer: después solo viene `done` (quizá tras algún `warning`) |
+| `dry_run`         | booleano | Es un plan de `-n`                                 |
+
+El plan de `-n` y el de la ejecución real coinciden (salvo `dry_run`) si el
+volumen no ha cambiado entre medias. La aplicación los compara y envía `stop` si
+no coinciden.
+
+**`progress`**, como mucho unas cuatro veces por segundo, más uno al empezar y otro
+al acabar:
+
+| Campo          | Tipo     | Descripción                                          |
+|----------------|----------|------------------------------------------------------|
+| `phase`        | cadena   | Qué se hace (tabla siguiente)                        |
+| `path`         | cadena   | Archivo en curso (`""` si no hay)                    |
+| `item`         | entero   | Con `defragment`: número del archivo en curso        |
+| `items`        | entero   | Con `defragment`: archivos a desfragmentar en total  |
+| `bytes_copied` | entero   | Bytes copiados hasta ahora                           |
+| `files_done`   | entero   | Archivos ya desfragmentados                          |
+| `steps`        | entero   | Pasos (movimientos) hechos                           |
+| `elapsed`      | número   | Segundos desde el principio                          |
+| `stopping`     | booleano | Se ha pedido parar: acabará tras el paso en curso    |
+| `cells`        | cadena   | El mapa ahora, con la misma geometría que `map`      |
+
+`item` puede repetirse o no llegar a `items`: los archivos que se parten al hacer
+sitio vuelven a la cola.
+
+| `phase`           | Significado                                         |
+|-------------------|-----------------------------------------------------|
+| `start`           | Empezando                                           |
+| `defragment`      | Desfragmentando `path`                              |
+| `make_room`       | Segundo intento: haciendo sitio para `path`         |
+| `consolidate`     | Agrupando el espacio libre (`path`: archivo que se mueve) |
+| `mark_contiguous` | exFAT: marcando archivos contiguos                  |
+| `done`            | Terminado (último `progress`)                       |
+
+**`result`**:
+
+| Campo               | Tipo     | Descripción                                       |
+|---------------------|----------|---------------------------------------------------|
+| `dry_run`           | booleano | Fue `-n`: no se cambió nada                       |
+| `stopped`           | booleano | Se paró antes de terminar                         |
+| `defragmented`      | entero   | Archivos y carpetas desfragmentados               |
+| `failed`            | entero   | Los que no se pudieron desfragmentar (avisos `not_defragmented`) |
+| `bytes_copied`      | entero   | Bytes copiados                                    |
+| `steps`             | entero   | Pasos                                             |
+| `packed`            | entero   | Archivos movidos para agrupar el espacio libre    |
+| `marked_contiguous` | entero   | Archivos marcados *NoFatChain*                    |
+| `elapsed`           | número   | Segundos                                          |
+
+**`recheck`**, después de escribir: xfdefrag vuelve a leer el volumen y lo
+comprueba. `consistent` (booleano) y `fragmented` (lo que sigue fragmentado de lo
+que se pidió; en `copy`, siempre `0`).
+
+### `copy`
+
+Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
+copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
+y lo cuenta con un evento `recover` antes de `done`.
+
+**`copy`**: `source` (archivo de origen), `dest` (ruta en el volumen), `size`,
+`first_cluster` y `clusters` (dónde queda, en una pieza), `replace` (sustituye un
+archivo existente, `--overwrite`) y `dry_run`.
+
+**`progress`** con `phase` `copy`: `bytes_copied`, `bytes_total`, `elapsed` y
+`stopping`. Parada: salida `3`; el archivo no se añade y lo demás queda intacto.
+
+### `recover`
+
+**`recover`**:
+
+| Campo               | Tipo     | Descripción                                        |
+|---------------------|----------|----------------------------------------------------|
+| `found`             | booleano | Había una ejecución interrumpida                   |
+| `steps`             | entero   | Con `found`: pasos pendientes en el diario         |
+| `rolled_back`       | booleano | Con `found`: se deshizo el último paso a medias    |
+| `released_clusters` | entero   | Con `found`: clústeres huérfanos liberados         |
+| `resynced`          | booleano | Con `found`: se igualaron las copias de la FAT     |
+| `dirty`             | booleano | El volumen queda (o estaba) marcado como sucio     |
+
+## Códigos
+
+### Errores (`error`)
+
+| `code`               | Cuándo                                                              |
+|----------------------|---------------------------------------------------------------------|
+| `usage`              | Argumentos incorrectos; falta `-y`; `--json` sin comando             |
+| `not_found`          | `DEVICE` no existe                                                  |
+| `not_device`         | `DEVICE` no es un dispositivo ni una imagen                         |
+| `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es)        |
+| `several_partitions` | Hay varias particiones FAT/exFAT: elegir una con `--partition N`     |
+| `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
+| `unmount_failed`     | No se pudo desmontar (algo lo está usando)                          |
+| `permission`         | Sin permiso para abrir el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
+| `busy`               | El dispositivo está en uso                                           |
+| `dirty`              | El volumen está marcado como sucio: repararlo (o `--force`)          |
+| `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |
+| `io`                 | Error de lectura o escritura, o la verificación de lo copiado falló  |
+| `journal`            | No se puede crear o escribir el diario de recuperación, o el del disco está incompleto |
+| `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe |
+| `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
+| `exists`             | `copy`: el destino ya existe (usar `--overwrite`)                    |
+| `no_space`           | `copy`: no hay espacio libre contiguo suficiente                     |
+| `too_large`          | `copy`: más de 4 GiB en FAT                                          |
+| `invalid_name`       | `copy`: nombre no válido en FAT/exFAT                                |
+| `error`              | Otro error                                                           |
+
+### Avisos (`warning`)
+
+| `code`              | Cuándo                                                                |
+|---------------------|-----------------------------------------------------------------------|
+| `interrupted_run`   | Hay una ejecución interrumpida pendiente (`check`, `defrag -n`)        |
+| `dirty`             | `check`: el volumen está marcado como sucio                            |
+| `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
+| `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
+| `remount_failed`    | No se pudo volver a montar el volumen                                  |
+| `warning`           | Otro aviso                                                             |
+
+## Ejemplo
+
+```
+$ xfdefrag defrag -y -c --json usb.img < tuberia-abierta
+{"v":1,"event":"info","device":"usb.img","fs":"exFAT","label":"USB","cluster_size":512,"clusters":28672,"total_bytes":14680064,"free_bytes":2782208,"files":1092,"folders":6,"free_pieces":3569,"largest_free":5120,"lost_clusters":0,"bad_clusters":0}
+{"v":1,"event":"fragmentation","files":573,"folders":6,"bytes":10550165,"pieces":13021,"unflagged":235,"left_in_place":1,"listed":500}
+{"v":1,"event":"file","path":"/music/F1066.BIN","folder":false,"size":100148,"pieces":149,"movable":true,"unflagged":false}
+...
+{"v":1,"event":"plan","defragment":579,"mark_contiguous":235,"consolidate":true,"nothing_to_do":false,"dry_run":false}
+{"v":1,"event":"map","per":14,"cluster_size":512,"clusters":28672,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"start","path":"","item":0,"items":0,"bytes_copied":0,"files_done":0,"steps":0,"elapsed":0.000,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"defragment","path":"/Docs/n497","item":7,"items":579,"bytes_copied":684032,"files_done":1,"steps":700,"elapsed":0.250,"stopping":false,"cells":"3222222222…"}
+...
+{"v":1,"event":"progress","phase":"done","path":"","item":0,"items":0,"bytes_copied":25231360,"files_done":563,"steps":12666,"elapsed":4.842,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"result","dry_run":false,"stopped":false,"defragmented":563,"failed":16,"bytes_copied":25231360,"steps":12666,"packed":580,"marked_contiguous":289,"elapsed":4.843}
+{"v":1,"event":"recheck","consistent":true,"fragmented":16}
+{"v":1,"event":"done","exit":0}
+```

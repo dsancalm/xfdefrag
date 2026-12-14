@@ -37,8 +37,57 @@ void report_volume(vol_t *v)
 		    "them.\n", v->nlost, v->nlost == 1 ? " is" : "s are");
 	if (v->nbad)
 		msg("Note:        %u bad cluster%s\n", v->nbad, v->nbad == 1 ? "" : "s");
+	if (g_json) {
+		json_begin("info");
+		json_str("device", v->d->spec);
+		json_str("fs", v->fsname);
+		json_str("label", v->label);
+		json_u64("cluster_size", v->cs);
+		json_u64("clusters", v->ncl);
+		json_u64("total_bytes", total);
+		json_u64("free_bytes", freeb);
+		json_u64("files", v->nfiles);
+		json_u64("folders", v->ndirs);
+		json_u64("free_pieces", nfree ? nruns : 0);
+		json_u64("largest_free", (uint64_t)big * v->cs);
+		json_u64("lost_clusters", v->nlost);
+		json_u64("bad_clusters", v->nbad);
+		json_end();
+	}
 }
 
+/* At most this many "file" events per list: the counts say how many more. */
+#define JSON_MAX_FILES 500
+
+void json_file(vol_t *v, uint32_t ni)
+{
+	const node_t *n = &v->nodes[ni];
+	char *p = node_path(v, ni);
+	json_begin("file");
+	json_str("path", p);
+	json_bool("folder", n->type == N_DIR);
+	json_u64("size", n->size);
+	json_u64("pieces", n->next);
+	json_bool("movable", (n->flags & NF_MOVABLE) != 0);
+	json_bool("unflagged", node_needs_flag(v, n));
+	json_end();
+	free(p);
+}
+
+
+static void json_fragmentation(uint32_t ffiles, uint32_t fdirs, uint64_t fbytes, uint64_t fext,
+			       uint32_t flag, uint32_t fixed_frag, uint32_t listed)
+{
+	json_begin("fragmentation");
+	json_u64("files", ffiles);
+	json_u64("folders", fdirs);
+	json_u64("bytes", fbytes);
+	json_u64("pieces", fext);
+	json_u64("unflagged", flag);
+	json_u64("left_in_place", fixed_frag);
+	json_u64("listed", listed);
+	json_end();
+}
 
 void report_fragmentation(vol_t *v, bool list_all, int max_list)
 {
@@ -84,6 +133,8 @@ void report_fragmentation(vol_t *v, bool list_all, int max_list)
 		msg("Left in place: %u folder%s/system area%s in pieces (not moved by xfdefrag)\n",
 		    fixed_frag, fixed_frag == 1 ? "" : "s", fixed_frag == 1 ? "" : "s");
 
+	if (g_json && !nf)
+		json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, 0);
 	if (nf) {
 		/* most pieces first, then largest */
 		sortkey_t *keys = xmalloc((size_t)nf * sizeof *keys);
@@ -94,6 +145,12 @@ void report_fragmentation(vol_t *v, bool list_all, int max_list)
 			fr[k] = keys[k].idx;
 		free(keys);
 		uint32_t show = list_all || max_list < 0 || nf <= (uint32_t)max_list ? nf : (uint32_t)max_list;
+		if (g_json) {
+			uint32_t jn = nf < JSON_MAX_FILES ? nf : JSON_MAX_FILES;
+			json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, jn);
+			for (uint32_t i = 0; i < jn; i++)
+				json_file(v, fr[i]);
+		}
 		msg("\n  Pieces  Size        Path\n");
 		for (uint32_t i = 0; i < show; i++) {
 			node_t *n = &v->nodes[fr[i]];
@@ -216,8 +273,51 @@ static int term_cols(int fd)
 	return 80;
 }
 
+/* --json map: about JSON_CELLS cells of 'per' clusters each, as a string
+ * of digits (the C_* classes; hl overrides a cell when not 0). */
+#define JSON_CELLS 2048
+
+static void json_geometry(const vol_t *v, uint32_t *per, uint32_t *ncells)
+{
+	*per = (uint32_t)(((uint64_t)v->ncl + JSON_CELLS - 1) / JSON_CELLS);
+	if (*per == 0)
+		*per = 1;
+	*ncells = (uint32_t)(((uint64_t)v->ncl + *per - 1) / *per);
+}
+
+static void json_cells(vol_t *v, uint32_t per, uint32_t ncells, const uint8_t *hl)
+{
+	char *c = xmalloc((size_t)ncells + 1);
+	for (uint32_t i = 0; i < ncells; i++) {
+		uint64_t c0 = 2 + (uint64_t)i * per, c1 = c0 + per;
+		if (c1 > (uint64_t)v->ncl + 2)
+			c1 = (uint64_t)v->ncl + 2;
+		int cls = hl && hl[i] ? hl[i] : classify(v, (uint32_t)c0, (uint32_t)c1);
+		c[i] = (char)('0' + cls);
+	}
+	c[ncells] = 0;
+	json_str("cells", c);
+	free(c);
+}
+
+static void json_map(vol_t *v)
+{
+	uint32_t per, ncells;
+	json_geometry(v, &per, &ncells);
+	json_begin("map");
+	json_u64("per", per);
+	json_u64("cluster_size", v->cs);
+	json_u64("clusters", v->ncl);
+	json_cells(v, per, ncells, NULL);
+	json_end();
+}
+
 void map_print(vol_t *v, FILE *f, int width, int rows)
 {
+	if (g_json) {
+		json_map(v);
+		return;
+	}
 	bool color = use_color(f), utf8 = use_utf8();
 	int w, h;
 	uint32_t per;
@@ -258,6 +358,10 @@ static struct {
 	uint32_t ncells;
 	double last, t0, interval;
 	char status[512];
+	/* --json: what is being done now */
+	const char *phase;
+	char path[1024];
+	uint32_t item, items;
 } L;
 
 bool ui_live_active(void)
@@ -274,12 +378,33 @@ static void mark(uint32_t start, uint32_t len, uint8_t what)
 		L.hl[i] = what;
 }
 
+static void draw_json(double t)
+{
+	json_begin("progress");
+	json_str("phase", L.finished ? "done" : L.phase);
+	json_str("path", L.path);
+	json_u64("item", L.item);
+	json_u64("items", L.items);
+	json_u64("bytes_copied", L.st ? L.st->bytes_copied : 0);
+	json_u64("files_done", L.st ? L.st->files_fixed : 0);
+	json_u64("steps", L.st ? L.st->moves : 0);
+	json_num("elapsed", t - L.t0);
+	json_bool("stopping", g_stop && !L.finished);
+	json_cells(L.v, L.per, L.ncells, L.hl);
+	json_end();
+}
+
 static void draw(bool force)
 {
 	double t = now_seconds();
 	if (!force && L.drawn && t - L.last < L.interval)
 		return;
 	L.last = t;
+	if (g_json) {
+		draw_json(t);
+		L.drawn = true;
+		return;
+	}
 	vol_t *v = L.v;
 	FILE *f = stderr;
 	if (L.drawn)
@@ -343,6 +468,23 @@ static void live_cb(vol_t *v, int ev, uint32_t start, uint32_t len)
 
 void ui_live_begin(vol_t *v, const dfstats_t *st)
 {
+	if (g_json) {
+		/* "map" once, then "progress" with the same cells; g_ui_live stays 0
+		 * because nothing is drawn on the terminal */
+		memset(&L, 0, sizeof L);
+		L.v = v;
+		L.st = st;
+		L.phase = "start";
+		json_geometry(v, &L.per, &L.ncells);
+		L.hl = xcalloc(L.ncells, 1);
+		L.t0 = now_seconds();
+		L.interval = 0.25;
+		L.active = true;
+		v->ui = live_cb;
+		json_map(v);
+		draw(true);
+		return;
+	}
 	if (g_quiet || !isatty(STDERR_FILENO) || !use_color(stderr))
 		return;
 	memset(&L, 0, sizeof L);
@@ -366,7 +508,7 @@ void ui_live_begin(vol_t *v, const dfstats_t *st)
 
 void ui_clear_region(void)
 {
-	if (!L.active || !L.drawn)
+	if (g_json || !L.active || !L.drawn)
 		return;
 	fprintf(stderr, "\r\033[%dA\033[J", L.lines);
 	fflush(stderr);
@@ -381,13 +523,23 @@ void ui_live_end(void)
 	snprintf(L.status, sizeof L.status, "Done.");
 	L.finished = true;
 	draw(true);
-	fputs("\033[?25h", stderr);
-	fflush(stderr);
+	if (!g_json) {
+		fputs("\033[?25h", stderr);
+		fflush(stderr);
+	}
 	L.v->ui = NULL;
 	free(L.hl);
 	L.hl = NULL;
 	L.active = false;
 	g_ui_live = 0;
+}
+
+void ui_phase(const char *phase, const char *path, uint32_t item, uint32_t items)
+{
+	L.phase = phase;
+	snprintf(L.path, sizeof L.path, "%s", path ? path : "");
+	L.item = item;
+	L.items = items;
 }
 
 void ui_status(const char *fmt, ...)

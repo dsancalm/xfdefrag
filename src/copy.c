@@ -431,6 +431,7 @@ static int grow_dir(vol_t *v, uint32_t dir)
 	commit_t c;
 	memset(&c, 0, sizeof c);
 	if (d->flags & NF_FIXEDROOT) {
+		errcode("no_space");
 		errmsg("the root directory of this FAT12/16 volume is full\n");
 		return -1;
 	}
@@ -440,6 +441,7 @@ static int grow_dir(vol_t *v, uint32_t dir)
 		/* FAT chain: link a new cluster after the last one */
 		uint32_t nc = free_near(v, last);
 		if (!nc) {
+			errcode("no_space");
 			errmsg("no free cluster to grow the directory\n");
 			return -1;
 		}
@@ -475,6 +477,7 @@ static int grow_dir(vol_t *v, uint32_t dir)
 				best = i;
 		if (best == UINT32_MAX) {
 			free(fr);
+			errcode("no_space");
 			errmsg("not enough contiguous free space to grow the directory\n");
 			return -1;
 		}
@@ -539,6 +542,7 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 		*first = fr[best].start;
 	free(fr);
 	if (best == UINT32_MAX) {
+		errcode("no_space");
 		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
 		       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
 		       human_size(size, a), human_size((uint64_t)largest * v->cs, b), v->d->spec);
@@ -780,12 +784,42 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 /* copy                                                               */
 /* ------------------------------------------------------------------ */
 
+static void copy_event(const char *src, const char *dst, uint64_t size, uint32_t first,
+		       uint32_t ncl, bool replace, bool dry_run)
+{
+	if (!g_json)
+		return;
+	json_begin("copy");
+	json_str("source", src);
+	json_str("dest", dst);
+	json_u64("size", size);
+	json_u64("first_cluster", ncl ? first : 0);
+	json_u64("clusters", ncl);
+	json_bool("replace", replace);
+	json_bool("dry_run", dry_run);
+	json_end();
+}
+
+static void copy_progress(uint64_t done, uint64_t size, double elapsed)
+{
+	json_begin("progress");
+	json_str("phase", "copy");
+	json_u64("bytes_copied", done);
+	json_u64("bytes_total", size);
+	json_num("elapsed", elapsed);
+	json_bool("stopping", g_stop != 0);
+	json_end();
+}
+
+/* Returns 0, -1 on error, or -2 if stopped (g_stop) before anything changed. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir)
 {
 	char a[32];
 	int sfd = open(src, O_RDONLY);
 	if (sfd < 0) {
+		errcode(errno == ENOENT || errno == ENOTDIR ? "no_such_file"
+			: errno == EACCES || errno == EPERM ? "permission" : "io");
 		errmsg("%s: %s\n", src, strerror(errno));
 		return -1;
 	}
@@ -797,6 +831,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	}
 	uint64_t size = (uint64_t)st.st_size;
 	if (v->fs != FS_EXFAT && size > 0xFFFFFFFFull) {
+		errcode("too_large");
 		errmsg("%s is larger than 4 GiB, the limit for FAT; use exFAT\n", src);
 		close(sfd);
 		return -1;
@@ -815,6 +850,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	uint16_t u[600];
 	size_t n = utf8_to_utf16(name, u, 600);
 	if (!valid_name(u, n)) {
+		errcode("invalid_name");
 		errmsg("'%s' is not a valid file name on FAT/exFAT\n", name);
 		close(sfd);
 		return -1;
@@ -822,6 +858,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	uint32_t dir;
 	if (vol_find_path(v, parent[0] ? parent : "/", &dir) < 0 ||
 	    (v->nodes[dir].type != N_DIR && v->nodes[dir].type != N_ROOT)) {
+		errcode("no_such_file");
 		errmsg("folder '%s' does not exist on the volume\n", parent[0] ? parent : "/");
 		close(sfd);
 		return -1;
@@ -843,6 +880,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			return -1;
 		}
 		if (!overwrite) {
+			errcode("exists");
 			errmsg("%s already exists on the volume (use --overwrite to replace it)\n",
 			       dst_path);
 			close(sfd);
@@ -856,6 +894,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		return -1;
 	}
 	if (dry_run) {
+		copy_event(src, dst_path, size, first, ncl, existing != OWNER_NONE, true);
 		msg("Would copy %s (%s) to %s as one piece at clusters %u-%u.\n", src,
 		    human_size(size, a), dst_path, first, ncl ? first + ncl - 1 : 0);
 		close(sfd);
@@ -883,6 +922,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		return -1;
 	}
 	int rc = -1;
+	bool stopped = false;
 	commit_t c;
 	memset(&c, 0, sizeof c);
 	uint8_t *ddata = NULL;
@@ -958,6 +998,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			goto out;
 	}
 
+	copy_event(src, dst_path, size, first, ncl, existing != OWNER_NONE, false);
 	msg("Copying %s (%s) to %s at clusters %u-%u (one piece)\n", src, human_size(size, a),
 	    dst_path, first, ncl ? first + ncl - 1 : 0);
 
@@ -971,12 +1012,18 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		uint64_t done = 0;
 		uint64_t *hashes = NULL;
 		uint32_t nh = 0;
-		bool tty = isatty(STDERR_FILENO) && !g_quiet;
+		bool tty = !g_json && isatty(STDERR_FILENO) && !g_quiet;
+		double t0 = now_seconds(), last = 0;
 		while (done < size) {
+			if (g_json && (done == 0 || now_seconds() - last >= 0.25)) {
+				last = now_seconds();
+				copy_progress(done, size, last - t0);
+			}
 			if (g_stop) {
 				free(buf);
 				free(hashes);
 				msg("\nStopped; nothing was changed.\n");
+				stopped = true;
 				goto out;
 			}
 			size_t want = size - done < chunk ? (size_t)(size - done) : chunk;
@@ -986,6 +1033,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 				if (r < 0 && errno == EINTR)
 					continue;
 				if (r <= 0) {
+					errcode("io");
 					errmsg("reading %s failed\n", src);
 					free(buf);
 					free(hashes);
@@ -1011,6 +1059,8 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		}
 		if (tty && size)
 			fputc('\n', stderr);
+		if (g_json)
+			copy_progress(done, size, now_seconds() - t0);
 		for (uint32_t k = 0; k < ncl; k++) {
 			vol_alloc(v, first + k);
 			fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
@@ -1028,6 +1078,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			disk_drop_cache(v->d, cl_off(v, first) + off, wl);
 			if (disk_read(v->d, cl_off(v, first) + off, buf, wl) < 0 ||
 			    hash64(buf, wl, 0) != hashes[k]) {
+				errcode("io");
 				errmsg("verification failed: data read back differs. The drive may be "
 				       "failing; the file was not added.\n");
 				free(buf);
@@ -1078,7 +1129,9 @@ out:
 	/* undo in-memory allocations and finish cleanly via recovery */
 	v->j = NULL;
 	journal_end(&j, false);
-	if (journal_recover(v->d, jdir, false) < 0)
+	if (journal_recover(v->d, jdir, false) < 0) {
 		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
-	return -1;
+		return -1;
+	}
+	return stopped ? -2 : -1;
 }
