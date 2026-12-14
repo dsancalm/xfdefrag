@@ -215,7 +215,7 @@ def main():
         e.home = "/home/usuario"
         assert not os.path.exists(e.home), e.home
         os.makedirs(os.path.join(e.home, tx("Descargas", "Downloads")))
-        src = os.path.join(e.home, tx("Descargas", "Downloads"), "debian-12.8.0-amd64-netinst.iso")
+        src = os.path.join(e.home, tx("Descargas", "Downloads"), tx("imagen-disco.iso", "disk-image.iso"))
         with open(src, "wb") as f:
             f.write(os.urandom(1024 * 1024) * 12)
         s.click_text(tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
