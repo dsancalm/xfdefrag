@@ -80,8 +80,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
       - name: Build (arm64 + x86_64)
-        run: make universal
+        run: |
+          make universal
+          codesign --force --sign - xfdefrag
       - name: Check the binary
         run: |
           lipo -archs xfdefrag
