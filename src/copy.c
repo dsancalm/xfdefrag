@@ -1064,8 +1064,8 @@ out:
 	 * by recovery; on success old clusters are freed here */
 	if (rc == 0) {
 		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
-		    vol_flush(v) < 0 || disk_sync(v->d) < 0 || vol_set_dirty(v, false) < 0 ||
-		    disk_sync(v->d) < 0) {
+		    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
+		    (!v->was_dirty && vol_set_dirty(v, false) < 0) || disk_sync(v->d) < 0) {
 			v->j = NULL;
 			journal_end(&j, false);
 			return -1;

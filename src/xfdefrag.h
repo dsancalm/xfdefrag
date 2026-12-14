@@ -310,6 +310,7 @@ typedef struct vol {
 	size_t iobuf_sz;
 	ui_cb ui;
 	bool verify;          /* read back moved data */
+	bool keep_chains;     /* exFAT: never set NoFatChain (--keep-chains) */
 } vol_t;
 
 static inline bool cl_valid(const vol_t *v, uint32_t c)

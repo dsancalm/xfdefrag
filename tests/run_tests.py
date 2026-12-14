@@ -27,6 +27,7 @@ import platform
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -513,7 +514,8 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
     shutil.copyfile(img.path, img.path + ".orig")
-    before = [f for f in fsinspect.FS(img.path).files() if len(fsinspect.extents(f[3])) > 1]
+    files0 = fsinspect.FS(img.path).files()
+    before = [f for f in files0 if len(fsinspect.extents(f[3])) > 1]
     r = ctx.xfdefrag("check", img.path)
     assert "Fragmentation" in r.stdout, r.stdout
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", *extra)
@@ -522,6 +524,12 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
         raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.stdout))
     if unflag and "--keep-chains" not in extra:
         raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
+    if "--keep-chains" in extra:
+        # the user asked us not to set NoFatChain: no file may gain it
+        had = {f[0] for f in files0 if f[4]}
+        gained = [f[0] for f in fsinspect.FS(img.path).files() if f[4] and f[0] not in had]
+        if gained:
+            raise AssertionError("%s: --keep-chains set NoFatChain on: %s" % (label, gained[:5]))
     r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map",
                     *[x for x in extra if x != "-c"])
     if "Nothing to do" not in r2.stdout and not frag:
@@ -831,11 +839,39 @@ def case_guards(ctx, fs, size_mb, spc, seed):
         img.unmount()
     assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
     assert open(img.path, "rb").read() == before, "a mounted image was modified"
-    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c")
+    # marked dirty: --force works on it, but must not hide that from the
+    # user's repair tool by marking it clean at the end. exFAT: VolumeDirty
+    # in VolumeFlags; FAT16/32: the "clean shutdown" bit of FAT[1], in every
+    # copy of the FAT.
+    with open(img.path, "rb") as f:
+        b = f.read(512)
+    if fs == "exfat":
+        flag = [(106, 0x02, True)]
+    else:
+        ss, rsvd, nf = struct.unpack_from("<H", b, 11)[0], struct.unpack_from("<H", b, 14)[0], b[16]
+        fatsz = struct.unpack_from("<H", b, 22)[0] or struct.unpack_from("<I", b, 36)[0]
+        at, bit = (7, 0x08) if fs == "fat32" else (3, 0x80)
+        flag = [((rsvd + k * fatsz) * ss + at, bit, False) for k in range(nf)]
+
+    def set_dirty(on):
+        """Set or clear the dirty state; return whether it was dirty."""
+        was = False
+        with open(img.path, "r+b") as f:
+            for off, bit, set_means_dirty in flag:
+                f.seek(off)
+                a = f.read(1)[0]
+                was = was or bool(a & bit) == set_means_dirty
+                f.seek(off)
+                f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
+        return was
+    set_dirty(True)
+    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
     assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
+    assert "stays marked dirty" in r.stdout, r.stdout
+    assert set_dirty(False), "--force marked a dirty volume clean"
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
-    return "mounted image refused; own file named like the journal kept"
+    return "mounted image refused; own file named like the journal kept; dirty flag kept"
 
 
 def case_mbr4k(ctx):

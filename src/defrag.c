@@ -300,7 +300,7 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 	}
 	uint32_t next = lidx + n < f->nclusters ? node_cluster_at(f, lidx + n) : fat_eoc(v);
 	uint32_t prev = lidx ? node_cluster_at(f, lidx - 1) : 0;
-	bool nofat = v->fs == FS_EXFAT && whole;
+	bool nofat = v->fs == FS_EXFAT && whole && !v->keep_chains;
 
 	for (uint32_t k = 0; k < n; k++) {
 		vol_alloc(v, dst + k);

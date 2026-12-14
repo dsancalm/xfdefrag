@@ -15,6 +15,11 @@
 
 enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
 
+/* --force on a volume that was already dirty: we don't clear the flag */
+#define DIRTY_KEPT                                                                   \
+	"The volume was marked dirty before this run and stays marked dirty: repair it " \
+	"(macOS: Disk Utility > First Aid; Linux: fsck).\n"
+
 typedef struct opts {
 	const char *cmd;
 	const char *dev;
@@ -292,6 +297,7 @@ static int cmd_defrag(const opts_t *o)
 	if (vol_open(&v, &d, o->force || live) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
+	v.keep_chains = o->keep_chains;
 	if (!write)
 		journal_hint(&v, o);
 	report_volume(&v);
@@ -386,8 +392,8 @@ static int cmd_defrag(const opts_t *o)
 	}
 	if (write) {
 		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
-		    vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
-		    disk_sync(&d) < 0) {
+		    vol_flush(&v) < 0 || disk_sync(&d) < 0 ||
+		    (!v.was_dirty && vol_set_dirty(&v, false) < 0) || disk_sync(&d) < 0) {
 			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
 			v.j = NULL;
 			journal_end(&j, false);
@@ -417,8 +423,9 @@ static int cmd_defrag(const opts_t *o)
 
 	if (write) {
 		/* Re-read everything from disk and check it again. */
+		bool was_dirty = v.was_dirty;
 		vol_close(&v);
-		if (vol_open(&v, &d, false) < 0) {
+		if (vol_open(&v, &d, was_dirty) < 0) {
 			errmsg("the volume failed its consistency check after defragmenting!\n");
 			rc = EXIT_ERR;
 			goto out_disk;
@@ -428,6 +435,8 @@ static int cmd_defrag(const opts_t *o)
 		if (fr2)
 			msg(" %u item%s still fragmented.", fr2, fr2 == 1 ? "" : "s");
 		msg("\n");
+		if (was_dirty)
+			msg(DIRTY_KEPT);
 	}
 out_vol:
 	vol_close(&v);
@@ -483,14 +492,17 @@ static int cmd_copy(const opts_t *o)
 	install_signals(o->dev);
 	if (copy_into(&v, o->src, o->dst, o->dry_run, o->overwrite, o->jdir) == 0)
 		rc = EXIT_OK;
+	bool was_dirty = v.was_dirty;
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
 		/* re-read everything from disk and check it again */
-		if (vol_open(&v, &d, false) < 0) {
+		if (vol_open(&v, &d, was_dirty) < 0) {
 			errmsg("the volume failed its consistency check after copying!\n");
 			rc = EXIT_ERR;
 		} else {
 			msg("Re-checked the volume: consistent.\n");
+			if (was_dirty)
+				msg(DIRTY_KEPT);
 			vol_close(&v);
 		}
 	}

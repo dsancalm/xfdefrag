@@ -169,7 +169,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir)                       |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
-| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque |
+| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
 | `-q`, `--quiet`       | Solo errores                                                         |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |
@@ -178,7 +178,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `--no-verify`         | No relee los datos copiados para verificarlos                        |
 | `--no-remount`        | Deja el volumen desmontado al terminar                               |
 | `--partition N`       | Usa la partición N de un disco o imagen particionados                |
-| `--force`             | Trabaja sobre un volumen marcado como *sucio* (¡repáralo antes!)     |
+| `--force`             | Trabaja sobre un volumen marcado como *sucio* (¡repáralo antes!); el volumen sigue marcado como sucio al terminar |
 | `--overwrite`         | `copy`: reemplaza un archivo existente                               |
 | `--journal-dir D`     | Directorio donde guardar el diario de recuperación                   |
 | `--all`               | `list`: incluye también los volúmenes no extraíbles                  |
