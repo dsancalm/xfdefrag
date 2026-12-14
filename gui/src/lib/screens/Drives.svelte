@@ -1,0 +1,116 @@
+<script lang="ts">
+	import Usb from '@lucide/svelte/icons/usb';
+	import HardDrive from '@lucide/svelte/icons/hard-drive';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Disc3 from '@lucide/svelte/icons/disc-3';
+	import Info from '@lucide/svelte/icons/info';
+	import { Button } from '$lib/components/ui/button';
+	import { Switch } from '$lib/components/ui/switch';
+	import ClusterMap from '$lib/components/ClusterMap.svelte';
+	import SdCard from '$lib/components/SdCard.svelte';
+	import { app } from '$lib/app.svelte';
+	import { t, bytes } from '$lib/i18n/index.svelte';
+	import type { Drive } from '$lib/api';
+
+	const isSd = (d: Drive) => /mmcblk|sdcard|sd[-_ ]?card/i.test(d.device + ' ' + d.label);
+
+	// The two small maps of "what xfdefrag does": an illustration, the same
+	// on every computer (32 × 4 cells, fixed seed), not data of a drive.
+	function illustration() {
+		let s = 11;
+		const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+		const before = new Uint8Array(128);
+		let i = 0;
+		while (i < 128) {
+			const p = r();
+			const [cls, len] = p < 0.56 ? [1, 3 + Math.floor(r() * 14)] : p < 0.76 ? [0, 1 + Math.floor(r() * 4)] : [2, 2 + Math.floor(r() * 6)];
+			for (let k = 0; k < len && i < 128; k++) before[i++] = cls;
+		}
+		const after = new Uint8Array(128);
+		after.fill(1, 0, before.filter((v) => v !== 0).length);
+		return { before, after };
+	}
+	const demo = illustration();
+</script>
+
+<div class="grid h-full grid-cols-[minmax(0,1fr)_352px]">
+	<main class="flex min-h-0 flex-col overflow-y-auto px-10 pt-8 pb-6">
+		<div class="mb-5 flex items-end justify-between gap-4">
+			<div>
+				<h1 class="text-2xl leading-8 font-semibold tracking-[-0.005em]">{t('drives.title')}</h1>
+				<p class="mt-1 text-muted-foreground">{t('drives.lead')}</p>
+			</div>
+			<Button variant="outline" size="sm" disabled={app.drivesLoading} onclick={() => app.refresh()}>
+				<RefreshCw class="size-3.5 {app.drivesLoading ? 'animate-spin motion-reduce:animate-none' : ''}" />{t('drives.refresh')}
+			</Button>
+		</div>
+
+		{#if app.drives.length}
+			<ul class="border-y">
+				{#each app.drives as d (d.device)}
+					<li class="border-t first:border-t-0">
+						<button
+							class="-mx-3 grid w-[calc(100%+24px)] cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+							onclick={() => app.choose(d)}
+						>
+							<span class="row-span-2 text-muted-foreground">
+								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" />{:else}<HardDrive class="size-6" />{/if}
+							</span>
+							<b class="truncate text-base leading-6 font-semibold">{d.label || t('drives.noName')}</b>
+							<span class="col-start-3 row-span-2 row-start-1 font-mono text-[13px] text-muted-foreground">{d.device}</span>
+							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground" />
+							<span class="col-start-2 flex min-w-0 gap-3.5 text-[13px] text-muted-foreground">
+								<span>{d.fs}</span><span>{bytes(d.size)}</span>
+								<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{:else if app.drivesLoading}
+			<div class="border-y py-10 text-muted-foreground">{t('drives.loading')}</div>
+		{:else if app.drivesProblem?.code === 'no_udisks'}
+			<div class="border-y pt-10 pb-11 text-muted-foreground">
+				<HardDrive class="size-8" />
+				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.noUdisks.title')}</h2>
+				<p class="max-w-[460px]">{t('drives.noUdisks.body')}</p>
+			</div>
+		{:else}
+			<div class="border-y pt-10 pb-11 text-muted-foreground">
+				<Usb class="size-8" />
+				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.empty.title')}</h2>
+				<p class="max-w-[460px]">{t('drives.empty.body')}</p>
+			</div>
+		{/if}
+
+		<div class="mt-4 flex items-center justify-between">
+			<Button variant="ghost" size="sm" class="-ml-3" onclick={() => app.openImage()}>
+				<Disc3 />{t('drives.openImage')}
+			</Button>
+			<label class="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-muted-foreground">
+				<Switch checked={app.showAll} onCheckedChange={(v) => app.toggleAll(v)} />
+				{t('drives.showAll')}
+			</label>
+		</div>
+
+		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
+			<Info class="size-3.5" />
+			{#if app.os === 'linux' || app.os === 'macos'}{t('drives.password')}{/if}
+			<span class="ml-auto text-xs">xfdefrag {app.version}</span>
+		</p>
+	</main>
+
+	<aside class="flex min-h-0 flex-col overflow-y-auto border-l bg-card p-6 text-[13px] leading-[19px] text-muted-foreground">
+		<h2 class="mb-2 text-sm font-semibold text-foreground">{t('about.title')}</h2>
+		<p>{t('about.p1')}</p>
+		<div class="mt-5 mb-5 text-xs leading-4">
+			<span class="mb-1.5 block">{t('about.before')}</span>
+			<div class="rounded-lg bg-map-well p-1.5"><ClusterMap cells={demo.before} cols={32} label={t('about.before')} /></div>
+			<span class="mt-3 mb-1.5 block">{t('about.after')}</span>
+			<div class="rounded-lg bg-map-well p-1.5"><ClusterMap cells={demo.after} cols={32} label={t('about.after')} /></div>
+		</div>
+		<p>{t('about.p2')}</p>
+		<p class="mt-3"><b class="font-medium text-foreground">{t('about.backup')}</b> {t('about.backupRest')}</p>
+	</aside>
+</div>

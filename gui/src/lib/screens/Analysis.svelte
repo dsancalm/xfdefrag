@@ -1,0 +1,97 @@
+<script lang="ts">
+	import { Button } from '$lib/components/ui/button';
+	import { Checkbox } from '$lib/components/ui/checkbox';
+	import Frame from '$lib/components/Frame.svelte';
+	import TopBar from '$lib/components/TopBar.svelte';
+	import MapPanel from '$lib/components/MapPanel.svelte';
+	import Facts from '$lib/components/Facts.svelte';
+	import Side from '$lib/components/Side.svelte';
+	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
+	import { app } from '$lib/app.svelte';
+	import { t, tn, bytes } from '$lib/i18n/index.svelte';
+
+	const a = $derived(app.analysis);
+	const frag = $derived(a?.frag);
+	const nFiles = $derived(frag?.files ?? 0);
+	let all = $state(false);
+	const list = $derived((a?.files ?? []).filter((f) => f.pieces > 1));
+	const shown = $derived(all ? list : list.slice(0, 5));
+	const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+	const dir = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
+</script>
+
+<Frame>
+	{#snippet top()}
+		<TopBar back="top.drives" onback={() => app.backToDrives()} backDisabled={app.busy} reanalyze={!!a && !app.busy} />
+	{/snippet}
+
+	<MapPanel map={a?.map ?? null} empty={app.busy ? t('map.reading') : t('map.noData')}>
+		{#if a}<Facts info={a.info} />{/if}
+	</MapPanel>
+
+	{#if app.problem}
+		<Side>
+			<ErrorAlert
+				title={app.problemDuringWork ? t('error.work') : t('error.read')}
+				problem={app.problem}
+				details={app.details}
+			/>
+			{#snippet actions()}
+				<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
+			{/snippet}
+		</Side>
+	{:else if !a}
+		<Side>
+			<h1 class="text-xl leading-7 font-semibold">{t('analysis.reading')}</h1>
+			<p class="mt-1 text-muted-foreground">{t('analysis.readingLead')}</p>
+		</Side>
+	{:else}
+		<Side>
+			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">
+				{nFiles === 0 ? t('analysis.title0') : tn(nFiles, 'analysis.title1', 'analysis.title')}
+			</h1>
+			<p class="mt-1 text-muted-foreground">
+				{#if frag && frag.pieces > 0}
+					{t('analysis.lead', { a: bytes(frag.bytes), n: frag.pieces })}
+				{:else}
+					{t('analysis.lead0')}
+				{/if}
+				{#if frag?.folders}{' '}{tn(frag.folders, 'analysis.folders1', 'analysis.folders')}{/if}
+			</p>
+
+			{#if list.length}
+				<h2 class="mt-6 mb-2 text-sm font-semibold">{t('analysis.top')}</h2>
+				<ul>
+					{#each shown as f (f.path)}
+						<li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t py-2 first:border-t-0">
+							<span class="truncate font-medium" title={f.path}>{base(f.path)}</span>
+							<span class="col-start-1 truncate text-xs text-muted-foreground">{dir(f.path)}</span>
+							<span class="col-start-2 row-span-2 row-start-1 self-center text-right">
+								<b class="block font-semibold text-destructive">{t('analysis.pieces', { n: f.pieces })}</b>
+								<small class="text-xs text-muted-foreground">{f.movable ? bytes(f.size) : t('analysis.fixed')}</small>
+							</span>
+						</li>
+					{/each}
+				</ul>
+				{#if list.length > 5}
+					<Button variant="link" class="mt-2 self-start text-[13px]" onclick={() => (all = !all)}>
+						{all ? t('analysis.seeFewer') : t('analysis.seeAll', { n: list.length })}
+					</Button>
+					{#if all && frag && frag.listed < frag.files + frag.folders}
+						<p class="mt-1 text-xs text-muted-foreground">{t('analysis.listed', { n: frag.listed })}</p>
+					{/if}
+				{/if}
+			{/if}
+
+			{#snippet actions()}
+				<label class="mb-2 grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5 gap-y-1">
+					<Checkbox bind:checked={app.consolidate} class="mt-0.5" />
+					<b class="font-medium">{t('analysis.consolidate')}</b>
+					<small class="col-start-2 text-[13px] leading-[18px] text-muted-foreground">{t('analysis.consolidateHelp')}</small>
+				</label>
+				<Button size="lg" onclick={() => app.makePlan()}>{t('analysis.defrag')}</Button>
+				<Button variant="outline" onclick={() => app.openCopy()}>{t('analysis.copy')}</Button>
+			{/snippet}
+		</Side>
+	{/if}
+</Frame>
