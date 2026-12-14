@@ -382,9 +382,9 @@ static void draw_json(double t)
 {
 	json_begin("progress");
 	json_str("phase", L.finished ? "done" : L.phase);
-	json_str("path", L.path);
-	json_u64("item", L.item);
-	json_u64("items", L.items);
+	json_str("path", L.finished ? "" : L.path);
+	json_u64("item", L.finished ? 0 : L.item);
+	json_u64("items", L.finished ? 0 : L.items);
 	json_u64("bytes_copied", L.st ? L.st->bytes_copied : 0);
 	json_u64("files_done", L.st ? L.st->files_fixed : 0);
 	json_u64("files_packed", L.st ? L.st->files_packed : 0);

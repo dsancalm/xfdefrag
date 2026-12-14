@@ -43,8 +43,13 @@ cambio en la FAT o en la carpeta, lo termina) y para. Nada queda a medias, el
 volumen queda consistente y la salida es `3`.
 
 Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
-proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida (en un análisis
-de solo lectura no tiene efecto).
+proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida. En `check`,
+`map` y `list` no tiene efecto; `defrag -n` sí se para (`result` con
+`stopped: true` y totales incompletos).
+
+La salida de error también hay que leerla sin pausa (o mandarla a un archivo):
+con `--json` todos los textos van ahí, y si su tubería se llena xfdefrag se queda
+esperando.
 
 Si quien lee la salida estándar desaparece (la tubería se cierra), xfdefrag para
 igual que con `stop` en lugar de morir por `SIGPIPE`.
@@ -61,7 +66,8 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
 ```
 
 - El descriptor tiene que ser `DEVICE`: el mismo dispositivo (`st_rdev`) o, con
-  una imagen, el mismo archivo. Si no, error `fd_mismatch`.
+  una imagen, el mismo archivo. Si no, error `fd_mismatch`. En macOS xfdefrag usa
+  el nodo sin caché (`/dev/rdiskN…`), así que el descriptor tendría que ser de ese.
 - Para escribir (`defrag`, `copy`, `recover`) tiene que estar abierto para
   lectura y escritura. Si no, error `fd_mismatch`.
 - Con `--fd`, xfdefrag no desmonta ni vuelve a montar nada: si el volumen está
@@ -104,7 +110,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | Campo        | Tipo     | Descripción                                    |
 |--------------|----------|------------------------------------------------|
 | `device`     | cadena   | `/dev/sdb1`, `/dev/disk4s1`                    |
-| `fs`         | cadena   | Tipo de sistema de archivos                    |
+| `fs`         | cadena   | `FAT` o `exFAT` (el tipo exacto, FAT12/16/32, lo da `info` de `check`) |
 | `label`      | cadena   | Nombre del volumen (`""` si no tiene)          |
 | `mounted_at` | cadena   | Punto de montaje (`""` si no está montado)     |
 | `size`       | entero   | Tamaño en bytes                                |
@@ -194,7 +200,8 @@ si alguno es del sistema; si no, `0`.
 
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
-`map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`.
+`map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
+una escritura a mitad, no hay `result`: un `error` y salida `4`.
 
 **`plan`**, siempre, también si no hay nada que hacer:
 
@@ -297,9 +304,10 @@ archivo existente, `--overwrite`) y `dry_run`.
 | `code`               | Cuándo                                                              |
 |----------------------|---------------------------------------------------------------------|
 | `usage`              | Argumentos incorrectos; falta `-y`; `--json` sin comando             |
-| `not_found`          | `DEVICE` no existe                                                  |
+| `not_found`          | `DEVICE` no existe (una ruta `/dev/…`, una imagen que se indica como `DEVICE`). Un nombre que no existe y no parece un dispositivo se toma como ruta dentro del volumen y da `usage` |
 | `not_device`         | `DEVICE` no es un dispositivo ni una imagen                         |
-| `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es)        |
+| `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es). Con una ruta de una unidad de otro formato, la salida es `2` |
+| `unsupported`        | Un FAT/exFAT sano que xfdefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
 | `several_partitions` | Hay varias particiones FAT/exFAT: elegir una con `--partition N`     |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
 | `unmount_failed`     | No se pudo desmontar (algo lo está usando)                          |
@@ -321,7 +329,7 @@ archivo existente, `--overwrite`) y `dry_run`.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | Hay una ejecución interrumpida pendiente (`check`, `defrag -n`): por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador) |
+| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `defrag -n` no llega a avisar: tras un corte el volumen está sucio y falla con `dirty`; por eso el análisis se hace con `check` |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |

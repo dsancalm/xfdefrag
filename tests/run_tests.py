@@ -1083,6 +1083,8 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 1 and codes(ev) == ["no_such_file"], ev
     rc, ev, _ = xjson(ctx, "-V")
     assert rc == 0 and ev1(ev, "version")["version"], ev
+    rc, ev, _ = xjson(ctx, "-h")  # the help text goes to stderr
+    assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
     assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
 
     # the plan of a dry run is the plan of the real run
@@ -1142,6 +1144,15 @@ def case_json(ctx, fs, size_mb, spc, seed):
     finally:
         os.close(ro)
         os.close(wrong)
+    # mounted: with --fd xfdefrag never unmounts, it refuses
+    fd = os.open(c.path, os.O_RDWR)
+    c.mount(readonly=True)
+    try:
+        rc, ev, _ = xjson(ctx, "defrag", "-y", "--fd", str(fd), c.path, pass_fds=(fd,))
+    finally:
+        c.unmount()
+        os.close(fd)
+    assert rc == 1 and codes(ev) == ["mounted"], ev
     assert open(c.path, "rb").read() == pristine, "a refused --fd run changed the volume"
     fd = os.open(c.path, os.O_RDWR)
     try:
@@ -1182,6 +1193,8 @@ def case_json(ctx, fs, size_mb, spc, seed):
     src = os.path.join(ctx.tmp, "json-src.bin")
     with open(src, "wb") as f:
         f.write(random.Random(seed).randbytes(700000))
+    rc, ev, _ = xjson(ctx, "copy", "-y", src, img.path + ":/STOPPED.BIN", stdin=subprocess.DEVNULL)
+    assert rc == 3 and "STOPPED.BIN" not in str(fsinspect.FS(img.path).files()), ev[-3:]
     rc, ev, _ = xjson(ctx, "copy", "-y", src, img.path + ":/JSONCOPY.BIN")
     cp = ev1(ev, "copy")
     assert rc == 0 and cp["size"] == 700000 and not cp["dry_run"], ev[-3:]

@@ -852,8 +852,9 @@ static int main_cmd(int argc, char **argv)
 	/* allow options before and after the command and arguments */
 	const char *pos[64];
 	int npos = 0;
-	/* -h, -V and errors are dealt with after the loop, once --json is known */
-	bool help = false, version = false, bad_opt = false, many = false, bad_fd = false;
+	/* -h, -V and errors end the parsing, the first one met wins; they are
+	 * dealt with after the loop, once --json is known */
+	enum { GO, HELP, VERSION, BAD_OPT, MANY, BAD_FD } first = GO;
 	for (;;) {
 		int c = getopt_long(argc, argv, "-f:nycvqhV", lo, NULL);
 		if (c == -1)
@@ -862,8 +863,8 @@ static int main_cmd(int argc, char **argv)
 		case 1:
 			if (npos < 64)
 				pos[npos++] = optarg;
-			else
-				many = true;
+			else if (first == GO)
+				first = MANY;
 			break;
 		case 'f':
 			o.files[o.nfiles++] = optarg;
@@ -873,8 +874,8 @@ static int main_cmd(int argc, char **argv)
 		case 'c': o.consolidate = true; break;
 		case 'v': g_verbose++; break;
 		case 'q': g_quiet = true; break;
-		case 'h': help = true; break;
-		case 'V': version = true; break;
+		case 'h': first = first == GO ? HELP : first; break;
+		case 'V': first = first == GO ? VERSION : first; break;
 		case O_MAP: o.map = true; break;
 		case O_NOMAP: o.no_map = true; break;
 		case O_KEEP: o.keep_chains = true; break;
@@ -891,17 +892,17 @@ static int main_cmd(int argc, char **argv)
 			errno = 0;
 			long fd = strtol(optarg, &end, 10);
 			if (errno || end == optarg || *end || fd < 0 || fd > INT_MAX)
-				bad_fd = true;
+				first = first == GO ? BAD_FD : first;
 			else
 				g_fd = (int)fd;
 			break;
 		}
-		default: bad_opt = true; break;
+		default: first = first == GO ? BAD_OPT : first; break;
 		}
 	}
 	if (g_json)
 		json_start(); /* as early as possible: "stop" may come at any time */
-	if (bad_opt) {
+	if (first == BAD_OPT) {
 		if (g_json) {
 			errcode("usage");
 			errmsg("invalid option (try --help)\n");
@@ -910,19 +911,19 @@ static int main_cmd(int argc, char **argv)
 		}
 		return EXIT_USAGE;
 	}
-	if (many || bad_fd) {
+	if (first == MANY || first == BAD_FD) {
 		errcode("usage");
-		if (many)
+		if (first == MANY)
 			errmsg("too many arguments\n");
 		else
 			errmsg("--fd needs a file descriptor number\n");
 		return EXIT_USAGE;
 	}
-	if (help) {
+	if (first == HELP) {
 		usage(g_json ? stderr : stdout);
 		return EXIT_OK;
 	}
-	if (version) {
+	if (first == VERSION) {
 		if (g_json) {
 			json_begin("version");
 			json_str("version", XFDEFRAG_VERSION);
