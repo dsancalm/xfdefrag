@@ -68,7 +68,7 @@ static void usage(FILE *f)
 "      --no-verify     don't read copied data back to verify it\n"
 "      --no-remount    leave the volume unmounted afterwards\n"
 "      --partition N   use partition N of a partitioned disk or image\n"
-"      --force         work on a volume marked dirty (repair it first!)\n"
+"      --force         work on a volume marked dirty (it stays dirty: repair it!)\n"
 "      --overwrite     copy: replace an existing file\n"
 "      --journal-dir D where to keep the crash-recovery journal\n"
 "  -h, --help, -V, --version\n"
@@ -431,7 +431,7 @@ static int cmd_defrag(const opts_t *o)
 			msg(" %u item%s still fragmented.", fr2, fr2 == 1 ? "" : "s");
 		msg("\n");
 		if (was_dirty)
-			msg(DIRTY_KEPT);
+			warnmsg(DIRTY_KEPT);
 	}
 out_vol:
 	vol_close(&v);
@@ -497,7 +497,7 @@ static int cmd_copy(const opts_t *o)
 		} else {
 			msg("Re-checked the volume: consistent.\n");
 			if (was_dirty)
-				msg(DIRTY_KEPT);
+				warnmsg(DIRTY_KEPT);
 			vol_close(&v);
 		}
 	}

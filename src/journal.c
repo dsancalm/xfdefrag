@@ -968,7 +968,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		    freed, freed == 1 ? "" : "s",
 		    resynced ? "; re-synchronised the FAT copies" : "");
 	if (keep_dirty)
-		msg(DIRTY_KEPT);
+		warnmsg(DIRTY_KEPT);
 	rc = 1;
 out:
 	for (int i = 0; i < nrec; i++)

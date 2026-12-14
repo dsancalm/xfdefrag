@@ -349,7 +349,7 @@ int vol_set_dirty(vol_t *v, bool dirty);
  * (--force): it then stays dirty for the user's repair tool. */
 int vol_mark_clean(vol_t *v, bool was_dirty);
 #define DIRTY_KEPT                                                                   \
-	"The volume was marked dirty before xfdefrag started and stays marked dirty: " \
+	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
 	"repair it (macOS: Disk Utility > First Aid; Linux: fsck).\n"
 uint32_t vol_free_count(const vol_t *v);
 
