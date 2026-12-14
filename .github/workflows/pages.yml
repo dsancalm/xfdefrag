@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT
+#
+# Publishes the landing page in web/ to GitHub Pages, as it is: no build step.
+# Pull requests that touch it only run the checks; a push to main (or a manual
+# run) checks and then deploys.  Pages must use "GitHub Actions" as its source
+# (Settings > Pages).
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/pages/**', '.github/workflows/pages.yml']
+  pull_request:
+    paths: ['web/**', '.github/pages/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate the HTML
+        run: npx --yes html-validate@11.29.0 -c .github/pages/htmlvalidate.json web/index.html web/en/index.html web/404.html
+      # The page copies the app's theme; the two files must not drift apart.
+      - name: Compare the theme tokens with the app's
+        run: |
+          if [ -f gui/src/lib/tokens.css ]; then
+            cmp gui/src/lib/tokens.css web/css/tokens.css
+          else
+            echo "No gui/src/lib/tokens.css yet: nothing to compare."
+          fi
+      - name: Install Playwright and axe-core
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.0 @axe-core/playwright@4.14.1
+          npx playwright install --with-deps chromium
+      - name: Browser checks (errors, accessibility, downloads, no JavaScript, 404)
+        run: node .github/pages/check.cjs shots
+      - name: Keep the screenshots for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: landing-screenshots
+          path: shots/
+          if-no-files-found: ignore
+      # releases/latest/download/* only exists once a release has the files;
+      # the site's own absolute URLs only exist once it is deployed.
+      - name: Check the links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          fail: true
+          args: >-
+            --no-progress
+            --exclude 'releases/latest/download'
+            --exclude '^https://dsancalm\.github\.io/xfdefrag'
+            web/index.html web/en/index.html
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Look for UI slop
+        run: npx --yes unslop-anything@4.0.0 detect web --platform web
+
+  build:
+    name: Package web/
+    if: github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deployment at a time; a newer one waits instead of cancelling.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
