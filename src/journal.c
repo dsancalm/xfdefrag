@@ -143,20 +143,42 @@ static int path_for(const ident_t *id, const char *dir, char *out, size_t outsz)
 	return 0;
 }
 
+static bool dir_chosen(const char *dir)
+{
+	const char *e = getenv("XFDEFRAG_STATE_DIR");
+	return (dir && *dir) || (e && *e);
+}
+
+/* Under sudo the default directory is in the invoking user's home, so a
+ * link there could make root create or delete journal files anywhere:
+ * use it only if it is a real directory that only its owner (that user
+ * or root) can write to. */
+static bool default_dir_safe(const char *d)
+{
+	uid_t u;
+	gid_t g;
+	struct stat st;
+	if (!sudo_ids(&u, &g))
+		return true;
+	return lstat(d, &st) == 0 && S_ISDIR(st.st_mode) && (st.st_uid == 0 || st.st_uid == u) &&
+	       !(st.st_mode & 022);
+}
+
 /* Where a pending journal for this volume is: in the journal directory,
- * else (when no directory was chosen) where versions up to 1.0 kept it,
+ * else (when no directory was chosen) where earlier versions kept it,
  * so that a run interrupted before an update can still be recovered. */
 static void find_journal(const ident_t *id, const char *dir, char *out, size_t outsz)
 {
 	path_for(id, dir, out, outsz);
-	const char *e = getenv("XFDEFRAG_STATE_DIR");
-	if ((dir && *dir) || (e && *e) || access(out, F_OK) == 0)
+	if (dir_chosen(dir))
 		return;
 	char d[900], old[1024];
+	default_dir(d, sizeof d);
+	if (default_dir_safe(d) && access(out, F_OK) == 0)
+		return;
 	plat_old_state_dir(d, sizeof d);
 	path_for(id, d, old, sizeof old);
-	if (access(old, F_OK) == 0)
-		snprintf(out, outsz, "%s", old);
+	snprintf(out, outsz, "%s", old);
 }
 
 int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz)
@@ -244,6 +266,11 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 		*slash = 0;
 	if (mkdirs(d) < 0) {
 		errmsg("cannot create journal directory %s: %s\n", d, strerror(errno));
+		return -1;
+	}
+	if (!dir_chosen(dir) && !default_dir_safe(d)) {
+		errmsg("not using journal directory %s: it is a symbolic link or others\n"
+		       "       can write to it. Fix it, or choose one with --journal-dir.\n", d);
 		return -1;
 	}
 	/* Any older journal has been dealt with by recovery.  Remove it and

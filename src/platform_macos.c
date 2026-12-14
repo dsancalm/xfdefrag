@@ -364,7 +364,7 @@ int plat_fsync_file(int fd)
 	return fsync(fd);
 }
 
-/* Where versions up to 1.0 kept the journal: only read, to recover a run
+/* Where earlier versions kept the journal: only read, to recover a run
  * interrupted before an update (the journal now lives in ~/.xfdefrag). */
 void plat_old_state_dir(char *out, size_t n)
 {
