@@ -142,12 +142,20 @@ static uint16_t up(const vol_t *v, uint16_t c)
 static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
 {
 	uint16_t w[600];
+	char u8[2048];
+	if (!v->upcase) /* FAT: no upcase table; ignore case beyond ASCII too */
+		utf16_to_utf8(u, n, u8, sizeof u8);
 	for (uint32_t i = 1; i < v->nnodes; i++) {
 		const node_t *c = &v->nodes[i];
 		if (c->parent != dir || !c->name ||
 		    (c->type != N_FILE && c->type != N_DIR &&
 		     !(c->type == N_SYS && is_journal_file(c->parent, c->name, false))))
 			continue;
+		if (!v->upcase) {
+			if (plat_names_equal(c->name, strlen(c->name), u8))
+				return i;
+			continue;
+		}
 		size_t m = utf8_to_utf16(c->name, w, 600);
 		if (m != n)
 			continue;
@@ -545,10 +553,12 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 
 static uint32_t journal_node(const vol_t *v)
 {
-	for (uint32_t i = 1; i < v->nnodes; i++)
-		if (v->nodes[i].type == N_SYS && is_journal_file(v->nodes[i].parent, v->nodes[i].name,
-								 false))
-			return i;
+	for (uint32_t i = 1; i < v->nnodes; i++) {
+		const node_t *n = &v->nodes[i];
+		if (n->type == N_SYS && is_journal_file(n->parent, n->name, false))
+			/* a user's own system file of that name is not ours */
+			return n->next && journal_header_at(v->d, cl_off(v, n->ext[0].pstart)) ? i : 0;
+	}
 	return 0;
 }
 
@@ -634,6 +644,20 @@ static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
 	return first;
 }
 
+int journal_file_invalidate(vol_t *v)
+{
+	/* else a crash before journal_file_setup rewrites it would leave recovery
+	 * a dirty volume and this stale copy, which it takes for the current one */
+	uint32_t ni = journal_node(v);
+	if (!ni)
+		return 0;
+	uint8_t *z = xcalloc(1, 512); /* the magic stays: see journal_header_at */
+	int r = disk_write(v->d, cl_off(v, v->nodes[ni].ext[0].pstart) + 8, z, 504) < 0 ||
+			disk_sync(v->d) < 0 ? -1 : 0;
+	free(z);
+	return r;
+}
+
 int journal_file_setup(vol_t *v, uint32_t keep)
 {
 	journal_t *j = v->j;
@@ -661,6 +685,13 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		if (journal_file_remove(v) < 0)
 			return -1;
 	}
+	uint16_t u[16];
+	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
+	if (find_child(v, 0, u, n) != OWNER_NONE) {
+		warnmsg("the root folder already has an entry named " JOURNAL_FILE_NAME "; keeping the "
+			"recovery journal on this computer only\n");
+		return 0;
+	}
 	if ((uint64_t)vol_free_count(v) < 4ull * ncl) {
 		vmsg("Not enough free space for a recovery journal on the volume.\n");
 		return 0;
@@ -675,8 +706,6 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 
 	/* the directory entry's slot first: growing the root folder takes a
 	 * cluster, which must not come out of the space chosen below */
-	uint16_t u[16];
-	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
 	uint32_t count = v->fs == FS_EXFAT ? 3 : 1;
 	uint64_t slot, dlen;
 	uint8_t *ddata = NULL;
@@ -808,6 +837,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			close(sfd);
 			return -1;
 		}
+		if (v->nodes[existing].type == N_SYS) {
+			errmsg("%s is xfdefrag's recovery journal; choose another name\n", dst_path);
+			close(sfd);
+			return -1;
+		}
 		if (!overwrite) {
 			errmsg("%s already exists on the volume (use --overwrite to replace it)\n",
 			       dst_path);
@@ -835,13 +869,16 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		close(sfd);
 		return -1;
 	}
-	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
-	    journal_file_setup(v, ncl) < 0) {
+	/* a file copied to the journal's own name: keep the journal on the host only,
+	 * so the root never holds two entries of that name */
+	bool own_name = dir == 0 && is_journal_file(0, name, false);
+	if (journal_file_invalidate(v) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
+	    (!own_name && journal_file_setup(v, ncl) < 0)) {
 		/* keep the journal: recovery marks the volume clean again */
 		v->j = NULL;
 		journal_end(&j, false);
 		close(sfd);
-		if (journal_recover(v->d, jdir, true, false) < 0)
+		if (journal_recover(v->d, jdir, false) < 0)
 			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 		return -1;
 	}
@@ -1027,8 +1064,8 @@ out:
 	 * by recovery; on success old clusters are freed here */
 	if (rc == 0) {
 		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
-		    vol_flush(v) < 0 || disk_sync(v->d) < 0 || vol_set_dirty(v, false) < 0 ||
-		    disk_sync(v->d) < 0) {
+		    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
+		    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
 			v->j = NULL;
 			journal_end(&j, false);
 			return -1;
@@ -1041,7 +1078,7 @@ out:
 	/* undo in-memory allocations and finish cleanly via recovery */
 	v->j = NULL;
 	journal_end(&j, false);
-	if (journal_recover(v->d, jdir, true, false) < 0)
+	if (journal_recover(v->d, jdir, false) < 0)
 		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
 	return -1;
 }

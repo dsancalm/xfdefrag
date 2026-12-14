@@ -108,6 +108,7 @@ class FS:
             else:
                 cl = self.chain(fc, n)
             p = path + "/" + name
+            self.valid[p] = vdl
             out.append((p, bool(attr & 0x10), dlen, cl, bool(flags & 2)))
             if attr & 0x10:
                 self.walk_exfat(cl, p, out)
@@ -178,6 +179,7 @@ class FS:
     def files(self):
         out = []
         self.where = {}
+        self.valid = {}  # exFAT ValidDataLength by path
         if self.kind == "exfat":
             self.walk_exfat(self.chain(self.root), "", out)
         elif self.kind == "fat32":

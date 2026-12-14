@@ -88,11 +88,6 @@ uint32_t free_runs(const vol_t *v, run_t **out, uint32_t *largest)
 	return n;
 }
 
-bool node_fragmented(const node_t *n)
-{
-	return n->next > 1;
-}
-
 bool node_needs_flag(const vol_t *v, const node_t *n)
 {
 	return v->fs == FS_EXFAT && (n->flags & NF_MOVABLE) && n->next == 1 &&
@@ -305,7 +300,8 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 	}
 	uint32_t next = lidx + n < f->nclusters ? node_cluster_at(f, lidx + n) : fat_eoc(v);
 	uint32_t prev = lidx ? node_cluster_at(f, lidx - 1) : 0;
-	bool nofat = v->fs == FS_EXFAT && whole;
+	/* --keep-chains: never set NoFatChain, but keep it where it already is */
+	bool nofat = v->fs == FS_EXFAT && whole && (!v->keep_chains || (f->flags & NF_NOFATCHAIN));
 
 	for (uint32_t k = 0; k < n; k++) {
 		vol_alloc(v, dst + k);

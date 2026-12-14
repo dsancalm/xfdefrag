@@ -27,6 +27,7 @@ import platform
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -86,7 +87,7 @@ class Image:
     def raw(self):
         return self.dev.replace("/dev/disk", "/dev/rdisk") if IS_MAC else self.dev
 
-    def mkfs(self, fs, label, spc=None):
+    def mkfs(self, fs, label, spc=None, ss=None):
         self.attach()
         try:
             if IS_MAC:
@@ -107,6 +108,8 @@ class Image:
                     cmd = ["mkfs.vfat", "-F", fs[3:], "-n", label]
                     if spc:
                         cmd += ["-s", str(spc)]
+                    if ss:
+                        cmd += ["-S", str(ss)]
             run(cmd + [self.raw()])
         finally:
             self.detach()
@@ -218,7 +221,6 @@ def fragment(mnt, seed, budget, cs):
     names = ["data", "Disk Image", "Hard Disk 10", "very long file name with spaces and"
              " more words than eight dot three allows", "\u00e9t\u00e9 caf\u00e9", "x"]
     made = []
-    used = 0
     counter = [0]
 
     def newname(ext):
@@ -314,7 +316,13 @@ def image_contents(path):
     for p, isdir, size, cl, _ in fs.files():
         if p.startswith("/.fseventsd") or "/._" in p or p.endswith("/.DS_Store"):
             continue
-        out[p] = "dir" if isdir else hashlib.sha256(fs.data(cl)[:size]).hexdigest()
+        if isdir:
+            out[p] = "dir"
+            continue
+        # past exFAT's ValidDataLength a file reads as zeros, whatever is on
+        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.c)
+        valid = min(fs.valid.get(p, size), size)
+        out[p] = hashlib.sha256(fs.data(cl)[:valid] + bytes(size - valid)).hexdigest()
     return out
 
 
@@ -437,12 +445,12 @@ def refuses_corrupt(ctx, e, keep=False):
     return "OS driver corrupted the volume while filling it; xfdefrag refused (correct)"
 
 
-def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7):
+def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7, ss=None):
     path = os.path.join(ctx.tmp, name + ".img")
     with open(path, "wb") as f:
         f.truncate(size_mb << 20)
     img = Image(path)
-    img.mkfs(fs, "T%d" % (seed % 100000), spc)
+    img.mkfs(fs, "T%d" % (seed % 100000), spc, ss)
     mnt = img.mount()
     try:
         st = os.statvfs(mnt)
@@ -512,7 +520,8 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
     shutil.copyfile(img.path, img.path + ".orig")
-    before = [f for f in fsinspect.FS(img.path).files() if len(fsinspect.extents(f[3])) > 1]
+    files0 = fsinspect.FS(img.path).files()
+    before = [f for f in files0 if len(fsinspect.extents(f[3])) > 1]
     r = ctx.xfdefrag("check", img.path)
     assert "Fragmentation" in r.stdout, r.stdout
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", *extra)
@@ -521,6 +530,13 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
         raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.stdout))
     if unflag and "--keep-chains" not in extra:
         raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
+    if "--keep-chains" in extra:
+        # the user asked us to leave NoFatChain alone: no file may gain or lose it
+        had = {f[0] for f in files0 if f[4]}
+        has = {f[0] for f in fsinspect.FS(img.path).files() if f[4]}
+        if had != has:
+            raise AssertionError("%s: --keep-chains changed NoFatChain: gained %s, lost %s" % (
+                label, sorted(has - had)[:5], sorted(had - has)[:5]))
     r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map",
                     *[x for x in extra if x != "-c"])
     if "Nothing to do" not in r2.stdout and not frag:
@@ -530,14 +546,18 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     return "%d fragmented before, %d after" % (len(before), len(frag))
 
 
-def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False):
+def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     """Interrupt a defrag after N device writes, recover, verify.  With
     'elsewhere' the recovery runs without this computer's journal, as on
-    another computer: only the copy kept on the volume is available."""
-    label = "crash-%s-%dM-seed%d%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
-                                         "-elsewhere" if elsewhere else "")
+    another computer: only the copy kept on the volume is available.
+    'ss': sector size (Linux only), e.g. 4096 as on 4Kn drives."""
+    if ss and IS_MAC:
+        return "sector size option is Linux only (skipped)"
+    label = "crash-%s-%dM-seed%d%s%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
+                                           "-elsewhere" if elsewhere else "",
+                                           "-ss%d" % ss if ss else "")
     try:
-        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, ss=ss)
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
     if elsewhere:
@@ -788,6 +808,107 @@ def case_copy(ctx, fs, size_mb, spc, seed):
     return "%d files copied" % len(expect)
 
 
+def case_guards(ctx, fs, size_mb, spc, seed):
+    """What xfdefrag must leave alone: a user's own file named like its
+    journal on the volume, and an image file that is mounted (through a
+    loop device on Linux, hdiutil on macOS)."""
+    label = "guards-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    mnt = img.mount()
+    try:
+        with open(os.path.join(mnt, "xfdefrag.jnl"), "wb") as f:
+            f.write(os.urandom(300000))
+        man = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    img.contents = None  # the volume was written through the OS after the baseline
+    if fs != "exfat":
+        # with the system attribute, as xfdefrag's own journal has: still the
+        # user's file, since it does not start with a journal header
+        insp = fsinspect.FS(img.path)
+        insp.files()
+        dircl, i = insp.where["/xfdefrag.jnl"]
+        off = insp.root_off + i if dircl is None else \
+            insp.heap + (dircl[i // insp.cs] - 2) * insp.cs + i % insp.cs
+        with open(img.path, "r+b") as f:
+            f.seek(off + 11)
+            a = f.read(1)[0]
+            f.seek(off + 11)
+            f.write(bytes([a | 0x04]))
+    before = open(img.path, "rb").read()
+    img.mount(readonly=True)
+    try:
+        r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
+    finally:
+        img.unmount()
+    assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
+    assert open(img.path, "rb").read() == before, "a mounted image was modified"
+    # marked dirty: --force works on it, but must not hide that from the
+    # user's repair tool by marking it clean at the end. exFAT: VolumeDirty
+    # in VolumeFlags; FAT16/32: the "clean shutdown" bit of FAT[1], in every
+    # copy of the FAT.
+    with open(img.path, "rb") as f:
+        b = f.read(512)
+    if fs == "exfat":
+        flag = [(106, 0x02, True)]
+    else:
+        ss, rsvd, nf = struct.unpack_from("<H", b, 11)[0], struct.unpack_from("<H", b, 14)[0], b[16]
+        fatsz = struct.unpack_from("<H", b, 22)[0] or struct.unpack_from("<I", b, 36)[0]
+        at, bit = (7, 0x08) if fs == "fat32" else (3, 0x80)
+        flag = [((rsvd + k * fatsz) * ss + at, bit, False) for k in range(nf)]
+
+    def set_dirty(on):
+        """Set or clear the dirty state; return whether it was dirty."""
+        was = False
+        with open(img.path, "r+b") as f:
+            for off, bit, set_means_dirty in flag:
+                f.seek(off)
+                a = f.read(1)[0]
+                was = was or bool(a & bit) == set_means_dirty
+                f.seek(off)
+                f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
+        return was
+    set_dirty(True)
+    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
+    assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
+    assert "stays marked dirty" in r.stdout, r.stdout
+    assert set_dirty(False), "--force marked a dirty volume clean"
+    verify(ctx, img, fs, man, label)
+    os.remove(img.path)
+    return "mounted image refused; own file named like the journal kept; dirty flag kept"
+
+
+def case_mbr4k(ctx):
+    """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors."""
+    if IS_MAC:
+        return "needs losetup -b (Linux only, skipped)"
+    fsimg = os.path.join(ctx.tmp, "fs4k.img")
+    with open(fsimg, "wb") as f:
+        f.truncate(32 << 20)
+    run(["mkfs.vfat", "-F", "16", "-S", "4096", "-s", "1", "-n", "MBR4K", fsimg])
+    disk = os.path.join(ctx.tmp, "mbr4k.img")
+    mbr = bytearray(1 << 20)
+    mbr[446 + 4] = 0x0E
+    mbr[446 + 8:446 + 16] = ((1 << 20) // 4096).to_bytes(4, "little") + \
+        ((32 << 20) // 4096).to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(disk, "wb") as f:
+        f.write(mbr)
+        f.write(open(fsimg, "rb").read())
+    dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
+    try:
+        r = ctx.xfdefrag("check", dev)
+    finally:
+        run(["losetup", "-d", dev], check=False)
+    assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+    os.remove(fsimg)
+    os.remove(disk)
+    return "partition found at LBA 256 x 4096"
+
+
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
@@ -870,6 +991,10 @@ def main():
     cases.append(("copy", case_copy, ("exfat", 64, 8, 6)))
     cases.append(("copy", case_copy, ("fat32", 96, 1, 7)))
     cases.append(("copy", case_copy, ("fat16", 32, 1, 8)))
+    cases.append(("guards", case_guards, ("exfat", 64, 8, 61)))
+    cases.append(("guards", case_guards, ("fat32", 96, 1, 62)))
+    cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
+    cases.append(("mbr4k", case_mbr4k, ()))
     for torn in (False, True):
         cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))

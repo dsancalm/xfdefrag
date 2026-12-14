@@ -79,7 +79,6 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 	if (node_read_data(v, dni, &data, &len) < 0)
 		return -1;
 	bool is_root = v->nodes[dni].type == N_ROOT;
-	char *dpath = node_path(v, dni);
 	int rc = -1;
 
 	uint16_t lfn[20 * 13 + 1];
@@ -185,7 +184,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
-			bool jf = is_journal_file(dni, name, false);
+			/* ours carries the system attribute; a user's file of that name is not ours */
+			bool jf = is_journal_file(dni, name, false) && (attr & 0x04);
 			n->size = n->valid = size;
 			n->flags = jf ? 0 : NF_MOVABLE;
 			if (jf)
@@ -209,7 +209,6 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 	}
 	rc = 0;
 out:
-	free(dpath);
 	free(data);
 	return rc;
 }
@@ -265,7 +264,11 @@ int fat_load(vol_t *v, const uint8_t *b)
 		v->root_off = (rsvd + (uint64_t)nfats * fatsz) * ss;
 		v->root_bytes = rootent * 32;
 		if (!rootent) {
-			errmsg("FAT12/16 volume without root directory entries\n");
+			if (!fatsz16) /* FAT32 layout, but FAT type is set by the cluster count */
+				errmsg("FAT32 volume with only %u clusters (FAT32 needs at least 65525); "
+				       "this layout is not supported\n", v->ncl);
+			else
+				errmsg("FAT12/16 volume without root directory entries\n");
 			return -1;
 		}
 	}
@@ -382,7 +385,7 @@ out:
 }
 
 /* Keep the FAT32 FSInfo free-cluster count accurate (fsck checks it). */
-static int update_fsinfo(vol_t *v)
+int fat_update_fsinfo(vol_t *v)
 {
 	if (v->fs != FS_FAT32 || !v->fsinfo_sec)
 		return 0;
@@ -402,7 +405,7 @@ static int update_fsinfo(vol_t *v)
 
 int fat_set_dirty(vol_t *v, bool dirty)
 {
-	if (!dirty && update_fsinfo(v) < 0)
+	if (!dirty && fat_update_fsinfo(v) < 0)
 		return -1;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
 		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;

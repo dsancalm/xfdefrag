@@ -169,7 +169,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir)                       |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
-| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque |
+| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
 | `-q`, `--quiet`       | Solo errores                                                         |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |
@@ -178,7 +178,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `--no-verify`         | No relee los datos copiados para verificarlos                        |
 | `--no-remount`        | Deja el volumen desmontado al terminar                               |
 | `--partition N`       | Usa la partición N de un disco o imagen particionados                |
-| `--force`             | Trabaja sobre un volumen marcado como *sucio* (¡repáralo antes!)     |
+| `--force`             | Trabaja sobre un volumen marcado como *sucio* (¡repáralo antes!); el volumen sigue marcado como sucio al terminar |
 | `--overwrite`         | `copy`: reemplaza un archivo existente                               |
 | `--journal-dir D`     | Directorio donde guardar el diario de recuperación                   |
 | `--all`               | `list`: incluye también los volúmenes no extraíbles                  |
@@ -266,8 +266,9 @@ El diario se guarda en dos sitios:
   256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más
   cercano al final del volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si
   la unidad se desconecta a mitad y la conectas a otro ordenador, `xfdefrag recover` usa esta
-  copia. No se crea en FAT12 (volúmenes de pocos MiB) ni si no hay espacio libre suficiente;
-  en ese caso solo queda el diario del ordenador.
+  copia. No se crea en FAT12 (volúmenes de pocos MiB), ni si no hay espacio libre suficiente,
+  ni si ya hay en la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo
+  queda el diario del ordenador.
 
 ### Códigos de salida
 

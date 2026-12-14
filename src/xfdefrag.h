@@ -7,6 +7,7 @@
 #ifndef XFDEFRAG_H
 #define XFDEFRAG_H
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -81,7 +82,7 @@ static inline void bit_clr(uint64_t *b, uint64_t i)
 
 extern int g_verbose;
 extern bool g_quiet;
-extern volatile int g_stop; /* set by SIGINT: finish current step, then stop */
+extern volatile sig_atomic_t g_stop; /* set by SIGINT: finish current step, then stop */
 extern volatile int g_ui_live; /* the live map is on screen */
 extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
 
@@ -177,7 +178,7 @@ const char *plat_list_hint(void);       /* NULL if none */
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz);
 /* Filesystem type name ("apfs", "ntfs", ...) of the volume holding 'path'. */
 bool plat_fstype_of(const char *path, char *out, size_t n);
-/* File names equal, ignoring case and Unicode composition (é vs e + ́)? */
+/* File names equal, ignoring case (and, on macOS, Unicode composition: é vs e + ́)? */
 bool plat_names_equal(const char *a, size_t alen, const char *b);
 
 /* Volume listing (platform_*.c) */
@@ -248,7 +249,7 @@ struct vol;
 struct dfstats;
 
 /* UI callback events */
-enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3, EV_STATUS = 4 };
+enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3 };
 typedef void (*ui_cb)(struct vol *v, int ev, uint32_t start, uint32_t len);
 
 typedef struct vol {
@@ -294,7 +295,6 @@ typedef struct vol {
 
 	/* dirty-flag handling */
 	bool was_dirty;
-	bool we_marked_dirty;
 
 	/* the tree */
 	node_t *nodes;
@@ -310,7 +310,7 @@ typedef struct vol {
 	size_t iobuf_sz;
 	ui_cb ui;
 	bool verify;          /* read back moved data */
-	bool readonly;
+	bool keep_chains;     /* exFAT: never set NoFatChain (--keep-chains) */
 } vol_t;
 
 static inline bool cl_valid(const vol_t *v, uint32_t c)
@@ -345,6 +345,12 @@ void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
+/* End of a run: mark the volume clean, unless it was dirty before the run
+ * (--force): it then stays dirty for the user's repair tool. */
+int vol_mark_clean(vol_t *v, bool was_dirty);
+#define DIRTY_KEPT                                                                   \
+	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
+	"repair it (macOS: Disk Utility > First Aid; Linux: fsck).\n"
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
@@ -381,6 +387,7 @@ uint16_t exfat_name_hash(const vol_t *v, const uint16_t *name, size_t n);
 int fat_load(vol_t *v, const uint8_t *boot);
 int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c);
 int fat_set_dirty(vol_t *v, bool dirty);
+int fat_update_fsinfo(vol_t *v);
 
 /* ------------------------------------------------------------------ */
 /* journal.c                                                          */
@@ -412,9 +419,12 @@ bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
+/* Does the data at 'off' start with the journal magic (ours, not a user's
+ * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
+bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* returns 0 = nothing to do, 1 = recovered, -1 = error */
-int journal_recover(disk_t *d, const char *dir, bool force, bool interactive);
+int journal_recover(disk_t *d, const char *dir, bool interactive);
 
 /* ------------------------------------------------------------------ */
 /* defrag.c                                                           */
@@ -438,7 +448,6 @@ typedef struct dfstats {
 
 int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst);
 int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st);
-bool node_fragmented(const node_t *n);
 bool node_needs_flag(const vol_t *v, const node_t *n);
 
 /* free-run helpers */
@@ -459,7 +468,6 @@ void ui_live_begin(vol_t *v, const dfstats_t *st);
 void ui_live_end(void);
 void ui_clear_region(void);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void ui_progress_set_total(uint64_t total_bytes);
 bool ui_live_active(void);
 
 /* copy.c */
@@ -468,6 +476,9 @@ bool ui_live_active(void);
  * Returns 0 also when there is no room: the run then has only the host
  * journal. */
 int journal_file_setup(vol_t *v, uint32_t keep);
+/* Wipe the header of a journal file an earlier run left on the volume (it
+ * was repaired by other tools since).  Call before marking the volume dirty. */
+int journal_file_invalidate(vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,

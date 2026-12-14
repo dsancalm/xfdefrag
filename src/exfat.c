@@ -197,7 +197,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		utf16_to_utf8(uname, namelen, name, sizeof name);
 
 		bool isdir = attrs & EX_ATTR_DIR;
-		bool jf = is_journal_file(dni, name, isdir);
+		bool jf = is_journal_file(dni, name, isdir) && (attrs & 0x04); /* system: see fat.c */
 		uint32_t ni = node_new(v, dni, isdir ? N_DIR : jf ? N_SYS : N_FILE, name);
 		node_t *n = &v->nodes[ni];
 		n->entry_off = off;

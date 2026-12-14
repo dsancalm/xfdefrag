@@ -84,9 +84,74 @@ static int mountpoint_of(const char *spec, char *mnt, size_t n)
 	return found;
 }
 
+/* Is a device mounted, or one stacked on it (kpartx/device-mapper)? */
+static int dev_or_holder_mounted(const char *name, char *mnt, size_t n)
+{
+	char p[PATH_MAX];
+	snprintf(p, sizeof p, "/dev/%s", name);
+	if (mountpoint_of(p, mnt, n))
+		return 1;
+	snprintf(p, sizeof p, "/sys/block/%s/holders", name);
+	DIR *dir = opendir(p);
+	if (!dir)
+		return 0;
+	int found = 0;
+	struct dirent *de;
+	while (!found && (de = readdir(dir)))
+		if (de->d_name[0] != '.')
+			found = dev_or_holder_mounted(de->d_name, mnt, n);
+	closedir(dir);
+	return found;
+}
+
+/* An image file: mounted through a loop device (or something stacked on
+ * it), or directly by a driver that names the file as its source (FUSE)? */
+static int image_mountpoint(const char *path, char *mnt, size_t n)
+{
+	struct stat st, s2;
+	if (mnt && n)
+		mnt[0] = 0;
+	if (stat(path, &st) < 0)
+		return 0;
+	int found = 0;
+	FILE *mf = setmntent("/proc/self/mounts", "r");
+	struct mntent *me;
+	while (mf && !found && (me = getmntent(mf)))
+		if (me->mnt_fsname[0] == '/' && stat(me->mnt_fsname, &s2) == 0 &&
+		    S_ISREG(s2.st_mode) && s2.st_dev == st.st_dev && s2.st_ino == st.st_ino) {
+			if (mnt)
+				snprintf(mnt, n, "%s", me->mnt_dir);
+			found = 1;
+		}
+	if (mf)
+		endmntent(mf);
+	DIR *dir = opendir("/sys/block");
+	if (!dir)
+		return found;
+	struct dirent *de;
+	while (!found && (de = readdir(dir))) {
+		if (strncmp(de->d_name, "loop", 4) != 0)
+			continue;
+		char p[PATH_MAX], back[PATH_MAX];
+		snprintf(p, sizeof p, "/sys/block/%s/loop/backing_file", de->d_name);
+		FILE *f = fopen(p, "r");
+		if (!f)
+			continue;
+		bool ok = fgets(back, sizeof back, f) != NULL;
+		fclose(f);
+		if (!ok)
+			continue;
+		back[strcspn(back, "\n")] = 0;
+		if (stat(back, &s2) == 0 && s2.st_dev == st.st_dev && s2.st_ino == st.st_ino)
+			found = dev_or_holder_mounted(de->d_name, mnt, n);
+	}
+	closedir(dir);
+	return found;
+}
+
 int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 {
-	return mountpoint_of(d->path, mnt, n);
+	return d->is_dev ? mountpoint_of(d->path, mnt, n) : image_mountpoint(d->path, mnt, n);
 }
 
 /* ------------------------------------------------------------------ */

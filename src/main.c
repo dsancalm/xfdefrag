@@ -68,7 +68,7 @@ static void usage(FILE *f)
 "      --no-verify     don't read copied data back to verify it\n"
 "      --no-remount    leave the volume unmounted afterwards\n"
 "      --partition N   use partition N of a partitioned disk or image\n"
-"      --force         work on a volume marked dirty (repair it first!)\n"
+"      --force         work on a volume marked dirty (it stays dirty: repair it!)\n"
 "      --overwrite     copy: replace an existing file\n"
 "      --journal-dir D where to keep the crash-recovery journal\n"
 "  -h, --help, -V, --version\n"
@@ -280,7 +280,7 @@ static int cmd_defrag(const opts_t *o)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
 
-	if (write && journal_recover(&d, o->jdir, false, !o->yes) < 0)
+	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
 		goto out_disk;
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
@@ -292,6 +292,7 @@ static int cmd_defrag(const opts_t *o)
 	if (vol_open(&v, &d, o->force || live) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
+	v.keep_chains = o->keep_chains;
 	if (!write)
 		journal_hint(&v, o);
 	report_volume(&v);
@@ -338,7 +339,8 @@ static int cmd_defrag(const opts_t *o)
 	if (write) {
 		if (journal_begin(&j, &v, o->jdir) < 0)
 			goto out_vol;
-		if (vol_set_dirty(&v, true) < 0 || disk_sync(&d) < 0) {
+		if (journal_file_invalidate(&v) < 0 || vol_set_dirty(&v, true) < 0 ||
+		    disk_sync(&d) < 0) {
 			journal_end(&j, true);
 			goto out_vol;
 		}
@@ -385,8 +387,8 @@ static int cmd_defrag(const opts_t *o)
 	}
 	if (write) {
 		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
-		    vol_flush(&v) < 0 || disk_sync(&d) < 0 || vol_set_dirty(&v, false) < 0 ||
-		    disk_sync(&d) < 0) {
+		    vol_flush(&v) < 0 || disk_sync(&d) < 0 ||
+		    vol_mark_clean(&v, v.was_dirty) < 0 || disk_sync(&d) < 0) {
 			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
 			v.j = NULL;
 			journal_end(&j, false);
@@ -416,8 +418,9 @@ static int cmd_defrag(const opts_t *o)
 
 	if (write) {
 		/* Re-read everything from disk and check it again. */
+		bool was_dirty = v.was_dirty;
 		vol_close(&v);
-		if (vol_open(&v, &d, false) < 0) {
+		if (vol_open(&v, &d, was_dirty) < 0) {
 			errmsg("the volume failed its consistency check after defragmenting!\n");
 			rc = EXIT_ERR;
 			goto out_disk;
@@ -427,6 +430,8 @@ static int cmd_defrag(const opts_t *o)
 		if (fr2)
 			msg(" %u item%s still fragmented.", fr2, fr2 == 1 ? "" : "s");
 		msg("\n");
+		if (was_dirty)
+			warnmsg(DIRTY_KEPT);
 	}
 out_vol:
 	vol_close(&v);
@@ -442,7 +447,7 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	if (open_volume(o, &d, DISK_RW, true) < 0)
 		return EXIT_ERR;
-	int r = journal_recover(&d, o->jdir, o->force, false);
+	int r = journal_recover(&d, o->jdir, false);
 	if (r == 1 && d.bsd[0] && !d.mountpoint[0] && !d.we_unmounted) {
 		/* an aborted run left the volume unmounted: mount it again */
 		d.we_unmounted = true;
@@ -474,7 +479,7 @@ static int cmd_copy(const opts_t *o)
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	if (write && journal_recover(&d, o->jdir, false, !o->yes) < 0)
+	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
 		goto out;
 	vol_t v;
 	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
@@ -482,14 +487,17 @@ static int cmd_copy(const opts_t *o)
 	install_signals(o->dev);
 	if (copy_into(&v, o->src, o->dst, o->dry_run, o->overwrite, o->jdir) == 0)
 		rc = EXIT_OK;
+	bool was_dirty = v.was_dirty;
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
 		/* re-read everything from disk and check it again */
-		if (vol_open(&v, &d, false) < 0) {
+		if (vol_open(&v, &d, was_dirty) < 0) {
 			errmsg("the volume failed its consistency check after copying!\n");
 			rc = EXIT_ERR;
 		} else {
 			msg("Re-checked the volume: consistent.\n");
+			if (was_dirty)
+				warnmsg(DIRTY_KEPT);
 			vol_close(&v);
 		}
 	}

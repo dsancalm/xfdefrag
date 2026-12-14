@@ -283,10 +283,14 @@ int vol_flush(vol_t *v)
 
 int vol_set_dirty(vol_t *v, bool dirty)
 {
-	int r = v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
-	if (r == 0)
-		v->we_marked_dirty = dirty;
-	return r;
+	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
+}
+
+int vol_mark_clean(vol_t *v, bool was_dirty)
+{
+	if (!was_dirty)
+		return vol_set_dirty(v, false);
+	return v->fs == FS_EXFAT ? 0 : fat_update_fsinfo(v); /* free count still matters */
 }
 
 /* ------------------------------------------------------------------ */
@@ -469,8 +473,8 @@ fail:
 static bool name_eq(const char *a, size_t alen, const char *b)
 {
 	/* FAT and exFAT names are case-insensitive.  Fast path: ASCII case
-	 * folding; names with other characters also ignore Unicode
-	 * composition (macOS hands out "é" as "e" + combining accent). */
+	 * folding; other names go to plat_names_equal, which on macOS also
+	 * ignores Unicode composition (it hands out "é" as "e" + accent). */
 	bool ascii = true;
 	for (size_t k = 0; k < alen; k++)
 		ascii &= (unsigned char)a[k] < 0x80;
@@ -592,7 +596,6 @@ int vol_open(vol_t *v, disk_t *d, bool force)
 {
 	memset(v, 0, sizeof *v);
 	v->d = d;
-	v->readonly = !d->writable || d->dry_run;
 	uint8_t *b = xmalloc_aligned(4096);
 	if (disk_read(d, 0, b, 4096) < 0) {
 		free(b);

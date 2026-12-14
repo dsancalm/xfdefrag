@@ -155,6 +155,7 @@ static int write_all(int fd, const void *buf, size_t len, off_t off)
 }
 
 #define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
+#define JH_FLAG_KEEP_DIRTY 0x02 /* the volume was dirty before the run (--force) */
 
 /* Header: magic, version, volume identity, generation, flags, CRC.  Only
  * records carrying the header's generation belong to it, so leftovers of
@@ -226,7 +227,7 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	fix_owner_fd(j->fd);
 	uint8_t h[J_HDR_SIZE];
 	j->v = v;
-	encode_header(h, &id, j->gen, 0);
+	encode_header(h, &id, j->gen, v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
 	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
 		errmsg("cannot write journal %s: %s\n", j->path, strerror(errno));
 		return -1;
@@ -308,7 +309,9 @@ static int write_disk_header(journal_t *j)
 	ident_t id;
 	ident_of(j->v, &id);
 	uint8_t h[J_HDR_SIZE];
-	encode_header(h, &id, j->gen, j->doverflow ? JH_FLAG_INCOMPLETE : 0);
+	encode_header(h, &id, j->gen,
+		      (j->doverflow ? JH_FLAG_INCOMPLETE : 0) |
+		      (j->v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0));
 	if (disk_write(j->d, j->doff, h, sizeof h) < 0 || disk_sync(j->d) < 0)
 		return -1;
 	return 0;
@@ -324,11 +327,13 @@ int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
 	j->dused = J_HDR_SIZE;
 	j->doverflow = false;
 	/* wipe what an earlier run left there (records of a run are also told
-	 * apart by its generation, but stale bytes should not even look valid) */
+	 * apart by its generation, but stale bytes should not even look valid).
+	 * The magic stays: a reused file cut off here is still known as ours. */
 	uint8_t *z = xcalloc(1, 1 << 20);
 	for (uint32_t o = 0; o < cap; o += 1u << 20) {
 		uint32_t l = cap - o < (1u << 20) ? cap - o : 1u << 20;
-		if (disk_write(j->d, off + o, z, l) < 0) {
+		uint32_t skip = o ? 0 : 8;
+		if (disk_write(j->d, off + o + skip, z, l - skip) < 0) {
 			free(z);
 			j->doff = 0;
 			return -1;
@@ -362,7 +367,7 @@ int journal_checkpoint(journal_t *j)
 	ident_of(j->v, &id);
 	uint8_t h[J_HDR_SIZE];
 	j->gen++;
-	encode_header(h, &id, j->gen, 0);
+	encode_header(h, &id, j->gen, j->v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
 	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || write_all(j->fd, h, sizeof h, 0) < 0 ||
 	    full_sync(j->fd) < 0) {
 		errmsg("cannot truncate journal: %s\n", strerror(errno));
@@ -616,7 +621,7 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 					uint16_t u[15];
 					for (int i = 0; i < 15; i++)
 						u[i] = rd16(e + 66 + 2 * i);
-					if (name_is_journal(u, 12) && !(rd16(e + 4) & 0x10) &&
+					if (name_is_journal(u, 12) && (rd16(e + 4) & 0x14) == 0x04 &&
 					    exfat_set_checksum(e, step) == rd16(e + 2)) {
 						fc = rd32(s + 20);
 						size = rd64(s + 24);
@@ -626,7 +631,7 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 			o += step;
 		} else {
 			uint8_t sfn[12] = "XFDEFRAGJNL";
-			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && !(e[11] & 0x18) &&
+			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && (e[11] & 0x1C) == 0x04 &&
 			    !memcmp(e, sfn, 11)) {
 				fc = rd16(e + 26) | (fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
 				size = rd32(e + 28);
@@ -647,6 +652,14 @@ static uint8_t *read_disk_journal(disk_t *d, const uint8_t *b, int fs, size_t *o
 	return jb;
 }
 
+bool journal_header_at(disk_t *d, uint64_t off)
+{
+	uint8_t *b = xmalloc_aligned(512);
+	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8);
+	free(b);
+	return ok;
+}
+
 /* Header valid and for this volume?  Returns its generation, -1 if not. */
 static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, uint32_t *flags)
 {
@@ -665,7 +678,7 @@ static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, u
 	return rd32(jb + 36);
 }
 
-int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
+int journal_recover(disk_t *d, const char *dir, bool interactive)
 {
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
@@ -795,7 +808,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	rec_t *recs = NULL;
 	int nrec = parse_records(jb, jlen, (uint32_t)gen, &recs);
 
-	(void)force; /* a journal is never applied to a volume that was cleanly unmounted */
+	/* a journal is never applied to a volume that was cleanly unmounted */
 	if (!dirty) {
 		warnmsg("found an old journal for this volume, but the volume has been cleanly\n"
 			"         unmounted since; discarding it (%s)\n", path);
@@ -810,6 +823,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
+		if (!isatty(STDIN_FILENO))
+			errmsg("not running interactively; run 'xfdefrag recover' or add --yes\n");
 		for (int i = 0; i < nrec; i++)
 			free(recs[i].old);
 		free(recs);
@@ -834,8 +849,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		const uint32_t ss = 512;
 		for (int i = 0; i < r->nspans && !foreign; i++) {
 			uint64_t off = r->s[i].off;
-			/* commits only ever touch the FATs and folders: never write
-			 * outside them, whatever a (possibly crafted) journal says */
+			/* commits only ever touch the FATs and folders: at least
+			 * never write before the FAT or past the volume's end */
 			if (off < fat_start || off > vol_bytes || !r->s[i].len ||
 			    r->s[i].len > vol_bytes - off) {
 				foreign = true;
@@ -849,6 +864,27 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 				free(cur);
 				goto out;
 			}
+			if (is_fat) {
+				/* only the bits the commit changes: the rest of a FAT
+				 * sector may change right after it (old clusters freed) */
+				for (uint32_t o = 0; o < r->s[i].len; o += ss) {
+					uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
+					bool ch = false, is_after = true;
+					for (uint32_t k = o; k < o + l; k++) {
+						uint8_t m = r->s[i].before[k] ^ r->s[i].after[k];
+						ch |= m != 0;
+						is_after &= !((cur[k] ^ r->s[i].after[k]) & m);
+					}
+					if (!ch)
+						continue;
+					if (is_after)
+						any_after = true;
+					else
+						all_after = false;
+				}
+				free(cur);
+				continue;
+			}
 			for (uint32_t o = 0; o < r->s[i].len; o += ss) {
 				uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
 				bool is_after = !memcmp(cur + o, r->s[i].after + o, l);
@@ -857,7 +893,7 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 					any_after = true;
 				else
 					all_after = false;
-				if (!is_fat && !is_after && !is_before)
+				if (!is_after && !is_before)
 					foreign = true;
 			}
 			free(cur);
@@ -914,7 +950,8 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 		free(other);
 	}
 
-	if (vol_flush(&v) < 0 || disk_sync(d) < 0 || vol_set_dirty(&v, false) < 0 ||
+	bool keep_dirty = jflags & JH_FLAG_KEEP_DIRTY;
+	if (vol_flush(&v) < 0 || disk_sync(d) < 0 || vol_mark_clean(&v, keep_dirty) < 0 ||
 	    disk_sync(d) < 0) {
 		vol_close(&v);
 		goto out;
@@ -922,12 +959,16 @@ int journal_recover(disk_t *d, const char *dir, bool force, bool interactive)
 	vol_close(&v);
 	unlink(path);
 	if (nrec == 0 && !freed && !resynced)
-		msg("Recovered: nothing had been changed yet; the volume is marked clean again.\n");
+		msg("Recovered: nothing had been changed yet%s.\n",
+		    keep_dirty ? "" : "; the volume is marked clean again");
 	else
 		msg("Recovered: %s; released %u orphaned cluster%s%s.\n",
-		    rolled_back ? "rolled back the interrupted step" : "the last step had completed",
+		    rolled_back ? "rolled back the interrupted step"
+		    : nrec ? "the last step had completed" : "no step had been started",
 		    freed, freed == 1 ? "" : "s",
 		    resynced ? "; re-synchronised the FAT copies" : "");
+	if (keep_dirty)
+		warnmsg(DIRTY_KEPT);
 	rc = 1;
 out:
 	for (int i = 0; i < nrec; i++)

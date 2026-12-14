@@ -400,8 +400,3 @@ void ui_status(const char *fmt, ...)
 	va_end(ap);
 	draw(false);
 }
-
-void ui_progress_set_total(uint64_t total_bytes)
-{
-	(void)total_bytes;
-}
