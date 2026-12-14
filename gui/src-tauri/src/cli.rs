@@ -80,7 +80,7 @@ fn command() -> Result<Command, String> {
 
 pub fn run(
     st: &AppState,
-    mut args: Vec<String>,
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))] mut args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<RunEnd, String> {
