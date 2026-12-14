@@ -23,3 +23,10 @@ else
 fi
 mkdir -p "$gui/src-tauri/binaries"
 cp "$root/xfdefrag" "$gui/src-tauri/binaries/xfdefrag-$triple"
+if [ "$triple" = universal-apple-darwin ]; then
+	# Tauri builds each architecture on its own first, and each build wants
+	# its own name; the universal CLI serves both.
+	for arch in aarch64 x86_64; do
+		cp "$root/xfdefrag" "$gui/src-tauri/binaries/xfdefrag-$arch-apple-darwin"
+	done
+fi
