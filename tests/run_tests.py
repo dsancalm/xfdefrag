@@ -316,7 +316,13 @@ def image_contents(path):
     for p, isdir, size, cl, _ in fs.files():
         if p.startswith("/.fseventsd") or "/._" in p or p.endswith("/.DS_Store"):
             continue
-        out[p] = "dir" if isdir else hashlib.sha256(fs.data(cl)[:size]).hexdigest()
+        if isdir:
+            out[p] = "dir"
+            continue
+        # past exFAT's ValidDataLength a file reads as zeros, whatever is on
+        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.c)
+        valid = min(fs.valid.get(p, size), size)
+        out[p] = hashlib.sha256(fs.data(cl)[:valid] + bytes(size - valid)).hexdigest()
     return out
 
 
