@@ -113,7 +113,7 @@ export const platform = () => invoke<Platform>('platform');
 export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all });
 export const stopCli = () => invoke<void>('stop_cli');
 export const releaseDrive = (device: string, remount: boolean) =>
-	invoke<void>('release_drive', { device, remount });
+	invoke<boolean>('release_drive', { device, remount });
 export const fileSize = (path: string) => invoke<number>('file_size', { path });
 export const quit = (remount: boolean) => invoke<void>('quit', { remount });
 

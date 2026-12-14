@@ -65,6 +65,7 @@ class Env:
             "LANG": lang, "LC_ALL": lang, "LANGUAGE": "",
             "GDK_SCALE": "2", "LD_PRELOAD": so, "XFDEFRAG_SLOW_US": "1500",
             "XFDEFRAG_STATE_DIR": os.path.join(self.tmp, "journal"),
+            "XFDEFRAG_SLOW_FILE": os.path.join(self.tmp, "slower"),
             "GTK_THEME": "Adwaita:dark" if self.args.theme == "dark" else "Adwaita",
             "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         })
@@ -116,6 +117,8 @@ class Env:
         for d in self.loops:
             subprocess.run(["losetup", "-d", d])
         shutil.rmtree(self.tmp, ignore_errors=True)
+        if getattr(self, "home", None):
+            shutil.rmtree(self.home, ignore_errors=True)
 
 
 def pick_in_gtk_dialog(env, path):
@@ -208,8 +211,11 @@ def main():
         shot(s, args.out, "05-resultado" + suffix)
 
         # Copy in one piece: 07 (the file is picked in the GTK dialog)
-        os.makedirs(os.path.join(e.tmp, tx("Descargas", "Downloads")))
-        src = os.path.join(e.tmp, tx("Descargas", "Downloads"), "debian-12.8.0-amd64-netinst.iso")
+        # a home-like path, since it shows on the screen; removed in teardown
+        e.home = "/home/usuario"
+        assert not os.path.exists(e.home), e.home
+        os.makedirs(os.path.join(e.home, tx("Descargas", "Downloads")))
+        src = os.path.join(e.home, tx("Descargas", "Downloads"), "debian-12.8.0-amd64-netinst.iso")
         with open(src, "wb") as f:
             f.write(os.urandom(1024 * 1024) * 12)
         s.click_text(tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
@@ -235,9 +241,13 @@ def main():
         s.click_text(tx("Desfragmentar ahora", "Defragment now"))
         # stop at about a third, so that the map shows real progress
         s.wait("return /\\b[3-9]\\d\\s?%/.test(document.body.innerText)", 600)
+        slower = e.env["XFDEFRAG_SLOW_FILE"]
+        open(slower, "w").close()  # the move in progress now takes a while
         s.click_text(tx("Detener", "Stop"))
         s.wait_text(tx("Deteniendo", "Stopping"))
         shot(s, args.out, "04b-progreso-deteniendo" + suffix)
+        expect(tx("Deteniendo", "Stopping") in s.js("return document.body.innerText"), "stopped before the shot")
+        os.remove(slower)
         s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
         expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd, "mount " + sd], e.calls())
         shot(s, args.out, "05b-resultado-detenido" + suffix)
@@ -258,8 +268,16 @@ def main():
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         expect(e.calls() == ["unmount " + intr, "open rw flags=128 " + intr], e.calls())
         shot(s, args.out, "06-recuperar" + suffix)
+        # Going back to the list must not mount it while a move is half-done
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text("CAMARA2")
+        expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
+        s.click_text("FOTOS")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"))
+        expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
         s.click_text(tx("Reparar ahora", "Repair now"))
         s.wait_text(tx("Los más troceados", "Most fragmented"), 120)
+        expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
         s.click_text("CAMARA2")

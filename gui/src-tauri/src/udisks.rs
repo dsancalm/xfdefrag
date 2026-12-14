@@ -5,7 +5,7 @@
 //! and the descriptor goes to the CLI with --fd. Only AppImage is published
 //! for Linux, so there is no pkexec helper to install.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::Mutex;
 use zbus::blocking::Connection;
@@ -23,8 +23,10 @@ const ESP_GPT: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 type Props = HashMap<String, OwnedValue>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
+/// A block device (udisks2 opens it); anything else is an image file.
 pub fn is_device(dev: &str) -> bool {
-    dev.starts_with("/dev/")
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
 }
 
 fn connect() -> Result<Connection, String> {
@@ -168,19 +170,23 @@ fn code(e: zbus::Error, otherwise: &str) -> String {
 struct Open {
     fd: OwnedFd,
     path: OwnedObjectPath,
-    unmounted: bool,
 }
 
 /// Devices the app holds open (and unmounted) between the analysis, the
-/// plan and the work, so the password is asked once.
+/// plan and the work, so the password is asked once; those it unmounted and
+/// has not mounted again yet (`ours`), and those it must not mount (`keep`).
 #[derive(Default)]
-pub struct Held(Mutex<HashMap<String, Open>>);
+pub struct Held {
+    open: Mutex<HashMap<String, Open>>,
+    ours: Mutex<HashSet<String>>,
+    keep: Mutex<HashSet<String>>,
+}
 
 impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
     /// returns the raw descriptor (kept open here).
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
-        let mut held = self.0.lock().unwrap();
+        let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
             return Ok(h.fd.as_raw_fd());
         }
@@ -194,6 +200,7 @@ impl Held {
             c.call_method(Some(DEST), path, Some(FS), "Unmount", &(opts,))
                 .map_err(|e| code(e, "unmount_failed"))?;
             unmounted = true;
+            self.ours.lock().unwrap().insert(dev.to_string());
         }
         let mut opts: HashMap<&str, Value> = HashMap::new();
         opts.insert("flags", Value::I32(libc::O_EXCL));
@@ -202,8 +209,8 @@ impl Held {
             .map_err(|e| {
                 let c2 = code(e, "open_failed");
                 // Leave it as it was: mounted.
-                if unmounted {
-                    let _ = mount(&c, path);
+                if unmounted && mount(&c, path).is_ok() {
+                    self.ours.lock().unwrap().remove(dev);
                 }
                 c2
             })?;
@@ -216,43 +223,64 @@ impl Held {
         }
         drop(fd);
         let fd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
-        held.insert(dev.to_string(), Open { fd, path: path.clone(), unmounted });
+        held.insert(dev.to_string(), Open { fd, path: path.clone() });
         Ok(raw)
     }
 
-    /// Closes the device; with `mount`, mounts it (as udisks2 does for the
-    /// user, under /media or /run/media) unless it already is.
-    pub fn release(&self, dev: &str, mount_it: bool) -> Result<(), String> {
-        let held = self.0.lock().unwrap().remove(dev);
-        let path = match held {
-            Some(h) => {
-                drop(h.fd);
-                Some(h.path)
-            }
-            None => None,
-        };
-        if !mount_it {
-            return Ok(());
+    /// After a run that needs `recover`, died, or found the volume dirty or
+    /// inconsistent: never mount it again (until a run ends cleanly), whatever
+    /// the window asks.
+    pub fn keep_unmounted(&self, dev: &str, keep: bool) {
+        let mut k = self.keep.lock().unwrap();
+        if keep {
+            k.insert(dev.to_string());
+        } else {
+            k.remove(dev);
+        }
+    }
+
+    /// Closes the device; with `mount`, mounts it again (as udisks2 does for
+    /// the user, under /media or /run/media) if the app unmounted it, unless
+    /// it must stay unmounted. False if it stays unmounted for that reason.
+    pub fn release(&self, dev: &str, mount_it: bool) -> Result<bool, String> {
+        let held = self.open.lock().unwrap().remove(dev);
+        let path = held.map(|h| h.path); // the descriptor closes here
+        if !mount_it || !self.ours.lock().unwrap().contains(dev) {
+            return Ok(true);
+        }
+        if self.keep.lock().unwrap().contains(dev) {
+            return Ok(false);
         }
         let c = connect()?;
         let path = match path {
             Some(p) => p,
             None => find(&objects(&c)?, dev).ok_or_else(|| "not_found".to_string())?.0,
         };
-        match mount(&c, &path) {
-            Ok(()) => Ok(()),
-            Err(zbus::Error::MethodError(n, _, _)) if n.as_str().ends_with(".AlreadyMounted") => Ok(()),
-            Err(e) => Err(code(e, "remount_failed")),
+        // Closing a device opened read-write makes udev probe it again; a
+        // mount right then may fail, so try a few times.
+        let mut tries = 0;
+        loop {
+            match mount(&c, &path) {
+                Ok(()) => break,
+                Err(zbus::Error::MethodError(n, _, _)) if n.as_str().ends_with(".AlreadyMounted") => break,
+                Err(e) if tries == 4 => return Err(code(e, "remount_failed")),
+                Err(_) => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                }
+            }
         }
+        self.ours.lock().unwrap().remove(dev);
+        Ok(true)
     }
 
     /// Closing the app: let go of everything; with `remount`, mount again
     /// what the app unmounted.
     pub fn release_all(&self, remount: bool) {
-        let held: Vec<(String, bool)> =
-            self.0.lock().unwrap().iter().map(|(d, h)| (d.clone(), h.unmounted)).collect();
-        for (d, unmounted) in held {
-            let _ = self.release(&d, remount && unmounted);
+        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
+        let ours: Vec<String> = self.ours.lock().unwrap().iter().cloned().collect();
+        for d in open.into_iter().chain(ours) {
+            let _ = self.release(&d, remount);
         }
     }
 }

@@ -89,7 +89,7 @@ fn stop_cli(state: tauri::State<AppState>) {
 /// Lets go of a device opened for run_cli and, if `remount` and the app
 /// unmounted it, mounts it again.
 #[tauri::command]
-async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<(), String> {
+async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         {
@@ -98,7 +98,7 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (app, device, remount);
-            Ok(())
+            Ok(false)
         }
     })
     .await

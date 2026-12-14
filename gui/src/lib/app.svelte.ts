@@ -185,13 +185,13 @@ class App {
 		else this.fail({ code: 'error', message: '' }, c.stderr, duringWork);
 	}
 
-	/** Lets go of the drive; with `remount`, mounts it again if it was
-	 * mounted when chosen. False if mounting failed. */
+	/** Lets go of the drive; with `remount`, mounts it again if the app
+	 * unmounted it. False if it stays unmounted: mounting failed, or the
+	 * app keeps it so after a run that left work to repair. */
 	private async release(remount: boolean): Promise<boolean> {
 		if (!this.isDevice) return true;
 		try {
-			await api.releaseDrive(this.drive!.device, remount && !!this.drive!.mounted_at);
-			return true;
+			return await api.releaseDrive(this.drive!.device, remount);
 		} catch {
 			return false;
 		}
@@ -322,7 +322,8 @@ class App {
 			return;
 		}
 		const a = analysisFrom(c.events);
-		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [] };
+		// With nothing to do the dry run sends no map: keep the analysis one.
+		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [], map: a.map ?? this.analysis?.map ?? null };
 		this.plan = plan;
 		this.planResult = res ?? null;
 	}
@@ -414,6 +415,13 @@ class App {
 		if (mismatch) {
 			this.fail({ code: 'plan_changed', message: '' }, '', true);
 			this.screen = 'analysis';
+			return;
+		}
+		if (c.exit < 0) {
+			// The CLI died (killed, crashed): read the volume again, which
+			// shows the repair screen if a move was left half-done.
+			await this.analyze();
+			if (this.screen === 'analysis') this.failFrom(c, true);
 			return;
 		}
 		if (c.exit !== 0 && c.exit !== 3) {

@@ -18,7 +18,7 @@
 	const total = $derived(copying ? (p?.bytes_total ?? app.copySource?.size ?? 0) : (dry?.bytes_copied ?? 0));
 	const done = $derived(p?.bytes_copied ?? 0);
 	const pct = $derived(
-		p?.phase === 'done' ? 100 : total ? Math.min(99, Math.floor((done / total) * 100)) : 0
+		p?.phase === 'done' && !app.stopping ? 100 : total ? Math.min(99, Math.floor((done / total) * 100)) : 0
 	);
 	const filesTotal = $derived((dry?.defragmented ?? 0) + (dry?.packed ?? 0));
 	const filesDone = $derived((p?.files_done ?? 0) + (p?.files_packed ?? 0));

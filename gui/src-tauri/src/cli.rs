@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::Channel;
 
@@ -29,20 +30,38 @@ pub struct RunEnd {
     pub stderr: String,
 }
 
-/// The one CLI process the window may have running: its stdin, to send
-/// "stop". The pipe stays open while it runs (a closed stdin means stop).
+/// The one CLI run the window may have going. `busy` is taken before the
+/// drive is opened (polkit may be asking for the password then), so closing
+/// the window always asks while a run is starting or running. `stdin` is
+/// the CLI's, to send "stop": the pipe stays open while it runs (a closed
+/// stdin means stop). A stop asked before the CLI exists is kept in `stop`.
 #[derive(Default)]
-pub struct JobSlot(Mutex<Option<ChildStdin>>);
+pub struct JobSlot {
+    busy: AtomicBool,
+    stop: AtomicBool,
+    stdin: Mutex<Option<ChildStdin>>,
+}
 
 impl JobSlot {
     pub fn running(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+        self.busy.load(Ordering::SeqCst)
     }
     pub fn stop(&self) {
-        if let Some(stdin) = self.0.lock().unwrap().as_mut() {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(stdin) = self.stdin.lock().unwrap().as_mut() {
             let _ = stdin.write_all(b"stop\n");
             let _ = stdin.flush();
         }
+    }
+}
+
+/// Frees the slot however `run` ends.
+struct Busy<'a>(&'a JobSlot);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.stdin.lock().unwrap().take();
+        self.0.busy.store(false, Ordering::SeqCst);
     }
 }
 
@@ -58,8 +77,8 @@ fn cli_path() -> Result<PathBuf, String> {
     }
 }
 
-/// Variables an AppImage sets for its own libraries; the CLI is a static
-/// program and the programs it may start (mount, udisksctl) must not see them.
+/// Variables an AppImage sets for its own libraries: the CLI does not use
+/// them and the programs it may start (mount, udisksctl) must not see them.
 const APPIMAGE_ENV: &[&str] = &[
     "APPDIR", "APPIMAGE", "ARGV0", "OWD", "LD_LIBRARY_PATH", "LD_PRELOAD",
     "GIO_MODULE_DIR", "GIO_EXTRA_MODULES", "GSETTINGS_SCHEMA_DIR", "GTK_PATH",
@@ -84,32 +103,41 @@ pub fn run(
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<RunEnd, String> {
+    // Only one at a time: the slot is taken before the drive is opened.
+    if st.job.busy.swap(true, Ordering::SeqCst) {
+        return Err("busy_app".into());
+    }
+    let _busy = Busy(&st.job);
+    st.job.stop.store(false, Ordering::SeqCst);
+
     let mut cmd = command()?;
     #[cfg(target_os = "linux")]
-    if let Some(dev) = device.as_deref() {
-        if crate::udisks::is_device(dev) {
-            let fd = st.held.acquire(dev)?;
-            // The descriptor becomes fd 3 in the child (--fd 3).
-            use std::os::unix::process::CommandExt;
-            unsafe {
-                cmd.pre_exec(move || {
-                    if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    Ok(())
-                });
-            }
-            args.insert(1, "--fd".into());
-            args.insert(2, "3".into());
+    let held = match device.as_deref() {
+        Some(dev) if crate::udisks::is_device(dev) => Some(dev.to_string()),
+        _ => None,
+    };
+    #[cfg(target_os = "linux")]
+    if let Some(dev) = held.as_deref() {
+        let fd = st.held.acquire(dev)?;
+        // The descriptor becomes fd 3 in the child (--fd 3).
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
         }
+        args.insert(1, "--fd".into());
+        args.insert(2, "3".into());
     }
     #[cfg(not(target_os = "linux"))]
     let _ = &device;
 
-    // Only one at a time: the slot is taken before spawning.
-    let mut slot = st.job.0.lock().unwrap();
-    if slot.is_some() {
-        return Err("busy_app".into());
+    if st.job.stop.load(Ordering::SeqCst) {
+        // Stopped while the password was being asked: nothing was started.
+        return Ok(RunEnd { exit: 3, stderr: String::new() });
     }
     let mut child = cmd
         .args(&args)
@@ -118,8 +146,10 @@ pub fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cli_failed: {e}"))?;
-    *slot = child.stdin.take();
-    drop(slot);
+    *st.job.stdin.lock().unwrap() = child.stdin.take();
+    if st.job.stop.load(Ordering::SeqCst) {
+        st.job.stop();
+    }
 
     // stderr must be read all the time too, or the CLI blocks on a full pipe.
     let mut err = child.stderr.take().unwrap();
@@ -132,19 +162,40 @@ pub fn run(
     });
 
     let out = BufReader::new(child.stdout.take().unwrap());
+    let mut unsafe_to_mount = false;
     for line in out.lines() {
         let Ok(line) = line else { break };
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+            if matches!(v["event"].as_str(), Some("warning" | "error"))
+                && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c))
+            {
+                unsafe_to_mount = true;
+            }
             // A closed window: keep reading so the CLI never blocks.
             let _ = on_event.send(v);
         }
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    // Drop stdin only now: closing it earlier would mean "stop".
-    st.job.0.lock().unwrap().take();
+    let exit = child.wait().map(|s| s.code().unwrap_or(-1)).unwrap_or(-1);
+    // Before the slot is freed (closing the window then remounts what is
+    // safe to mount): a run that died, needs `recover` or found the volume
+    // dirty or inconsistent keeps it unmounted until a clean check or
+    // recover.
+    #[cfg(target_os = "linux")]
+    if let Some(dev) = held.as_deref() {
+        if unsafe_to_mount || exit == 4 || exit < 0 {
+            st.held.keep_unmounted(dev, true);
+        } else if exit == 0 || exit == 3 {
+            st.held.keep_unmounted(dev, false);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = unsafe_to_mount;
     let stderr = err_thread.join().unwrap_or_default();
-    Ok(RunEnd { exit: status.code().unwrap_or(-1), stderr })
+    Ok(RunEnd { exit, stderr })
 }
+
+/// Warnings and errors after which the volume must not be mounted by the app.
+const KEEP_UNMOUNTED: &[&str] = &["interrupted_run", "dirty", "inconsistent", "io", "journal"];
 
 /// macOS: `xfdefrag list --json` (no root needed there).
 #[cfg(not(target_os = "linux"))]

@@ -52,9 +52,12 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
 - **Parar**: el botón Detener escribe `stop` en la entrada del programa, que
   termina el movimiento en curso y sale. Si cierras la ventana mientras
   trabaja, la app pregunta antes y espera a que el programa acabe.
-- **Volver a montar**: tras terminar bien, tras detener y tras reparar. No se
-  monta si el volumen queda marcado como sucio o si hay un trabajo
-  interrumpido que reparar.
+- **Volver a montar**: solo las unidades que la app desmontó, tras terminar
+  bien, tras detener y tras reparar. No se montan mientras el volumen esté
+  sucio o incoherente, tenga un trabajo interrumpido que reparar o el
+  programa de terminal haya muerto a medias; eso lo decide la parte en Rust
+  (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
+  saltárselo.
 
 ## Pruebas de extremo a extremo
 
