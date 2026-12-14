@@ -295,8 +295,9 @@ El diario se guarda en dos sitios:
   del diario quedan a su nombre. Se puede cambiar con `--journal-dir` o con la variable de
   entorno `XFDEFRAG_STATE_DIR`.
 
-  Con `sudo`, por seguridad, no se usa `~/.xfdefrag` si es un enlace simbólico o si otros
-  usuarios pueden escribir en ella.
+  Con `sudo`, por seguridad, no se usa `~/.xfdefrag` si es un enlace simbólico, si es de otro
+  usuario (que no sea root) o si otros pueden escribir en ella: `defrag` y `copy` se detienen
+  con un error antes de tocar la unidad, y `recover` avisa de que no la lee.
 
   Las versiones anteriores guardaban el diario en `~/.local/state/xfdefrag` (o
   `$XDG_STATE_HOME/xfdefrag`) en Linux y en `~/Library/Application Support/xfdefrag` en macOS.

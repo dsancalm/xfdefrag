@@ -164,6 +164,10 @@ static bool default_dir_safe(const char *d)
 	       !(st.st_mode & 022);
 }
 
+#define UNSAFE_DIR_MSG "%s:\n" \
+	"       it is a symbolic link, belongs to another user or others can write to\n" \
+	"       it. Fix it, or choose one with --journal-dir.\n"
+
 /* Where a pending journal for this volume is: in the journal directory,
  * else (when no directory was chosen) where earlier versions kept it,
  * so that a run interrupted before an update can still be recovered. */
@@ -174,8 +178,13 @@ static void find_journal(const ident_t *id, const char *dir, char *out, size_t o
 		return;
 	char d[900], old[1024];
 	default_dir(d, sizeof d);
-	if (default_dir_safe(d) && access(out, F_OK) == 0)
-		return;
+	struct stat st;
+	if (default_dir_safe(d)) {
+		if (access(out, F_OK) == 0)
+			return;
+	} else if (lstat(d, &st) == 0) {
+		warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
+	}
 	plat_old_state_dir(d, sizeof d);
 	path_for(id, d, old, sizeof old);
 	snprintf(out, outsz, "%s", old);
@@ -269,8 +278,7 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 		return -1;
 	}
 	if (!dir_chosen(dir) && !default_dir_safe(d)) {
-		errmsg("not using journal directory %s: it is a symbolic link or others\n"
-		       "       can write to it. Fix it, or choose one with --journal-dir.\n", d);
+		errmsg("not using journal directory " UNSAFE_DIR_MSG, d);
 		return -1;
 	}
 	/* Any older journal has been dealt with by recovery.  Remove it and
