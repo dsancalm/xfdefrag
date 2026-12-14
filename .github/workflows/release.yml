@@ -46,8 +46,10 @@ jobs:
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
               exit 1
             fi
-            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-              echo "::error::Tag v$version already exists: bump XFDEFRAG_VERSION first"
+            rc=0
+            git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || rc=$?
+            if [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
+              echo "::error::Tag v$version already exists (or the check failed, rc=$rc): bump XFDEFRAG_VERSION first"
               exit 1
             fi
           fi
@@ -127,6 +129,7 @@ jobs:
     if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: [version, linux, macos]
     runs-on: ubuntu-latest
+    concurrency: release    # two clicks on Run workflow publish one at a time
     permissions:
       contents: write
     steps:

@@ -201,7 +201,8 @@ Las versiones las publica el workflow `.github/workflows/release.yml`:
 
    O, sin terminal, desde la web de GitHub: pestaña *Actions* → *Release* → *Run workflow*,
    con la rama `main`. El workflow crea él mismo la etiqueta `v` + `XFDEFRAG_VERSION` en el
-   último *commit* de `main` (falla sin publicar nada si esa etiqueta ya existe).
+   *commit* de `main` del momento en que se lanza (falla sin publicar nada si esa etiqueta ya
+   existe).
 
 El workflow comprueba que la etiqueta coincide con `XFDEFRAG_VERSION` (si no, falla sin publicar
 nada), compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine) y el binario
@@ -212,7 +213,8 @@ pero sin publicar nada.
 
 Si el workflow falla tras subir la etiqueta, no se publica nada: corrige el problema y vuelve a
 crear la etiqueta (`git push --delete origin v1.1.0`, `git tag -f v1.1.0`, `git push origin
-v1.1.0`).
+v1.1.0`). Si falla una ejecución lanzada desde la web, basta con volver a lanzarla cuando esté
+corregido (si quedó un borrador en *Releases*, bórralo antes).
 
 ## Licencia
 
