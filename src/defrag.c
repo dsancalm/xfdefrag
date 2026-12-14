@@ -182,6 +182,7 @@ static int verify_data(vol_t *v, const vchunk_t *vc, uint32_t nvc)
 		if (disk_read(v->d, vc[i].off, v->iobuf, vc[i].len) < 0)
 			return -1;
 		if (hash64(v->iobuf, vc[i].len, 0) != vc[i].h) {
+			errcode("io");
 			errmsg("verification failed: data read back from offset %llu differs from what "
 			       "was written.\n       The drive may be failing; nothing was changed for "
 			       "this file.\n", (unsigned long long)vc[i].off);
@@ -840,6 +841,7 @@ static int consolidate(vol_t *v, uint32_t goal)
 				}
 				uint32_t gi = cand[pick], gn = v->nodes[gi].nclusters;
 				char *p = node_path(v, gi);
+				ui_phase("consolidate", p, 0, 0);
 				ui_status("Packing %s", p);
 				free(p);
 				rc = move_range(v, gi, 0, gn, pos);
@@ -928,6 +930,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 		}
 		tries[ni]++;
 		char *p = node_path(v, ni);
+		ui_phase("defragment", p, qi < ntargets ? qi + 1 : ntargets, ntargets);
 		ui_status("Defragmenting %s (%u of %u)", p, qi < ntargets ? qi + 1 : ntargets,
 			  ntargets);
 		vmsg("Defragmenting %s (%u pieces)\n", p, f->next);
@@ -975,6 +978,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 		}
 		tries[ni]++;
 		char *p = node_path(v, ni);
+		ui_phase("make_room", p, 0, 0);
 		ui_status("Making room for %s", p);
 		vmsg("Second attempt for %s\n", p);
 		free(p);
@@ -1008,14 +1012,26 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 	for (uint32_t i = 1; i < v->nnodes && rc == MV_OK; i++) {
 		if (v->nodes[i].next <= 1 || (!target[i] && was_frag[i]))
 			continue;
-		char *p = node_path(v, i), hs[32], fs[32];
+		char *p = node_path(v, i), hs[32], fs[32], ls[32];
 		if (target[i]) {
+			uint32_t largest = 0;
+			free_runs(v, NULL, &largest);
+			uint64_t need = (uint64_t)v->nodes[i].nclusters * v->cs,
+				 big = (uint64_t)largest * v->cs, nfree = (uint64_t)vol_free_count(v) * v->cs;
 			st->files_failed++;
-			warnmsg("could not defragment %s: it needs %s in one piece and the volume has "
-				"only %s free.\n         Free up some space, or copy the file off the "
-				"drive and back with 'xfdefrag copy'.\n", p,
-				human_size((uint64_t)v->nodes[i].nclusters * v->cs, hs),
-				human_size((uint64_t)vol_free_count(v) * v->cs, fs));
+			errcode("not_defragmented");
+			warnmsg("could not defragment %s: it needs %s in one piece, but the largest "
+				"free piece is %s\n         (%s free in all). Free up some space, or copy "
+				"the file off the drive and back with 'xfdefrag copy'.\n", p,
+				human_size(need, hs), human_size(big, ls), human_size(nfree, fs));
+			if (g_json) {
+				json_begin("not_defragmented");
+				json_str("path", p);
+				json_u64("needs", need);
+				json_u64("largest_free", big);
+				json_u64("free_bytes", nfree);
+				json_end();
+			}
 		} else {
 			/* must not happen: files in one piece are only moved whole */
 			warnmsg("%s was split while making room and could not be put back "
@@ -1031,10 +1047,12 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 	free(P.rq);
 
 	if (rc == MV_OK && o->consolidate) {
+		ui_phase("consolidate", NULL, 0, 0);
 		ui_status("Consolidating free space");
 		rc = consolidate(v, 0);
 	}
 	if (rc == MV_OK && o->set_contig_flag && v->fs == FS_EXFAT) {
+		ui_phase("mark_contiguous", NULL, 0, 0);
 		for (uint32_t i = 1; i < v->nnodes && rc == MV_OK; i++) {
 			node_t *n = &v->nodes[i];
 			if (o->only_selected && !(n->flags & NF_SELECTED))

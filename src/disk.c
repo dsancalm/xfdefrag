@@ -9,10 +9,47 @@
 #include "xfdefrag.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+/* --fd N: use the descriptor the caller opened (the GUI gets it from
+ * udisks) instead of opening DEVICE, after checking that it is DEVICE and
+ * open as needed.  A copy is used (close-on-exec, like ours). */
+static int adopt_fd(const disk_t *d, const struct stat *st, int mode)
+{
+	struct stat fs;
+	if (fstat(g_fd, &fs) < 0) {
+		errcode("fd_mismatch");
+		errmsg("--fd %d: %s\n", g_fd, strerror(errno));
+		return -1;
+	}
+	bool same = d->is_dev ? (S_ISBLK(fs.st_mode) || S_ISCHR(fs.st_mode)) &&
+					fs.st_rdev == st->st_rdev
+			      : S_ISREG(fs.st_mode) && fs.st_dev == st->st_dev &&
+					fs.st_ino == st->st_ino;
+	if (!same) {
+		errcode("fd_mismatch");
+		errmsg("--fd %d is not %s\n", g_fd, d->path);
+		return -1;
+	}
+	int acc = fcntl(g_fd, F_GETFL) & O_ACCMODE;
+	if (mode == DISK_RW ? acc != O_RDWR : acc == O_WRONLY) {
+		errcode("fd_mismatch");
+		errmsg("--fd %d is not open for %s\n", g_fd,
+		       mode == DISK_RW ? "reading and writing" : "reading");
+		return -1;
+	}
+	fcntl(g_fd, F_SETFD, FD_CLOEXEC); /* not for mount, udisksctl, ... */
+	int fd = fcntl(g_fd, F_DUPFD_CLOEXEC, 3);
+	if (fd < 0) {
+		errcode("io");
+		errmsg("--fd %d: %s\n", g_fd, strerror(errno));
+	}
+	return fd;
+}
 
 int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 {
@@ -33,11 +70,14 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	plat_resolve(d);
 	struct stat st;
 	if (stat(d->path, &st) < 0) {
+		errcode(errno == ENOENT || errno == ENOTDIR ? "not_found"
+			: errno == EACCES || errno == EPERM ? "permission" : "io");
 		errmsg("%s: %s\n", d->spec, strerror(errno));
 		return -1;
 	}
 	d->is_dev = S_ISBLK(st.st_mode) || S_ISCHR(st.st_mode);
 	if (!d->is_dev && !S_ISREG(st.st_mode)) {
+		errcode("not_device");
 		errmsg("%s: not a device or image file\n", d->spec);
 		return -1;
 	}
@@ -45,7 +85,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	/* image files only when writing: finding their loop/hdiutil attachment costs */
 	if ((d->is_dev || mode == DISK_RW) && plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) &&
 	    mode == DISK_RW) {
-		if (!allow_unmount || !d->is_dev) { /* an image: loop device or hdiutil */
+		/* an image (loop device or hdiutil), or the caller's --fd: the
+		 * caller unmounts */
+		if (!allow_unmount || !d->is_dev || g_fd >= 0) {
+			errcode("mounted");
 			errmsg("%s is mounted at %s; unmount it first\n", d->spec, d->mountpoint);
 			return -1;
 		}
@@ -55,9 +98,16 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		}
 	}
 
-	d->fd = plat_open(d, mode);
+	if (g_fd >= 0) {
+		d->fd = adopt_fd(d, &st, mode);
+		if (d->fd < 0)
+			return -1;
+	} else {
+		d->fd = plat_open(d, mode);
+	}
 	if (d->fd < 0) {
 		int e = errno;
+		errcode(e == EACCES || e == EPERM ? "permission" : e == EBUSY ? "busy" : "io");
 		errmsg("cannot open %s: %s\n", d->path, strerror(e));
 		if ((e == EACCES || e == EPERM) && d->is_dev)
 			fprintf(stderr, "       %s\n", plat_access_hint());
@@ -159,6 +209,7 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 	if (len == 0)
 		return 0;
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
+		errcode("io");
 		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -176,6 +227,7 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 			return 0;
 		}
 	}
+	errcode("io");
 	errmsg("read error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
 	return -1;
 }
@@ -191,6 +243,7 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		return -1;
 	}
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
+		errcode("io");
 		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
 		return -1;
@@ -220,6 +273,7 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 				return 0;
 		}
 	}
+	errcode("io");
 	errmsg("write error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
 	return -1;
 }
@@ -230,6 +284,7 @@ int disk_sync(disk_t *d)
 	if (d->dry_run || !d->writable)
 		return 0;
 	if (plat_sync(d) < 0) {
+		errcode("io");
 		errmsg("flushing %s failed: %s\n", d->path, strerror(errno));
 		return -1;
 	}
@@ -365,6 +420,7 @@ int disk_select_partition(disk_t *d, int partno)
 	part_t p[128];
 	int n = collect_partitions(d, p, 128);
 	if (n == 0) {
+		errcode("not_fat");
 		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
 		return -1;
 	}
@@ -379,10 +435,12 @@ int disk_select_partition(disk_t *d, int partno)
 		}
 	}
 	if (partno > 0 && (pick < 0 || p[pick].fs == FS_UNKNOWN)) {
+		errcode("not_fat");
 		errmsg("partition %d of %s is not a FAT/exFAT filesystem\n", partno, d->spec);
 		return -1;
 	}
 	if (partno <= 0 && cand != 1) {
+		errcode(cand == 0 ? "not_fat" : "several_partitions");
 		if (cand == 0)
 			errmsg("no FAT or exFAT partition found on %s\n", d->spec);
 		else

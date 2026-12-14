@@ -14,7 +14,8 @@ LDLIBS  ?=
 # (as 'make universal' does) cannot drop them: a variable given on the
 # command line overrides every assignment to it in this file, += included.
 TD_CFLAGS := -std=c11 -Wall -Wextra -Wshadow -Wno-unused-parameter \
-             -D_FILE_OFFSET_BITS=64 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -D_GNU_SOURCE
+             -D_FILE_OFFSET_BITS=64 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -D_GNU_SOURCE \
+             -pthread
 TD_LDLIBS :=
 
 UNAME_S := $(shell uname -s)

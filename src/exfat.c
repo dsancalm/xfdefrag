@@ -109,6 +109,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			}
 			if (t == EX_BITMAP) {
 				if (e[1] & 1) {
+					errcode("unsupported");
 					errmsg("second allocation bitmap (TexFAT) is not supported\n");
 					goto out;
 				}
@@ -146,6 +147,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				off += 32ull * (1 + sc);
 				continue;
 			}
+			errcode("unsupported");
 			errmsg("%s: unknown %s directory entry type 0x%02X; refusing to modify "
 			       "this volume\n", dpath, (t & 0x40) ? "secondary" : "critical", t);
 			goto out;
@@ -213,6 +215,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			if (!(x[0] & 0x80))
 				continue;
 			if (!(x[0] & 0x20)) {
+				errcode("unsupported");
 				errmsg("%s: unknown critical entry type 0x%02X; refusing to modify "
 				       "this volume\n", path, x[0]);
 				free(path);
@@ -313,10 +316,12 @@ int exfat_load(vol_t *v, const uint8_t *b)
 		return -1;
 	}
 	if (nfats != 1) {
+		errcode("unsupported");
 		errmsg("exFAT volumes with %u FATs (TexFAT) are not supported\n", nfats);
 		return -1;
 	}
 	if (flags & 1) {
+		errcode("unsupported");
 		errmsg("exFAT volume uses the second FAT; not supported\n");
 		return -1;
 	}
@@ -365,6 +370,7 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	uint64_t need = ((uint64_t)ncl + 2) * 4;
 	if (need > UINT32_MAX - v->ss) {
 		/* the in-memory FAT is sized with 32-bit arithmetic */
+		errcode("unsupported");
 		errmsg("volumes with more than %u clusters are not supported\n",
 		       (uint32_t)((UINT32_MAX - v->ss) / 4 - 2));
 		return -1;

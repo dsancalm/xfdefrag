@@ -20,6 +20,20 @@ char g_abort_msg[512] = "\nAborted. Your files are intact; run 'xfdefrag recover
 			"drive to tidy up\nthe unfinished step (xfdefrag also does this "
 			"by itself the next time).\n";
 
+static const char *code_next, *code_scope;
+
+void errcode(const char *code)
+{
+	code_next = code;
+}
+
+const char *errcode_scope(const char *code)
+{
+	const char *prev = code_scope;
+	code_scope = code;
+	return prev;
+}
+
 static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
 {
 	if (ui_live_active())
@@ -30,13 +44,14 @@ static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
 	fflush(f);
 }
 
+/* With --json, stdout carries only JSON: text for people goes to stderr. */
 void msg(const char *fmt, ...)
 {
 	va_list ap;
 	if (g_quiet)
 		return;
 	va_start(ap, fmt);
-	vout(stdout, NULL, fmt, ap);
+	vout(g_json ? stderr : stdout, NULL, fmt, ap);
 	va_end(ap);
 }
 
@@ -46,24 +61,38 @@ void vmsg(const char *fmt, ...)
 	if (!g_verbose || g_quiet)
 		return;
 	va_start(ap, fmt);
-	vout(stdout, NULL, fmt, ap);
+	vout(g_json ? stderr : stdout, NULL, fmt, ap);
 	va_end(ap);
 }
 
 void warnmsg(const char *fmt, ...)
 {
 	va_list ap;
+	const char *code = code_next ? code_next : "warning";
+	code_next = NULL;
 	va_start(ap, fmt);
 	vout(stderr, "warning: ", fmt, ap);
 	va_end(ap);
+	if (g_json) {
+		va_start(ap, fmt);
+		json_message("warning", code, fmt, ap);
+		va_end(ap);
+	}
 }
 
 void errmsg(const char *fmt, ...)
 {
 	va_list ap;
+	const char *code = code_next ? code_next : code_scope ? code_scope : "error";
+	code_next = NULL;
 	va_start(ap, fmt);
 	vout(stderr, "error: ", fmt, ap);
 	va_end(ap);
+	if (g_json) {
+		va_start(ap, fmt);
+		json_message("error", code, fmt, ap);
+		va_end(ap);
+	}
 }
 
 static void oom(void)
@@ -236,7 +265,7 @@ size_t utf8_to_utf16(const char *s, uint16_t *out, size_t outmax)
 bool ask_yes_no(const char *prompt, bool def)
 {
 	char line[64];
-	if (!isatty(STDIN_FILENO))
+	if (g_json || !isatty(STDIN_FILENO)) /* --json: stdin carries "stop" */
 		return false;
 	for (;;) {
 		fprintf(stderr, "%s [%s] ", prompt, def ? "Y/n" : "y/N");
