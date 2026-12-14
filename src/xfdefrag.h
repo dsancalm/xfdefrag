@@ -171,7 +171,7 @@ void plat_geometry(disk_t *d);           /* block size and device size */
 int plat_sync(disk_t *d);                /* write barrier incl. device cache */
 void plat_drop_cache(disk_t *d, uint64_t off, uint64_t len);
 int plat_fsync_file(int fd);             /* durable fsync for the journal */
-void plat_state_dir(char *out, size_t n);
+void plat_old_state_dir(char *out, size_t n); /* journal dir of earlier versions */
 bool plat_utf8_default(void);
 const char *plat_list_hint(void);       /* NULL if none */
 /* If 'path' is on a mounted FAT/exFAT volume: its device node and mount point. */

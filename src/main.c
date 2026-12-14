@@ -70,7 +70,7 @@ static void usage(FILE *f)
 "      --partition N   use partition N of a partitioned disk or image\n"
 "      --force         work on a volume marked dirty (it stays dirty: repair it!)\n"
 "      --overwrite     copy: replace an existing file\n"
-"      --journal-dir D where to keep the crash-recovery journal\n"
+"      --journal-dir D where to keep the crash-recovery journal (~/.xfdefrag)\n"
 "  -h, --help, -V, --version\n"
 "\n"
 "Make a backup first. xfdefrag never leaves a file half-moved, but drives fail.\n",

@@ -364,7 +364,9 @@ int plat_fsync_file(int fd)
 	return fsync(fd);
 }
 
-void plat_state_dir(char *out, size_t n)
+/* Where earlier versions kept the journal: only read, to recover a run
+ * interrupted before an update (the journal now lives in ~/.xfdefrag). */
+void plat_old_state_dir(char *out, size_t n)
 {
 	const char *home = getenv("HOME");
 	if (home && *home)
