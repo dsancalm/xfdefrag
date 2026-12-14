@@ -1012,15 +1012,26 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 	for (uint32_t i = 1; i < v->nnodes && rc == MV_OK; i++) {
 		if (v->nodes[i].next <= 1 || (!target[i] && was_frag[i]))
 			continue;
-		char *p = node_path(v, i), hs[32], fs[32];
+		char *p = node_path(v, i), hs[32], fs[32], ls[32];
 		if (target[i]) {
+			uint32_t largest = 0;
+			free_runs(v, NULL, &largest);
+			uint64_t need = (uint64_t)v->nodes[i].nclusters * v->cs,
+				 big = (uint64_t)largest * v->cs, nfree = (uint64_t)vol_free_count(v) * v->cs;
 			st->files_failed++;
 			errcode("not_defragmented");
-			warnmsg("could not defragment %s: it needs %s in one piece and the volume has "
-				"only %s free.\n         Free up some space, or copy the file off the "
-				"drive and back with 'xfdefrag copy'.\n", p,
-				human_size((uint64_t)v->nodes[i].nclusters * v->cs, hs),
-				human_size((uint64_t)vol_free_count(v) * v->cs, fs));
+			warnmsg("could not defragment %s: it needs %s in one piece, but the largest "
+				"free piece is %s\n         (%s free in all). Free up some space, or copy "
+				"the file off the drive and back with 'xfdefrag copy'.\n", p,
+				human_size(need, hs), human_size(big, ls), human_size(nfree, fs));
+			if (g_json) {
+				json_begin("not_defragmented");
+				json_str("path", p);
+				json_u64("needs", need);
+				json_u64("largest_free", big);
+				json_u64("free_bytes", nfree);
+				json_end();
+			}
 		} else {
 			/* must not happen: files in one piece are only moved whole */
 			warnmsg("%s was split while making room and could not be put back "

@@ -267,6 +267,11 @@ sitio vuelven a la cola.
 | `marked_contiguous` | entero   | Archivos marcados *NoFatChain*                    |
 | `elapsed`           | número   | Segundos                                          |
 
+**`not_defragmented`**, detrás de cada aviso `not_defragmented`: el archivo que
+no cupo en una pieza. `path`, `needs` (bytes que necesita contiguos),
+`largest_free` (el mayor hueco libre que quedó) y `free_bytes` (libre en total:
+puede ser mucho más, pero en huecos menores).
+
 **`recheck`**, después de escribir: xfdefrag vuelve a leer el volumen y lo
 comprueba. `consistent` (booleano) y `fragmented` (lo que sigue fragmentado de lo
 que se pidió; en `copy`, siempre `0`).
