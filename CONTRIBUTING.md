@@ -16,6 +16,7 @@ el diario debe venir acompañado de pruebas.
 - [Estilo de código](#estilo-de-código)
 - [Reglas de seguridad de los datos](#reglas-de-seguridad-de-los-datos)
 - [Enviar un pull request](#enviar-un-pull-request)
+- [Publicar una versión](#publicar-una-versión)
 - [Licencia](#licencia)
 
 ## Informar de un error
@@ -184,6 +185,25 @@ antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe 
 
 Revisaremos el PR lo antes posible. Puede que pidamos cambios o más pruebas, sobre todo en código
 que escribe en disco.
+
+## Publicar una versión
+
+Las versiones las publica el workflow `.github/workflows/release.yml`:
+
+1. Cambia `XFDEFRAG_VERSION` en `src/xfdefrag.h` (p. ej. a `1.1.0`) y fusiona el cambio en `main`.
+2. Crea y sube la etiqueta con la misma versión y una `v` delante:
+
+   ```sh
+   git checkout main && git pull
+   git tag v1.1.0
+   git push origin v1.1.0
+   ```
+
+El workflow comprueba que la etiqueta coincide con `XFDEFRAG_VERSION` (si no, falla sin publicar
+nada), compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine) y el binario
+universal de macOS, comprueba que arrancan y crea la *release* con los `.tar.gz`, `SHA256SUMS` y
+notas generadas a partir de los PR fusionados. Los PR que cambian ese workflow lo ejecutan
+también, pero sin publicar nada.
 
 ## Licencia
 
