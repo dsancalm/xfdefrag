@@ -959,7 +959,7 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
 
 def case_journal_home(ctx, fs, size_mb, spc, seed):
     """With no journal directory chosen, the journal goes to ~/.xfdefrag, and
-    one left where versions up to 1.0 kept it is still found by recover."""
+    one left where earlier versions kept it is still found by recover."""
     label = "jhome-%s-%dM" % (fs, size_mb)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
