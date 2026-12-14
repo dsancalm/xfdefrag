@@ -1162,8 +1162,18 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert all(len(e["cells"]) == ncells and set(e["cells"]) <= set("012345") for e in prog)
     plain = copy_of("plain")
     ctx.xfdefrag("defrag", "-y", "--no-map", "-c", plain.path)
-    assert open(img.path, "rb").read() == open(plain.path, "rb").read() == \
-        open(c.path, "rb").read(), "--json or --fd changed what defrag does"
+    # every file and folder where a run without --json puts it (the bytes of
+    # the images differ where the journal kept on the volume was: its
+    # deleted entry has the time of the run, its header a random run id)
+    def layout(path):
+        return sorted(fsinspect.FS(path).files())
+    la, lp, lc = layout(img.path), layout(plain.path), layout(c.path)
+    if not la == lp == lc:
+        diff = [x for x in la + lc if x not in lp] + [x for x in lp if x not in la or x not in lc]
+        raise AssertionError("--json or --fd changed what defrag does: %s" %
+                             sorted({x[0] for x in diff})[:5])
+    a, b = open(img.path, "rb").read(), open(plain.path, "rb").read()
+    nbytes = sum(1 for x, y in zip(a, b) if x != y)
     os.remove(c.path)
     os.remove(plain.path)
     verify(ctx, img, fs, man, label)
@@ -1190,7 +1200,8 @@ def case_json(ctx, fs, size_mb, spc, seed):
     rc, ev, _ = xjson(ctx, "list")
     assert rc == 0 and {e["event"] for e in ev} <= {"volume", "done"}, ev
     os.remove(img.path)
-    return "events, codes, stop by stdin/EOF/closed stdout, --fd; same volume as without --json"
+    return "events, codes, stop by stdin/EOF/closed stdout, --fd; same layout as without " \
+        "--json (%d bytes differ)" % nbytes
 
 
 def main():
