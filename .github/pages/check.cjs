@@ -53,9 +53,9 @@ async function load(context, url, label) {
   const page = await context.newPage();
   const problems = [];
   const fromDisk = url.startsWith('file:');
-  const expected = (text) => fromDisk && /\.woff2|net::ERR_FAILED/.test(text);
+  const expected = (text) => fromDisk && /\.woff2\b|^Access to font/.test(text);
   page.on('console', (m) => {
-    if (m.type() !== 'error' || expected(m.text())) return;
+    if (m.type() !== 'error' || expected(m.text() + ' ' + m.location().url)) return;
     // The 404 page itself is served with status 404, as GitHub Pages does.
     if (m.location().url === url && /status of 404/.test(m.text())) return;
     problems.push('console: ' + m.text());
@@ -78,6 +78,7 @@ const UA = {
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   linuxChrome: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   linuxFirefoxArm: 'Mozilla/5.0 (X11; Linux aarch64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  linuxFirefoxArm32: 'Mozilla/5.0 (X11; Linux armv7l; rv:133.0) Gecko/20100101 Firefox/133.0',
   linuxFirefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
   windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   android: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -91,6 +92,7 @@ const CASES = [
   { name: 'Linux ARM (Chrome, client hints)', ua: UA.linuxChrome, uad: { platform: 'Linux', arch: 'arm', bits: '64' }, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
   { name: 'Linux ARM (Firefox)', ua: UA.linuxFirefoxArm, uad: null, platform: 'Linux aarch64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
   { name: 'Linux, architecture unknown (Firefox)', ua: UA.linuxFirefox, uad: null, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-x86_64.AppImage', hint: true },
+  { name: 'Linux 32-bit ARM (Firefox)', ua: UA.linuxFirefoxArm32, uad: null, platform: 'Linux armv7l', file: null, note: 'linux-other' },
   { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: null },
   { name: 'Android', ua: UA.android, uad: { platform: 'Android', arch: 'arm', bits: '64' }, platform: 'Linux armv81', file: null },
   { name: 'iPhone', ua: UA.iphone, uad: null, platform: 'iPhone', file: null, touch: 5 },
@@ -117,10 +119,12 @@ async function downloads(browser, base) {
       href: document.querySelector('[data-get] .btn').getAttribute('href'),
       hint: !!document.querySelector('[data-get] .get-note a'),
       mine: Array.from(document.querySelectorAll('#archivos tr.mine')).map((r) => r.dataset.os),
+      note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
     }));
     const want = c.file ? REL + c.file : '#archivos';
     if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
     else if (c.hint !== undefined && got.hint !== c.hint) fail(`download for ${c.name}: ARM hint ${got.hint ? 'shown' : 'missing'}`);
+    else if (c.note && got.note !== c.note) fail(`download for ${c.name}: note ${got.note}, expected ${c.note}`);
     else if (!c.file && got.mine.length) fail(`download for ${c.name}: marks ${got.mine} as the visitor's system`);
     else ok(`download for ${c.name}: ${c.file || 'all downloads'}${got.hint ? ' (with the ARM hint)' : ''}`);
     await context.close();

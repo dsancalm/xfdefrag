@@ -40,11 +40,14 @@
       syncTheme();
     });
   }
-  systemDark.addEventListener('change', function (e) {
+  var onSystemTheme = function (e) {
     if (store('xfdefrag-tema')) return;
     root.classList.toggle('dark', e.matches);
     syncTheme();
-  });
+  };
+  // Safari 13 and older only have addListener.
+  if (systemDark.addEventListener) systemDark.addEventListener('change', onSystemTheme);
+  else systemDark.addListener(onSystemTheme);
   syncTheme();
 
   // --------------------------------------------------------- language strip
@@ -65,10 +68,11 @@
 
   // --------------------------------------------------------------- download
 
-  // Resolves to mac, linux-x64, linux-arm64 or other. `sure` is false when
-  // a Linux machine could be ARM but the browser does not say: Chromium's
-  // reduced user agent always says x86_64, and only User-Agent Client Hints
-  // tell the real architecture.
+  // Resolves to mac, linux-x64, linux-arm64, linux-other (no build for that
+  // processor) or other. Firefox names the architecture in the user agent;
+  // Chromium's reduced user agent always says x86_64, and only User-Agent
+  // Client Hints tell the real one. `sure` is false when a Linux machine
+  // could be ARM but the browser does not say.
   function detect() {
     var ua = navigator.userAgent || '';
     var uad = navigator.userAgentData;
@@ -83,11 +87,12 @@
     if (!/Linux/i.test(platform) && !/Linux/.test(ua)) return result('other');
 
     var hint = ua + ' ' + (navigator.platform || '');
+    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // 32-bit: no build
     if (/aarch64|arm64|armv8/i.test(hint)) return result('linux-arm64');
-    if (/armv[67]|armhf/i.test(hint)) return result('other'); // 32-bit ARM: no build
     if (uad && uad.getHighEntropyValues) {
       return uad.getHighEntropyValues(['architecture', 'bitness']).then(function (v) {
-        if (v.architecture === 'arm') return { os: v.bitness === '32' ? 'other' : 'linux-arm64', sure: true };
+        if (v.bitness === '32') return { os: 'linux-other', sure: true };
+        if (v.architecture === 'arm') return { os: 'linux-arm64', sure: true };
         if (v.architecture === 'x86') return { os: 'linux-x64', sure: true };
         return { os: 'linux-x64', sure: false };
       }, function () { return { os: 'linux-x64', sure: false }; });
@@ -110,6 +115,9 @@
 
   // ------------------------------------------------------------ copy buttons
 
+  // A changed aria-label is not always read out, so the result also goes to
+  // a live region.
+  var status = document.getElementById('copy-status');
   document.querySelectorAll('.copy').forEach(function (button) {
     var label = button.getAttribute('aria-label');
     button.addEventListener('click', function () {
@@ -117,7 +125,12 @@
       var done = function () {
         button.classList.add('ok');
         button.setAttribute('aria-label', button.dataset.done);
-        setTimeout(function () { button.classList.remove('ok'); button.setAttribute('aria-label', label); }, 1800);
+        if (status) status.textContent = button.dataset.done;
+        setTimeout(function () {
+          button.classList.remove('ok');
+          button.setAttribute('aria-label', label);
+          if (status) status.textContent = '';
+        }, 1800);
       };
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).then(done, function () { selectText(button); });

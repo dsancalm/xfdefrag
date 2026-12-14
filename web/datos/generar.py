@@ -5,7 +5,8 @@
     python3 web/datos/generar.py MKIMG XFDEFRAG [WORKDIR]
 
 MKIMG is mkimg.py, the tool that builds a fragmented exFAT image without
-mounting anything (it needs mkfs.exfat and tests/fsinspect.py); XFDEFRAG is
+mounting anything (it needs mkfs.exfat and tests/fsinspect.py; it is not
+in this repository yet); XFDEFRAG is
 the binary built with `make`.  The image is fixed by its seed, so the same
 binaries give the same numbers.
 """

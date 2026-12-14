@@ -52,14 +52,14 @@
 <body>
 <a class="skip" href="#contenido">Skip to content</a>
 
-<div class="lang-strip" id="lang-strip" lang="es" hidden>
+<aside class="lang-strip" id="lang-strip" lang="es" hidden aria-label="Idioma">
   <div class="wrap">
     <p>Esta página también está en castellano. <a href="../" hreflang="es">Leerla en castellano</a></p>
     <button class="tool" type="button" id="lang-close" aria-label="Cerrar">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
     </button>
   </div>
-</div>
+</aside>
 
 <header class="top">
   <div class="wrap">
@@ -142,7 +142,7 @@
         <tr><th scope="row">How you use it</th><td data-label="App">A window with the map and buttons</td><td data-label="Terminal">Commands, or a menu when run without arguments</td></tr>
         <tr><th scope="row">macOS</th><td data-label="App">.dmg for Apple Silicon and Intel</td><td data-label="Terminal">.tar.gz for Apple Silicon and Intel, macOS 10.13 or later</td></tr>
         <tr><th scope="row">Linux</th><td data-label="App">AppImage for x86_64 and 64-bit ARM</td><td data-label="Terminal">.tar.gz for x86_64 and 64-bit ARM, on any distribution</td></tr>
-        <tr><th scope="row">Permissions</th><td data-label="App">Asks for the administrator password</td><td data-label="Terminal"><code>sudo</code> when it needs to write to the drive</td></tr>
+        <tr><th scope="row">Permissions</th><td data-label="App">Asks for the administrator password</td><td data-label="Terminal">Linux: <code>sudo</code> or the <code>disk</code> group. macOS: asks for the password</td></tr>
         <tr><th scope="row">Language</th><td data-label="App">English or Spanish, following the system</td><td data-label="Terminal">English</td></tr>
         <tr><th scope="row">Automation</th><td data-label="App">No</td><td data-label="Terminal">Yes, including <code>--json</code> output</td></tr>
       </tbody>
@@ -185,10 +185,10 @@
     <ol class="flow">
       <li>
         <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>Writes it down first</h3>
-        <p>Every move is recorded in a journal, in two places:</p>
+        <p>Every move is recorded in a journal:</p>
         <dl>
           <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-          <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end</dd></div>
+          <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it does not fit)</dd></div>
         </dl>
       </li>
       <li class="cut">
@@ -201,7 +201,7 @@
         <dl>
           <div><dt>Undoes</dt><dd>the last change if it was half written</dd></div>
           <div><dt>Frees</dt><dd>the space that no longer belongs to any file</dd></div>
-          <div><dt>Leaves the volume clean</dt><dd>even if you plug the drive into another computer</dd></div>
+          <div><dt>Leaves the volume clean</dt><dd>also on another computer, if the journal on the drive is complete</dd></div>
         </dl>
       </li>
     </ol>
@@ -218,7 +218,7 @@
       <li><h3>Copy in one piece</h3><p><code>copy</code> copies a file to the drive and makes sure it ends up contiguous. Handy for <code>.img</code> or <code>.iso</code> images and virtual disks.</p></li>
       <li><h3>Only what you choose</h3><p>With <code>-f</code> it defragments only the files or folders you name.</p></li>
       <li><h3>Free space in one block</h3><p>With <code>-c</code> it also packs the files so the free space ends up together.</p></li>
-      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which some exFAT readers need so they do not treat them as fragmented.</p></li>
+      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells readers the file is in one piece and they need not follow the FAT.</p></li>
       <li><h3>Dry run</h3><p>With <code>-n</code> it shows what it would do without touching anything.</p></li>
       <li><h3>Live map</h3><p>The volume map updates as it works: what is in pieces, what it reads and what it writes.</p></li>
       <li><h3>Unmounts and remounts by itself</h3><p>It unmounts the drive while it works and mounts it again in the same place when it is done.</p></li>
@@ -237,7 +237,7 @@
       <li><figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif"><source type="image/webp" srcset="../img/app-unidades-claro.webp"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="List of connected drives, with the name, type and size of each one."></picture></span></a><figcaption><strong>Drives.</strong> The removable FAT and exFAT drives that are plugged in.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-progreso-oscuro.png" data-big="../img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro.avif"><source type="image/webp" srcset="../img/app-progreso-oscuro.webp"><img src="../img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" alt="Progress at 40%: the map marks in amber what it reads and in green what it writes; on the right, files, steps, speed and time, and the Stop button."></picture></span></a><figcaption><strong>Progress.</strong> Amber is what it reads, green what it writes.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-resultado-claro.png" data-big="../img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro.avif"><source type="image/webp" srcset="../img/app-resultado-claro.webp"><img src="../img/app-resultado-claro.png" width="1040" height="680" loading="lazy" alt="Result: no file in pieces, the free space in a single gap and a table comparing before and now."></picture></span></a><figcaption><strong>Result.</strong> Before and now, with the final check.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Screen to recover a drive after a cut, with the steps it will take and the Recover button."></picture></span></a><figcaption><strong>Recover.</strong> After a cut, it puts the drive back in order.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Screen to recover a drive after a cut, with the steps it will take and the “Reparar ahora” (Repair now) button."></picture></span></a><figcaption><strong>Recover.</strong> After a cut, it undoes the last half-finished change and leaves the volume clean.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif"><source type="image/webp" srcset="../img/app-copia-claro.webp"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copying a 3.7 GB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption><strong>Copy in one piece.</strong> The map marks the largest free gap.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-analisis-oscuro.png" data-big="../img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-analisis-oscuro.avif"><source type="image/webp" srcset="../img/app-analisis-oscuro.webp"><img src="../img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Analysis in the dark theme: the drive map and the list of the most fragmented files."></picture></span></a><figcaption><strong>Analysis.</strong> The most fragmented files at a glance.</figcaption></figure></li>
     </ul>
@@ -283,7 +283,7 @@
           <tr><th scope="row">Largest free gap</th><td>512 KiB</td><td>3.78 MiB</td></tr>
         </tbody>
       </table>
-      <p class="ba-source">Figures from a real run without <code>-c</code>; with <code>-c</code> the free space also ends up in one block. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script to repeat it</a>.</p>
+      <p class="ba-source">Figures from a real run without <code>-c</code>; with <code>-c</code> the free space also ends up in one block. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script that produced them</a>.</p>
     </div>
     <div>
       <table class="bars">
@@ -365,6 +365,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   </div>
 </section>
 
+<p class="visually-hidden" id="copy-status" role="status"></p>
 </main>
 
 <footer class="foot">
@@ -403,6 +404,13 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 </template>
 <template id="get-arm-hint">
   <p class="get-note">Is your computer 64-bit ARM? <a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">Download the app for ARM</a>.</p>
+</template>
+<template id="get-linux-other">
+  <a class="btn btn-primary" href="#archivos">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+    <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
+  </a>
+  <p class="get-note" data-note="linux-other">There is no build for this processor: xfdefrag runs on 64-bit Linux (x86_64 and ARM) and on macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">

@@ -52,14 +52,14 @@
 <body>
 <a class="skip" href="#contenido">Saltar al contenido</a>
 
-<div class="lang-strip" id="lang-strip" lang="en" hidden>
+<aside class="lang-strip" id="lang-strip" lang="en" hidden aria-label="Language">
   <div class="wrap">
     <p>This page is also available in English. <a href="en/" hreflang="en">Read it in English</a></p>
     <button class="tool" type="button" id="lang-close" aria-label="Close">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
     </button>
   </div>
-</div>
+</aside>
 
 <header class="top">
   <div class="wrap">
@@ -142,7 +142,7 @@
         <tr><th scope="row">Cómo se usa</th><td data-label="App">Ventana con el mapa y botones</td><td data-label="Terminal">Comandos, o un menú si lo abres sin argumentos</td></tr>
         <tr><th scope="row">macOS</th><td data-label="App">.dmg para Apple Silicon e Intel</td><td data-label="Terminal">.tar.gz para Apple Silicon e Intel, desde macOS 10.13</td></tr>
         <tr><th scope="row">Linux</th><td data-label="App">AppImage para x86_64 y ARM de 64 bits</td><td data-label="Terminal">.tar.gz para x86_64 y ARM de 64 bits, en cualquier distribución</td></tr>
-        <tr><th scope="row">Permisos</th><td data-label="App">Pide la contraseña de administrador</td><td data-label="Terminal"><code>sudo</code> cuando hace falta escribir en la unidad</td></tr>
+        <tr><th scope="row">Permisos</th><td data-label="App">Pide la contraseña de administrador</td><td data-label="Terminal">Linux: <code>sudo</code> o el grupo <code>disk</code>. macOS: pide la contraseña</td></tr>
         <tr><th scope="row">Idioma</th><td data-label="App">Castellano o inglés, según el sistema</td><td data-label="Terminal">Inglés</td></tr>
         <tr><th scope="row">Para automatizar</th><td data-label="App">No</td><td data-label="Terminal">Sí, también con salida <code>--json</code></td></tr>
       </tbody>
@@ -185,10 +185,10 @@
     <ol class="flow">
       <li>
         <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>Apunta antes de mover</h3>
-        <p>Cada movimiento queda escrito en un diario, en dos sitios:</p>
+        <p>Cada movimiento queda escrito en un diario:</p>
         <dl>
           <div><dt>En el ordenador</dt><dd><code>~/.xfdefrag</code>, en Linux y en macOS</dd></div>
-          <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar</dd></div>
+          <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar (salvo en FAT12 o si no cabe)</dd></div>
         </dl>
       </li>
       <li class="cut">
@@ -201,7 +201,7 @@
         <dl>
           <div><dt>Deshace</dt><dd>el último cambio si quedó a medio escribir</dd></div>
           <div><dt>Libera</dt><dd>el espacio que ya no es de ningún archivo</dd></div>
-          <div><dt>Deja el volumen limpio</dt><dd>también si conectas la unidad a otro ordenador</dd></div>
+          <div><dt>Deja el volumen limpio</dt><dd>también en otro ordenador, si el diario de la unidad está completo</dd></div>
         </dl>
       </li>
     </ol>
@@ -218,7 +218,7 @@
       <li><h3>Copia en una pieza</h3><p><code>copy</code> copia un archivo a la unidad y garantiza que queda contiguo. Útil para imágenes <code>.img</code> o <code>.iso</code> y discos virtuales.</p></li>
       <li><h3>Solo lo que elijas</h3><p>Con <code>-f</code> desfragmenta solo los archivos o carpetas que indiques.</p></li>
       <li><h3>Espacio libre en un bloque</h3><p>Con <code>-c</code> agrupa además los archivos para que el espacio libre quede junto.</p></li>
-      <li><h3>Marca de contiguo en exFAT</h3><p>Marca los archivos contiguos con el indicador NoFatChain, que algunos lectores de exFAT necesitan para no tratarlos como fragmentados.</p></li>
+      <li><h3>Marca de contiguo en exFAT</h3><p>Marca los archivos contiguos con el indicador NoFatChain, que indica a quien los lee que están en una pieza y no hace falta seguir la FAT.</p></li>
       <li><h3>Modo de prueba</h3><p>Con <code>-n</code> enseña lo que haría sin tocar nada.</p></li>
       <li><h3>Mapa en vivo</h3><p>El mapa del volumen se actualiza mientras trabaja: lo que está en piezas, lo que lee y lo que escribe.</p></li>
       <li><h3>Monta y desmonta solo</h3><p>Desmonta la unidad mientras trabaja y la vuelve a montar al acabar, en el mismo sitio.</p></li>
@@ -237,7 +237,7 @@
       <li><figure><a class="zoom" href="img/app-unidades-claro.png" data-big="img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-unidades-claro.avif"><source type="image/webp" srcset="img/app-unidades-claro.webp"><img src="img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="Lista de unidades conectadas, con el nombre, el tipo y la capacidad de cada una."></picture></span></a><figcaption><strong>Unidades.</strong> Las unidades FAT y exFAT extraíbles que hay conectadas.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-progreso-oscuro.png" data-big="img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-progreso-oscuro.avif"><source type="image/webp" srcset="img/app-progreso-oscuro.webp"><img src="img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" alt="Progreso al 40 %: el mapa marca en ámbar lo que lee y en verde lo que escribe; a la derecha, archivos, pasos, velocidad y tiempo, y el botón Detener."></picture></span></a><figcaption><strong>Progreso.</strong> En ámbar lo que lee, en verde lo que escribe.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-resultado-claro.png" data-big="img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-resultado-claro.avif"><source type="image/webp" srcset="img/app-resultado-claro.webp"><img src="img/app-resultado-claro.png" width="1040" height="680" loading="lazy" alt="Resultado: ningún archivo en piezas, el espacio libre en un solo hueco y una tabla que compara antes y ahora."></picture></span></a><figcaption><strong>Resultado.</strong> Antes y ahora, con la comprobación final.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="img/app-recuperar-oscuro.png" data-big="img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Recuperar."></picture></span></a><figcaption><strong>Recuperar.</strong> Tras un corte, deja la unidad como estaba.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="img/app-recuperar-oscuro.png" data-big="img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption><strong>Recuperar.</strong> Tras un corte, deshace el último cambio a medias y deja el volumen limpio.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-copia-claro.png" data-big="img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif"><source type="image/webp" srcset="img/app-copia-claro.webp"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copia de una imagen ISO de 3,7 GB a la unidad, con el hueco libre más grande marcado en el mapa."></picture></span></a><figcaption><strong>Copia en una pieza.</strong> El mapa marca el hueco libre más grande.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-analisis-oscuro.png" data-big="img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-analisis-oscuro.avif"><source type="image/webp" srcset="img/app-analisis-oscuro.webp"><img src="img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Análisis en tema oscuro: el mapa de la unidad y la lista de los archivos más troceados."></picture></span></a><figcaption><strong>Análisis.</strong> Los archivos más troceados, de un vistazo.</figcaption></figure></li>
     </ul>
@@ -283,7 +283,7 @@
           <tr><th scope="row">Hueco libre más grande</th><td>512 KiB</td><td>3,78 MiB</td></tr>
         </tbody>
       </table>
-      <p class="ba-source">Cifras de una ejecución real sin <code>-c</code>; con <code>-c</code> el espacio libre queda además en un bloque. <a href="datos/antes-despues.json">Datos</a> y <a href="datos/generar.py">script para repetirlo</a>.</p>
+      <p class="ba-source">Cifras de una ejecución real sin <code>-c</code>; con <code>-c</code> el espacio libre queda además en un bloque. <a href="datos/antes-despues.json">Datos</a> y <a href="datos/generar.py">script que los generó</a>.</p>
     </div>
     <div>
       <table class="bars">
@@ -365,6 +365,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   </div>
 </section>
 
+<p class="visually-hidden" id="copy-status" role="status"></p>
 </main>
 
 <footer class="foot">
@@ -403,6 +404,13 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 </template>
 <template id="get-arm-hint">
   <p class="get-note">¿Tu equipo es ARM de 64 bits? <a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">Descarga la app para ARM</a>.</p>
+</template>
+<template id="get-linux-other">
+  <a class="btn btn-primary" href="#archivos">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+    <span>Ver las descargas<small>App y versión de terminal, para macOS y Linux</small></span>
+  </a>
+  <p class="get-note" data-note="linux-other">No hay versión para este procesador: xfdefrag funciona en Linux de 64 bits (x86_64 y ARM) y en macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">

@@ -180,7 +180,7 @@
     this.steps = built.steps;
     this.view = new Uint8Array(built.cells);
     if (this.done || reduced.matches) this.finish();
-    else this.replay(this.elapsed);
+    else this.replay(Math.max(0, this.elapsed - sc.delay));
     this.draw();
   };
 
@@ -272,9 +272,12 @@
 
     document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
 
-    reduced.addEventListener('change', function () {
+    var onReduced = function () {
       if (reduced.matches) maps.forEach(function (m) { m.finish(); m.draw(); });
-    });
+    };
+    // Safari 13 and older only have addListener.
+    if (reduced.addEventListener) reduced.addEventListener('change', onReduced);
+    else reduced.addListener(onReduced);
 
     // Redraw with the other palette when the theme changes.
     new MutationObserver(function () { maps.forEach(function (m) { m.draw(); }); })
