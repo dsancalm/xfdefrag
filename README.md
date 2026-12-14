@@ -252,15 +252,15 @@ Con un Ctrl-C, el programa termina el paso en curso y se detiene limpiamente.
 
 El diario se guarda en dos sitios:
 
-- **En el ordenador**:
+- **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Si se ejecuta con
+  `sudo`, es la carpeta personal del usuario que invocó `sudo` (no la de root), y los archivos
+  del diario quedan a su nombre. Se puede cambiar con `--journal-dir` o con la variable de
+  entorno `XFDEFRAG_STATE_DIR`.
 
-  | Sistema | Ruta por defecto                                           |
-  |---------|------------------------------------------------------------|
-  | Linux   | `$XDG_STATE_HOME/xfdefrag` o `~/.local/state/xfdefrag`     |
-  | macOS   | `~/Library/Application Support/xfdefrag`                   |
-
-  Se puede cambiar con `--journal-dir` o con la variable de entorno `XFDEFRAG_STATE_DIR`. Si se
-  ejecuta con `sudo`, los archivos del diario quedan a nombre del usuario que lo invocó.
+  Hasta la versión 1.0 el diario se guardaba en `~/.local/state/xfdefrag` (o
+  `$XDG_STATE_HOME/xfdefrag`) en Linux y en `~/Library/Application Support/xfdefrag` en macOS.
+  Si una ejecución con esa versión se interrumpió, `xfdefrag recover` sigue encontrando allí su
+  diario y lo borra al terminar.
 
 - **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (entre
   256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más

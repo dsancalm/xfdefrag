@@ -957,6 +957,48 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     return "%d crash points survived" % tried
 
 
+def case_journal_home(ctx, fs, size_mb, spc, seed):
+    """With no journal directory chosen, the journal goes to ~/.xfdefrag, and
+    one left where versions up to 1.0 kept it is still found by recover."""
+    label = "jhome-%s-%dM" % (fs, size_mb)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    home = os.path.join(ctx.tmp, "home")
+    new_dir = os.path.join(home, ".xfdefrag")
+    old_dir = os.path.join(home, "Library", "Application Support", "xfdefrag") if IS_MAC \
+        else os.path.join(home, ".local", "state", "xfdefrag")
+
+    def run_home(*a, **kw):
+        e = ctx.env(HOME=home, **kw)
+        for k in ("XFDEFRAG_STATE_DIR", "XDG_STATE_HOME", "SUDO_UID", "SUDO_GID", "SUDO_USER"):
+            e.pop(k, None)
+        return run([XFDEFRAG] + list(a), check=False, env=e)
+
+    for legacy in (False, True):
+        shutil.rmtree(home, ignore_errors=True)
+        os.makedirs(home)
+        r = run_home("defrag", img.path, "-y", "--no-map", "-c", XFDEFRAG_CRASH_AFTER=5)
+        if r.returncode != 99:
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        js = os.listdir(new_dir)
+        if len(js) != 1 or not js[0].endswith(".journal"):
+            raise AssertionError("%s: expected one journal in %s, found %s" % (label, new_dir, js))
+        if legacy:
+            os.makedirs(old_dir)
+            os.rename(os.path.join(new_dir, js[0]), os.path.join(old_dir, js[0]))
+        rr = run_home("recover", img.path)
+        if rr.returncode != 0 or "No interrupted" in rr.stdout:
+            raise AssertionError("%s: recover (legacy=%s) failed:\n%s" % (label, legacy, rr.stdout))
+        left = os.listdir(old_dir if legacy else new_dir)
+        if left:
+            raise AssertionError("%s: journal not removed after recover: %s" % (label, left))
+        verify(ctx, img, fs, man, "%s after recover (legacy=%s)" % (label, legacy))
+    os.remove(img.path)
+    return "journal in ~/.xfdefrag; old location still recovered"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -995,6 +1037,7 @@ def main():
     cases.append(("guards", case_guards, ("fat32", 96, 1, 62)))
     cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
     cases.append(("mbr4k", case_mbr4k, ()))
+    cases.append(("crash", case_journal_home, ("fat32", 64, 1, 17)))
     for torn in (False, True):
         cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
         cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))

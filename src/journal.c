@@ -23,6 +23,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -47,19 +48,9 @@ static void ident_of(const vol_t *v, ident_t *id)
 	id->heap_off = v->heap_off;
 }
 
-static void default_dir(char *out, size_t n)
-{
-	const char *e = getenv("XFDEFRAG_STATE_DIR");
-	if (e && *e) {
-		snprintf(out, n, "%s", e);
-		return;
-	}
-	plat_state_dir(out, n);
-}
-
 /* When running under sudo, keep files owned by the invoking user so that
  * later runs without sudo can still use them.  The state directory is
- * usually in that user's home, so never follow symbolic links here: a
+ * in that user's home, so never follow symbolic links here: a
  * planted link must not make root chown (or truncate) another file. */
 static bool sudo_ids(uid_t *uid, gid_t *gid)
 {
@@ -75,6 +66,32 @@ static bool sudo_ids(uid_t *uid, gid_t *gid)
 	*uid = (uid_t)a;
 	*gid = (gid_t)b;
 	return true;
+}
+
+/* The journal lives in ~/.xfdefrag on Linux and macOS alike.  Under sudo
+ * that is the home of the user who ran sudo, not root's: sudo may or may
+ * not reset HOME, and either way the journal stays in one place. */
+static void default_dir(char *out, size_t n)
+{
+	const char *e = getenv("XFDEFRAG_STATE_DIR");
+	if (e && *e) {
+		snprintf(out, n, "%s", e);
+		return;
+	}
+	uid_t u;
+	gid_t g;
+	struct passwd *pw;
+	const char *home = NULL;
+	if (sudo_ids(&u, &g) && (pw = getpwuid(u)) && pw->pw_dir && *pw->pw_dir)
+		home = pw->pw_dir;
+	else if ((e = getenv("HOME")) && *e)
+		home = e;
+	else if ((pw = getpwuid(geteuid())) && pw->pw_dir && *pw->pw_dir)
+		home = pw->pw_dir;
+	if (home)
+		snprintf(out, n, "%s/.xfdefrag", home);
+	else
+		plat_old_state_dir(out, n);
 }
 
 static void fix_owner(const char *path)
@@ -126,11 +143,28 @@ static int path_for(const ident_t *id, const char *dir, char *out, size_t outsz)
 	return 0;
 }
 
+/* Where a pending journal for this volume is: in the journal directory,
+ * else (when no directory was chosen) where versions up to 1.0 kept it,
+ * so that a run interrupted before an update can still be recovered. */
+static void find_journal(const ident_t *id, const char *dir, char *out, size_t outsz)
+{
+	path_for(id, dir, out, outsz);
+	const char *e = getenv("XFDEFRAG_STATE_DIR");
+	if ((dir && *dir) || (e && *e) || access(out, F_OK) == 0)
+		return;
+	char d[900], old[1024];
+	plat_old_state_dir(d, sizeof d);
+	path_for(id, d, old, sizeof old);
+	if (access(old, F_OK) == 0)
+		snprintf(out, outsz, "%s", old);
+}
+
 int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz)
 {
 	ident_t id;
 	ident_of(v, &id);
-	return path_for(&id, dir, out, outsz);
+	find_journal(&id, dir, out, outsz);
+	return 0;
 }
 
 static int full_sync(int fd)
@@ -753,7 +787,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	/* The journal on this computer, else the copy on the volume (written
 	 * by the same steps: it lets any computer finish the recovery). */
 	char path[1024];
-	path_for(&id, dir, path, sizeof path);
+	find_journal(&id, dir, path, sizeof path);
 	size_t jlen = 0;
 	uint32_t jflags = 0;
 	int64_t gen = -1;
