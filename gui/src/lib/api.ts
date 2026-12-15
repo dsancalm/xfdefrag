@@ -92,10 +92,6 @@ export interface RecheckEv {
 	consistent: boolean;
 	fragmented: number;
 }
-export interface RecoverEv {
-	found: boolean;
-	dirty: boolean;
-}
 export interface Problem {
 	code: string;
 	message: string;
