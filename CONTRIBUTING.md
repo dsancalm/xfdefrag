@@ -212,12 +212,13 @@ También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run
 Antes de publicar, el workflow comprueba que la versión de la app coincide con
 `XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
 y el binario universal de macOS, empaqueta con ellos la app (AppImage de x86_64 y arm64, `.dmg`
-universal), comprueba que todo arranca, prueba los dos binarios de Linux con los casos `defrag`
-y pasa las pruebas del CI. Si algo falla, no publica nada.
+universal), comprueba que todo arranca, prueba los binarios publicados (los dos de Linux y el
+universal de macOS) con los casos `defrag` y pasa las pruebas del CI. Si algo falla, no publica
+nada.
 Si todo va bien, crea la *release* con los `.tar.gz`, las AppImage, el `.dmg`, `SHA256SUMS` y
 notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc.1`) se publica
-como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workflow lo ejecutan
-también, pero sin publicar nada.
+como *pre-release*. Los PR que cambian `src/`, `gui/`, `tests/`, el `Makefile` o ese workflow
+lo ejecutan también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*, con los

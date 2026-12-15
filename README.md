@@ -30,7 +30,8 @@ Which one? [1-1, q to quit]
   si conectas la unidad a otro ordenador.
 - **Verificación**: los datos copiados se vuelven a leer y comparar, y al terminar se relee todo
   el volumen para comprobar que es coherente.
-- **Desfragmentación selectiva**: solo los archivos o carpetas que indiques (`-f`).
+- **Desfragmentación selectiva**: los archivos o carpetas que indiques (`-f`), y los
+  fragmentados que haya que apartar para hacer sitio.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **Consolidación del espacio libre** opcional (`-c`).

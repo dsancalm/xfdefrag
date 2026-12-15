@@ -659,8 +659,6 @@ static void free_cluster_range(vol_t *v, uint32_t start, uint32_t len, uint32_t 
 /* The copy of the journal kept on the volume                         */
 /* ------------------------------------------------------------------ */
 
-#define DJ_MAX ((uint64_t)16 << 20)
-
 /* Where things are on the volume, from its boot sector alone (journal_recover). */
 typedef struct geom {
 	uint32_t cs, ncl;
@@ -715,16 +713,16 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 	uint32_t cs = g->cs, ncl = g->ncl;
 	uint64_t fat0 = g->fat_start + (uint64_t)g->active * g->fat_bytes;
 
-	/* the root folder's bytes (at most DJ_MAX) */
+	/* the root folder's bytes (at most JOURNAL_FILE_MAX) */
 	uint8_t *rd = NULL;
 	size_t rlen = 0;
 	if (g->root_cl) {
 		uint32_t c = g->root_cl;
-		for (uint32_t k = 0; k < ncl && rlen < DJ_MAX; k++) {
+		for (uint32_t k = 0; k < ncl && rlen < JOURNAL_FILE_MAX; k++) {
 			if (c < 2 || c - 2 >= ncl)
 				break;
 			/* of a cluster larger than what is left: its start */
-			size_t l = cs < DJ_MAX - rlen ? cs : (size_t)(DJ_MAX - rlen);
+			size_t l = cs < JOURNAL_FILE_MAX - rlen ? cs : (size_t)(JOURNAL_FILE_MAX - rlen);
 			rd = xrealloc(rd, rlen + l);
 			if (disk_read(d, g->heap + (uint64_t)(c - 2) * cs, rd + rlen, l) < 0)
 				break;
@@ -732,7 +730,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			if (raw_fat_next(d, fs, fat0, c, &c) < 0)
 				break;
 		}
-	} else if (g->root_len && g->root_len <= DJ_MAX) {
+	} else if (g->root_len && g->root_len <= JOURNAL_FILE_MAX) {
 		rd = xmalloc((size_t)g->root_len);
 		if (disk_read(d, g->root_off, rd, (size_t)g->root_len) == 0)
 			rlen = (size_t)g->root_len;
@@ -774,7 +772,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 		}
 	}
 	free(rd);
-	if (!fc || fc < 2 || fc - 2 >= ncl || size < J_HDR_SIZE || size > DJ_MAX ||
+	if (!fc || fc < 2 || fc - 2 >= ncl || size < J_HDR_SIZE || size > JOURNAL_FILE_MAX ||
 	    (size + cs - 1) / cs > (uint64_t)ncl - (fc - 2))
 		return NULL;
 	uint8_t *jb = xmalloc((size_t)size);

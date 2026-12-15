@@ -649,16 +649,16 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		want = (uint64_t)4 << 20;
 	uint32_t ncl = (uint32_t)((want + v->cs - 1) / v->cs);
 	uint64_t cap = (uint64_t)ncl * v->cs;
-	if (cap > ((uint64_t)16 << 20)) { /* huge clusters: one is enough */
+	if (cap > JOURNAL_FILE_MAX) { /* huge clusters: one is enough */
 		ncl = 1;
-		cap = (uint64_t)16 << 20;
+		cap = JOURNAL_FILE_MAX;
 	}
 
 	/* left over from an interrupted run that was recovered: reuse it */
 	uint32_t ni = journal_node(v);
 	if (ni) {
 		node_t *n = &v->nodes[ni];
-		if (n->next == 1 && n->size >= 4096 && n->size <= ((uint64_t)16 << 20))
+		if (n->next == 1 && n->size >= 4096 && n->size <= JOURNAL_FILE_MAX)
 			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0
 				       ? -1 : 0;
 		if (journal_file_remove(v) < 0)

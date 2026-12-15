@@ -44,8 +44,9 @@ volumen queda consistente y la salida es `3`.
 
 Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
 proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida. En `check`,
-`map` y `list` no tiene efecto; `defrag -n` sí se para (`result` con
-`stopped: true` y totales incompletos).
+`map`, `list` y `recover` no tiene efecto (una reparación no se interrumpe); la
+reparación automática al empezar `defrag`/`copy` también termina antes de parar.
+`defrag -n` sí se para (`result` con `stopped: true` y totales incompletos).
 
 La salida de error también hay que leerla sin pausa (o mandarla a un archivo):
 con `--json` todos los textos van ahí, y si su tubería se llena xfdefrag se queda
@@ -88,6 +89,10 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `2`    | Uso incorrecto (argumentos)                                         |
 | `3`    | Parado (`stop`, Ctrl-C o no se puede escribir la salida); los archivos están intactos |
 | `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
+
+Con `1` y un error `inconsistent` (tras escribir) o cuando solo fsck puede
+repararlo, y con `2` si no se confirmó la reparación previa, también queda
+desmontado lo que xfdefrag desmontó.
 
 ## Eventos
 
@@ -286,7 +291,9 @@ que se pidió; en `copy`, siempre `0`).
 
 Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
-y lo cuenta con un evento `recover` antes de `done`.
+y lo cuenta con un evento `recover` antes de `done`. Si falla una escritura a
+mitad, el cierre o la reparación automática, no hay `recover`: un `error` y salida
+`4` (o `1` si solo fsck puede repararlo).
 
 **`copy`**: `source` (archivo de origen), `dest` (ruta en el volumen), `size`,
 `first_cluster` y `clusters` (dónde queda, en una pieza), `replace` (sustituye un

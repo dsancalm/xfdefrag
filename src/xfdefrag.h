@@ -479,6 +479,7 @@ typedef struct journal {
 } journal_t;
 
 #define JOURNAL_FILE_NAME "XFDEFRAG.JNL" /* in the root folder, hidden + system */
+#define JOURNAL_FILE_MAX ((uint64_t)16 << 20) /* its size cap; recovery looks no further */
 
 void journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
 int journal_begin(journal_t *j, vol_t *v, const char *dir);
