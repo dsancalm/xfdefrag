@@ -141,8 +141,9 @@ Sigue el estilo del código existente:
 - Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
   `journal_`, `plat_`…).
 - Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
-  `errmsg()`. Excepción: las que escriben en el volumen devuelven los valores `MV_*` de
-  `xfdefrag.h` (`MV_STOPPED`, `MV_FATAL`…), que distinguen parar de fallar a mitad.
+  `errmsg()`. Excepción: una función con más de un resultado de fallo devuelve un enum con nombre
+  de `xfdefrag.h`: las que escriben en el volumen, `MV_*` (`MV_STOPPED`, `MV_FATAL`…), que
+  distinguen parar de fallar a mitad; `journal_recover`, `JR_*`.
 - Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
 - Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
   programa están en inglés: mantenlo así por coherencia.

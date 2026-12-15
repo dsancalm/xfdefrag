@@ -849,13 +849,13 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	int sfd = open(src, O_RDONLY);
 	if (sfd < 0) {
 		errcode(errno == ENOENT || errno == ENOTDIR ? "no_such_file"
-			: errno == EACCES || errno == EPERM ? "source_permission" : "io");
+			: errno == EACCES || errno == EPERM ? "source_permission" : "source_io");
 		errmsg("%s: %s\n", src, strerror(errno));
 		return MV_ERR;
 	}
 	struct stat st;
 	if (fstat(sfd, &st) < 0) {
-		errcode("io");
+		errcode("source_io");
 		errmsg("%s: %s\n", src, strerror(errno));
 		close(sfd);
 		return MV_ERR;
@@ -1085,8 +1085,9 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 				if (r < 0 && errno == EINTR)
 					continue;
 				if (r <= 0) {
-					errcode("io");
-					errmsg("reading %s failed\n", src);
+					errcode("source_io");
+					errmsg("reading %s: %s\n", src,
+					       r < 0 ? strerror(errno) : "the file shrank during the copy");
 					free(buf);
 					free(vc);
 					goto out;

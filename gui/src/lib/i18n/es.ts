@@ -243,6 +243,7 @@ export const es = {
 	'err.journal': 'No se pudo escribir el diario de recuperación.',
 	'err.no_such_file': 'El archivo o la carpeta no existe, o no es un archivo normal.',
 	'err.source_permission': 'No se puede leer el archivo que se va a copiar: no hay permiso.',
+	'err.source_io': 'No se pudo leer el archivo que se va a copiar, o cambió durante la copia. La unidad no tiene la culpa.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
 	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',
 	'err.no_space': 'No hay un hueco libre tan grande.',

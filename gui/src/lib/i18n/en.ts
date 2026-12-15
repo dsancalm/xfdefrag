@@ -232,6 +232,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.journal': 'The recovery journal could not be written.',
 	'err.no_such_file': 'The file or folder does not exist, or is not a regular file.',
 	'err.source_permission': 'The file to copy cannot be read: there is no permission.',
+	'err.source_io': 'The file to copy could not be read, or it changed during the copy. The drive is not at fault.',
 	'err.fd_mismatch': 'The drive the system opened is not the one chosen.',
 	'err.exists': 'There is already a file or folder with that name there. If it is a file, tick “Replace it if it exists” to replace it.',
 	'err.no_space': 'There is no free space that large.',

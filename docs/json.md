@@ -331,6 +331,7 @@ haber crecido un clúster.
 | `io`                 | Error de lectura o escritura, o la verificación de lo copiado falló  |
 | `journal`            | No se puede crear o escribir el diario de recuperación, o el del disco está incompleto |
 | `source_permission`  | `copy`: no hay permiso para leer el archivo de origen                |
+| `source_io`          | `copy`: error al leer el archivo de origen, o se acortó durante la copia (la unidad de destino no tiene la culpa) |
 | `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
 | `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |
