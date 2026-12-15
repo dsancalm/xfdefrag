@@ -233,9 +233,16 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     }
     let out = cmd
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .output()
         .map_err(|e| format!("cli_failed: {e}"))?;
+    if !out.status.success() {
+        // A broken or mismatched CLI, or one that crashed: not "no drives".
+        let err = String::from_utf8_lossy(&out.stderr);
+        let lines: Vec<&str> = err.lines().collect();
+        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+        return Err(format!("cli_failed: {}", if tail.is_empty() { out.status.to_string() } else { tail }));
+    }
     let mut drives = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };

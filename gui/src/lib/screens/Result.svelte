@@ -9,7 +9,7 @@
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
-	import { app } from '$lib/app.svelte';
+	import { app, releasedNote } from '$lib/app.svelte';
 	import { t, tn, num, bytes, duration } from '$lib/i18n/index.svelte';
 
 	const w = $derived(app.work!);
@@ -18,15 +18,7 @@
 	const before = $derived(w.before);
 	const after = $derived(w.after);
 	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
-	const mountNote = $derived(
-		app.drive?.image || !app.drive?.mounted_at
-			? ''
-			: w.remount === 'ok'
-				? t('result.mounted')
-				: w.remount === 'kept'
-					? t('result.kept')
-					: t('result.notMounted')
-	);
+	const mountNote = $derived(releasedNote(w.remount, true));
 	const th = 'py-2 text-left text-[13px] font-normal text-muted-foreground';
 	const td = 'py-2 pl-3 text-right font-medium whitespace-nowrap';
 	const was = 'py-2 pl-3 text-right whitespace-nowrap text-muted-foreground';

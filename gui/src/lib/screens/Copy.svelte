@@ -12,7 +12,7 @@
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
-	import { app } from '$lib/app.svelte';
+	import { app, releasedNote } from '$lib/app.svelte';
 	import { largestFreeRun, parseCells } from '$lib/map';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
@@ -25,13 +25,7 @@
 	const fits = $derived(!!src && src.size <= largest);
 	const folders = $derived(['/', ...(a?.folders ?? []).slice().sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
-	const mountNote = $derived(
-		app.drive?.image || !app.drive?.mounted_at || app.released === 'ok'
-			? ''
-			: app.released === 'kept'
-				? t('result.kept')
-				: t('result.notMounted')
-	);
+	const mountNote = $derived(releasedNote(app.released));
 </script>
 
 <Frame>

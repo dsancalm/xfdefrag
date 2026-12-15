@@ -144,10 +144,10 @@ export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all
 let runId = 0;
 export const stopCli = () => invoke<void>('stop_cli', { id: runId });
 export const releaseDrive = (device: string, remount: boolean) =>
-	invoke<boolean>('release_drive', { device, remount });
+	invoke<'ok' | 'none' | 'kept'>('release_drive', { device, remount });
 export const fileSize = (path: string) => invoke<number>('file_size', { path });
 export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
-export const quit = (remount: boolean) => invoke<void>('quit', { remount });
+export const quit = () => invoke<void>('quit');
 
 /** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
  * code (permission, busy, no_udisks…) if the app could not even start it. */

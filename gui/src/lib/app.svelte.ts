@@ -24,7 +24,7 @@ import type {
 	RecheckEv,
 	ResultEv
 } from './api';
-import { setLang } from './i18n/index.svelte';
+import { setLang, t } from './i18n/index.svelte';
 
 export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy';
 
@@ -57,17 +57,26 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	/** mounted again, kept unmounted (the app found a problem), or mounting failed */
+	/** mounted again, nothing to mount, kept unmounted (the app found a
+	 * problem), or mounting failed */
 	remount: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
 
-/** How release() left the drive: 'ok' (mounted again, or nothing to
- * mount), 'kept' unmounted after a run that found a problem, or mounting
- * 'failed'. */
-export type Released = 'ok' | 'kept' | 'failed';
+/** How release() left the drive: 'ok' (mounted again), 'none' (nothing to
+ * mount: the app did not unmount it, or an image), 'kept' unmounted after a
+ * run that found a problem, or mounting 'failed'. */
+export type Released = 'ok' | 'none' | 'kept' | 'failed';
+
+/** The line that says how the drive was left; with `mounted`, also that it
+ * was mounted again. */
+export function releasedNote(r: Released, mounted = false) {
+	if (r === 'kept') return t('result.kept');
+	if (r === 'failed') return t('result.notMounted');
+	return mounted && r === 'ok' ? t('result.mounted') : '';
+}
 
 export interface CopySource {
 	path: string;
@@ -211,9 +220,11 @@ class App {
 	 * unmounted it, unless it keeps it unmounted after a run that found a
 	 * problem ('kept'). */
 	private async release(remount: boolean): Promise<Released> {
-		if (!this.isDevice) return 'ok';
+		// On macOS the CLI mounts again what it unmounted, and says only if
+		// that failed (afterWork).
+		if (!this.isDevice) return this.drive?.image || !this.drive?.mounted_at ? 'none' : 'ok';
 		try {
-			return (await api.releaseDrive(this.drive!.device, remount)) ? 'ok' : 'kept';
+			return await api.releaseDrive(this.drive!.device, remount);
 		} catch {
 			return 'failed';
 		}
@@ -306,28 +317,36 @@ class App {
 		this.released = 'ok';
 		this.work = null;
 		this.busy = true;
+		// busy until the drive is let go, so that no Retry or Back runs
+		// while it is being mounted again
 		const c = await this.check();
-		this.busy = false;
-		if (!c) return;
+		if (!c) {
+			this.busy = false;
+			return;
+		}
 		const codes = c.warnings.map((w) => w.code);
 		if (codes.includes('interrupted_run')) {
 			// Not mounted again until it is repaired.
 			await this.release(false);
+			this.busy = false;
 			this.recoverKind = 'interrupted';
 			this.screen = 'recover';
 			return;
 		}
 		if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
 			await this.toDirty();
+			this.busy = false;
 			return;
 		}
 		const a = analysisFrom(c.events);
 		if (c.exit !== 0 || !a) {
 			this.analysis = null;
-			this.failFrom(c);
 			this.released = await this.release(true);
+			this.busy = false;
+			this.failFrom(c);
 			return;
 		}
+		this.busy = false;
 		this.analysis = a;
 	}
 
@@ -340,6 +359,7 @@ class App {
 	async makePlan() {
 		this.screen = 'plan';
 		this.problem = null;
+		this.released = 'ok';
 		this.work = null;
 		this.plan = null;
 		this.planResult = null;
@@ -473,7 +493,7 @@ class App {
 		}
 		// On macOS the CLI mounts it again itself and warns if it could not.
 		let remount = await this.release(true);
-		if (remount === 'ok' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
+		if (remount !== 'kept' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
 		this.released = remount;
 		this.finishing = false;
 
@@ -573,6 +593,7 @@ class App {
 		// folder of that name is an error ('exists'), not a folder to copy into
 		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
 		this.copyProblem = null;
+		this.work = null;
 		this.startProgress('copy');
 		let c: Collected;
 		try {
@@ -602,10 +623,10 @@ class App {
 	async stopAndClose() {
 		this.closing = true;
 		api.stopCli();
-		const end = await this.current;
-		// Let go of the drive and mount it again, unless a write failed
-		// half-way (exit 4): then it waits for recover, unmounted.
-		await api.quit(end?.exit !== 4);
+		await this.current;
+		// Rust lets go of the drive and mounts it again, unless the run
+		// found a problem (a write failed half-way: it waits for recover).
+		await api.quit();
 	}
 }
 

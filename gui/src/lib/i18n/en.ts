@@ -18,6 +18,7 @@ export const en: Record<keyof typeof es, string> = {
 	'drives.noUdisks.body':
 		'The app uses udisks2 to find drives and to ask for permission to open them, and it is not available on this system. Use the terminal version of xfdefrag (the .tar.gz file on the downloads page) or open a disk image.',
 	'drives.loading': 'Looking for drives…',
+	'drives.error': 'The drive list could not be read',
 	'about.title': 'What xfdefrag does',
 	'about.p1':
 		'It joins the fragmented files of FAT and exFAT drives into one piece each. It matters most for large files that must be contiguous, such as .iso or .img images and virtual disks.',
@@ -245,7 +246,6 @@ export const en: Record<keyof typeof es, string> = {
 	'err.cli_missing': 'The xfdefrag program is missing from the app. Download it again.',
 	'err.cli_failed': 'The xfdefrag program could not be started.',
 	'err.open_failed': 'The drive could not be opened.',
-	'err.remount_failed': 'The drive could not be mounted again.',
 	'err.busy_app': 'A job is already running.',
 	'err.plan_changed':
 		'The drive changed after the plan was worked out, so xfdefrag stopped before starting. Analyze it again.',

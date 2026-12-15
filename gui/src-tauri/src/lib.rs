@@ -88,10 +88,11 @@ fn stop_cli(state: tauri::State<AppState>, id: u64) {
 }
 
 /// Lets go of a device opened for run_cli and, if `remount` and the app
-/// unmounted it, mounts it again. False = left unmounted because the run
-/// found a problem (keep policy).
+/// unmounted it, mounts it again: "ok" (mounted again), "none" (the app did
+/// not unmount it) or "kept" (left unmounted because the run found a
+/// problem: keep policy).
 #[tauri::command]
-async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<bool, String> {
+async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<&'static str, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         {
@@ -100,7 +101,7 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (app, device, remount);
-            Ok(true)
+            Ok("none")
         }
     })
     .await
@@ -144,17 +145,18 @@ fn is_device(path: String) -> bool {
 }
 
 /// Closes the app once the window has stopped the work (or there was none).
+/// What a run left needing repair stays unmounted (keep policy).
 #[tauri::command]
-fn quit(app: tauri::AppHandle, remount: bool) {
+fn quit(app: tauri::AppHandle) {
     let st = app.state::<AppState>();
     st.quitting.store(true, Ordering::SeqCst);
-    release_all(&st, remount);
+    release_all(&st);
     app.exit(0);
 }
 
-fn release_all(_st: &AppState, _remount: bool) {
+fn release_all(_st: &AppState) {
     #[cfg(target_os = "linux")]
-    _st.held.release_all(_remount);
+    _st.held.release_all();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -185,7 +187,7 @@ pub fn run() {
                 } else {
                     // ExitRequested follows: do not release everything twice.
                     st.quitting.store(true, Ordering::SeqCst);
-                    release_all(&st, true);
+                    release_all(&st);
                 }
             }
         })
@@ -202,7 +204,7 @@ pub fn run() {
                     api.prevent_exit();
                     let _ = app.emit("close-requested", ());
                 } else {
-                    release_all(&st, true);
+                    release_all(&st);
                 }
             }
         });

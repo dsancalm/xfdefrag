@@ -7,7 +7,7 @@
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
-	import { app, base, dirOf } from '$lib/app.svelte';
+	import { app, base, dirOf, releasedNote } from '$lib/app.svelte';
 	import { t, tn, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
@@ -16,13 +16,7 @@
 	let all = $state(false);
 	const list = $derived((a?.files ?? []).filter((f) => f.pieces > 1));
 	const shown = $derived(all ? list : list.slice(0, 5));
-	const mountNote = $derived(
-		app.drive?.image || !app.drive?.mounted_at || app.released === 'ok'
-			? ''
-			: app.released === 'kept'
-				? t('result.kept')
-				: t('result.notMounted')
-	);
+	const mountNote = $derived(releasedNote(app.released));
 </script>
 
 <Frame>

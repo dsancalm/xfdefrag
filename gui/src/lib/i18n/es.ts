@@ -18,6 +18,7 @@ export const es = {
 	'drives.noUdisks.body':
 		'La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no está disponible en este sistema. Usa la versión de terminal de xfdefrag (el archivo .tar.gz de la página de descargas) o abre una imagen de disco.',
 	'drives.loading': 'Buscando unidades…',
+	'drives.error': 'No se pudo leer la lista de unidades',
 	'about.title': 'Qué hace xfdefrag',
 	'about.p1':
 		'Junta en una sola pieza los archivos troceados de unidades FAT y exFAT. Importa sobre todo con archivos grandes que deben estar contiguos, como imágenes .iso o .img y discos virtuales.',
@@ -256,7 +257,6 @@ export const es = {
 	'err.cli_missing': 'Falta el programa xfdefrag dentro de la app. Vuelve a descargarla.',
 	'err.cli_failed': 'No se pudo iniciar el programa xfdefrag.',
 	'err.open_failed': 'No se pudo abrir la unidad.',
-	'err.remount_failed': 'No se pudo volver a montar la unidad.',
 	'err.busy_app': 'Ya hay un trabajo en marcha.',
 	'err.plan_changed':
 		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo antes de empezar. Vuelve a analizarla.',

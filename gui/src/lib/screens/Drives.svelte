@@ -9,6 +9,7 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import ClusterMap from '$lib/components/ClusterMap.svelte';
 	import SdCard from '$lib/components/SdCard.svelte';
+	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app } from '$lib/app.svelte';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 	import type { Drive } from '$lib/api';
@@ -76,6 +77,8 @@
 				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.noUdisks.title')}</h2>
 				<p class="max-w-[460px]">{t('drives.noUdisks.body')}</p>
 			</div>
+		{:else if app.drivesProblem}
+			<ErrorAlert title={t('drives.error')} problem={app.drivesProblem} details={app.drivesProblem.message} />
 		{:else}
 			<div class="border-y pt-10 pb-11 text-muted-foreground">
 				<Usb class="size-8" />

@@ -181,6 +181,7 @@ struct Open {
 /// Devices the app holds open (and unmounted) between the analysis, the
 /// plan and the work, so the password is asked once; those it unmounted and
 /// has not mounted again yet (`ours`), and those it must not mount (`keep`).
+/// Each under the device's own name (`key`), not the link it was given as.
 #[derive(Default)]
 pub struct Held {
     open: Mutex<HashMap<String, Open>>,
@@ -192,6 +193,7 @@ impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
     /// returns the raw descriptor (kept open here).
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
+        let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
             // A drive unplugged and plugged in again keeps its name, but the
@@ -246,6 +248,7 @@ impl Held {
     /// inconsistent: never mount it again (until a run ends cleanly), whatever
     /// the window asks.
     pub fn keep_unmounted(&self, dev: &str, keep: bool) {
+        let dev = &key(dev);
         let mut k = self.keep.lock().unwrap();
         if keep {
             k.insert(dev.to_string());
@@ -256,15 +259,17 @@ impl Held {
 
     /// Closes the device; with `mount`, mounts it again (as udisks2 does for
     /// the user, under /media or /run/media) if the app unmounted it, unless
-    /// it must stay unmounted. False if it stays unmounted for that reason.
-    pub fn release(&self, dev: &str, mount_it: bool) -> Result<bool, String> {
+    /// it must stay unmounted. "ok" if mounted again, "none" if the app did
+    /// not unmount it, "kept" if it stays unmounted.
+    pub fn release(&self, dev: &str, mount_it: bool) -> Result<&'static str, String> {
+        let dev = &key(dev);
         let held = self.open.lock().unwrap().remove(dev);
         let path = held.map(|h| h.path); // the descriptor closes here
-        if !mount_it || !self.ours.lock().unwrap().contains(dev) {
-            return Ok(true);
+        if !self.ours.lock().unwrap().contains(dev) {
+            return Ok("none");
         }
-        if self.keep.lock().unwrap().contains(dev) {
-            return Ok(false);
+        if !mount_it || self.keep.lock().unwrap().contains(dev) {
+            return Ok("kept");
         }
         let c = connect()?;
         let path = match path {
@@ -286,25 +291,29 @@ impl Held {
             }
         }
         self.ours.lock().unwrap().remove(dev);
-        Ok(true)
+        Ok("ok")
     }
 
-    /// Closing the app: let go of everything; with `remount`, mount again
-    /// what the app unmounted.
-    pub fn release_all(&self, remount: bool) {
+    /// Closing the app: let go of everything and mount again what the app
+    /// unmounted, unless it must stay unmounted.
+    pub fn release_all(&self) {
         // Each device once: a failed remount must not be tried again.
         let mut devs: HashSet<String> = self.open.lock().unwrap().keys().cloned().collect();
         devs.extend(self.ours.lock().unwrap().iter().cloned());
         for d in devs {
-            let _ = self.release(&d, remount);
+            let _ = self.release(&d, true);
         }
     }
 }
 
+/// The device a name stands for: a link such as /dev/disk/by-id/... names
+/// the device it points to.
+fn key(dev: &str) -> String {
+    std::fs::canonicalize(dev).map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned())
+}
+
 fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, Props>)> {
-    // A link such as /dev/disk/by-id/... names the device it points to.
-    let real = std::fs::canonicalize(dev)
-        .map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned());
+    let real = key(dev);
     objs.iter()
         .find(|(_, i)| {
             i.get(BLOCK).is_some_and(|bl| {
