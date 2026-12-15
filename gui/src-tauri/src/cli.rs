@@ -228,3 +228,31 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     }
     Ok(drives)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn job_slot_tracks_running_and_stop() {
+        let slot = JobSlot::default();
+        assert!(!slot.running());
+        slot.busy.store(true, Ordering::SeqCst);
+        assert!(slot.running());
+        slot.stop();
+        assert!(slot.stop.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn keep_unmounted_includes_safety_codes() {
+        for code in ["interrupted_run", "dirty", "inconsistent", "io", "journal"] {
+            assert!(KEEP_UNMOUNTED.contains(&code));
+        }
+    }
+
+    #[test]
+    fn appimage_env_strips_loader_vars() {
+        assert!(APPIMAGE_ENV.contains(&"LD_LIBRARY_PATH"));
+        assert!(APPIMAGE_ENV.contains(&"LD_PRELOAD"));
+    }
+}

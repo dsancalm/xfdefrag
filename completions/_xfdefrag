@@ -1,0 +1,47 @@
+#compdef xfdefrag
+
+_xfdefrag() {
+	local -a cmds opts
+	cmds=(
+		'list:list FAT/exFAT volumes'
+		'check:report fragmentation (read-only)'
+		'analyze:alias for check'
+		'status:alias for check'
+		'map:show a cluster map of the volume'
+		'defrag:defragment files or volume'
+		'run:alias for defrag'
+		'copy:copy a file onto the volume in one piece'
+		'recover:repair after an interrupted run'
+	)
+
+	_arguments -s \
+		'*'{-f,--file}'[only this file or folder]:path:_files' \
+		'(-n --dry-run)'{-n,--dry-run}'[show what would be done without changing anything]' \
+		'(-y --yes)'{-y,--yes}'[do not ask for confirmation]' \
+		'(-c --consolidate)'{-c,--consolidate}'[pack files together to consolidate free space]' \
+		'*'{-v,--verbose}'[more detail]' \
+		'(-q --quiet)'{-q,--quiet}'[only errors]' \
+		'--map[with check: draw the cluster map]' \
+		'--no-map[no live map while defragmenting]' \
+		'--keep-chains[exFAT: do not set NoFatChain]' \
+		'--no-verify[do not read copied data back to verify it]' \
+		'--no-remount[leave the volume unmounted afterwards]' \
+		'--partition[use partition N]:number:' \
+		'--force[work on a volume marked dirty]' \
+		'--overwrite[copy: replace an existing file]' \
+		'--journal-dir[directory for crash-recovery journal]:dir:_files -/' \
+		'--all[list: include non-removable disks]' \
+		'--json[emit JSON Lines events on stdout]' \
+		'--fd[use open file descriptor N]:fd:' \
+		'(-h --help)'{-h,--help}'[show help]' \
+		'(-V --version)'{-V,--version}'[show version]' \
+		'1:command or device:->first' \
+		'*:file or device:_files'
+
+	if [[ "$state" == first ]]; then
+		_describe 'command' cmds
+		_files
+	fi
+}
+
+_xfdefrag "$@"

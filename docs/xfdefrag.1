@@ -1,0 +1,199 @@
+.TH XFDEFRAG 1 "2026" "xfdefrag 1.1.0" "User Commands"
+.SH NAME
+xfdefrag \- defragment FAT12/16/32 and exFAT drives, partitions and disk images
+.SH SYNOPSIS
+.B xfdefrag
+.br
+.B xfdefrag list
+.RB [ \-\-all ]
+.RB [ \-\-json ]
+.br
+.B xfdefrag check
+.I DEVICE
+.RB [ \-f
+.IR PATH ]
+.RB [ \-\-map ]
+.br
+.B xfdefrag map
+.I DEVICE
+.br
+.B xfdefrag defrag
+.I DEVICE
+.RI [ options ]
+.br
+.B xfdefrag copy
+.I FILE DEST
+.RI [ options ]
+.br
+.B xfdefrag recover
+.I DEVICE
+.RI [ options ]
+.SH DESCRIPTION
+.B xfdefrag
+defragments exFAT and FAT12/16/32 filesystems directly on partitions, whole disks
+with a single FAT/exFAT partition, or raw disk images on Linux and macOS.
+.PP
+Every cluster move is recorded in a crash-recovery journal (both on the host and
+in a hidden
+.I XFDEFRAG.JNL
+file on the volume) before touching the filesystem, and the old data stays intact
+until a single atomic commit switches the file to the new copy.
+.SH COMMANDS
+.TP
+.B list
+List FAT and exFAT volumes. Add
+.B \-\-all
+to include non-removable volumes.
+.TP
+.BR check " (aliases: " analyze ", " status )
+Inspect the volume read-only and report fragmentation.
+.TP
+.B map
+Show a cluster occupancy map of the volume.
+.TP
+.BR defrag " (alias: " run )
+Defragment fragmented files (or only the paths given with
+.BR \-f ).
+If no command word is given,
+.B defrag
+is assumed. Without arguments, starts an interactive drive picker.
+.TP
+.B copy
+Copy
+.I FILE
+onto the volume in a single contiguous run.
+.I DEST
+may be a path on a mounted FAT/exFAT drive or
+.IR DEVICE:/path/on/volume .
+.TP
+.B recover
+Finish or roll back an interrupted run using the host or on-volume journal.
+.SH OPTIONS
+.TP
+.BR \-f ", " \-\-file " " \fIPATH\fR
+Only process this file or folder (repeatable). May be a path inside the volume
+or a path on the mounted drive.
+.TP
+.BR \-n ", " \-\-dry\-run
+Show what would be done without modifying the volume.
+.TP
+.BR \-y ", " \-\-yes
+Do not ask for confirmation before modifying the volume.
+.TP
+.BR \-c ", " \-\-consolidate
+Also pack files together so free space is consolidated into one block.
+.TP
+.BR \-v ", " \-\-verbose
+Increase output verbosity (repeat for cluster extents).
+.TP
+.BR \-q ", " \-\-quiet
+Show only errors.
+.TP
+.B \-\-map
+With
+.BR check ,
+also draw the cluster map.
+.TP
+.B \-\-no\-map
+Disable the live cluster map while defragmenting.
+.TP
+.B \-\-keep\-chains
+On exFAT, do not set the
+.I NoFatChain
+contiguous flag.
+.TP
+.B \-\-no\-verify
+Do not read copied data back from the device to verify it.
+.TP
+.B \-\-no\-remount
+Leave the volume unmounted when finished.
+.TP
+.BI \-\-partition " N"
+Select partition
+.I N
+(1-based) on a partitioned disk or image.
+.TP
+.B \-\-force
+Operate on a volume marked dirty (it remains marked dirty afterwards; repair
+with
+.BR fsck (8)
+or Disk Utility First Aid).
+.TP
+.B \-\-overwrite
+With
+.BR copy ,
+replace an existing destination file.
+.TP
+.BI \-\-journal\-dir " DIR"
+Directory where the host crash-recovery journal is kept (default:
+.IR ~/.xfdefrag ).
+.TP
+.B \-\-all
+With
+.BR list ,
+also show non-removable disks.
+.TP
+.B \-\-json
+Emit JSON Lines events on stdout (see
+.IR docs/json.md ).
+Writing the line
+.B stop
+to stdin (or closing stdin) requests a clean stop.
+.TP
+.BI \-\-fd " N"
+Use already-open file descriptor
+.I N
+for
+.I DEVICE
+instead of opening it.
+.TP
+.BR \-h ", " \-\-help
+Show help and exit.
+.TP
+.BR \-V ", " \-\-version
+Show version and exit.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Runtime or filesystem error.
+.TP
+.B 2
+Invalid command-line usage.
+.TP
+.B 3
+Stopped cleanly before completion (all files intact).
+.TP
+.B 4
+Write interrupted; run
+.B xfdefrag recover
+on the volume.
+.SH ENVIRONMENT
+.TP
+.B XFDEFRAG_STATE_DIR
+Override the default host journal directory
+.RI ( ~/.xfdefrag ).
+.TP
+.B NO_COLOR
+Disable ANSI colors in terminal output.
+.SH FILES
+.TP
+.I ~/.xfdefrag
+Default host crash-recovery journal directory.
+.TP
+.I XFDEFRAG.JNL
+Hidden system journal file created in the volume root during write runs.
+.SH EXAMPLES
+.nf
+xfdefrag list
+xfdefrag check /dev/sdb1 \-\-map
+sudo xfdefrag defrag \-n /dev/sdb1
+sudo xfdefrag defrag \-c \-y /dev/sdb1
+xfdefrag copy image.iso /Volumes/MYDRIVE/
+sudo xfdefrag recover /dev/sdb1
+.fi
+.SH SEE ALSO
+.BR fsck.exfat (8),
+.BR fsck.vfat (8)

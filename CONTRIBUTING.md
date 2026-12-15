@@ -1,5 +1,7 @@
 # Guía de contribución
 
+[English](CONTRIBUTING.en.md) · **Español**
+
 ¡Gracias por querer mejorar `xfdefrag`! Este documento explica cómo preparar el entorno, qué
 se espera del código y cómo enviar cambios.
 

@@ -516,4 +516,31 @@ int journal_file_remove(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 
+/* ------------------------------------------------------------------ */
+/* cli.c / main.c                                                     */
+/* ------------------------------------------------------------------ */
+
+enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
+
+typedef struct opts {
+	const char *cmd;
+	const char *dev;
+	const char *src;      /* copy */
+	const char *dst;      /* copy: path on the volume */
+	const char **files;
+	int nfiles;
+	int capfiles;
+	char **owned;         /* heap strings freed by cli_free_opts() */
+	int nowned;
+	int capowned;
+	bool dry_run, yes, consolidate, keep_chains, no_verify, no_remount, force, map,
+	     no_map, all, overwrite;
+	int partition;
+	const char *jdir;
+} opts_t;
+
+void cli_usage(FILE *f);
+int cli_parse(int argc, char **argv, opts_t *o);
+void cli_free_opts(opts_t *o);
+
 #endif /* XFDEFRAG_H */

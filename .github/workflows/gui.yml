@@ -50,11 +50,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Svelte and TypeScript
         run: pnpm check
+      - name: Frontend unit tests
+        run: pnpm test
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'
         run: npx -y unslop-anything@4.0.0 detect src --platform web
-      - name: Rust lints
+      - name: Rust lints and tests
         working-directory: gui/src-tauri
         run: |
           sh ../scripts/cli.sh   # tauri-build wants the CLI that the app ships
           cargo clippy --all-targets -- -D warnings
+          cargo test

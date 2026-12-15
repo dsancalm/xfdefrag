@@ -35,14 +35,24 @@ static int adopt_fd(const disk_t *d, const struct stat *st, int mode)
 		errmsg("--fd %d is not %s\n", g_fd, d->path);
 		return -1;
 	}
-	int acc = fcntl(g_fd, F_GETFL) & O_ACCMODE;
+	int fl = fcntl(g_fd, F_GETFL);
+	if (fl < 0) {
+		errcode("fd_mismatch");
+		errmsg("--fd %d: %s\n", g_fd, strerror(errno));
+		return -1;
+	}
+	int acc = fl & O_ACCMODE;
 	if (mode == DISK_RW ? acc != O_RDWR : acc == O_WRONLY) {
 		errcode("fd_mismatch");
 		errmsg("--fd %d is not open for %s\n", g_fd,
 		       mode == DISK_RW ? "reading and writing" : "reading");
 		return -1;
 	}
-	fcntl(g_fd, F_SETFD, FD_CLOEXEC); /* not for mount, udisksctl, ... */
+	if (fcntl(g_fd, F_SETFD, FD_CLOEXEC) < 0) { /* not for mount, udisksctl, ... */
+		errcode("io");
+		errmsg("--fd %d: %s\n", g_fd, strerror(errno));
+		return -1;
+	}
 	int fd = fcntl(g_fd, F_DUPFD_CLOEXEC, 3);
 	if (fd < 0) {
 		errcode("io");

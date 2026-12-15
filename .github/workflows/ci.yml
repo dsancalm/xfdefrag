@@ -31,6 +31,16 @@ jobs:
         if: matrix.cc == 'gcc'
         run: sudo python3 tests/run_tests.py --quick
 
+  sanitizers:
+    name: Linux (ASan + UBSan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run non-root unit/CLI/corrupt tests with ASan + UBSan
+        run: |
+          make test-unit CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Werror" LDFLAGS="-fsanitize=address,undefined"
+
   macos:
     name: macOS
     runs-on: macos-latest
@@ -45,5 +55,7 @@ jobs:
           lipo -archs xfdefrag
           make clean
           make
+      - name: Non-root unit and CLI tests
+        run: make test-unit
       - name: Tests (hdiutil disk images, no root needed)
         run: python3 tests/run_tests.py --quick

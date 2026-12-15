@@ -1,5 +1,7 @@
 # build output
 /xfdefrag
+/tests/unit_test
+/tests/fuzz_probe
 *.o
 *.dSYM/
 

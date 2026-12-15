@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml/badge.svg)](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml)
 
+[English](README.en.md) · **Español**
+
 Desfragmentador para volúmenes **exFAT** y **FAT12/16/32** en **macOS** y **Linux**.
 
 Trabaja directamente sobre particiones, discos completos (con una sola partición FAT/exFAT) o
@@ -180,8 +182,9 @@ Otros objetivos del `Makefile`:
 | `make`             | Compila `./xfdefrag` para esta máquina                    |
 | `make universal`   | macOS: binario universal (arm64 + x86_64)                   |
 | `make test`        | Ejecuta la batería de pruebas (en Linux necesita root)      |
-| `make install`     | Instala en `$(PREFIX)/bin` (por defecto `/usr/local`)       |
-| `make clean`       | Borra el binario y los objetos                              |
+| `make test-unit`   | Pruebas unitarias, CLI, `--json` y corpus corrupto sin root |
+| `make install`     | Instala binario, página `man` y autocompletado en `$(PREFIX)` |
+| `make clean`       | Borra los binarios y los objetos                            |
 
 Se puede cambiar el destino con `make install PREFIX=$HOME/.local` y empaquetar con `DESTDIR`.
 
@@ -375,7 +378,8 @@ El diario se guarda en dos sitios:
 
 ```
 src/
-  main.c              línea de comandos y comandos
+  main.c              punto de entrada, modo interactivo y comandos
+  cli.c               análisis de opciones, ayuda y resolución de rutas
   xfdefrag.h          definiciones compartidas
   disk.c              acceso al dispositivo o imagen, particiones
   vol.c               modelo del volumen (árbol de archivos, extensiones, mapa de clústeres)
@@ -390,10 +394,15 @@ src/
   platform_macos.c    integración con macOS (DiskArbitration, IOKit)
 tests/
   run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
+  test_cli.py         pruebas CLI, JSON, recuperación y corpus corrupto sin root
+  unit_test.c         pruebas unitarias en C
+  fuzz_probe.c        objetivo libFuzzer para arranque, CRC y UTF-16
   stress_full.py      prueba de estrés con un volumen casi lleno
   fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
 docs/
   json.md             contrato de la salida --json (eventos, campos, códigos)
+  xfdefrag.1          página de manual
+completions/          autocompletado para bash, zsh y fish
 ```
 
 ## Pruebas
