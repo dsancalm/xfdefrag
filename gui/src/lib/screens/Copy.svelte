@@ -80,7 +80,7 @@
 		</div>
 
 		{#if app.copyProblem}
-			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} /></div>
+			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
 		{/if}
 
 		{#snippet actions()}

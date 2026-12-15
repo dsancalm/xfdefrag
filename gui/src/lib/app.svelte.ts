@@ -547,7 +547,9 @@ class App {
 		const src = this.copySource;
 		if (!src) return;
 		const before = this.analysis;
-		const dest = (this.copyDest === '/' ? '' : this.copyDest) + '/' + src.name;
+		// the folder form (trailing '/'): the CLI adds the file's name, and a
+		// folder of that name is an error ('exists'), not a folder to copy into
+		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
 		this.copyProblem = null;
 		this.startProgress('copy');
 		let c: Collected;

@@ -233,7 +233,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.no_such_file': 'The file or folder no longer exists.',
 	'err.source_permission': 'The file to copy cannot be read: there is no permission.',
 	'err.fd_mismatch': 'The drive the system opened is not the one chosen.',
-	'err.exists': 'There is already a file with that name in that folder. Tick “Replace it if it exists” to replace it.',
+	'err.exists': 'There is already a file or folder with that name there. If it is a file, tick “Replace it if it exists” to replace it.',
 	'err.no_space': 'There is no free space that large.',
 	'err.too_large': 'FAT does not allow files of 4 GiB or more.',
 	'err.invalid_name': 'The file name is not valid on FAT or exFAT.',

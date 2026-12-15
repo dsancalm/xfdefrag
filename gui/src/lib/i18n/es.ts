@@ -244,7 +244,7 @@ export const es = {
 	'err.no_such_file': 'El archivo o la carpeta ya no existe.',
 	'err.source_permission': 'No se puede leer el archivo que se va a copiar: no hay permiso.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
-	'err.exists': 'Ya hay un archivo con ese nombre en esa carpeta. Marca «Reemplazar si ya existe» para sustituirlo.',
+	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',
 	'err.no_space': 'No hay un hueco libre tan grande.',
 	'err.too_large': 'FAT no admite archivos de 4 GiB o más.',
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
