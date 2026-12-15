@@ -75,6 +75,13 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		warnmsg("XFDEFRAG_FAIL_READ_AT is set: a read starting at byte %lld of the "
 			"device will fail (testing only)\n", d->fail_read_at);
 	}
+	const char *fw = getenv("XFDEFRAG_FAIL_WRITE_AT"); /* testing only */
+	d->fail_write_at = -1;
+	if (fw && *fw) {
+		d->fail_write_at = atoll(fw);
+		warnmsg("XFDEFRAG_FAIL_WRITE_AT is set: a write starting at byte %lld of the "
+			"device will fail (testing only)\n", d->fail_write_at);
+	}
 	const char *cr = getenv("XFDEFRAG_CORRUPT_READBACK"); /* testing only */
 	if (cr && *cr) {
 		d->corrupt_readback = true;
@@ -269,21 +276,20 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 	return -1;
 }
 
-int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
+/* As read_quiet: -2 = beyond the end of the device, -3 = opened read-only
+ * (a bug), -1 = errno */
+static int write_quiet(disk_t *d, uint64_t off, const void *buf, size_t len)
 {
 	uint64_t abs = d->base + off;
 	if (len == 0 || d->dry_run)
 		return 0;
 	if (!d->writable) {
-		errmsg("internal: write to read-only device\n");
 		errno = EROFS;
-		return -1;
+		return -3;
 	}
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
-		errcode("io");
-		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
-		return -1;
+		return -2;
 	}
 
 	if (d->crash_after >= 0 && ++d->nwrites > d->crash_after) {
@@ -294,6 +300,10 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		fsync(d->fd);
 		fprintf(stderr, "\n[test] simulated crash after %lld writes\n", d->crash_after);
 		_exit(99);
+	}
+	if (d->fail_write_at >= 0 && abs == (uint64_t)d->fail_write_at) {
+		errno = EIO; /* simulated bad sector (testing) */
+		return -1;
 	}
 
 	if (abs % d->blksz == 0 && len % d->blksz == 0) {
@@ -309,8 +319,31 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 				return 0;
 		}
 	}
-	errcode("io");
-	errmsg("write error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
+	return -1;
+}
+
+int disk_write_quiet(disk_t *d, uint64_t off, const void *buf, size_t len)
+{
+	return write_quiet(d, off, buf, len) < 0 ? -1 : 0;
+}
+
+int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
+{
+	int r = write_quiet(d, off, buf, len);
+	if (r == 0)
+		return 0;
+	int e = errno;
+	unsigned long long abs = d->base + off;
+	if (r == -3) {
+		errmsg("internal: write to read-only device\n");
+	} else {
+		errcode("io");
+		if (r == -2)
+			errmsg("write beyond end of device (offset %llu)\n", abs);
+		else
+			errmsg("write error at offset %llu: %s\n", abs, strerror(e));
+	}
+	errno = e;
 	return -1;
 }
 
@@ -375,11 +408,8 @@ static int probe_at(disk_t *d, uint64_t off, uint64_t *vbytes)
 	int fs = FS_UNKNOWN;
 	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
 		fs = vol_probe(b);
-	if (vbytes && fs == FS_EXFAT)
-		*vbytes = b[108] <= 12 && rd64(b + 72) <= UINT64_MAX >> 12 ? rd64(b + 72) << b[108]
-									  : UINT64_MAX;
-	else if (vbytes && fs != FS_UNKNOWN)
-		*vbytes = (uint64_t)(rd16(b + 19) ? rd16(b + 19) : rd32(b + 32)) * rd16(b + 11);
+	if (vbytes && fs != FS_UNKNOWN)
+		*vbytes = vol_probe_bytes(b, fs);
 	free(b);
 	return fs;
 }

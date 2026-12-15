@@ -219,12 +219,9 @@ static int select_files(vol_t *v, const opts_t *o)
 	int rc = 0;
 	for (int k = 0; k < o->nfiles && rc == 0; k++) {
 		uint32_t ni;
-		int fr = vol_find_path(v, o->files[k], &ni);
-		if (fr < 0) {
-			if (fr == -1) { /* -2: up-case table read error, already reported */
-				errcode("no_such_file");
-				errmsg("%s: no such file or folder on the volume\n", o->files[k]);
-			}
+		if (vol_find_path(v, o->files[k], &ni) < 0) {
+			errcode("no_such_file");
+			errmsg("%s: no such file or folder on the volume\n", o->files[k]);
 			rc = -1;
 			break;
 		}
@@ -308,6 +305,20 @@ static void journal_hint(vol_t *v, const opts_t *o)
 /* commands                                                           */
 /* ------------------------------------------------------------------ */
 
+/* vol_open, and on exFAT the up-case table checked as well, before anything
+ * is written: every command that reads names or writes the volume gets the
+ * same answer about a damaged table ('recover' never needs it) */
+static int open_fs(vol_t *v, disk_t *d, bool force)
+{
+	if (vol_open(v, d, force) < 0)
+		return -1;
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
+		vol_close(v);
+		return -1;
+	}
+	return 0;
+}
+
 static int cmd_check(const opts_t *o, bool map_only)
 {
 	disk_t d;
@@ -317,7 +328,7 @@ static int cmd_check(const opts_t *o, bool map_only)
 		msg("Note: %s is mounted at %s; reading it live (results may lag slightly).\n",
 		    o->dev, d.mountpoint);
 	vol_t v;
-	if (vol_open(&v, &d, true) < 0) {
+	if (open_fs(&v, &d, true) < 0) {
 		disk_close(&d);
 		return EXIT_ERR;
 	}
@@ -421,7 +432,7 @@ static int cmd_defrag(const opts_t *o)
 		msg("Note: %s is mounted at %s; reading it live for the dry run.\n", o->dev,
 		    d.mountpoint);
 	vol_t v;
-	if (vol_open(&v, &d, o->force || live) < 0)
+	if (open_fs(&v, &d, o->force || live) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
@@ -629,7 +640,7 @@ static int cmd_copy(const opts_t *o)
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out;
 	vol_t v;
-	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
+	if (open_fs(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
 		goto out;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;

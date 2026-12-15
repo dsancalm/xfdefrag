@@ -164,6 +164,7 @@ typedef struct disk {
 	bool crash_torn;        /* testing: tear the crashing write */
 	bool corrupt_readback;  /* testing: data read back differs from what was written */
 	long long fail_read_at; /* testing: a read starting at this byte fails; -1 = none */
+	long long fail_write_at; /* testing: a write starting at this byte fails; -1 = none */
 	uint8_t *bounce;
 	size_t bounce_sz;
 } disk_t;
@@ -175,6 +176,7 @@ int disk_select_partition(disk_t *d, int partno); /* finds FAT/exFAT; sets base 
 void disk_close(disk_t *d);
 int disk_read(disk_t *d, uint64_t off, void *buf, size_t len);
 int disk_read_quiet(disk_t *d, uint64_t off, void *buf, size_t len); /* -1: errno, no message */
+int disk_write_quiet(disk_t *d, uint64_t off, const void *buf, size_t len); /* the same */
 int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len);
 int disk_sync(disk_t *d);
 void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len);
@@ -221,6 +223,12 @@ int list_volumes(volinfo_t **out, bool all);
 /* ------------------------------------------------------------------ */
 
 enum fstype { FS_UNKNOWN = 0, FS_FAT12, FS_FAT16, FS_FAT32, FS_EXFAT };
+
+/* the on-disk "not cleanly unmounted" marks */
+#define FAT16_CLEAN_BIT     0x8000     /* FAT[1]: set = clean */
+#define FAT32_CLEAN_BIT     0x08000000 /* FAT[1]: set = clean */
+#define BOOT_STATE_DIRTY    0x01       /* FAT boot sector state byte (after the drive number) */
+#define EXFAT_VOLFLAG_DIRTY 0x0002     /* exFAT VolumeFlags (boot sector offset 106) */
 
 typedef struct extent {
 	uint32_t lstart; /* logical cluster index within the file */
@@ -355,6 +363,9 @@ static inline uint64_t cl_off(const vol_t *v, uint32_t c)
 int vol_open(vol_t *v, disk_t *d, bool force);
 void vol_close(vol_t *v);
 int vol_probe(const uint8_t *sec0); /* returns FS_* type of a boot sector */
+/* The volume size in bytes that a boot sector of type 'fs' (not FS_UNKNOWN)
+ * claims; UINT64_MAX if out of range */
+uint64_t vol_probe_bytes(const uint8_t *sec0, int fs);
 
 uint32_t fat_get(const vol_t *v, uint32_t c);
 void fat_set(vol_t *v, uint32_t c, uint32_t val);
@@ -369,9 +380,10 @@ void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
-/* Is the mark vol_set_dirty(v, true) writes on the disk?  true if that
- * cannot be read. */
-bool vol_dirty_on_disk(vol_t *v);
+/* Did the mark vol_set_dirty(v, true) writes reach the disk?  Checks only
+ * that mark (FAT12 without a state byte has none: false), not whether the
+ * volume is dirty.  true if it cannot be read. */
+bool vol_dirty_mark_written(vol_t *v);
 /* End of a run: mark the volume clean, unless it was dirty before the run
  * (--force): it then stays dirty for the user's repair tool. */
 int vol_mark_clean(vol_t *v, bool was_dirty);
@@ -393,14 +405,14 @@ void node_replace(node_t *n, uint32_t lidx, uint32_t cnt, uint32_t dst);
 char *node_path(const vol_t *v, uint32_t ni);
 int node_dir_disk_off(const vol_t *v, uint32_t dir, uint64_t off, uint64_t *out);
 int node_read_data(vol_t *v, uint32_t ni, uint8_t **buf, uint64_t *len);
-/* 0 = found (*out), -1 = not found, -2 = the exFAT up-case table could not
- * be read (already reported) */
+/* 0 = found (*out), -1 = not found; names match as in vol_child_named */
 int vol_find_path(vol_t *v, const char *path, uint32_t *out);
-/* Is a node's 'name' the name s[0..slen) (UTF-8), ignoring case like the file
- * system does?  u[0..un) is the same name in UTF-16, or un = 0: on exFAT with
- * the up-case table loaded, what that table calls equal matches too. */
-bool vol_names_equal(const vol_t *v, const char *name, const char *s, size_t slen,
-		     const uint16_t *u, size_t un);
+/* The first child of 'dir' that 'keep' accepts and whose name is s[0..slen)
+ * (UTF-8; u[0..un) the same in UTF-16, or un = 0), ignoring case like the
+ * file system does (exFAT: its up-case table, loaded), or OWNER_NONE.  Only
+ * if none matches that way: the platform's wider rule, plat_names_equal. */
+uint32_t vol_child_named(const vol_t *v, uint32_t dir, const char *s, size_t slen,
+			 const uint16_t *u, size_t un, bool (*keep)(const node_t *n));
 
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what);
 int vol_claim(vol_t *v, uint32_t ni);
@@ -430,14 +442,14 @@ int exfat_load(vol_t *v, const uint8_t *boot);
 uint16_t exfat_set_checksum(const uint8_t *set, size_t len);
 void exfat_patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx); /* struct first_fix */
 int exfat_set_dirty(vol_t *v, bool dirty);
-int exfat_load_upcase(vol_t *v);
+int exfat_load_upcase(vol_t *v); /* checks it too; main.c loads it right after vol_open */
 uint16_t exfat_name_hash(const vol_t *v, const uint16_t *name, size_t n);
 
 /* fat.c */
 int fat_load(vol_t *v, const uint8_t *boot);
 void fat_patch_first(vol_t *v, uint8_t *e, size_t len, void *ctx); /* struct first_fix */
 int fat_set_dirty(vol_t *v, bool dirty);
-int fat_update_fsinfo(vol_t *v);
+void fat_update_fsinfo(vol_t *v); /* failures are only warnings */
 uint8_t sfn_checksum(const uint8_t *name); /* of an 8.3 name, for its long-name entries */
 
 /* ------------------------------------------------------------------ */

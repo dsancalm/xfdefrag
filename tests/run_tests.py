@@ -440,6 +440,7 @@ class Ctx:
         e.pop("XFDEFRAG_CRASH_TORN", None)
         e.pop("XFDEFRAG_CORRUPT_READBACK", None)
         e.pop("XFDEFRAG_FAIL_READ_AT", None)
+        e.pop("XFDEFRAG_FAIL_WRITE_AT", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
@@ -1109,8 +1110,10 @@ def case_mbr4k(ctx):
 
 
 def case_fsinfo(ctx):
-    """The FAT32 FSInfo free count is advisory: a read error on its sector
-    is one warning, not an error, and the run still succeeds."""
+    """The FAT32 FSInfo free count is advisory: a read or write error on its
+    sector is one warning, not an error, and the run still succeeds and
+    leaves the volume clean (a failed write must not keep it dirty and
+    journaled for good, as 'recover' would fail at the same sector)."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "fsinfo.img")
@@ -1130,9 +1133,100 @@ def case_fsinfo(ctx):
     assert rc == 0 and codes(ev) == [], ev
     assert len(warns) == 1 and "FSInfo" in warns[0], warns
     ctx.xfdefrag("check", img)
+    rc, ev, _ = xjson(ctx, "copy", "-y", src, img + ":/b.bin",
+                      env=ctx.env(XFDEFRAG_FAIL_WRITE_AT=fsinfo))
+    warns = [e["message"] for e in ev if e["event"] == "warning"
+             and "XFDEFRAG_FAIL_WRITE_AT" not in e["message"]]
+    assert rc == 0 and codes(ev) == [], ev
+    assert len(warns) == 1 and "FSInfo" in warns[0], warns
+    rc, ev, _ = xjson(ctx, "check", img)
+    assert rc == 0 and codes(ev) == [] and codes(ev, "warning") == [], ev  # not dirty
     os.remove(src)
     os.remove(img)
-    return "FSInfo read error: exit 0, one warning, no error event"
+    return "FSInfo read and write errors: exit 0, one warning, no error event, clean"
+
+
+def case_upcase(ctx):
+    """A damaged exFAT up-case table gets one answer from every command,
+    before anything is written: "inconsistent", the image untouched.
+    'recover' never needs the table (xfdefrag never writes it, so the damage
+    predates any run it would recover) and still works."""
+    img = Image(os.path.join(ctx.tmp, "upcase.img"))
+    with open(img.path, "wb") as f:
+        f.truncate(32 << 20)
+    img.mkfs("exfat", "UPCASE")
+    src = os.path.join(ctx.tmp, "upcase.src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(100000))
+    fs = fsinspect.FS(img.path)
+    root = fs.data(fs.chain(fs.root))
+    i = next(i for i in range(0, len(root), 32) if root[i] == 0x82)  # up-case table entry
+    off = fs.heap + (struct.unpack_from("<I", root, i + 20)[0] - 2) * fs.cs + 10
+    with open(img.path, "r+b") as f:
+        f.seek(off)
+        b = f.read(1)
+        f.seek(off)
+        f.write(bytes([b[0] ^ 1]))
+    h = hashlib.sha256(open(img.path, "rb").read()).hexdigest()
+    for a in (["check", img.path], ["check", img.path, "-f", "/x"],
+              ["defrag", "-y", img.path], ["copy", "-y", src, img.path + ":/b.bin"]):
+        rc, ev, _ = xjson(ctx, *a)
+        assert rc == 1 and codes(ev) == ["inconsistent"], (a, rc, ev)
+        assert hashlib.sha256(open(img.path, "rb").read()).hexdigest() == h, a
+    rc, ev, _ = xjson(ctx, "recover", img.path)
+    rec = [e for e in ev if e["event"] == "recover"]
+    assert rc == 0 and codes(ev) == [] and len(rec) == 1 and not rec[0]["found"], ev
+    assert hashlib.sha256(open(img.path, "rb").read()).hexdigest() == h, "recover"
+    os.remove(src)
+    os.remove(img.path)
+    return "check, check -f, defrag, copy: inconsistent, nothing written; recover: exit 0"
+
+
+def case_nfd(ctx):
+    """exFAT keeps names that differ only in Unicode composition apart, so a
+    folder can hold 'café' both precomposed (NFC) and decomposed (NFD).
+    'copy --overwrite' to the NFC name replaces that file, never the NFD one,
+    though macOS calls the two names equal (and the NFD one comes first)."""
+    img = Image(os.path.join(ctx.tmp, "nfd.img"))
+    with open(img.path, "wb") as f:
+        f.truncate(32 << 20)
+    img.mkfs("exfat", "NFD")
+    nfc, nfd = "caf\u00e9", "cafe\u0301"
+    src = os.path.join(ctx.tmp, "nfd.src")
+    want = {}
+    # each file under an ASCII name of the same length, then renamed in place
+    for name, tmp in ((nfd, "cafeX"), (nfc, "cafY")):
+        data = os.urandom(5000)
+        want["/" + name] = hashlib.sha256(data).hexdigest()
+        with open(src, "wb") as f:
+            f.write(data)
+        ctx.xfdefrag("copy", src, img.path + ":/" + tmp)
+        fs = fsinspect.FS(img.path)
+        cl = fs.chain(fs.root)
+        root = fs.data(cl)
+        i = next(i for i in range(0, len(root), 32) if root[i] == 0x85 and
+                 root[i + 66:i + 66 + 2 * len(tmp)].decode("utf-16-le") == tmp)
+        ent = bytearray(root[i:i + 32 * (root[i + 1] + 1)])
+        ent[66:66 + 2 * len(name)] = name.encode("utf-16-le")
+        h = 0  # NameHash, over the up-cased name
+        for c in name.upper().encode("utf-16-le"):
+            h = (((h & 1) << 15) | (h >> 1)) + c & 0xFFFF
+        struct.pack_into("<H", ent, 36, h)
+        struct.pack_into("<H", ent, 2, fsinspect.FS.checksum(ent))
+        with open(img.path, "r+b") as f:
+            f.seek(fs.heap + (cl[i // fs.cs] - 2) * fs.cs + i % fs.cs)
+            f.write(ent)
+    assert image_contents(img.path) == want, image_contents(img.path)
+    data = os.urandom(7000)
+    with open(src, "wb") as f:
+        f.write(data)
+    ctx.xfdefrag("copy", "-y", "--overwrite", src, img.path + ":/" + nfc)
+    want["/" + nfc] = hashlib.sha256(data).hexdigest()
+    assert image_contents(img.path) == want, image_contents(img.path)
+    ctx.xfdefrag("check", img.path)
+    os.remove(src)
+    os.remove(img.path)
+    return "copy --overwrite to the NFC name left the NFD file alone"
 
 
 def case_recover_fsck(ctx):
@@ -1740,6 +1834,8 @@ def main():
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
     add("fsinfo", case_fsinfo, ())
+    add("upcase", case_upcase, ())
+    add("names", case_nfd, ())
     add("recover", case_recover_fsck, ())
     add("recover", case_recover_rerun, ("fat32",))
     add("recover", case_recover_rerun, ("exfat",))

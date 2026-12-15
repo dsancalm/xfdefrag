@@ -329,11 +329,11 @@ int fat_load(vol_t *v, const uint8_t *b)
 	/* dirty state: FAT[1] "clean shutdown" bit (FAT16/32) and the boot
 	 * sector state byte that Linux sets while mounted */
 	uint32_t f1 = fat_get(v, 1);
-	if (v->fs == FS_FAT16 && !(f1 & 0x8000))
+	if (v->fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT))
 		v->was_dirty = true;
-	if (v->fs == FS_FAT32 && !(f1 & 0x08000000))
+	if (v->fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
 		v->was_dirty = true;
-	if (has_ext && (ext[1] & 0x01))
+	if (has_ext && (ext[1] & BOOT_STATE_DIRTY))
 		v->was_dirty = true;
 	if ((v->fs == FS_FAT16 && !(f1 & 0x4000)) || (v->fs == FS_FAT32 && !(f1 & 0x04000000)))
 		warnmsg("the volume reports disk I/O errors from a previous mount\n");
@@ -384,14 +384,13 @@ void fat_patch_first(vol_t *v, uint8_t *e, size_t len, void *ctx)
 }
 
 /* Keep the FAT32 FSInfo free-cluster count accurate (fsck checks it). */
-int fat_update_fsinfo(vol_t *v)
+void fat_update_fsinfo(vol_t *v)
 {
 	if (v->fs != FS_FAT32 || !v->fsinfo_sec)
-		return 0;
+		return;
 	uint8_t *b = xmalloc_aligned(v->ss);
-	int rc = 0;
+	/* the count is only advisory: do not fail the run over it */
 	if (disk_read_quiet(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0) {
-		/* the count is only advisory: do not fail the run over it */
 		warnmsg("could not read the FSInfo sector (%s); its free-cluster count was not "
 			"updated\n", strerror(errno));
 	} else {
@@ -399,19 +398,20 @@ int fat_update_fsinfo(vol_t *v)
 		if (rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272 &&
 		    rd32(b + 488) != nfree) {
 			wr32(b + 488, nfree);
-			rc = disk_write(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss);
+			if (disk_write_quiet(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0)
+				warnmsg("could not write the FSInfo sector (%s); its free-cluster "
+					"count was not updated\n", strerror(errno));
 		}
 	}
 	free(b);
-	return rc;
 }
 
 int fat_set_dirty(vol_t *v, bool dirty)
 {
-	if (!dirty && fat_update_fsinfo(v) < 0)
-		return -1;
+	if (!dirty)
+		fat_update_fsinfo(v);
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
-		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;
+		uint32_t bit = v->fs == FS_FAT16 ? FAT16_CLEAN_BIT : FAT32_CLEAN_BIT;
 		/* anything else still pending goes out in the normal order first */
 		if (!dirty && fat_flush(v) < 0)
 			return -1;
@@ -424,7 +424,8 @@ int fat_set_dirty(vol_t *v, bool dirty)
 	int rc = -1;
 	if (disk_read(v->d, 0, b, v->ss) == 0) {
 		if (b[38] == 0x29 || b[38] == 0x28) {
-			b[37] = dirty ? (uint8_t)(b[37] | 1) : (uint8_t)(b[37] & ~1);
+			b[37] = dirty ? (uint8_t)(b[37] | BOOT_STATE_DIRTY)
+				      : (uint8_t)(b[37] & ~BOOT_STATE_DIRTY);
 			rc = disk_write(v->d, 0, b, v->ss);
 		} else {
 			rc = 0;

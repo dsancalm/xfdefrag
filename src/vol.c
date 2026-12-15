@@ -50,6 +50,15 @@ int vol_probe(const uint8_t *b)
 	return FS_FAT32;
 }
 
+uint64_t vol_probe_bytes(const uint8_t *b, int fs)
+{
+	if (fs == FS_EXFAT) {
+		uint64_t len = rd64(b + 72);
+		return b[108] > 12 || len > UINT64_MAX >> b[108] ? UINT64_MAX : len << b[108];
+	}
+	return (uint64_t)(rd16(b + 19) ? rd16(b + 19) : rd32(b + 32)) * rd16(b + 11);
+}
+
 /* ------------------------------------------------------------------ */
 /* FAT access                                                         */
 /* ------------------------------------------------------------------ */
@@ -286,16 +295,18 @@ int vol_set_dirty(vol_t *v, bool dirty)
 	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
 }
 
-bool vol_dirty_on_disk(vol_t *v)
+bool vol_dirty_mark_written(vol_t *v)
 {
 	uint8_t *b = xmalloc_aligned(v->ss);
 	bool dirty = true;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) { /* FAT[1] of the active copy */
 		if (disk_read(v->d, v->fat_off + (uint64_t)v->fat_active * v->fat_bytes, b, v->ss) == 0)
-			dirty = v->fs == FS_FAT16 ? !(rd16(b + 2) & 0x8000) : !(rd32(b + 4) & 0x08000000);
+			dirty = v->fs == FS_FAT16 ? !(rd16(b + 2) & FAT16_CLEAN_BIT)
+						  : !(rd32(b + 4) & FAT32_CLEAN_BIT);
 	} else if (disk_read(v->d, 0, b, v->ss) == 0) { /* the boot sector */
-		dirty = v->fs == FS_EXFAT ? (rd16(b + 106) & 2) != 0
-					  : (b[38] == 0x29 || b[38] == 0x28) && (b[37] & 1);
+		dirty = v->fs == FS_EXFAT
+				? (rd16(b + 106) & EXFAT_VOLFLAG_DIRTY) != 0
+				: (b[38] == 0x29 || b[38] == 0x28) && (b[37] & BOOT_STATE_DIRTY);
 	}
 	free(b);
 	return dirty;
@@ -305,7 +316,9 @@ int vol_mark_clean(vol_t *v, bool was_dirty)
 {
 	if (!was_dirty)
 		return vol_set_dirty(v, false);
-	return v->fs == FS_EXFAT ? 0 : fat_update_fsinfo(v); /* free count still matters */
+	if (v->fs != FS_EXFAT)
+		fat_update_fsinfo(v); /* free count still matters */
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -485,6 +498,22 @@ fail:
 	return -1;
 }
 
+/* ASCII case folding; any other byte must be the same */
+static bool ascii_fold_eq(const char *a, size_t alen, const char *b)
+{
+	size_t i = 0;
+	for (; i < alen && b[i]; i++) {
+		unsigned char x = (unsigned char)a[i], y = (unsigned char)b[i];
+		if (x >= 'a' && x <= 'z')
+			x -= 32;
+		if (y >= 'a' && y <= 'z')
+			y -= 32;
+		if (x != y)
+			return false;
+	}
+	return i == alen && b[i] == 0;
+}
+
 static bool name_eq(const char *a, size_t alen, const char *b)
 {
 	/* FAT and exFAT names are case-insensitive.  Fast path: ASCII case
@@ -497,17 +526,7 @@ static bool name_eq(const char *a, size_t alen, const char *b)
 		ascii &= (unsigned char)*q < 0x80;
 	if (!ascii)
 		return plat_names_equal(a, alen, b);
-	size_t i = 0;
-	for (; i < alen && b[i]; i++) {
-		unsigned char x = (unsigned char)a[i], y = (unsigned char)b[i];
-		if (x >= 'a' && x <= 'z')
-			x -= 32;
-		if (y >= 'a' && y <= 'z')
-			y -= 32;
-		if (x != y)
-			return false;
-	}
-	return i == alen && b[i] == 0;
+	return ascii_fold_eq(a, alen, b);
 }
 
 /* exFAT: does 'name' equal u[0..n) under the volume's up-case table (loaded)? */
@@ -522,18 +541,34 @@ static bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t 
 	return true;
 }
 
-bool vol_names_equal(const vol_t *v, const char *name, const char *s, size_t slen,
-		     const uint16_t *u, size_t un)
+uint32_t vol_child_named(const vol_t *v, uint32_t dir, const char *s, size_t slen,
+			 const uint16_t *u, size_t un, bool (*keep)(const node_t *n))
 {
-	return name_eq(s, slen, name) || (un && v->upcase && upcase_names_equal(v, name, u, un));
+	/* pass 0: the file system's own rule, which keeps names that differ
+	 * only in Unicode composition apart; pass 1: name_eq, for names macOS
+	 * hands out decomposed */
+	for (int pass = 0; pass < 2; pass++) {
+		for (uint32_t i = 1; i < v->nnodes; i++) {
+			const node_t *n = &v->nodes[i];
+			if (n->parent != dir || !n->name || !keep(n))
+				continue;
+			bool eq = pass ? name_eq(s, slen, n->name)
+				  : v->fs != FS_EXFAT ? ascii_fold_eq(s, slen, n->name)
+				  : un && v->upcase && upcase_names_equal(v, n->name, u, un);
+			if (eq)
+				return i;
+		}
+	}
+	return OWNER_NONE;
+}
+
+static bool file_or_dir(const node_t *n)
+{
+	return n->type == N_DIR || n->type == N_FILE;
 }
 
 int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 {
-	/* exFAT: also what the volume's up-case table calls equal (as copy's
-	 * check for an existing name does); name_eq stays for macOS's paths */
-	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
-		return -2;
 	uint32_t cur = 0;
 	const char *p = path;
 	while (*p) {
@@ -553,15 +588,7 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 				un = utf8_to_utf16(seg, u, 600);
 			}
 		}
-		uint32_t found = OWNER_NONE;
-		for (uint32_t i = 1; i < v->nnodes; i++) {
-			const node_t *n = &v->nodes[i];
-			if (n->parent == cur && n->name && (n->type == N_DIR || n->type == N_FILE) &&
-			    vol_names_equal(v, n->name, p, l, u, un)) {
-				found = i;
-				break;
-			}
-		}
+		uint32_t found = vol_child_named(v, cur, p, l, u, un, file_or_dir);
 		if (found == OWNER_NONE)
 			return -1;
 		cur = found;

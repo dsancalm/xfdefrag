@@ -336,7 +336,7 @@ int exfat_load(vol_t *v, const uint8_t *b)
 		errmsg("exFAT volume uses the second FAT; not supported\n");
 		return -1;
 	}
-	v->was_dirty = flags & 2;
+	v->was_dirty = flags & EXFAT_VOLFLAG_DIRTY;
 	if (flags & 4)
 		warnmsg("the volume reports media failures (bad sectors)\n");
 	v->ss = 1u << bps;
@@ -469,7 +469,8 @@ int exfat_set_dirty(vol_t *v, bool dirty)
 	int rc = -1;
 	if (disk_read(v->d, 0, b, v->ss) == 0) {
 		uint16_t f = rd16(b + 106);
-		f = dirty ? (uint16_t)(f | 2) : (uint16_t)(f & ~2);
+		f = dirty ? (uint16_t)(f | EXFAT_VOLFLAG_DIRTY)
+			  : (uint16_t)(f & ~EXFAT_VOLFLAG_DIRTY);
 		wr16(b + 106, f);
 		rc = disk_write(v->d, 0, b, v->ss);
 	}

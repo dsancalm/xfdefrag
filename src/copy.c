@@ -82,22 +82,19 @@ static bool valid_name(const uint16_t *u, size_t n)
 	return true;
 }
 
+static bool file_dir_or_journal(const node_t *c)
+{
+	return c->type == N_FILE || c->type == N_DIR ||
+	       (c->type == N_SYS && is_journal_file(c->parent, c->name, false));
+}
+
 /* Child of 'dir' whose name equals u[0..n) case-insensitively (as
  * vol_find_path matches names). */
 static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
 {
 	char u8[2048];
 	size_t l = utf16_to_utf8(u, n, u8, sizeof u8);
-	for (uint32_t i = 1; i < v->nnodes; i++) {
-		const node_t *c = &v->nodes[i];
-		if (c->parent != dir || !c->name ||
-		    (c->type != N_FILE && c->type != N_DIR &&
-		     !(c->type == N_SYS && is_journal_file(c->parent, c->name, false))))
-			continue;
-		if (vol_names_equal(v, c->name, u8, l, u, n))
-			return i;
-	}
-	return OWNER_NONE;
+	return vol_child_named(v, dir, u8, l, u, n, file_dir_or_journal);
 }
 
 static bool sfn_char(uint16_t c)
@@ -670,9 +667,6 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		vmsg("Not enough free space for a recovery journal on the volume.\n");
 		return 0;
 	}
-	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
-		return -1;
-
 	if (!journal_space(v, ncl, keep)) {
 		vmsg("No suitable free space for a recovery journal on the volume.\n");
 		return 0;
@@ -786,7 +780,7 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 		return MV_ERR;
 	}
 	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
-		if (!v->was_dirty && !vol_dirty_on_disk(v)) {
+		if (!v->was_dirty && !vol_dirty_mark_written(v)) {
 			/* the mark never reached the disk: nothing to recover */
 			g_writing = 0;
 			v->j = NULL;
@@ -893,10 +887,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		path[--pl] = 0;
 	uint32_t dir;
 	int fr = folder ? -1 : vol_find_path(v, path, &dir);
-	if (fr == -2) {
-		close(sfd);
-		return MV_ERR;
-	}
 	if (fr == 0)
 		folder = v->nodes[dir].type == N_DIR || v->nodes[dir].type == N_ROOT;
 	if (folder) {
@@ -918,10 +908,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		return MV_ERR;
 	}
 	fr = vol_find_path(v, parent[0] ? parent : "/", &dir);
-	if (fr == -2) {
-		close(sfd);
-		return MV_ERR;
-	}
 	if (fr < 0 || (v->nodes[dir].type != N_DIR && v->nodes[dir].type != N_ROOT)) {
 		errcode("no_such_file");
 		errmsg("folder '%s' does not exist on the volume\n", parent[0] ? parent : "/");

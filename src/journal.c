@@ -890,14 +890,13 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		uint32_t ss = 1u << b[108];
 		g.fat_start = (uint64_t)rd32(b + 80) * ss;
 		g.fat_bytes = (uint64_t)rd32(b + 84) * ss;
-		uint64_t vl = rd64(b + 72);
-		g.vol_bytes = vl > (UINT64_MAX >> b[108]) ? UINT64_MAX : vl << b[108];
+		g.vol_bytes = vol_probe_bytes(b, fs);
 		g.ncl = rd32(b + 92);
 		g.cs = ss << b[109];
 		g.heap = (uint64_t)rd32(b + 88) * ss;
 		g.root_cl = rd32(b + 96);
 		id.serial = rd32(b + 100);
-		dirty = rd16(b + 106) & 2;
+		dirty = rd16(b + 106) & EXFAT_VOLFLAG_DIRTY;
 	} else if (fs != FS_UNKNOWN) {
 		/* geometry, serial number and dirty bits only */
 		uint32_t ss = rd16(b + 11), spc = b[13], rsvd = rd16(b + 14), nf = b[16];
@@ -910,7 +909,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		g.heap = first * ss;
 		g.fat_start = (uint64_t)rsvd * ss;
 		g.fat_bytes = (uint64_t)fatsz * ss;
-		g.vol_bytes = (uint64_t)tot * ss;
+		g.vol_bytes = vol_probe_bytes(b, fs);
 		g.nfats = nf;
 		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80))
 			g.active = rd16(b + 40) & 0x0F;
@@ -924,7 +923,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
 		if (has_ext) {
 			id.serial = rd32(ext + 3);
-			if (ext[1] & 1)
+			if (ext[1] & BOOT_STATE_DIRTY)
 				dirty = true;
 		}
 		if (g.active >= nf) {
@@ -933,9 +932,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			uint8_t *fsec = xmalloc_aligned(ss);
 			if (disk_read(d, g.fat_start + (uint64_t)g.active * g.fat_bytes, fsec, ss) == 0) {
 				uint32_t f1 = fs == FS_FAT32 ? rd32(fsec + 4) & 0x0FFFFFFF : rd16(fsec + 2);
-				if (fs == FS_FAT16 && !(f1 & 0x8000))
+				if (fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT))
 					dirty = true;
-				if (fs == FS_FAT32 && !(f1 & 0x08000000))
+				if (fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
 					dirty = true;
 			}
 			free(fsec);
