@@ -282,11 +282,13 @@ int fat_load(vol_t *v, const uint8_t *b)
 		v->root_off = (rsvd + (uint64_t)nfats * fatsz) * ss;
 		v->root_bytes = rootent * 32;
 		if (!rootent) {
-			if (!fatsz16) /* FAT32 layout, but FAT type is set by the cluster count */
+			if (!fatsz16) { /* FAT32 layout, but FAT type is set by the cluster count */
+				errcode("unsupported");
 				errmsg("FAT32 volume with only %u clusters (FAT32 needs at least 65525); "
 				       "this layout is not supported\n", v->ncl);
-			else
+			} else {
 				errmsg("FAT12/16 volume without root directory entries\n");
+			}
 			return -1;
 		}
 	}

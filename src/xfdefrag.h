@@ -313,7 +313,8 @@ typedef struct vol {
 	uint32_t bmp_mem;
 	uint32_t bmp_node;
 
-	/* exFAT up-case table (loaded on demand) */
+	/* exFAT up-case table (loaded by open_fs (main.c) right after vol_open;
+	 * vol_child_named needs it) */
 	uint16_t *upcase;
 	uint32_t upcase_node;   /* its N_SYS node; 0 = none on the volume */
 	uint32_t upcase_sum;    /* its TableChecksum */

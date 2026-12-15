@@ -573,7 +573,7 @@ static int cmd_defrag(const opts_t *o)
 		/* Re-read everything from disk and check it again. */
 		bool was_dirty = v.was_dirty;
 		vol_close(&v);
-		if (vol_open(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
 			errmsg("the volume failed its consistency check after defragmenting!\n"
@@ -666,7 +666,7 @@ static int cmd_copy(const opts_t *o)
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
 		/* re-read everything from disk and check it again */
-		if (vol_open(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
 			errmsg("the volume failed its consistency check after copying!\n"
