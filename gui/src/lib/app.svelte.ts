@@ -1,0 +1,546 @@
+// What the window shows and the work behind it. Every action runs the CLI
+// (api.runCli) and turns its JSON events into state; the screens only read.
+//
+// Linux, real devices: the first run opens the device through udisks2
+// (unmounts it; polkit asks for the password) and the app keeps it open
+// between analysis, plan and work. It lets go and mounts it again after any
+// work that wrote (defrag ending with 0 or 3, copy, recover), and when the
+// user goes back to the drive list or closes the window.
+
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { listen } from '@tauri-apps/api/event';
+import * as api from './api';
+import type {
+	Drive,
+	Ev,
+	FileEv,
+	Fragmentation,
+	Info,
+	MapEv,
+	PlanEv,
+	Problem,
+	ProgressEv,
+	RecheckEv,
+	ResultEv
+} from './api';
+import { setLang } from './i18n/index.svelte';
+
+export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy';
+
+export interface Analysis {
+	info: Info;
+	frag: Fragmentation | null;
+	files: FileEv[];
+	folders: string[];
+	map: MapEv | null;
+}
+
+/** What one CLI run said. */
+interface Collected {
+	exit: number;
+	stderr: string;
+	events: Ev[];
+	errors: Problem[];
+	warnings: Problem[];
+}
+
+export interface WorkResult {
+	kind: 'defrag' | 'copy';
+	exit: number;
+	result: ResultEv | null;
+	recheck: RecheckEv | null;
+	failed: number;
+	elapsed: number;
+	before: Analysis | null;
+	remounted: boolean;
+	copy?: { name: string; dir: string; size: number };
+}
+
+export interface CopySource {
+	path: string;
+	name: string;
+	dir: string;
+	size: number;
+}
+
+const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
+
+function analysisFrom(events: Ev[]): Analysis | null {
+	const info = events.find((e) => e.event === 'info') as unknown as Info | undefined;
+	if (!info) return null;
+	return {
+		info,
+		frag: (events.find((e) => e.event === 'fragmentation') as unknown as Fragmentation) ?? null,
+		files: events.filter((e) => e.event === 'file') as unknown as FileEv[],
+		folders: events.filter((e) => e.event === 'folder').map((e) => e.path as string),
+		map: (events.find((e) => e.event === 'map') as unknown as MapEv) ?? null
+	};
+}
+
+class App {
+	os = $state('linux');
+	version = $state('');
+	ready = $state(false);
+
+	screen = $state<Screen>('drives');
+
+	// 1 · drives
+	drives = $state<Drive[]>([]);
+	drivesLoading = $state(false);
+	drivesProblem = $state<Problem | null>(null);
+	showAll = $state(false);
+
+	// the drive being worked on
+	drive = $state<Drive | null>(null);
+	analysis = $state<Analysis | null>(null);
+	busy = $state(false); // a CLI run the screen waits for (analysis, plan, recover)
+	problem = $state<Problem | null>(null);
+	problemDuringWork = $state(false);
+	details = $state('');
+
+	// 2–3 · plan
+	consolidate = $state(false);
+	plan = $state<PlanEv | null>(null);
+	planResult = $state<ResultEv | null>(null);
+
+	// 4 · progress
+	kind = $state<'defrag' | 'copy'>('defrag');
+	progress = $state<ProgressEv | null>(null);
+	cells = $state<string>('');
+	stopping = $state(false);
+	finishing = $state(false);
+	speed = $state(0);
+	private samples: { t: number; b: number }[] = [];
+
+	// 5 · result
+	work = $state<WorkResult | null>(null);
+
+	// 6 · recover
+	recoverKind = $state<'interrupted' | 'dirty'>('interrupted');
+
+	// 7 · copy
+	copySource = $state<CopySource | null>(null);
+	copyDest = $state('/');
+	copyOverwrite = $state(false);
+	copyProblem = $state<Problem | null>(null);
+
+	// closing the window with work in progress
+	closeAsked = $state(false);
+	closing = $state(false);
+	private current: Promise<api.RunEnd | null> | null = null;
+
+	async init() {
+		const p = await api.platform();
+		setLang(p.lang);
+		this.os = p.os;
+		this.version = p.version;
+		this.ready = true;
+		await listen('close-requested', () => {
+			if (this.closing) return;
+			this.closeAsked = true;
+		});
+		await this.refresh();
+	}
+
+	get isDevice() {
+		return !!this.drive && !this.drive.image && this.os === 'linux' && this.drive.device.startsWith('/dev/');
+	}
+
+	/** The drive's fs as precisely as known (check gives FAT12/16/32). */
+	get fs() {
+		return this.analysis?.info.fs || this.drive?.fs || '';
+	}
+
+	// ---- running the CLI ------------------------------------------------
+
+	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
+		const c: Collected = { exit: -1, stderr: '', events: [], errors: [], warnings: [] };
+		const dev = this.drive!.device;
+		const run = api.runCli(args, dev, (e) => {
+			c.events.push(e);
+			if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
+			if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
+			onEvent?.(e);
+		});
+		this.current = run.catch(() => null);
+		const end = await run;
+		this.current = null;
+		c.exit = end.exit;
+		c.stderr = end.stderr;
+		return c;
+	}
+
+	private fail(p: Problem, details = '', duringWork = false) {
+		this.problem = p;
+		this.details = details || p.message;
+		this.problemDuringWork = duringWork;
+	}
+
+	private failFrom(c: Collected, duringWork = false) {
+		const e = c.errors[c.errors.length - 1];
+		if (e) this.fail(e, c.stderr, duringWork);
+		else if (c.exit < 0 || !c.events.some((e) => e.event === 'done'))
+			this.fail({ code: 'crashed', message: '' }, c.stderr, duringWork);
+		else this.fail({ code: 'error', message: '' }, c.stderr, duringWork);
+	}
+
+	/** Lets go of the drive; with `remount`, mounts it again if the app
+	 * unmounted it. False if it stays unmounted: mounting failed, or the
+	 * app keeps it so after a run that left work to repair. */
+	private async release(remount: boolean): Promise<boolean> {
+		if (!this.isDevice) return true;
+		try {
+			return await api.releaseDrive(this.drive!.device, remount);
+		} catch {
+			return false;
+		}
+	}
+
+	// ---- 1 · drives -----------------------------------------------------
+
+	async refresh() {
+		this.drivesLoading = true;
+		this.drivesProblem = null;
+		try {
+			this.drives = await api.listDrives(this.showAll);
+		} catch (e) {
+			this.drives = [];
+			this.drivesProblem = api.codeOf(e);
+		}
+		this.drivesLoading = false;
+	}
+
+	async toggleAll(v: boolean) {
+		this.showAll = v;
+		await this.refresh();
+	}
+
+	async openImage() {
+		const path = await openDialog({ multiple: false, directory: false });
+		if (typeof path !== 'string') return;
+		let size = 0;
+		try {
+			size = await api.fileSize(path);
+		} catch {
+			/* the CLI says what is wrong */
+		}
+		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image: true });
+	}
+
+	choose(d: Drive) {
+		this.drive = d;
+		this.analysis = null;
+		this.plan = null;
+		this.work = null;
+		this.consolidate = false;
+		this.copySource = null;
+		this.analyze();
+	}
+
+	async backToDrives() {
+		if (this.busy) return;
+		await this.release(true);
+		this.drive = null;
+		this.analysis = null;
+		this.problem = null;
+		this.screen = 'drives';
+		await this.refresh();
+	}
+
+	// ---- 2 · analysis ---------------------------------------------------
+
+	/** check --map --json: the volume, what is in pieces, the folders, the map. */
+	private async check(): Promise<Collected | null> {
+		try {
+			return await this.collect(['check', '--map', '--json', this.drive!.device]);
+		} catch (e) {
+			this.fail(api.codeOf(e));
+			return null;
+		}
+	}
+
+	async analyze() {
+		this.screen = 'analysis';
+		this.problem = null;
+		this.busy = true;
+		const c = await this.check();
+		this.busy = false;
+		if (!c) return;
+		const codes = c.warnings.map((w) => w.code);
+		if (codes.includes('interrupted_run')) {
+			// Not mounted again until it is repaired.
+			await this.release(false);
+			this.recoverKind = 'interrupted';
+			this.screen = 'recover';
+			return;
+		}
+		if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
+			// Left unmounted: fsck needs it that way.
+			await this.release(false);
+			this.recoverKind = 'dirty';
+			this.screen = 'recover';
+			return;
+		}
+		const a = analysisFrom(c.events);
+		if (c.exit !== 0 || !a) {
+			this.analysis = null;
+			this.failFrom(c);
+			await this.release(true);
+			return;
+		}
+		this.analysis = a;
+	}
+
+	// ---- 3 · plan -------------------------------------------------------
+
+	private consolidateArgs() {
+		return this.consolidate ? ['-c'] : [];
+	}
+
+	async makePlan() {
+		this.screen = 'plan';
+		this.problem = null;
+		this.plan = null;
+		this.planResult = null;
+		this.busy = true;
+		let c: Collected;
+		try {
+			c = await this.collect(['defrag', '-n', ...this.consolidateArgs(), '--json', this.drive!.device]);
+		} catch (e) {
+			this.busy = false;
+			this.fail(api.codeOf(e));
+			this.screen = 'analysis';
+			return;
+		}
+		this.busy = false;
+		const plan = c.events.find((e) => e.event === 'plan') as unknown as PlanEv | undefined;
+		const res = c.events.find((e) => e.event === 'result') as unknown as ResultEv | undefined;
+		if (c.exit !== 0 || !plan) {
+			this.failFrom(c);
+			this.screen = 'analysis';
+			return;
+		}
+		const a = analysisFrom(c.events);
+		// With nothing to do the dry run sends no map: keep the analysis one.
+		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [], map: a.map ?? this.analysis?.map ?? null };
+		this.plan = plan;
+		this.planResult = res ?? null;
+	}
+
+	// ---- 4 · work -------------------------------------------------------
+
+	private startProgress(kind: 'defrag' | 'copy') {
+		this.kind = kind;
+		this.progress = null;
+		this.cells = this.analysis?.map?.cells ?? '';
+		this.stopping = false;
+		this.finishing = false;
+		this.speed = 0;
+		this.samples = [];
+		this.problem = null;
+		this.screen = 'progress';
+	}
+
+	private onProgress(p: ProgressEv) {
+		this.progress = p;
+		if (p.cells) this.cells = p.cells;
+		if (p.stopping) this.stopping = true;
+		// speed over the last ~3 s
+		this.samples.push({ t: p.elapsed, b: p.bytes_copied });
+		while (this.samples.length > 2 && p.elapsed - this.samples[0].t > 3) this.samples.shift();
+		const a = this.samples[0];
+		const dt = p.elapsed - a.t;
+		if (dt > 0.5) this.speed = (p.bytes_copied - a.b) / dt;
+	}
+
+	async defragment() {
+		const dry = this.plan;
+		const before = this.analysis;
+		this.startProgress('defrag');
+		let mismatch = false;
+		let c: Collected;
+		try {
+			c = await this.collect(['defrag', '-y', ...this.consolidateArgs(), '--json', this.drive!.device], (e) => {
+				if (e.event === 'plan' && dry) {
+					// Compare the counts of files only (the real run reserves room
+					// for the on-disk journal, so bytes and steps may differ).
+					if (e.defragment !== dry.defragment || e.mark_contiguous !== dry.mark_contiguous) {
+						mismatch = true;
+						api.stopCli();
+					}
+				}
+				if (e.event === 'progress') this.onProgress(e as unknown as ProgressEv);
+			});
+		} catch (e) {
+			this.fail(api.codeOf(e));
+			this.screen = 'analysis';
+			return;
+		}
+		await this.afterWork('defrag', c, before, mismatch);
+	}
+
+	stop() {
+		if (this.stopping) return;
+		this.stopping = true;
+		api.stopCli();
+	}
+
+	/** After a run that may have written: read the volume again for the
+	 * "now" figures, then let go of the drive and mount it again. */
+	private async afterWork(kind: 'defrag' | 'copy', c: Collected, before: Analysis | null, mismatch = false) {
+		this.finishing = true;
+		const result = (c.events.find((e) => e.event === 'result') as unknown as ResultEv) ?? null;
+		const recheck = (c.events.find((e) => e.event === 'recheck') as unknown as RecheckEv) ?? null;
+		const last = this.progress;
+
+		if (c.exit === 4) {
+			// A write failed half-way: recover first, unmounted.
+			await this.release(false);
+			this.finishing = false;
+			this.recoverKind = 'interrupted';
+			this.screen = 'recover';
+			return;
+		}
+		if (this.closing) return;
+
+		if (c.exit === 0 || c.exit === 3) {
+			const again = await this.check();
+			const a = again && again.exit === 0 ? analysisFrom(again.events) : null;
+			if (a) this.analysis = a;
+		}
+		const remounted = await this.release(true);
+		this.finishing = false;
+
+		if (mismatch) {
+			this.fail({ code: 'plan_changed', message: '' }, '', true);
+			this.screen = 'analysis';
+			return;
+		}
+		if (c.exit < 0) {
+			// The CLI died (killed, crashed): read the volume again, which
+			// shows the repair screen if a move was left half-done.
+			await this.analyze();
+			if (this.screen === 'analysis') this.failFrom(c, true);
+			return;
+		}
+		if (c.exit !== 0 && c.exit !== 3) {
+			if (kind === 'copy') {
+				this.copyProblem = c.errors[c.errors.length - 1] ?? { code: 'error', message: c.stderr };
+				this.screen = 'copy';
+				return;
+			}
+			this.failFrom(c, true);
+			this.screen = 'analysis';
+			return;
+		}
+		const copyEv = c.events.find((e) => e.event === 'copy');
+		this.work = {
+			kind,
+			exit: c.exit,
+			result,
+			recheck,
+			failed: c.events.filter((e) => e.event === 'not_defragmented').length,
+			elapsed: result?.elapsed ?? last?.elapsed ?? 0,
+			before,
+			remounted,
+			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
+		};
+		this.screen = 'result';
+	}
+
+	// ---- 6 · recover ----------------------------------------------------
+
+	async recover() {
+		this.problem = null;
+		this.busy = true;
+		let c: Collected;
+		try {
+			c = await this.collect(['recover', '--json', this.drive!.device]);
+		} catch (e) {
+			this.busy = false;
+			this.fail(api.codeOf(e));
+			return;
+		}
+		this.busy = false;
+		const r = c.events.find((e) => e.event === 'recover');
+		if (c.exit !== 0) {
+			this.failFrom(c);
+			return;
+		}
+		if (r && r.dirty) {
+			// Still dirty: left unmounted for fsck.
+			await this.release(false);
+			this.recoverKind = 'dirty';
+			return;
+		}
+		await this.release(true);
+		await this.analyze();
+	}
+
+	// ---- 7 · copy -------------------------------------------------------
+
+	openCopy() {
+		this.copyProblem = null;
+		this.copyOverwrite = false;
+		if (!this.analysis?.folders.includes(this.copyDest)) this.copyDest = '/';
+		this.screen = 'copy';
+	}
+
+	async pickCopySource() {
+		const path = await openDialog({ multiple: false, directory: false });
+		if (typeof path !== 'string') return;
+		let size = 0;
+		try {
+			size = await api.fileSize(path);
+		} catch (e) {
+			this.copyProblem = api.codeOf(e);
+			return;
+		}
+		this.copyProblem = null;
+		this.copySource = { path, name: base(path), dir: dirOf(path), size };
+	}
+
+	async copy() {
+		const src = this.copySource;
+		if (!src) return;
+		const before = this.analysis;
+		const dest = (this.copyDest === '/' ? '' : this.copyDest) + '/' + src.name;
+		this.copyProblem = null;
+		this.startProgress('copy');
+		let c: Collected;
+		try {
+			c = await this.collect(
+				[
+					'copy',
+					'-y',
+					...(this.copyOverwrite ? ['--overwrite'] : []),
+					'--json',
+					src.path,
+					`${this.drive!.device}:${dest}`
+				],
+				(e) => {
+					if (e.event === 'progress') this.onProgress(e as unknown as ProgressEv);
+				}
+			);
+		} catch (e) {
+			this.copyProblem = api.codeOf(e);
+			this.screen = 'copy';
+			return;
+		}
+		await this.afterWork('copy', c, before);
+	}
+
+	// ---- closing --------------------------------------------------------
+
+	async stopAndClose() {
+		this.closing = true;
+		api.stopCli();
+		const end = await this.current;
+		// Let go of the drive and mount it again, unless a write failed
+		// half-way (exit 4): then it waits for recover, unmounted.
+		await api.quit(end?.exit !== 4);
+	}
+}
+
+export const app = new App();

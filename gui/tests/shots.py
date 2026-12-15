@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Runs the real app (debug build) under Xvfb, drives it with WebDriver
+through every screen, checks what the CLI and udisks2 were asked to do, and
+saves screenshots at 2x (2080 x 1360).
+
+The drives are loop devices on images made with mkimg.py
+(/mnt/project-files/herramientas/equivalencia/), served by fake_udisks.py
+on a private D-Bus. The CLI is the real one (built with glibc so that
+slow_writes.so can slow it down enough to catch the work in progress).
+
+Needs root (losetup), Xvfb, xdotool, WebKitWebDriver, tauri-driver, and a
+python3 with the dbus and gi modules for fake_udisks.py (the distribution's
+python3-dbus and python3-gi; FAKE_UDISKS_PYTHON names that python if it is
+not the first python3 in PATH).
+
+    shots.py APP IMAGES OUT [--lang es|en] [--theme light|dark]
+
+IMAGES holds pendrive.img, sd.img, nolabel.img (the drive list and the main
+flow), interrupted.img and dirty.img (repair screens), and journal/ (the
+computer's journal of the interrupted run). They are copied, never changed.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from webdriver import Session  # noqa: E402
+
+
+CURRENT = {}
+
+
+class Env:
+    def __init__(self, args):
+        self.args = args
+        self.tmp = tempfile.mkdtemp(prefix="xfdefrag-gui-")
+        self.procs = []
+        self.loops = []
+        self.env = dict(os.environ)
+
+    def start(self, cmd, **kw):
+        p = subprocess.Popen(cmd, env=self.env, **kw)
+        self.procs.append(p)
+        return p
+
+    def setup(self):
+        self.env["DISPLAY"] = ":77"
+        self.start(["Xvfb", ":77", "-screen", "0", "2400x1600x24", "-nolisten", "tcp"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        bus = self.start(["dbus-daemon", "--session", "--nofork", "--print-address"],
+                         stdout=subprocess.PIPE, text=True)
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus.stdout.readline().strip()
+        so = os.path.join(self.tmp, "slow_writes.so")
+        subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", so, os.path.join(HERE, "slow_writes.c"), "-ldl"], check=True)
+        lang = "es_ES.UTF-8" if self.args.lang == "es" else "en_US.UTF-8"
+        self.env.update({
+            "LANG": lang, "LC_ALL": lang, "LANGUAGE": "",
+            "GDK_SCALE": "2", "LD_PRELOAD": so, "XFDEFRAG_SLOW_US": "1500",
+            "XFDEFRAG_STATE_DIR": os.path.join(self.tmp, "journal"),
+            "XFDEFRAG_SLOW_FILE": os.path.join(self.tmp, "slower"),
+            "GTK_THEME": "Adwaita:dark" if self.args.theme == "dark" else "Adwaita",
+            "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+        })
+        shutil.copytree(os.path.join(self.args.images, "journal"), self.env["XFDEFRAG_STATE_DIR"])
+
+    def loop(self, name):
+        img = os.path.join(self.tmp, name)
+        shutil.copy(os.path.join(self.args.images, name), img)
+        dev = subprocess.run(["losetup", "-f", "--show", img], capture_output=True, text=True, check=True).stdout.strip()
+        self.loops.append(dev)
+        return dev
+
+    def udisks(self, drives):
+        if getattr(self, "fake", None):
+            self.fake.terminate()
+            self.fake.wait()
+        cfg = os.path.join(self.tmp, "drives.json")
+        json.dump(drives, open(cfg, "w"))
+        self.log = os.path.join(self.tmp, "udisks.log")
+        open(self.log, "w").close()
+        self.fake = self.start([os.environ.get("FAKE_UDISKS_PYTHON", "python3"), os.path.join(HERE, "fake_udisks.py"), cfg, self.log],
+                               stdout=subprocess.PIPE, text=True)
+        assert self.fake.stdout.readline().strip() == "ready"
+
+    def calls(self):
+        return open(self.log).read().split("\n")[:-1]
+
+    def app(self):
+        self.driver = self.start(["tauri-driver", "--port", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        s = Session(self.args.app)
+        CURRENT["s"] = s
+        s.wait("return document.fonts.status === 'loaded' && !!document.querySelector('h1')")
+        return s
+
+    def stop_app(self, s):
+        s.close()
+        self.driver.terminate()
+        self.driver.wait()
+        self.procs.remove(self.driver)
+
+    def teardown(self):
+        for p in reversed(self.procs):
+            p.send_signal(signal.SIGTERM)
+        for p in self.procs:
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        for d in self.loops:
+            subprocess.run(["losetup", "-d", d])
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        if getattr(self, "home", None):
+            shutil.rmtree(self.home, ignore_errors=True)
+
+
+def pick_in_gtk_dialog(env, path):
+    """Types `path` into the GTK file chooser (there is no window manager
+    under Xvfb, so the dialog is focused by hand)."""
+    x = lambda *a: subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout.split()
+    for _ in range(50):
+        wins = x("search", "--onlyvisible", "--name", ".")
+        if len(wins) >= 2:
+            break
+        time.sleep(0.2)
+    time.sleep(1)
+    dlg = wins[-1]
+    x("windowfocus", "--sync", dlg)
+    x("key", "--window", dlg, "ctrl+l")
+    time.sleep(0.3)
+    x("type", "--window", dlg, "--delay", "15", path)
+    time.sleep(0.5)
+    x("key", "--window", dlg, "Return")
+
+
+def shot(s, out, name):
+    time.sleep(0.25)  # let the canvas and transitions settle
+    path = os.path.join(out, name + ".png")
+    s.screenshot(path)
+    print("  ", name)
+
+
+def expect(cond, what):
+    if not cond:
+        raise AssertionError(what)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("app")
+    ap.add_argument("images")
+    ap.add_argument("out")
+    ap.add_argument("--lang", default="es")
+    ap.add_argument("--theme", default="light")
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    es = args.lang == "es"
+    tx = (lambda a, b: a if es else b)
+    suffix = "-%s-%s" % (args.lang, "claro" if args.theme == "light" else "oscuro")
+
+    e = Env(args)
+    try:
+        e.setup()
+        # ---- main flow: three drives -------------------------------------
+        pen, sd, nol = e.loop("pendrive.img"), e.loop("sd.img"), e.loop("nolabel.img")
+        e.udisks([
+            {"device": pen, "removable": True, "mounted_at": "/media/usuario/PENDRIVE"},
+            {"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"},
+            {"device": nol, "removable": True, "deny": True},
+        ])
+        s = e.app()
+        s.wait_text("PENDRIVE")
+        shot(s, args.out, "01-unidades" + suffix)
+
+        # Cancelled password: 02b
+        s.click_text(tx("Sin nombre", "No name"))
+        s.wait_text(tx("No se pudo leer la unidad", "The drive could not be read"))
+        expect(e.calls() == ["open rw flags=128 %s" % nol], e.calls())  # not mounted: no unmount
+        shot(s, args.out, "02b-analisis-error" + suffix)
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text("PENDRIVE")
+
+        # Analysis: 02
+        open(e.log, "w").close()
+        s.click_text("PENDRIVE")
+        s.wait_text(tx("Los más troceados", "Most fragmented"))
+        expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
+        shot(s, args.out, "02-analisis" + suffix)
+
+        # Plan with "gather the free space": 03
+        s.click_text(tx("Agrupar también", "Also gather"), "label")
+        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.wait_text(tx("Revisa el plan", "Review the plan"))
+        shot(s, args.out, "03-plan" + suffix)
+
+        # Work in progress: 04, then the result: 05
+        s.click_text(tx("Desfragmentar ahora", "Defragment now"))
+        s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
+               120, tx("Agrupando", "Gathering"))
+        shot(s, args.out, "04-progreso" + suffix)
+        s.wait_text(tx("La unidad vuelve a estar montada", "The drive is mounted again"), 600)
+        expect(e.calls()[-1] == "mount " + pen, e.calls())
+        expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
+        shot(s, args.out, "05-resultado" + suffix)
+
+        # Copy in one piece: 07 (the file is picked in the GTK dialog)
+        # a home-like path, since it shows on the screen; removed in teardown
+        e.home = "/home/usuario"
+        assert not os.path.exists(e.home), e.home
+        os.makedirs(os.path.join(e.home, tx("Descargas", "Downloads")))
+        src = os.path.join(e.home, tx("Descargas", "Downloads"), tx("imagen-disco.iso", "disk-image.iso"))
+        with open(src, "wb") as f:
+            f.write(os.urandom(1024 * 1024) * 12)
+        s.click_text(tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
+        s.wait_text(tx("Carpeta de destino", "Destination folder"))
+        s.click_text(tx("Elegir un archivo", "Choose a file"))
+        pick_in_gtk_dialog(e.env, src)
+        s.wait_text(src.rsplit("/", 1)[1], 30)
+        s.wait_text(tx("Cabe en una pieza", "It fits in one piece"))
+        shot(s, args.out, "07-copia" + suffix)
+        s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+        s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+        expect(e.calls()[-1] == "mount " + pen, e.calls())
+        shot(s, args.out, "07b-copia-hecha" + suffix)
+
+        # Stop half way on the other drive: 04b stopping, 05b stopped
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text("SD_CAMARA")
+        open(e.log, "w").close()
+        s.click_text("SD_CAMARA")
+        s.wait_text(tx("Los más troceados", "Most fragmented"))
+        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.wait_text(tx("Revisa el plan", "Review the plan"))
+        s.click_text(tx("Desfragmentar ahora", "Defragment now"))
+        # stop at about a third, so that the map shows real progress
+        s.wait("return /\\b[3-9]\\d\\s?%/.test(document.body.innerText)", 600)
+        slower = e.env["XFDEFRAG_SLOW_FILE"]
+        open(slower, "w").close()  # the move in progress now takes a while
+        s.click_text(tx("Detener", "Stop"))
+        s.wait_text(tx("Deteniendo", "Stopping"))
+        shot(s, args.out, "04b-progreso-deteniendo" + suffix)
+        expect(tx("Deteniendo", "Stopping") in s.js("return document.body.innerText"), "stopped before the shot")
+        os.remove(slower)
+        s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
+        expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd, "mount " + sd], e.calls())
+        shot(s, args.out, "05b-resultado-detenido" + suffix)
+        # "Carry on" opens a fresh plan for what is left
+        s.click_text(tx("Seguir desfragmentando", "Carry on defragmenting"))
+        s.wait_text(tx("Revisa el plan", "Review the plan"), 120)
+        e.stop_app(s)
+
+        # ---- repair screens ------------------------------------------------
+        intr, dirty = e.loop("interrupted.img"), e.loop("dirty.img")
+        e.udisks([
+            {"device": intr, "removable": True, "mounted_at": "/media/usuario/FOTOS"},
+            {"device": dirty, "removable": True},
+        ])
+        s = e.app()
+        s.wait_text("FOTOS")
+        s.click_text("FOTOS")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"))
+        expect(e.calls() == ["unmount " + intr, "open rw flags=128 " + intr], e.calls())
+        shot(s, args.out, "06-recuperar" + suffix)
+        # Going back to the list must not mount it while a move is half-done
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text("CAMARA2")
+        expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
+        s.click_text("FOTOS")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"))
+        expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
+        s.click_text(tx("Reparar ahora", "Repair now"))
+        s.wait_text(tx("Los más troceados", "Most fragmented"), 120)
+        expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text("CAMARA2")
+        s.click_text("CAMARA2")
+        s.wait_text(tx("Repárala con el sistema", "Repair it with the system"))
+        shot(s, args.out, "06b-recuperar-sucia" + suffix)
+        e.stop_app(s)
+
+        # ---- no drives -----------------------------------------------------
+        e.udisks([])
+        s = e.app()
+        s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
+        shot(s, args.out, "01b-unidades-vacio" + suffix)
+        e.stop_app(s)
+        print("udisks calls ok; screenshots in", args.out)
+    except Exception:
+        if CURRENT.get("s"):
+            try:
+                CURRENT["s"].screenshot(os.path.join(args.out, "FAILED.png"))
+                subprocess.run(["import", "-window", "root", os.path.join(args.out, "FAILED-screen.png")], env=e.env)
+                print(CURRENT["s"].js("return document.body.innerText"))
+            except Exception:
+                pass
+        raise
+    finally:
+        e.teardown()
+
+
+if __name__ == "__main__":
+    main()

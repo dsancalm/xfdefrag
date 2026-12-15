@@ -8,6 +8,7 @@
 #define XFDEFRAG_H
 
 #include <signal.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -15,7 +16,7 @@
 #include <sys/types.h>
 
 #define XFDEFRAG_NAME    "xfdefrag"
-#define XFDEFRAG_VERSION "1.0.0"
+#define XFDEFRAG_VERSION "1.1.0"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */
@@ -82,7 +83,8 @@ static inline void bit_clr(uint64_t *b, uint64_t i)
 
 extern int g_verbose;
 extern bool g_quiet;
-extern volatile sig_atomic_t g_stop; /* set by SIGINT: finish current step, then stop */
+extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progress is
+				      * abandoned (or finished if already committing) */
 extern volatile int g_ui_live; /* the live map is on screen */
 extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
 
@@ -90,6 +92,11 @@ void msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void warnmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void errmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+/* --json: the code ("mounted", "io", ...) of the next errmsg()/warnmsg(),
+ * forgotten once used.  Without one, errors say "error" (or the code of the
+ * enclosing errcode_scope()) and warnings say "warning". */
+void errcode(const char *code);
+const char *errcode_scope(const char *code); /* returns the previous one */
 
 void *xmalloc(size_t n);
 void *xcalloc(size_t n, size_t m);
@@ -470,6 +477,27 @@ void ui_clear_region(void);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 bool ui_live_active(void);
 
+/* Live progress: what is being done now (--json "progress" events). */
+void ui_phase(const char *phase, const char *path, uint32_t item, uint32_t items);
+/* --json "file" event for a node */
+void json_file(vol_t *v, uint32_t ni);
+
+/* ------------------------------------------------------------------ */
+/* json.c - --json output (JSON Lines on stdout, see docs/json.md)    */
+/* ------------------------------------------------------------------ */
+
+extern bool g_json;
+extern int g_fd; /* --fd N, or -1 */
+
+void json_start(void); /* ignore SIGPIPE, read "stop" from stdin */
+void json_begin(const char *event);
+void json_str(const char *key, const char *val);
+void json_u64(const char *key, uint64_t val);
+void json_num(const char *key, double val);
+void json_bool(const char *key, bool val);
+void json_end(void);
+void json_message(const char *event, const char *code, const char *fmt, va_list ap);
+
 /* copy.c */
 /* Create (or reuse) the hidden journal file on the volume and attach it to
  * v->j.  'keep' clusters of contiguous free space must stay available.
@@ -479,8 +507,12 @@ int journal_file_setup(vol_t *v, uint32_t keep);
 /* Wipe the header of a journal file an earlier run left on the volume (it
  * was repaired by other tools since).  Call before marking the volume dirty. */
 int journal_file_invalidate(vol_t *v);
+/* Is there a journal file from a run on the volume? */
+bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
+/* Copy a file onto the volume in one piece.  0 done, -2 stopped (nothing
+ * changed), -9 the volume needs 'xfdefrag recover', -1 other errors. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 

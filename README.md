@@ -11,7 +11,7 @@ quede en una sola pieza.
 
 ```
 $ xfdefrag
-xfdefrag 1.0.0 - defragment FAT and exFAT drives
+xfdefrag 1.1.0 - defragment FAT and exFAT drives
 
   1) disk4s1        exFAT  64.0 GB    PENDRIVE
 
@@ -220,6 +220,8 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `--overwrite`         | `copy`: reemplaza un archivo existente                               |
 | `--journal-dir D`     | Directorio donde guardar el diario de recuperación                   |
 | `--all`               | `list`: incluye también los volúmenes no extraíbles                  |
+| `--json`              | Salida para programas: un objeto JSON por línea; la línea `stop` en la entrada estándar para como Ctrl-C (ver [docs/json.md](docs/json.md)) |
+| `--fd N`              | Usa el descriptor abierto `N` para `DEVICE` en lugar de abrirlo (ver [docs/json.md](docs/json.md#--fd-n-un-descriptor-ya-abierto)) |
 | `-h`, `--help`        | Ayuda                                                                |
 | `-V`, `--version`     | Versión                                                              |
 
@@ -250,7 +252,11 @@ sudo xfdefrag recover /dev/sdb1
 **Montaje.** `xfdefrag` desmonta el volumen mientras trabaja y lo vuelve a montar al acabar, en
 el mismo sitio y con las mismas opciones. En macOS usa `diskutil`. En Linux, con `sudo` usa
 `umount`/`mount`; sin `sudo` se lo pide a udisks (el automontador del escritorio), que lo permite
-en unidades extraíbles. Escribir en un dispositivo de bloque requiere permisos de root o
+en unidades extraíbles. Si `defrag` o `copy` terminan pidiendo `xfdefrag recover` (código 4),
+dejan desmontado lo que desmontaron, para que el sistema no lo revise ni escriba en ello antes de
+repararlo. En macOS, la reparación (`recover`, o `defrag`/`copy`, que la hacen solos al empezar)
+lo vuelve a montar al terminar; en Linux hay que montarlo a mano (o desconectar y conectar la
+unidad). Escribir en un dispositivo de bloque requiere permisos de root o
 pertenecer al grupo `disk`. `check`, `map` y `defrag -n` pueden leer un volumen montado sin
 desmontarlo.
 
@@ -286,7 +292,8 @@ corte de luz, cable desconectado), al volver a ejecutar `xfdefrag` sobre esa uni
 2. liberan los clústeres del diario que ya no pertenecen a ningún archivo,
 3. resincronizan las copias de la FAT y se marca el volumen como limpio.
 
-Con un Ctrl-C, el programa termina el paso en curso y se detiene limpiamente.
+Con un Ctrl-C, el programa se detiene limpiamente: abandona el movimiento en curso (el archivo se
+queda donde estaba; si ya estaba escribiendo el cambio, lo termina), así que nada queda a medias.
 
 El diario se guarda en dos sitios:
 
@@ -337,12 +344,15 @@ src/
   journal.c           diario de recuperación ante fallos
   report.c            informes, mapa y vista en vivo
   util.c              utilidades (mensajes, memoria, UTF-16, CRC…)
+  json.c              salida --json y parada por la entrada estándar
   platform_linux.c    integración con Linux (montajes, listado de volúmenes)
   platform_macos.c    integración con macOS (DiskArbitration, IOKit)
 tests/
   run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
   stress_full.py      prueba de estrés con un volumen casi lleno
   fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
+docs/
+  json.md             contrato de la salida --json (eventos, campos, códigos)
 ```
 
 ## Pruebas

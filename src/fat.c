@@ -243,6 +243,7 @@ int fat_load(vol_t *v, const uint8_t *b)
 	uint32_t root_cluster = 0;
 	if (v->fs == FS_FAT32) {
 		if (rootent != 0 || fatsz16 != 0 || rd16(b + 42) != 0) {
+			errcode("unsupported");
 			errmsg("unsupported FAT32 variant\n");
 			return -1;
 		}
