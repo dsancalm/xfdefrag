@@ -73,9 +73,11 @@ chmod +x xfdefrag-gui-linux-x86_64.AppImage
 ./xfdefrag-gui-linux-x86_64.AppImage
 ```
 
-Las AppImage necesitan FUSE 2. Si no arranca y se queja de `libfuse.so.2`, instala `libfuse2t64`
-(Ubuntu 24.04 o posterior), `libfuse2` (Ubuntu 22.04, Debian) o `fuse-libs` (Fedora), o ábrela
-sin FUSE con `./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
+La AppImage necesita FUSE, en concreto el programa `fusermount3` o `fusermount`, que viene con
+casi todos los escritorios (no hace falta `libfuse2`). Si no arranca y dice `No suitable
+fusermount binary found`, instala el paquete `fuse3` (`sudo apt install fuse3` o
+`sudo dnf install fuse3`), o ábrela sin FUSE con
+`./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
 agente de polkit la app no puede abrir las unidades: usa entonces el programa de terminal.
 
 ### Programa de terminal

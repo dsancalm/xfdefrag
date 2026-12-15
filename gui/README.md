@@ -28,7 +28,7 @@ nombre que espera Tauri. En macOS, `pnpm tauri build --target
 universal-apple-darwin` saca una app universal (arm64 + x86_64). Con
 `XFDEFRAG_CLI=/ruta/al/xfdefrag` copia ese binario en vez de compilarlo: así
 lo hace el flujo de Release, que mete en la AppImage el binario estático de
-Linux y en el `.dmg` el universal ya firmado.
+Linux y en el `.dmg` el universal.
 
 Comprobaciones rápidas:
 
