@@ -922,8 +922,10 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		v->j = NULL;
 		journal_end(&j, false);
 		close(sfd);
-		if (journal_recover(v->d, jdir, false) < 0)
+		if (journal_recover(v->d, jdir, false) < 0) {
 			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
+			return -9;
+		}
 		return -1;
 	}
 	int rc = -1;
@@ -1103,7 +1105,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		commit_free(&c);
 		free(ddata);
 		close(sfd);
-		return -1;
+		return -9;
 	}
 	if (existing != OWNER_NONE) {
 		node_t *e = &v->nodes[existing];
@@ -1122,9 +1124,11 @@ out:
 		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
 		    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
 		    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
+			errcode("io");
+			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", v->d->spec);
 			v->j = NULL;
 			journal_end(&j, false);
-			return -1;
+			return -9;
 		}
 		v->j = NULL;
 		journal_end(&j, true);
@@ -1136,7 +1140,7 @@ out:
 	journal_end(&j, false);
 	if (journal_recover(v->d, jdir, false) < 0) {
 		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
-		return -1;
+		return -9;
 	}
 	return stopped ? -2 : -1;
 }

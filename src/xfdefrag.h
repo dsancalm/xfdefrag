@@ -511,6 +511,8 @@ int journal_file_invalidate(vol_t *v);
 bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
+/* Copy a file onto the volume in one piece.  0 done, -2 stopped (nothing
+ * changed), -9 the volume needs 'xfdefrag recover', -1 other errors. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 
