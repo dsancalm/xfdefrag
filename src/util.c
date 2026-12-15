@@ -48,7 +48,9 @@ static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
 	if (prefix)
 		fputs(prefix, f);
 	vfprintf(f, fmt, ap);
-	fflush(f);
+	/* EPIPE: whoever would read this is gone; stop as --json does (json.c) */
+	if (fflush(f) != 0 && f == stdout && errno == EPIPE && !g_stop)
+		g_stop = 1;
 }
 
 /* With --json, stdout carries only JSON: text for people goes to stderr. */

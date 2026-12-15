@@ -267,6 +267,19 @@ int plat_unmount(disk_t *d)
 		errcode("unmount_failed");
 		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
 		       d->spec);
+		/* mount again only what did go, as on macOS */
+		int n = 0;
+		for (int k = 0; k < d->nwas_mounted; k++)
+			if (!mountpoint_of(d->was_mounted[k], NULL, 0)) {
+				if (n != k) {
+					memcpy(d->was_mounted[n], d->was_mounted[k],
+					       sizeof d->was_mounted[0]);
+					memcpy(&d->mnt_info[n], &d->mnt_info[k], sizeof d->mnt_info[0]);
+				}
+				n++;
+			}
+		d->nwas_mounted = n;
+		d->we_unmounted = n > 0;
 		return -1;
 	}
 	return 0;

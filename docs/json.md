@@ -205,7 +205,9 @@ no, `3` si alguno es del sistema; si no, `0`.
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
 `map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
-una escritura a mitad, no hay `result`: un `error` y salida `4`.
+una escritura a mitad, no hay `result`: un `error` y salida `4`. Si se para antes
+de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
+`3`.
 
 **`plan`**, siempre, también si no hay nada que hacer:
 

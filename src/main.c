@@ -132,6 +132,7 @@ static void install_signals(const disk_t *d, const char *dev)
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
+	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
 }
 
 /* ------------------------------------------------------------------ */
@@ -485,14 +486,18 @@ static int cmd_defrag(const opts_t *o)
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
 		if (!ask_yes_no("Defragment now?", false) && !g_stop) { /* Ctrl-C there stops */
-			msg("Cancelled; nothing was changed.\n");
+			msg(g_changed ? "Cancelled; nothing more was changed (the interrupted run "
+					"was repaired).\n"
+				      : "Cancelled; nothing was changed.\n");
 			rc = EXIT_OK;
 			goto out_vol;
 		}
 	}
 
 	if (write && g_stop) { /* before the volume is touched, or at the question */
-		msg("Stopped; nothing was changed.\n");
+		msg(g_changed ? "Stopped; nothing more was changed (the interrupted run was "
+				"repaired).\n"
+			      : "Stopped; nothing was changed.\n");
 		dfstats_t none;
 		memset(&none, 0, sizeof none);
 		result_event(false, true, &none, 0);
@@ -577,6 +582,10 @@ static int cmd_defrag(const opts_t *o)
 			bad = true;
 			goto out_disk;
 		}
+		if (o->nfiles && select_files(&v, o) < 0) { /* vol_open rebuilt the nodes */
+			recheck_event(true, 0);
+			goto out_vol;
+		}
 		msg("Re-checked the volume: consistent.");
 		uint32_t fl2, fr2 = count_work(&v, o, &fl2);
 		if (fr2)
@@ -625,7 +634,7 @@ static int cmd_recover(const opts_t *o)
 	}
 	disk_close(&d); /* release the device before asking the OS to mount it */
 	remount_unless_recover(o, &d, recover, bad);
-	return r < 0 ? EXIT_ERR : EXIT_OK;
+	return recover ? EXIT_RECOVER : r < 0 ? EXIT_ERR : EXIT_OK;
 }
 
 static int cmd_copy(const opts_t *o)
@@ -1065,6 +1074,12 @@ static int main_cmd(int argc, char **argv)
 		errmsg("--json needs --yes (or --dry-run) to change the volume\n");
 		return EXIT_USAGE;
 	}
+	if (o.dry_run && !strcmp(o.cmd, "recover")) {
+		errcode("usage");
+		errmsg("recover has no --dry-run; 'xfdefrag check' tells whether a run was "
+		       "interrupted\n");
+		return EXIT_USAGE;
+	}
 
 	if (!strcmp(o.cmd, "list"))
 		return cmd_list(&o);
@@ -1084,7 +1099,8 @@ static int main_cmd(int argc, char **argv)
 			snprintf(dev, sizeof dev, "%.*s", (int)(colon - args[1]), args[1]);
 			o.dst = colon + 1;
 		} else {
-			not_fat_hint(args[1]);
+			if (not_fat_hint(args[1]))
+				return EXIT_USAGE;
 			errcode("usage");
 			errmsg("destination must be a path on a mounted FAT/exFAT drive "
 			       "(macOS: /Volumes/MYDRIVE/...,\n       Linux: /media/USER/MYDRIVE/...) "
