@@ -94,8 +94,7 @@ static char abort_msg[2][192];
 static void on_signal(int sig)
 {
 	(void)sig;
-	static const char m1[] = "\nStopping; nothing is left half-moved (press Ctrl-C twice "
-				 "more to abort at once)...\n";
+	static const char m1[] = "\n" STOPPING_MSG "\n";
 	g_stop++;
 	if (g_stop == 1 && !g_ui_live) { /* the live map shows it in its status line */
 		ssize_t r = write(STDERR_FILENO, m1, sizeof m1 - 1);
@@ -436,12 +435,19 @@ static int cmd_defrag(const opts_t *o)
 		msg("Note: %s is mounted at %s; reading it live for the dry run.\n", o->dev,
 		    d.mountpoint);
 	vol_t v;
-	if (open_fs(&v, &d, o->force || live) < 0)
+	/* a dry run opens a dirty volume to tell first whether 'recover' is due */
+	if (open_fs(&v, &d, o->force || !write) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
-	if (!write)
+	if (!write) {
 		journal_hint(&v, o);
+		if (v.was_dirty && !o->force && !live) {
+			errcode("dirty");
+			errmsg(DIRTY_REFUSED);
+			goto out_vol;
+		}
+	}
 	report_volume(&v);
 	if (o->nfiles) {
 		if (select_files(&v, o) < 0)
@@ -535,7 +541,7 @@ static int cmd_defrag(const opts_t *o)
 	if (!o->no_map || g_json) /* --json: progress events are not drawn */
 		ui_live_begin(&v, &st);
 	int r = defrag_run(&v, &dfo, &st);
-	ui_live_end();
+	ui_live_end(r);
 
 	if (r == MV_FATAL) {
 		errcode("io");
@@ -581,9 +587,15 @@ static int cmd_defrag(const opts_t *o)
 			bad = true;
 			goto out_disk;
 		}
-		if (o->nfiles && select_files(&v, o) < 0) { /* open_fs rebuilt the nodes */
+		/* open_fs rebuilt the nodes; defragmenting renames and removes
+		 * nothing, so a selected path that is gone now means damage */
+		if (o->nfiles && select_files(&v, o) < 0) {
 			recheck_event(false, 0);
+			errcode("inconsistent");
+			errmsg("the volume failed its consistency check after defragmenting!\n"
+			       "       Repair it (" REPAIR_HINT ").\n");
 			rc = EXIT_ERR;
+			bad = true;
 			goto out_vol;
 		}
 		msg("Re-checked the volume: consistent.");
@@ -783,22 +795,29 @@ static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, s
 	if (!realpath(path, real)) {
 		if (!may_not_exist || errno != ENOENT)
 			return false;
-		char parent[PATH_MAX];
+		/* the nearest folder that exists, then the missing rest as given
+		 * (copy_into then says which folder is missing) */
+		char parent[PATH_MAX], rp[PATH_MAX];
 		snprintf(parent, sizeof parent, "%s", path);
-		char *slash = strrchr(parent, '/');
-		const char *name = slash ? slash + 1 : path;
-		if (slash == parent)
-			snprintf(parent, sizeof parent, "/");
-		else if (slash)
-			*slash = 0;
-		else
-			snprintf(parent, sizeof parent, ".");
-		char rp[PATH_MAX];
-		if (!*name || !realpath(parent, rp) || strlen(rp) + 1 + strlen(name) >= sizeof real)
+		const char *rest;
+		for (;;) {
+			char *slash = strrchr(parent, '/');
+			rest = path + (slash ? slash - parent + 1 : 0);
+			if (slash == parent)
+				parent[1] = 0;
+			else if (slash)
+				*slash = 0;
+			else
+				snprintf(parent, sizeof parent, ".");
+			if (realpath(parent, rp))
+				break;
+			if (errno != ENOENT || !slash || slash == parent)
+				return false;
+		}
+		size_t rl = strlen(rp);
+		const char *sep = rp[rl - 1] == '/' ? "" : "/";
+		if ((size_t)snprintf(real, sizeof real, "%s%s%s", rp, sep, rest) >= sizeof real)
 			return false;
-		memcpy(real, rp, strlen(rp));
-		real[strlen(rp)] = '/';
-		memcpy(real + strlen(rp) + 1, name, strlen(name) + 1);
 	}
 	char probe[PATH_MAX];
 	snprintf(probe, sizeof probe, "%s", real);
@@ -1149,9 +1168,10 @@ static int main_cmd(int argc, char **argv)
 		}
 		snprintf(dev, sizeof dev, "%s", args[i]);
 	}
+	bool have_dev = dev[0] != 0; /* then -f paths are inside the volume */
 	for (int i = 0; i < nuser; i++) {
 		if (!on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
-			if (o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
+			if (!have_dev && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
 			    not_fat_hint(o.files[i]))
 				return EXIT_USAGE;
 			continue; /* a path within the volume */

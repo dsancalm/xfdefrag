@@ -734,9 +734,7 @@ static int vol_load(vol_t *v, disk_t *d, bool force)
 	}
 	if (v->was_dirty && !force) {
 		errcode("dirty");
-		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
-		       "       Repair it first (" REPAIR_HINT "),\n"
-		       "       or use --force if you are sure it is consistent.\n");
+		errmsg(DIRTY_REFUSED);
 		goto fail;
 	}
 	return 0;

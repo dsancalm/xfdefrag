@@ -552,13 +552,21 @@ static int probe_fs(const char *dev)
 }
 
 /* A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g:
- * ask udev what the device holds, or else look at it. */
+ * ask udev what the device holds (in t), or else look at it.  NULL if
+ * neither tells. */
+static const char *fuseblk_type(const minfo_t *m, char *t, size_t n)
+{
+	if (udev_fstype(m, t, n) && t[0])
+		return t;
+	int fs = probe_fs(m->src);
+	return fs == FS_UNKNOWN ? NULL : fs == FS_EXFAT ? "exfat" : "vfat";
+}
+
 static bool fuseblk_is_fat(const minfo_t *m)
 {
 	char t[256];
-	if (udev_fstype(m, t, sizeof t))
-		return !strcmp(t, "vfat") || !strcmp(t, "exfat");
-	return probe_fs(m->src) != FS_UNKNOWN;
+	const char *x = fuseblk_type(m, t, sizeof t);
+	return x && (!strcmp(x, "vfat") || !strcmp(x, "exfat"));
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
@@ -582,15 +590,8 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 	if (mount_of(path, &m)) {
 		char t[256]; /* "fuseblk" says nothing: ntfs-3g, exfat-fuse, ... */
 		const char *type = m.type;
-		if (!strcmp(m.type, "fuseblk")) { /* as fuseblk_is_fat decides */
-			int fs;
-			if (udev_fstype(&m, t, sizeof t) && t[0])
-				type = t;
-			else if ((fs = probe_fs(m.src)) != FS_UNKNOWN)
-				type = fs == FS_EXFAT ? "exfat" : "vfat";
-			else
-				return false; /* cannot tell */
-		}
+		if (!strcmp(m.type, "fuseblk") && !(type = fuseblk_type(&m, t, sizeof t)))
+			return false; /* cannot tell */
 		snprintf(out, n, "%s", type);
 		return true;
 	}

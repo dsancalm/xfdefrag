@@ -440,8 +440,7 @@ static void draw(bool force)
 	}
 	lines += legend(f, L.color, L.utf8, L.w);
 	if (g_stop && !L.finished)
-		fprintf(f, "\r  %.*s\033[K\n", L.w,
-			"Stopping; nothing is left half-moved... (Ctrl-C twice more aborts at once)");
+		fprintf(f, "\r  %.*s\033[K\n", L.w, STOPPING_MSG);
 	else
 		fprintf(f, "\r  %.*s\033[K\n", L.w, L.status);
 	lines++;
@@ -534,12 +533,13 @@ void ui_clear_region(void)
 	L.drawn = false;
 }
 
-void ui_live_end(void)
+void ui_live_end(int r)
 {
 	if (!L.active)
 		return;
 	memset(L.hl, 0, L.ncells);
-	snprintf(L.status, sizeof L.status, "Done.");
+	snprintf(L.status, sizeof L.status, "%s",
+		 r == MV_OK ? "Done." : r == MV_STOPPED ? "Stopped." : "Failed.");
 	L.finished = true;
 	draw(true);
 	if (!g_json) {

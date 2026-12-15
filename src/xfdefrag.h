@@ -85,6 +85,9 @@ extern int g_verbose;
 extern bool g_quiet;
 extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progress is
 				      * abandoned (or finished if already committing) */
+/* what the first Ctrl-C says (main.c), or the live map's status line */
+#define STOPPING_MSG \
+	"Stopping; nothing is left half-moved (press Ctrl-C twice more to abort at once)..."
 extern volatile int g_ui_live; /* the live map is on screen */
 extern volatile sig_atomic_t g_writing; /* the volume may be mid-change: an abort
 					  * (Ctrl-C x3) leaves it for 'recover' */
@@ -395,6 +398,11 @@ int vol_mark_clean(vol_t *v, bool was_dirty);
 #define DIRTY_KEPT                                                                   \
 	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
 	"repair it (" REPAIR_HINT ").\n"
+/* vol_open without force, on a volume marked dirty */
+#define DIRTY_REFUSED                                              \
+	"the volume is marked as not cleanly unmounted (dirty).\n"  \
+	"       Repair it first (" REPAIR_HINT "),\n"              \
+	"       or use --force if you are sure it is consistent.\n"
 /* a write command that stops or is cancelled before touching the volume */
 #define NOTHING_MORE_CHANGED(verb)                                                  \
 	(g_changed ? verb "; nothing more was changed (the interrupted run was repaired).\n" \
@@ -565,7 +573,7 @@ void report_fragmentation(vol_t *v, bool list_all, int max_list);
 void map_print(vol_t *v, FILE *f, int width, int rows);
 
 void ui_live_begin(vol_t *v, const dfstats_t *st);
-void ui_live_end(void);
+void ui_live_end(int r); /* r: defrag_run's result */
 void ui_clear_region(void);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 bool ui_live_active(void);
