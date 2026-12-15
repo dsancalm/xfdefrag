@@ -47,11 +47,12 @@ sys.path.insert(0, HERE)
 import fsinspect  # noqa: E402
 
 IS_MAC = platform.system() == "Darwin"
+TIMEOUT = 1800  # s, per xfdefrag run
 SKIP_DIRS = {".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems",
              "System Volume Information", "lost+found"}
 
 
-def run(cmd, check=True, env=None, timeout=1800, cwd=None):
+def run(cmd, check=True, env=None, timeout=TIMEOUT, cwd=None):
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                        timeout=timeout, cwd=cwd)
     r.stdout = r.stdout.decode("utf-8", "replace")  # fsck may print raw 8-bit names
@@ -792,12 +793,12 @@ def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
         finally:
             os._exit(127)
     out = b""
-    deadline = time.time() + 1800
+    deadline = time.time() + TIMEOUT
     while True:
         if not select.select([fd], [], [], max(0, deadline - time.time()))[0]:
             os.kill(pid, signal.SIGKILL)
             os.waitpid(pid, 0)
-            raise AssertionError("%s: defrag did not finish in 30 minutes" % label)
+            raise AssertionError("%s: defrag did not finish in %d minutes" % (label, TIMEOUT // 60))
         try:
             d = os.read(fd, 65536)
         except OSError:  # Linux: EIO once xfdefrag has exited
@@ -1009,16 +1010,16 @@ def case_guards(ctx, fs, size_mb, spc, seed):
         flag = [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
 
     def set_dirty(on):
-        """Set or clear the dirty state; return whether it was dirty."""
-        was = False
+        """Set or clear the dirty state; return whether every copy was dirty."""
+        states = []
         with open(img.path, "r+b") as f:
             for off, bit, set_means_dirty in flag:
                 f.seek(off)
                 a = f.read(1)[0]
-                was = was or bool(a & bit) == set_means_dirty
+                states.append(bool(a & bit) == set_means_dirty)
                 f.seek(off)
                 f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
-        return was
+        return all(states)
     set_dirty(True)
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
     assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
@@ -1492,17 +1493,17 @@ def parse_events(out, rc, done=True):
 
 @contextlib.contextmanager
 def watchdog(p, what):
-    """Kill 'p' after 30 minutes: reading its stdout has no timeout, so a
+    """Kill 'p' after TIMEOUT: reading its stdout has no timeout, so a
     hung run would otherwise block until the CI job's time limit."""
     killed = []
-    t = threading.Timer(1800, lambda: (killed.append(True), p.kill()))
+    t = threading.Timer(TIMEOUT, lambda: (killed.append(True), p.kill()))
     t.start()
     try:
         yield
     finally:
         t.cancel()
         if killed:  # whatever the reads then raised, this is why
-            raise AssertionError("xfdefrag --json %s hung for 30 min" % what)
+            raise AssertionError("xfdefrag --json %s hung for %d min" % (what, TIMEOUT // 60))
 
 
 def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
@@ -1515,7 +1516,7 @@ def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
                              env=env or ctx.env(), pass_fds=pass_fds)
         with watchdog(p, " ".join(a)):
             out = p.stdout.read()
-            rc = p.wait(timeout=1800)
+            rc = p.wait(timeout=TIMEOUT)
         if p.stdin:
             p.stdin.close()
         err.seek(0)
@@ -1606,7 +1607,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
                 p.stdin.write(b"stop\n")
                 p.stdin.flush()
                 out = p.stdout.read()
-                rc = p.wait(timeout=1800)
+                rc = p.wait(timeout=TIMEOUT)
             p.stdin.close()
             ev = parse_events(out, rc)
         else:
@@ -1632,7 +1633,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     with watchdog(p, "defrag (stdout closed)"):
         json.loads(p.stdout.readline())  # gone after the first line
         p.stdout.close()
-        rc = p.wait(timeout=1800)
+        rc = p.wait(timeout=TIMEOUT)
     p.stdin.close()
     assert rc == 3, "closed stdout: exit %d, expected 3 (stopped)" % rc
     verify(ctx, c, fs, man, label + " stdout closed")
@@ -1760,7 +1761,7 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
                 p.stdin.write(b"stop\n")
                 p.stdin.flush()
                 sent = True
-        rc = p.wait(timeout=1800)
+        rc = p.wait(timeout=TIMEOUT)
     p.stdin.close()
     ev = parse_events(out, rc)
     if rc == 0 and not sent:  # progress events come every 0.25 s at most
@@ -1801,14 +1802,17 @@ def main():
 
     def add(kind, fn, a, short=True):
         """'short=False': left out with --short, which CI runs on macOS pull
-        requests (pushes to main and releases run --quick there).  --short
-        keeps: the seed-1 defrag cases; args, cli, select, copy and
-        copy_verify on FAT32 and/or exFAT; guards and json on exFAT; the
-        4Kn-sector crash, mbr4k and journal_home; every torn-write crash of
-        --quick, and the clean-cut FAT32 crash (only clean cuts leave a
-        multi-block write that never started).  The 4Kn-sector crash and
-        mbr4k run on Linux only: on macOS they are reported as SKIP (no
-        sector size option; the macOS job installs no mkfs.vfat)."""
+        requests (pushes to main and releases run --quick there); the
+        Release workflow also runs '--short --only defrag' on the binaries
+        it publishes.  --short keeps: the seed-1 defrag cases; args, cli,
+        select, copy and copy_verify on FAT32 and/or exFAT; guards and json
+        on exFAT; the 4Kn-sector crash, mbr4k and journal_home; every
+        torn-write crash of --quick, and the clean-cut FAT32 crash (only
+        clean cuts leave a multi-block write that never started).  The
+        4Kn-sector crash, mbr4k, fsinfo and the recover cases run on Linux
+        only: on macOS they are reported as SKIP (no sector size option;
+        they call mkfs.vfat/mkfs.exfat and fsck.vfat/fsck.exfat, which the
+        macOS job does not install)."""
         if short or not args.short:
             cases.append((kind, fn, a))
 
@@ -1852,7 +1856,7 @@ def main():
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
-    add("json", case_json_stop, ("fat32", 96, 1, 72), short=False)
+    add("jsonstop", case_json_stop, ("fat32", 96, 1, 72), short=False)
     for torn in (False, True):
         add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
         add("crash", case_copy_crash, ("fat32", 64, 1, 22, torn), short=torn)

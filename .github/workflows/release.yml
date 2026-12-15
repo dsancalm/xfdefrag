@@ -148,6 +148,10 @@ jobs:
           test "$(arch -x86_64 ./xfdefrag --version)" = "xfdefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
+      # ci.yml tests a native build; run the defrag cases on the published
+      # binary too (its arm64 slice; hdiutil images, no root needed).
+      - name: Test the binary
+        run: python3 tests/run_tests.py --short --only defrag
       - name: Package
         run: |
           d=xfdefrag-macos-universal
