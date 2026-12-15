@@ -40,8 +40,47 @@ Which one? [1-1, q to quit]
 
 ## Instalación
 
-Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae
-binarios listos para usar, sin dependencias:
+Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae la app
+con ventana y el programa de terminal, listos para usar.
+
+### App con ventana
+
+| Sistema                                      | Archivo                              |
+|----------------------------------------------|--------------------------------------|
+| Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
+| Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
+| macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
+
+La app lleva dentro el programa de terminal; no hace falta instalarlo aparte. Cómo funciona y
+cómo se compila: [gui/README.md](gui/README.md).
+
+**macOS.** Abre el `.dmg` y arrastra `xfdefrag` a Aplicaciones. La app no está firmada con un
+certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
+**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre `xfdefrag` y pulsa
+**Abrir igualmente**. Desde macOS 15 (Sequoia) ya no basta con Control-clic › Abrir. También
+puedes quitarle la marca de cuarentena desde la terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/xfdefrag.app
+```
+
+**Linux.** Hace falta una distribución con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12,
+Fedora 36 o más nuevas), udisks2 y un escritorio que pida contraseñas (agente de polkit), que
+traen casi todos los escritorios. Dale permiso de ejecución y ábrela:
+
+```sh
+chmod +x xfdefrag-gui-linux-x86_64.AppImage
+./xfdefrag-gui-linux-x86_64.AppImage
+```
+
+Las AppImage necesitan FUSE 2. Si no arranca y se queja de `libfuse.so.2`, instala `libfuse2t64`
+(Ubuntu 24.04 o posterior), `libfuse2` (Ubuntu 22.04, Debian) o `fuse-libs` (Fedora), o ábrela
+sin FUSE con `./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
+agente de polkit la app no puede abrir las unidades: usa entonces el programa de terminal.
+
+### Programa de terminal
+
+Sin dependencias:
 
 | Sistema                                         | Archivo                           |
 |-------------------------------------------------|-----------------------------------|

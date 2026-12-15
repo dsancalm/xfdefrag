@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+# Checks of the app (gui/), only when it changes.  The packages to try it
+# (AppImage, disk image) come from the Release workflow, which builds them
+# on every pull request that touches gui/.
+name: GUI
+
+on:
+  push:
+    branches: [main]
+    paths: ['gui/**', '.github/workflows/gui.yml']
+  pull_request:
+    paths: ['gui/**', '.github/workflows/gui.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  gui:
+    name: GUI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest]
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux libraries for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: gui/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Svelte and TypeScript
+        run: pnpm check
+      - name: Generated-looking UI (unslop-anything)
+        if: runner.os == 'Linux'
+        run: npx -y unslop-anything@4.0.0 detect src --platform web
+      - name: Rust lints
+        working-directory: gui/src-tauri
+        run: |
+          sh ../scripts/cli.sh   # tauri-build wants the CLI that the app ships
+          cargo clippy --all-targets -- -D warnings
