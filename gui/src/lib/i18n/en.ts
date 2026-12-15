@@ -230,7 +230,8 @@ export const en: Record<keyof typeof es, string> = {
 	'err.dirty': 'The drive is marked as dirty: repair it with the system first.',
 	'err.inconsistent': 'The structure of the volume has errors. Repair it with the system (fsck or First Aid).',
 	'err.io': 'Read or write error on the drive. It may be damaged or badly connected.',
-	'err.journal': 'The recovery journal could not be written.',
+	'err.journal':
+		'The recovery journal could not be written, or the copy kept on the drive is incomplete: then run xfdefrag on the computer that started the job, or repair the drive with the system.',
 	'err.no_such_file': 'The file or folder does not exist, or is not a regular file.',
 	'err.source_permission': 'The file to copy cannot be read: there is no permission.',
 	'err.source_io': 'The file to copy could not be read, or it changed during the copy. The drive is not at fault.',

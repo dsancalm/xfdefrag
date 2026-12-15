@@ -963,6 +963,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 					dirty = true;
 				if (fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
 					dirty = true;
+			} else {
+				dirty = true; /* cannot tell: keep the journal */
 			}
 			free(fsec);
 		} else if (!has_ext) {

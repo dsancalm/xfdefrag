@@ -296,35 +296,27 @@ static void patch_replace(vol_t *v, uint8_t *e, size_t len, void *ctx)
 /* Directory slots and growth                                         */
 /* ------------------------------------------------------------------ */
 
-static uint64_t dir_len(const vol_t *v, uint32_t dir)
+static int find_slots(vol_t *v, uint32_t dir, uint32_t count, uint64_t *out)
 {
-	const node_t *d = &v->nodes[dir];
-	if (d->flags & NF_FIXEDROOT)
-		return v->root_bytes;
-	return (uint64_t)d->nclusters * v->cs;
-}
-
-static int find_slots(vol_t *v, uint32_t dir, uint32_t count, uint64_t *out, uint8_t **data,
-		      uint64_t *dlen)
-{
+	uint8_t *data;
 	uint64_t len;
-	if (node_read_data(v, dir, data, &len) < 0)
+	if (node_read_data(v, dir, &data, &len) < 0)
 		return -1;
-	len = dir_len(v, dir) < len ? dir_len(v, dir) : len;
-	*dlen = len;
 	uint32_t run = 0;
 	bool ended = false;
 	for (uint64_t o = 0; o + 32 <= len; o += 32) {
-		const uint8_t *e = *data + o;
+		const uint8_t *e = data + o;
 		if (e[0] == 0)
 			ended = true;
 		bool fr = ended || (v->fs == FS_EXFAT ? !(e[0] & 0x80) : e[0] == 0xE5);
 		run = fr ? run + 1 : 0;
 		if (run == count) {
 			*out = o + 32 - 32ull * count;
+			free(data);
 			return 0;
 		}
 	}
+	free(data);
 	return 1; /* no room */
 }
 
@@ -394,7 +386,8 @@ static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 }
 
 /* Add one zeroed cluster to a directory, as a single atomic commit.  The
- * clusters in 'keep' (set aside for the file being copied) are not used. */
+ * clusters in 'keep' (set aside for the file being copied) are not used,
+ * except to grow an exFAT folder in place while the file fits elsewhere. */
 static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 {
 	node_t *d = &v->nodes[dir];
@@ -437,7 +430,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	/* --keep-chains: never set NoFatChain, but keep it where it already is */
 	bool nofat = !v->keep_chains || (d->flags & NF_NOFATCHAIN);
 	if (d->next == 1 && cl_valid(v, last + 1) && !cl_busy(v, last + 1) &&
-	    !in_run(last + 1, keep)) {
+	    (!in_run(last + 1, keep) || best_fit(v, keep.len, (run_t){ last + 1, 1 }) != 0)) {
 		first = d->ext[0].pstart;
 		if (zero_clusters(v, last + 1, 1) < 0)
 			return -1;
@@ -679,12 +672,9 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	 * of the 'keep' clusters set aside for the largest file */
 	run_t kr = file_reserve(v, keep);
 	uint32_t count = v->fs == FS_EXFAT ? 3 : 1;
-	uint64_t slot, dlen;
-	uint8_t *ddata = NULL;
+	uint64_t slot;
 	int fsr;
-	while ((fsr = find_slots(v, 0, count, &slot, &ddata, &dlen)) == 1) {
-		free(ddata);
-		ddata = NULL;
+	while ((fsr = find_slots(v, 0, count, &slot)) == 1) {
 		if (v->nodes[0].flags & NF_FIXEDROOT)
 			return host_journal_only("the root folder is full");
 		/* a failure here may have left the step half done (on disk and
@@ -692,7 +682,6 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		if (grow_dir(v, 0, kr) < 0)
 			return -1;
 	}
-	free(ddata);
 	if (fsr < 0)
 		return -1;
 
@@ -846,7 +835,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	      const char *jdir)
 {
 	char a[32];
-	int sfd = open(src, O_RDONLY);
+	int sfd = open(src, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (sfd < 0) {
 		errcode(errno == ENOENT || errno == ENOTDIR ? "no_such_file"
 			: errno == EACCES || errno == EPERM ? "source_permission" : "source_io");
@@ -971,7 +960,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	bool stopped = false;
 	commit_t c;
 	memset(&c, 0, sizeof c);
-	uint8_t *ddata = NULL;
 	newent_t ne;
 	uint64_t slot = 0;
 
@@ -989,8 +977,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			uint64_t clen;
 			if (node_read_data(v, dir, &cur, &clen) < 0)
 				goto out;
-			if (clen > dir_len(v, dir))
-				clen = dir_len(v, dir);
 			bool lossy, exact;
 			uint8_t basis[11];
 			sfn_basis(u, n, basis, &lossy, &exact);
@@ -1020,13 +1006,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		}
 		/* growing the folder must not take the space the file will need */
 		run_t keep = file_reserve(v, ncl);
-		uint64_t dlen;
 		int fs;
-		while ((fs = find_slots(v, dir, count, &slot, &ddata, &dlen)) == 1) {
-			free(ddata);
-			ddata = NULL;
+		while ((fs = find_slots(v, dir, count, &slot)) == 1) {
 			if (grow_dir(v, dir, keep) < 0)
 				goto out;
+			keep = file_reserve(v, ncl);
 		}
 		if (fs < 0 || pick_space(v, ncl, size, &first) < 0)
 			goto out;
@@ -1135,7 +1119,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		v->j = NULL;
 		journal_end(&j, false);
 		commit_free(&c);
-		free(ddata);
 		close(sfd);
 		return MV_FATAL;
 	}
@@ -1148,7 +1131,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	rc = MV_OK;
 out:
 	commit_free(&c);
-	free(ddata);
 	close(sfd);
 	/* on failure the newly allocated clusters (if any) are released again
 	 * by recovery; on success old clusters are freed here */

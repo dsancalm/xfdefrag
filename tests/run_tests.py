@@ -987,6 +987,66 @@ def case_copy_grow(ctx, size_mb, spc):
     return "folder grew in place at cluster %d" % before[0]
 
 
+def case_copy_grow_exact(ctx, size_mb, spc):
+    """On a nearly full exFAT volume, a full one-cluster sub-folder is
+    followed by a one-cluster free run, and the only other free run is one
+    cluster too.  Copying a one-cluster file into the folder must still
+    work: the folder grows in place and the file takes the other run.  (The
+    run after the folder is the one set aside for the file, and moving the
+    folder needs two clusters in a row, which are not there.)"""
+    label = "copyexact-exfat-%dM-spc%d" % (size_mb, spc)
+    path = os.path.join(ctx.tmp, label + ".img")
+    with open(path, "wb") as f:
+        f.truncate(size_mb << 20)
+    img = Image(path)
+    img.mkfs("exfat", "EXACT", spc)
+    mnt = img.mount()
+    try:
+        os.mkdir(os.path.join(mnt, "D"))
+    finally:
+        img.unmount()
+
+    def where(name):
+        return next(f[3] for f in fsinspect.FS(path).files() if f[0] == name)
+
+    d = where("/D")
+    insp = fsinspect.FS(path)
+    cs, end = insp.cs, insp.ncl + 2
+    one, empty, big = (os.path.join(ctx.tmp, label + x) for x in (".one", ".empty", ".big"))
+    with open(one, "wb") as f:
+        f.write(os.urandom(cs))
+    open(empty, "wb").close()
+    # the layout: D, free, B, free, C up to the end of the volume
+    ctx.xfdefrag("copy", one, path + ":/A")
+    if len(d) != 1 or where("/A") != [d[0] + 1]:
+        return Skip("the OS did not put a one-cluster folder right before the free space")
+    nb = (end - d[0] - 2) // 2
+    with open(big, "wb") as f:
+        f.write(os.urandom(nb * cs))
+    ctx.xfdefrag("copy", big, path + ":/B")
+    ctx.xfdefrag("copy", one, path + ":/G")
+    with open(big, "wb") as f:
+        f.write(os.urandom((end - d[0] - 3 - nb) * cs))
+    ctx.xfdefrag("copy", big, path + ":/C")
+    ctx.xfdefrag("copy", "--overwrite", empty, path + ":/A")
+    ctx.xfdefrag("copy", "--overwrite", empty, path + ":/G")
+    gap = d[0] + 2 + nb
+    assert (where("/B"), where("/C")) == (list(range(d[0] + 2, gap)), list(range(gap + 1, end))), \
+        "layout not as planned"
+    # empty files with short names take 3 entries each: fill the folder
+    for i in range(cs // 32 // 3):
+        ctx.xfdefrag("copy", empty, "%s:/D/e%02d" % (path, i))
+    ctx.xfdefrag("copy", one, path + ":/D/f")
+    assert where("/D") == [d[0], d[0] + 1], "folder moved: %s" % where("/D")
+    assert where("/D/f") == [gap], where("/D/f")
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    assert image_contents(path)["/D/f"] == hashlib.sha256(open(one, "rb").read()).hexdigest()
+    for p in (one, empty, big, path):
+        os.remove(p)
+    return "folder grew in place at cluster %d, file at %d" % (d[0] + 1, gap)
+
+
 def case_guards(ctx, fs, size_mb, spc, seed):
     """What xfdefrag must leave alone: a user's own file named like its
     journal on the volume, and an image file that is mounted (through a
@@ -1396,6 +1456,51 @@ def case_recover_rerun(ctx, fs):
     shutil.rmtree(sd_cut, ignore_errors=True)
     assert tried > 0, "no crash point was reached"
     return "%d cut recoveries run again" % tried
+
+
+def case_recover_fat1(ctx, fs):
+    """A run cut off on FAT16/32 leaves the volume marked dirty in FAT[1]
+    only.  When 'recover' cannot read that sector it cannot tell whether the
+    volume was cleanly unmounted since, so it must keep the journal (the only
+    record that can roll back the cut-off step), not discard it as old.
+    Once the sector reads again, 'recover' finishes the job."""
+    if not shutil.which("mkfs.vfat"):
+        return Skip("needs mkfs.vfat (dosfstools)")
+    img = os.path.join(ctx.tmp, "fat1-%s.img" % fs)
+    pristine = img + ".orig"
+    with open(pristine, "wb") as f:
+        f.truncate(40 << 20)
+    run(["mkfs.vfat", "-F", fs[3:], "-s", "1" if fs == "fat32" else "4", pristine])
+    src = os.path.join(ctx.tmp, "fat1.src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(300000))
+    sd = os.path.join(ctx.tmp, "fat1-state")
+    for n in range(1, 50):
+        shutil.copyfile(pristine, img)
+        shutil.rmtree(sd, ignore_errors=True)
+        os.makedirs(sd)
+        r = ctx.xfdefrag("copy", src, img + ":/NEW.BIN", check=False,
+                         XFDEFRAG_CRASH_AFTER=n, XFDEFRAG_STATE_DIR=sd)
+        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+        if is_dirty(img) and os.listdir(sd):
+            break
+    else:
+        raise AssertionError("no crash point left the volume dirty with a journal")
+    insp = fsinspect.FS(img)
+    fat1 = insp.rsvd * insp.ss  # the sector of FAT[1] in the first (active) FAT
+    r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd,
+                     XFDEFRAG_FAIL_READ_AT=fat1)
+    assert "cleanly" not in r.stdout, r.stdout
+    assert os.listdir(sd), "the journal was discarded:\n" + r.stdout
+    r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
+    assert r.returncode == 0, r.stdout
+    assert not is_dirty(img), "recover left it dirty:\n" + r.stdout
+    f = run(["fsck.vfat", "-n", img], check=False)
+    assert f.returncode == 0, f.stdout
+    for p in (img, pristine, src):
+        os.remove(p)
+    shutil.rmtree(sd, ignore_errors=True)
+    return "journal kept when FAT[1] cannot be read (cut at %d)" % n
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
@@ -1900,6 +2005,7 @@ def main():
     add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
     add("copy", case_copy_verify, ("exfat", 48, 4, 23))
     add("copy", case_copy_grow, (32, 8), short=False)
+    add("copy", case_copy_grow_exact, (32, 8), short=False)
     add("copy", case_copy_verify, ("fat32", 64, 1, 24), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
@@ -1911,6 +2017,8 @@ def main():
     add("recover", case_recover_fsck, ())
     add("recover", case_recover_rerun, ("fat32",))
     add("recover", case_recover_rerun, ("exfat",))
+    add("recover", case_recover_fat1, ("fat16",))
+    add("recover", case_recover_fat1, ("fat32",))
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
