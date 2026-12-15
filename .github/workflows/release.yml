@@ -14,8 +14,8 @@
 # app's version in gui/package.json, gui/src-tauri/tauri.conf.json,
 # Cargo.toml and Cargo.lock; a version with a "-" (1.2.0-rc.1) is published
 # as a pre-release.  Pull requests that
-# change the code, the app, the Makefile or this file build the packages too
-# (Actions > the run > Artifacts), but publish nothing.
+# change the code, the app, the tests, the Makefile or this file build the
+# packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
 
 on:
@@ -24,7 +24,7 @@ on:
     branches: [main]
     paths: ['src/xfdefrag.h']    # where the version is
   pull_request:
-    paths: ['src/**', 'gui/**', 'Makefile', '.github/workflows/release.yml']
+    paths: ['src/**', 'gui/**', 'tests/**', 'Makefile', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:

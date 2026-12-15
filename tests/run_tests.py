@@ -741,7 +741,7 @@ def case_cli(ctx, fs, size_mb, spc, seed):
     just been written to (so it is flagged dirty while mounted):
     'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'."""
     if not IS_MAC:
-        return "mounted-volume forms are macOS only (Linux needs an unmounted device)"
+        return Skip("mounted-volume forms are macOS only (Linux needs an unmounted device)")
     label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
@@ -1632,6 +1632,45 @@ def case_json(ctx, fs, size_mb, spc, seed):
         "--json (%d bytes differ)" % nbytes
 
 
+def case_json_stop(ctx, fs, size_mb, spc, seed):
+    """--json "stop" on stdin once a step has been written (the GUI's Stop
+    button mid-run): it stops between steps, closes the journal and re-checks
+    the volume (exit 3).  case_json only reaches the stop before writing."""
+    label = "jsonstop-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    jdir = os.path.join(ctx.tmp, label + ".journals")
+    os.makedirs(jdir)
+    p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", img.path],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, env=ctx.env(XFDEFRAG_STATE_DIR=jdir))
+    out, sent = b"", False
+    with watchdog(p, "defrag (stop after a step)"):
+        for line in p.stdout:
+            out += line
+            e = json.loads(line)
+            if not sent and e["event"] == "progress" and e["steps"] >= 1 \
+                    and e["phase"] != "done":
+                p.stdin.write(b"stop\n")
+                p.stdin.flush()
+                sent = True
+        rc = p.wait(timeout=1800)
+    p.stdin.close()
+    ev = parse_events(out, rc)
+    if rc == 0 and not sent:  # progress events come every 0.25 s at most
+        os.remove(img.path)
+        return Skip("the run ended before a progress event showed a step written")
+    res = ev1(ev, "result")
+    assert rc == 3 and res["stopped"] and res["steps"] >= 1, (rc, ev[-3:])
+    assert ev1(ev, "recheck")["consistent"], ev[-3:]
+    assert os.listdir(jdir) == [], "%s: journal left after the stop: %s" % (label, os.listdir(jdir))
+    verify(ctx, img, fs, man, label)
+    os.remove(img.path)
+    return "stopped after %d step(s); journal closed, volume consistent" % res["steps"]
+
+
 def check_can_run():
     """Stop with a message, not a losetup/mkfs error later on."""
     if not os.path.exists(XFDEFRAG):
@@ -1707,6 +1746,7 @@ def main():
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
+    add("json", case_json_stop, ("fat32", 96, 1, 72), short=False)
     for torn in (False, True):
         add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
         add("crash", case_copy_crash, ("fat32", 64, 1, 22, torn), short=torn)
