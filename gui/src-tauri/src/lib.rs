@@ -67,23 +67,24 @@ async fn list_drives(all: bool) -> Result<Vec<cli::Drive>, String> {
 #[tauri::command]
 async fn run_cli(
     app: tauri::AppHandle,
+    id: u64,
     args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<cli::RunEnd, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
-        cli::run(&st, args, device, on_event)
+        cli::run(&st, id, args, device, on_event)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Asks the running CLI to stop (the line "stop" on its stdin): it abandons
-/// the move in progress and exits with 3.
+/// Asks run `id` of the CLI to stop (the line "stop" on its stdin): it
+/// abandons the move in progress and exits with 3.
 #[tauri::command]
-fn stop_cli(state: tauri::State<AppState>) {
-    state.job.stop();
+fn stop_cli(state: tauri::State<AppState>, id: u64) {
+    state.job.stop(id);
 }
 
 /// Lets go of a device opened for run_cli and, if `remount` and the app

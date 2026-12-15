@@ -356,8 +356,11 @@ static int cmd_defrag(const opts_t *o)
 	d.dry_run = o->dry_run;
 	install_signals(o->dev); /* Ctrl-C from here on still mounts the volume again */
 
-	if (write && repair(o, &d, !o->yes) < 0) {
+	int rr = write ? repair(o, &d, !o->yes) : 0;
+	if (rr < 0) {
 		recover = true;
+		if (rr == -2)
+			rc = EXIT_USAGE;
 		goto out_disk;
 	}
 
@@ -384,7 +387,9 @@ static int cmd_defrag(const opts_t *o)
 
 	uint32_t flags, frag = count_work(&v, o, &flags);
 	uint32_t nruns = free_runs(&v, NULL, NULL);
-	bool pack = o->consolidate && nruns > 1;
+	/* defragmenting frees the old pieces, so with -c there is then free
+	 * space to pack even if it is in one piece now */
+	bool pack = o->consolidate && (nruns > 1 || frag);
 	if (g_json) {
 		json_begin("plan");
 		json_u64("defragment", frag);
@@ -413,6 +418,7 @@ static int cmd_defrag(const opts_t *o)
 		if (!isatty(STDIN_FILENO)) {
 			errcode("usage");
 			errmsg("not running interactively; add --yes to confirm\n");
+			rc = EXIT_USAGE;
 			goto out_vol;
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
@@ -570,8 +576,11 @@ static int cmd_copy(const opts_t *o)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
 	install_signals(o->dev); /* Ctrl-C from here on still mounts the volume again */
-	if (write && repair(o, &d, !o->yes) < 0) {
+	int rr = write ? repair(o, &d, !o->yes) : 0;
+	if (rr < 0) {
 		recover = true;
+		if (rr == -2)
+			rc = EXIT_USAGE;
 		goto out;
 	}
 	vol_t v;
@@ -927,8 +936,12 @@ static int main_cmd(int argc, char **argv)
 		default: first = first == GO ? BAD_OPT : first; break;
 		}
 	}
-	if (g_json)
-		json_start(); /* as early as possible: "stop" may come at any time */
+	/* as early as possible: "stop" may come at any time */
+	if (g_json && json_start() < 0) {
+		errcode("error");
+		errmsg("cannot watch stdin for 'stop'\n");
+		return EXIT_ERR;
+	}
 	if (first == BAD_OPT) {
 		if (g_json) {
 			errcode("usage");

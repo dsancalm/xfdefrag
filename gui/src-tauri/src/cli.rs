@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::Channel;
 
@@ -33,24 +33,29 @@ pub struct RunEnd {
 /// The one CLI run the window may have going. `busy` is taken before the
 /// drive is opened (polkit may be asking for the password then), so closing
 /// the window always asks while a run is starting or running. `stdin` is
-/// the CLI's, to send "stop": the pipe stays open while it runs (a closed
-/// stdin means stop). A stop asked before the CLI exists is kept in `stop`.
+/// the CLI's, to send "stop", with the id of its run: the pipe stays open
+/// while it runs (a closed stdin means stop). Each run has an id from the
+/// window; `stop` holds the id of the run asked to stop, so a stop asked
+/// before the CLI exists is kept, and a late one for a finished run does not
+/// stop the next.
 #[derive(Default)]
 pub struct JobSlot {
     busy: AtomicBool,
-    stop: AtomicBool,
-    stdin: Mutex<Option<ChildStdin>>,
+    stop: AtomicU64,
+    stdin: Mutex<Option<(u64, ChildStdin)>>,
 }
 
 impl JobSlot {
     pub fn running(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
-    pub fn stop(&self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(stdin) = self.stdin.lock().unwrap().as_mut() {
-            let _ = stdin.write_all(b"stop\n");
-            let _ = stdin.flush();
+    pub fn stop(&self, id: u64) {
+        self.stop.store(id, Ordering::SeqCst);
+        if let Some((run, stdin)) = self.stdin.lock().unwrap().as_mut() {
+            if *run == id {
+                let _ = stdin.write_all(b"stop\n");
+                let _ = stdin.flush();
+            }
         }
     }
 }
@@ -99,6 +104,7 @@ fn command() -> Result<Command, String> {
 
 pub fn run(
     st: &AppState,
+    id: u64,
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))] mut args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
@@ -108,7 +114,6 @@ pub fn run(
         return Err("busy_app".into());
     }
     let _busy = Busy(&st.job);
-    st.job.stop.store(false, Ordering::SeqCst);
 
     let mut cmd = command()?;
     #[cfg(target_os = "linux")]
@@ -135,8 +140,10 @@ pub fn run(
     #[cfg(not(target_os = "linux"))]
     let _ = &device;
 
-    if st.job.stop.load(Ordering::SeqCst) {
+    if st.job.stop.load(Ordering::SeqCst) == id {
         // Stopped while the password was being asked: nothing was started.
+        // "done" as the CLI would send it, so the window need not wait for it.
+        let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd { exit: 3, stderr: String::new() });
     }
     let mut child = cmd
@@ -146,9 +153,9 @@ pub fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cli_failed: {e}"))?;
-    *st.job.stdin.lock().unwrap() = child.stdin.take();
-    if st.job.stop.load(Ordering::SeqCst) {
-        st.job.stop();
+    *st.job.stdin.lock().unwrap() = child.stdin.take().map(|s| (id, s));
+    if st.job.stop.load(Ordering::SeqCst) == id {
+        st.job.stop(id);
     }
 
     // stderr must be read all the time too, or the CLI blocks on a full pipe.
@@ -163,6 +170,7 @@ pub fn run(
 
     let out = BufReader::new(child.stdout.take().unwrap());
     let mut unsafe_to_mount = false;
+    let mut saw_done = false;
     for line in out.lines() {
         let Ok(line) = line else { break };
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
@@ -171,25 +179,27 @@ pub fn run(
             {
                 unsafe_to_mount = true;
             }
+            saw_done |= v["event"] == "done";
             // A closed window: keep reading so the CLI never blocks.
             let _ = on_event.send(v);
         }
     }
     let exit = child.wait().map(|s| s.code().unwrap_or(-1)).unwrap_or(-1);
     // Before the slot is freed (closing the window then remounts what is
-    // safe to mount): a run that died, needs `recover` or found the volume
+    // safe to mount): a run that died (no "done": it may have been cut off
+    // mid-run, whatever its exit code), needs `recover` or found the volume
     // dirty or inconsistent keeps it unmounted until a clean check or
     // recover.
     #[cfg(target_os = "linux")]
     if let Some(dev) = held.as_deref() {
-        if unsafe_to_mount || exit == 4 || exit < 0 {
+        if unsafe_to_mount || exit == 4 || exit < 0 || !saw_done {
             st.held.keep_unmounted(dev, true);
         } else if exit == 0 || exit == 3 {
             st.held.keep_unmounted(dev, false);
         }
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = unsafe_to_mount;
+    let _ = (unsafe_to_mount, saw_done);
     let stderr = err_thread.join().unwrap_or_default();
     Ok(RunEnd { exit, stderr })
 }

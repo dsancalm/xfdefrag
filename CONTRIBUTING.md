@@ -142,10 +142,14 @@ Sigue el estilo del código existente:
 - Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
   `journal_`, `plat_`…).
 - Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
-  `errmsg()`.
+  `errmsg()`. Excepción: las que escriben en el volumen devuelven los valores `MV_*` de
+  `xfdefrag.h` (`MV_STOPPED`, `MV_FATAL`…), que distinguen parar de fallar a mitad.
 - Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
 - Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
   programa están en inglés: mantenlo así por coherencia.
+- Antes de `errmsg`/`warnmsg`, fija el código con `errcode("...")`: es el `code` que la app
+  traduce. Un código nuevo va en [docs/json.md](docs/json.md) y en los archivos de idioma de la
+  app (`gui/src/lib/i18n`).
 - Lee siempre valores del disco con `rd16`/`rd32`/`rd64` y escribe con `wr16`/`wr32`/`wr64`
   (little-endian), nunca con conversiones de puntero.
 - Comenta el **porqué**, no el qué. Cada archivo empieza con un comentario que explica su papel.
@@ -178,8 +182,8 @@ antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe 
    (p. ej. `Corrige el cálculo de clústeres libres en FAT12`), con más detalle en el cuerpo si
    hace falta.
 4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
-5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`) y el
-   [README](README.md).
+5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`), el
+   [README](README.md) y, si cambia la salida `--json`, [docs/json.md](docs/json.md).
 6. Abre el PR explicando:
    - qué problema resuelve y cómo (enlaza el *issue* si existe),
    - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,

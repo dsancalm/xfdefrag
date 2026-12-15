@@ -1193,6 +1193,19 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
     assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
 
+    # recover on a corrupt volume (FATs zeroed) must fail (exit 1), so that
+    # 'xfdefrag recover DEV && mount DEV' does not mount it
+    if fs != "exfat":
+        c = copy_of("corrupt")
+        ss, _, rsvd, nf = struct.unpack_from("<HBHB", pristine, 11)
+        fatsz = struct.unpack_from("<H", pristine, 22)[0] or struct.unpack_from("<I", pristine, 36)[0]
+        with open(c.path, "r+b") as f:
+            f.seek(rsvd * ss)
+            f.write(bytes(nf * fatsz * ss))
+        rc, ev, _ = xjson(ctx, "recover", c.path)
+        assert rc == 1 and "inconsistent" in codes(ev), ev
+        os.remove(c.path)
+
     # the plan of a dry run is the plan of the real run
     rc, ev, _ = xjson(ctx, "defrag", "-n", "-c", img.path)
     plan = ev1(ev, "plan")

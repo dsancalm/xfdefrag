@@ -142,7 +142,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | Campo           | Descripción                                                    |
 |-----------------|----------------------------------------------------------------|
 | `files`         | Archivos fragmentados                                          |
-| `folders`       | Carpetas fragmentadas                                          |
+| `folders`       | Carpetas fragmentadas que se moverán (solo exFAT: en FAT las carpetas no se mueven y cuentan en `left_in_place`) |
 | `bytes`         | Bytes de los fragmentados                                      |
 | `pieces`        | Trozos que suman                                               |
 | `unflagged`     | exFAT: archivos contiguos sin el indicador *NoFatChain*        |
@@ -187,14 +187,17 @@ Cifras de `cells`, de la primera celda (clúster 2) a la última:
 |-------|--------------------------------------------------------------|
 | `0`   | Libre                                                        |
 | `1`   | En uso                                                       |
-| `2`   | Contiene parte de un archivo fragmentado                     |
-| `3`   | Sistema o no movible (carpeta raíz, diario, clúster perdido)  |
+| `2`   | Contiene parte de un archivo o carpeta fragmentado que xfdefrag moverá |
+| `3`   | Áreas del sistema: carpeta raíz, diario, clústeres perdidos  |
 | `4`   | Leyéndose ahora (solo en `progress`)                         |
 | `5`   | Escribiéndose ahora (solo en `progress`)                     |
 
+Las demás carpetas, también las fragmentadas que se dejan en su sitio (en FAT,
+todas), salen como `1`.
+
 Una celda de varios clústeres toma la clase más importante de los suyos: `2` si
-alguno es de un archivo fragmentado; si no, `1` si alguno está en uso; si no, `3`
-si alguno es del sistema; si no, `0`.
+alguno es de algo fragmentado que se moverá; si no, `1` si alguno está en uso; si
+no, `3` si alguno es del sistema; si no, `0`.
 
 ### `defrag` (también `run`)
 
@@ -207,7 +210,7 @@ una escritura a mitad, no hay `result`: un `error` y salida `4`.
 
 | Campo             | Tipo     | Descripción                                        |
 |-------------------|----------|----------------------------------------------------|
-| `defragment`      | entero   | Archivos y carpetas a desfragmentar                |
+| `defragment`      | entero   | Archivos y carpetas (solo exFAT) a desfragmentar   |
 | `mark_contiguous` | entero   | exFAT: archivos contiguos a marcar *NoFatChain*    |
 | `consolidate`     | booleano | Se agrupará el espacio libre (`-c`)                |
 | `nothing_to_do`   | booleano | No hay nada que hacer: después solo viene `done` (quizá tras algún `warning`) |
@@ -259,7 +262,7 @@ sitio vuelven a la cola.
 |---------------------|----------|---------------------------------------------------|
 | `dry_run`           | booleano | Fue `-n`: no se cambió nada                       |
 | `stopped`           | booleano | Se paró antes de terminar                         |
-| `defragmented`      | entero   | Archivos y carpetas desfragmentados               |
+| `defragmented`      | entero   | Archivos y carpetas (solo exFAT) desfragmentados  |
 | `failed`            | entero   | Los que no se pudieron desfragmentar (avisos `not_defragmented`) |
 | `bytes_copied`      | entero   | Bytes copiados                                    |
 | `steps`             | entero   | Pasos                                             |
@@ -334,7 +337,7 @@ archivo existente, `--overwrite`) y `dry_run`.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `check` siempre avisa; `defrag -n` solo si el volumen está montado (lo lee en vivo) o ya no está marcado como sucio, porque tras un corte falla antes con `dirty`; por eso el análisis se hace con `check` |
+| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `check` siempre avisa; `defrag -n` solo si el volumen está montado (lo lee en vivo), con `--force` o si ya no está marcado como sucio, porque tras un corte, desmontado y sin `--force`, falla antes con `dirty`; por eso el análisis se hace con `check` |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
@@ -351,10 +354,10 @@ $ xfdefrag defrag -y -c --json usb.img < tuberia-abierta
 ...
 {"v":1,"event":"plan","defragment":579,"mark_contiguous":235,"consolidate":true,"nothing_to_do":false,"dry_run":false}
 {"v":1,"event":"map","per":14,"cluster_size":512,"clusters":28672,"cells":"3222222222…"}
-{"v":1,"event":"progress","phase":"start","path":"","item":0,"items":0,"bytes_copied":0,"files_done":0,"steps":0,"elapsed":0.000,"stopping":false,"cells":"3222222222…"}
-{"v":1,"event":"progress","phase":"defragment","path":"/Docs/n497","item":7,"items":579,"bytes_copied":684032,"files_done":1,"steps":700,"elapsed":0.250,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"start","path":"","item":0,"items":0,"bytes_copied":0,"files_done":0,"files_packed":0,"steps":0,"elapsed":0.000,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"defragment","path":"/Docs/n497","item":7,"items":579,"bytes_copied":684032,"files_done":1,"files_packed":0,"steps":700,"elapsed":0.250,"stopping":false,"cells":"3222222222…"}
 ...
-{"v":1,"event":"progress","phase":"done","path":"","item":0,"items":0,"bytes_copied":25231360,"files_done":563,"steps":12666,"elapsed":4.842,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"done","path":"","item":0,"items":0,"bytes_copied":25231360,"files_done":563,"files_packed":580,"steps":12666,"elapsed":4.842,"stopping":false,"cells":"3222222222…"}
 {"v":1,"event":"result","dry_run":false,"stopped":false,"defragmented":563,"failed":16,"bytes_copied":25231360,"steps":12666,"packed":580,"marked_contiguous":289,"elapsed":4.843}
 {"v":1,"event":"recheck","consistent":true,"fragmented":16}
 {"v":1,"event":"done","exit":0}

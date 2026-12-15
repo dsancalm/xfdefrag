@@ -451,7 +451,8 @@ void journal_detach_disk(journal_t *j);
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
-/* returns 0 = nothing to do, 1 = recovered, -1 = error */
+/* returns 0 = nothing to do, 1 = recovered, -1 = error, -2 = not confirmed
+ * because stdin is not a terminal (a usage error: exit 2) */
 int journal_recover(disk_t *d, const char *dir, bool interactive);
 
 /* ------------------------------------------------------------------ */
@@ -534,7 +535,7 @@ void json_file(vol_t *v, uint32_t ni);
 extern bool g_json;
 extern int g_fd; /* --fd N, or -1 */
 
-void json_start(void); /* ignore SIGPIPE, read "stop" from stdin */
+int json_start(void); /* ignore SIGPIPE, read "stop" from stdin; -1 if it cannot */
 void json_begin(const char *event);
 void json_str(const char *key, const char *val);
 void json_u64(const char *key, uint64_t val);

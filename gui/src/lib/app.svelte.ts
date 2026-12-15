@@ -11,6 +11,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import * as api from './api';
 import type {
+	CopyEv,
 	Drive,
 	Ev,
 	FileEv,
@@ -434,7 +435,7 @@ class App {
 			this.screen = 'analysis';
 			return;
 		}
-		const copyEv = c.events.find((e) => e.event === 'copy');
+		const copyEv = c.events.find((e) => e.event === 'copy') as unknown as CopyEv | undefined;
 		this.work = {
 			kind,
 			exit: c.exit,

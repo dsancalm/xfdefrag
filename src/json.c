@@ -6,12 +6,14 @@
  *
  * Stopping: in this mode stdin is read in the background; the line "stop",
  * or stdin being closed, works like the first Ctrl-C (stop without leaving
- * anything half-moved).  If the reader of stdout goes away, the run stops the
- * same way instead of being killed by SIGPIPE halfway through a step.
+ * anything half-moved).  If stdout cannot be written any more (its reader went
+ * away, or any other write error), the run stops the same way instead of being
+ * killed by SIGPIPE halfway through a step.
  */
 #include "xfdefrag.h"
 
 #include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -116,8 +118,9 @@ void json_bool(const char *k, bool val)
 	puts_raw(val ? "true" : "false");
 }
 
-/* Write the line in one go.  If nobody reads stdout any more (EPIPE), stop
- * like after Ctrl-C and write nothing more. */
+/* Write the line in one go (a non-blocking stdout is waited for).  On any
+ * write error, such as nobody reading stdout any more (EPIPE), stop like after
+ * Ctrl-C and write nothing more. */
 void json_end(void)
 {
 	put("}\n", 2);
@@ -127,7 +130,15 @@ void json_end(void)
 		ssize_t r = write(STDOUT_FILENO, jb + off, jn - off);
 		if (r < 0 && errno == EINTR)
 			continue;
+		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
+			poll(&p, 1, -1);
+			continue;
+		}
 		if (r <= 0) {
+			if (r == 0 || errno != EPIPE) /* EPIPE: whoever would read this is gone */
+				fprintf(stderr, "error: cannot write to stdout (%s); stopping\n",
+					r == 0 ? "nothing written" : strerror(errno));
 			jdead = true;
 			if (!g_stop)
 				g_stop = 1;
@@ -177,11 +188,13 @@ static void *stdin_watch(void *arg)
 	return NULL;
 }
 
-void json_start(void)
+int json_start(void)
 {
 	g_json = true;
 	signal(SIGPIPE, SIG_IGN);
 	pthread_t t;
-	if (pthread_create(&t, NULL, stdin_watch, NULL) == 0)
-		pthread_detach(t);
+	if (pthread_create(&t, NULL, stdin_watch, NULL) != 0)
+		return -1;
+	pthread_detach(t);
+	return 0;
 }

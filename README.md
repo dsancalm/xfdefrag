@@ -31,6 +31,8 @@ Which one? [1-1, q to quit]
 - **Verificación**: los datos copiados se vuelven a leer y comparar, y al terminar se relee todo
   el volumen para comprobar que es coherente.
 - **Desfragmentación selectiva**: solo los archivos o carpetas que indiques (`-f`).
+- **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
+  obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **Consolidación del espacio libre** opcional (`-c`).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
 - **Copia contigua** (`copy`): copia un archivo al volumen garantizando que queda en una pieza.
@@ -190,8 +192,8 @@ Se puede cambiar el destino con `make install PREFIX=$HOME/.local` y empaquetar 
 ### Primeros pasos en Linux
 
 ```sh
-xfdefrag list                       # localiza la unidad, p. ej. /dev/sdb1
-xfdefrag check /dev/sdb1 --map      # mira cómo está (se puede hacer montada)
+sudo xfdefrag list                    # localiza la unidad, p. ej. /dev/sdb1
+sudo xfdefrag check /dev/sdb1 --map   # mira cómo está (se puede hacer montada)
 sudo xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vuelve a montar
 ```
 

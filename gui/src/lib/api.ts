@@ -49,6 +49,7 @@ export interface FileEv {
 	size: number;
 	pieces: number;
 	movable: boolean;
+	unflagged: boolean;
 }
 export interface MapEv {
 	per: number;
@@ -74,19 +75,38 @@ export interface ResultEv {
 	marked_contiguous: number;
 	elapsed: number;
 }
+/** defrag progress has the fields marked "defrag"; copy progress (phase
+ * "copy") has bytes_total instead */
 export interface ProgressEv {
 	phase: string;
-	path: string;
-	item: number;
-	items: number;
+	/** defrag */
+	path?: string;
+	/** defrag */
+	item?: number;
+	/** defrag */
+	items?: number;
 	bytes_copied: number;
+	/** copy */
 	bytes_total?: number;
-	files_done: number;
-	files_packed: number;
-	steps: number;
+	/** defrag */
+	files_done?: number;
+	/** defrag */
+	files_packed?: number;
+	/** defrag */
+	steps?: number;
 	elapsed: number;
 	stopping: boolean;
+	/** defrag */
 	cells?: string;
+}
+export interface CopyEv {
+	source: string;
+	dest: string;
+	size: number;
+	first_cluster: number;
+	clusters: number;
+	replace: boolean;
+	dry_run: boolean;
 }
 export interface RecheckEv {
 	consistent: boolean;
@@ -95,6 +115,11 @@ export interface RecheckEv {
 export interface RecoverEv {
 	found: boolean;
 	dirty: boolean;
+	/** with found */
+	steps?: number;
+	rolled_back?: boolean;
+	released_clusters?: number;
+	resynced?: boolean;
 }
 export interface Problem {
 	code: string;
@@ -111,7 +136,10 @@ export interface RunEnd {
 
 export const platform = () => invoke<Platform>('platform');
 export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all });
-export const stopCli = () => invoke<void>('stop_cli');
+// Each run gets an id: a stop is for the latest run only, also if it comes
+// before that run has started, and never stops a later one.
+let runId = 0;
+export const stopCli = () => invoke<void>('stop_cli', { id: runId });
 export const releaseDrive = (device: string, remount: boolean) =>
 	invoke<boolean>('release_drive', { device, remount });
 export const fileSize = (path: string) => invoke<number>('file_size', { path });
@@ -134,7 +162,7 @@ export async function runCli(
 		onEvent(e);
 		if (e.event === 'done') gotDone();
 	};
-	const end = await invoke<RunEnd>('run_cli', { args, device, onEvent: ch });
+	const end = await invoke<RunEnd>('run_cli', { id: ++runId, args, device, onEvent: ch });
 	await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
 	return end;
 }
