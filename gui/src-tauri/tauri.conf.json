@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "xfdefrag",
-  "version": "1.1.0",
+  "version": "1.1.0-rc.1",
   "identifier": "io.github.dsancalm.xfdefrag",
   "build": {
     "frontendDist": "../build",

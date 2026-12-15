@@ -4280,7 +4280,7 @@ dependencies = [
 
 [[package]]
 name = "xfdefrag-gui"
-version = "1.1.0"
+version = "1.1.0-rc.1"
 dependencies = [
  "libc",
  "serde",
