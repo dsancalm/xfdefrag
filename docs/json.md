@@ -114,8 +114,8 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `label`      | cadena   | Nombre del volumen (`""` si no tiene)          |
 | `mounted_at` | cadena   | Punto de montaje (`""` si no está montado)     |
 | `size`       | entero   | Tamaño en bytes                                |
-| `removable`  | booleano | Extraíble o externo                            |
-| `internal`   | booleano | Disco interno                                  |
+| `removable`  | booleano | Extraíble o externo: en Linux, el indicador `removable` del núcleo, conexión USB o tarjeta SD (`mmcblk`); en macOS, no interno o soporte extraíble o expulsable. Sin `--all`, `list` solo da estos |
+| `internal`   | booleano | Disco interno: en macOS, lo que dice el sistema; en Linux, lo contrario de `removable` |
 
 ### `check` (también `analyze`, `status`), `map` y el principio de `defrag`
 
@@ -334,7 +334,7 @@ archivo existente, `--overwrite`) y `dry_run`.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `defrag -n` no llega a avisar: tras un corte el volumen está sucio y falla con `dirty`; por eso el análisis se hace con `check` |
+| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `check` siempre avisa; `defrag -n` solo si el volumen está montado (lo lee en vivo) o ya no está marcado como sucio, porque tras un corte falla antes con `dirty`; por eso el análisis se hace con `check` |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |

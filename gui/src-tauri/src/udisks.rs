@@ -98,7 +98,10 @@ fn device_of(block: &Props) -> String {
 }
 
 /// The same choice as list_volumes in src/platform_linux.c: FAT and exFAT,
-/// not the EFI system partition; internal disks only with `all`.
+/// not the EFI system partition; internal disks only with `all`.  Removable
+/// means removable media, USB or an SD card there (the sysfs `removable` bit,
+/// a `/usb` sysfs path, an `mmcblk` name); here udisks' own view of that
+/// (`HintSystem` off), or the drive's removable flags or USB bus.
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let c = connect()?;
     let objs = objects(&c)?;

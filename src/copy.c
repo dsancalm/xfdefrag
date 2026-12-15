@@ -849,12 +849,23 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		return MV_ERR;
 	}
 
-	/* destination: parent folder and name */
+	/* destination: parent folder and name; a folder (or a path ending in
+	 * '/') keeps the source file's name */
 	char path[2048];
 	snprintf(path, sizeof path, "%s", dst_path);
 	size_t pl = strlen(path);
+	bool folder = pl && path[pl - 1] == '/';
 	while (pl > 1 && path[pl - 1] == '/')
 		path[--pl] = 0;
+	uint32_t dir;
+	if (!folder && vol_find_path(v, path, &dir) == 0)
+		folder = v->nodes[dir].type == N_DIR || v->nodes[dir].type == N_ROOT;
+	if (folder) {
+		const char *base = strrchr(src, '/');
+		snprintf(path + pl, sizeof path - pl, "%s%s", pl > 1 ? "/" : "",
+			 base ? base + 1 : src);
+		dst_path = path;
+	}
 	char *slash = strrchr(path, '/');
 	const char *name = slash ? slash + 1 : path;
 	char parent[2048];
@@ -867,7 +878,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		close(sfd);
 		return MV_ERR;
 	}
-	uint32_t dir;
 	if (vol_find_path(v, parent[0] ? parent : "/", &dir) < 0 ||
 	    (v->nodes[dir].type != N_DIR && v->nodes[dir].type != N_ROOT)) {
 		errcode("no_such_file");

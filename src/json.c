@@ -43,33 +43,17 @@ static void puts_raw(const char *s)
 	put(s, strlen(s));
 }
 
-/* Length of the valid UTF-8 sequence at p (1-4), or 0 if invalid. */
-static size_t utf8_len(const unsigned char *p)
-{
-	unsigned c = p[0];
-	size_t n = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 :
-		   (c & 0xF8) == 0xF0 ? 4 : 0;
-	if (!n)
-		return 0;
-	uint32_t u = n == 1 ? c : n == 2 ? c & 0x1F : n == 3 ? c & 0x0F : c & 0x07;
-	for (size_t i = 1; i < n; i++) {
-		if ((p[i] & 0xC0) != 0x80)
-			return 0;
-		u = u << 6 | (p[i] & 0x3F);
-	}
-	static const uint32_t min[5] = { 0, 0, 0x80, 0x800, 0x10000 };
-	if (u < min[n] || (u >= 0xD800 && u <= 0xDFFF) || u > 0x10FFFF)
-		return 0;
-	return n;
-}
-
 /* A JSON string.  Invalid UTF-8 (names and labels come from the volume or
  * the command line) becomes U+FFFD, so that every line is valid JSON. */
 static void put_string(const char *s)
 {
 	put("\"", 1);
-	for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p;) {
-		size_t n = utf8_len(p);
+	if (!s)
+		s = "";
+	const unsigned char *p = (const unsigned char *)s, *end = p + strlen(s);
+	while (p < end) {
+		const unsigned char *q = p;
+		size_t n = utf8_decode(&q, end) & UTF8_INVALID ? 0 : (size_t)(q - p);
 		if (n == 0) {
 			puts_raw("\xEF\xBF\xBD");
 			p++;

@@ -9,7 +9,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/disk.h>
@@ -28,32 +27,6 @@
 #include <IOKit/IOBSD.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOMedia.h>
-
-extern char **environ;
-
-static int run_cmd(const char *const argv[], bool quiet)
-{
-	pid_t pid;
-	posix_spawn_file_actions_t fa;
-	posix_spawn_file_actions_init(&fa);
-	if (quiet) {
-		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-	} else if (g_json) { /* stdout carries only our JSON */
-		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
-	}
-	if (g_json) /* stdin carries "stop" for us */
-		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
-	posix_spawn_file_actions_destroy(&fa);
-	if (rc != 0)
-		return -1;
-	int st;
-	while (waitpid(pid, &st, 0) < 0)
-		if (errno != EINTR)
-			return -1;
-	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-}
 
 /* "disk4s1", "/dev/disk4s1", "/dev/rdisk4s1" -> "disk4s1" */
 static bool bsd_name(const char *spec, char *bsd, size_t n)
@@ -196,6 +169,18 @@ static void note_mounted(disk_t *d)
 	}
 }
 
+static bool is_mounted_bsd(const char *bsd, char *mnt, size_t n)
+{
+	struct statfs *fs;
+	int cnt = getmntinfo(&fs, MNT_NOWAIT);
+	for (int i = 0; i < cnt; i++)
+		if (!strncmp(fs[i].f_mntfromname, "/dev/", 5) && !strcmp(fs[i].f_mntfromname + 5, bsd)) {
+			snprintf(mnt, n, "%s", fs[i].f_mntonname);
+			return true;
+		}
+	return false;
+}
+
 int plat_unmount(disk_t *d)
 {
 	char dev[80];
@@ -208,22 +193,22 @@ int plat_unmount(disk_t *d)
 		errcode("unmount_failed");
 		errmsg("could not unmount %s. Close any files or apps using it and try again.\n",
 		       dev);
+		/* mount again what did go ('unmountDisk' can fail halfway) */
+		char mnt[1024];
+		int k = 0;
+		for (int i = 0; i < d->nwas_mounted; i++)
+			if (!is_mounted_bsd(d->was_mounted[i], mnt, sizeof mnt)) {
+				if (k != i)
+					memcpy(d->was_mounted[k], d->was_mounted[i],
+					       sizeof d->was_mounted[0]);
+				k++;
+			}
+		d->nwas_mounted = k;
+		d->we_unmounted = k > 0;
 		return -1;
 	}
 	d->we_unmounted = true;
 	return 0;
-}
-
-static bool is_mounted_bsd(const char *bsd, char *mnt, size_t n)
-{
-	struct statfs *fs;
-	int cnt = getmntinfo(&fs, MNT_NOWAIT);
-	for (int i = 0; i < cnt; i++)
-		if (!strncmp(fs[i].f_mntfromname, "/dev/", 5) && !strcmp(fs[i].f_mntfromname + 5, bsd)) {
-			snprintf(mnt, n, "%s", fs[i].f_mntonname);
-			return true;
-		}
-	return false;
 }
 
 int plat_remount(disk_t *d)
@@ -303,8 +288,10 @@ static int authopen_fd(const char *path, int flags)
 	} while (r < 0 && errno == EINTR);
 	if (r > 0) {
 		struct cmsghdr *c = CMSG_FIRSTHDR(&m);
-		if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+		if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
 			memcpy(&fd, CMSG_DATA(c), sizeof fd);
+			fcntl(fd, F_SETFD, FD_CLOEXEC); /* like every other device fd */
+		}
 	}
 	close(sv[0]);
 	int st;
@@ -346,7 +333,8 @@ int plat_sync(disk_t *d)
 {
 	if (!d->is_dev)
 		return plat_fsync_file(d->fd);
-	fsync(d->fd);
+	if (fsync(d->fd) < 0 && errno != ENOTSUP && errno != EINVAL && errno != ENOTTY)
+		return -1;
 	dk_synchronize_t s;
 	memset(&s, 0, sizeof s);
 	if (ioctl(d->fd, DKIOCSYNCHRONIZE, &s) < 0 && errno != ENOTTY && errno != ENOTSUP &&
@@ -499,7 +487,7 @@ int list_volumes(volinfo_t **out, bool all)
 			vi.removable = !vi.internal ||
 				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaRemovableKey)) ||
 				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaEjectableKey));
-			if (all || !vi.internal) {
+			if (all || vi.removable) {
 				if (n == cap) {
 					cap = cap ? cap * 2 : 16;
 					arr = xrealloc(arr, (size_t)cap * sizeof *arr);

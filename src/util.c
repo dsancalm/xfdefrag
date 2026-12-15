@@ -6,11 +6,16 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <spawn.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+extern char **environ;
 
 int g_verbose;
 bool g_quiet;
@@ -215,37 +220,39 @@ size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz)
 	return o;
 }
 
+/* Overlong forms, surrogates and values past U+10FFFF are invalid too, so
+ * that, say, C1 81 never matches "A". */
+uint32_t utf8_decode(const unsigned char **p, const unsigned char *end)
+{
+	static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
+	const unsigned char *s = *p;
+	uint32_t c = *s++;
+	if (c < 0x80) {
+		*p = s;
+		return c;
+	}
+	int more = c >= 0xF8 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+	if (more && end - s >= more) {
+		uint32_t u = c & (0x3Fu >> more);
+		int k = 0;
+		for (; k < more && (s[k] & 0xC0) == 0x80; k++)
+			u = u << 6 | (s[k] & 0x3F);
+		if (k == more && u >= min[more] && u <= 0x10FFFF && (u < 0xD800 || u > 0xDFFF)) {
+			*p = s + more;
+			return u;
+		}
+	}
+	*p = s;
+	return c | UTF8_INVALID;
+}
+
 size_t utf8_to_utf16(const char *s, uint16_t *out, size_t outmax)
 {
-	const unsigned char *p = (const unsigned char *)s;
+	const unsigned char *p = (const unsigned char *)s, *end = p + strlen(s);
 	size_t o = 0;
-	while (*p) {
-		uint32_t c;
-		int extra;
-		if (*p < 0x80) {
-			c = *p;
-			extra = 0;
-		} else if ((*p & 0xE0) == 0xC0) {
-			c = *p & 0x1F;
-			extra = 1;
-		} else if ((*p & 0xF0) == 0xE0) {
-			c = *p & 0x0F;
-			extra = 2;
-		} else if ((*p & 0xF8) == 0xF0) {
-			c = *p & 0x07;
-			extra = 3;
-		} else {
-			return 0;
-		}
-		p++;
-		for (int i = 0; i < extra; i++, p++) {
-			if ((*p & 0xC0) != 0x80)
-				return 0;
-			c = c << 6 | (*p & 0x3F);
-		}
-		/* overlong forms, UTF-16 surrogates and values past U+10FFFF */
-		static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
-		if (c < min[extra] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF)
+	while (p < end) {
+		uint32_t c = utf8_decode(&p, end);
+		if (c & UTF8_INVALID)
 			return 0;
 		if (c >= 0x10000) {
 			if (o + 2 > outmax)
@@ -260,6 +267,30 @@ size_t utf8_to_utf16(const char *s, uint16_t *out, size_t outmax)
 		}
 	}
 	return o;
+}
+
+int run_cmd(const char *const argv[], bool quiet)
+{
+	pid_t pid;
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	if (quiet) {
+		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+	} else if (g_json) { /* stdout carries only our JSON */
+		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
+	}
+	if (g_json) /* stdin carries "stop" for us */
+		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0)
+		return -1;
+	int st;
+	while (waitpid(pid, &st, 0) < 0)
+		if (errno != EINTR)
+			return -1;
+	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
 bool ask_yes_no(const char *prompt, bool def)

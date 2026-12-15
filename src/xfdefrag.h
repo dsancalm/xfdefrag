@@ -108,7 +108,14 @@ const char *human_size(uint64_t bytes, char buf[32]);
 void sanitize_display(char *s); /* control chars -> '?' (untrusted names) */
 size_t utf16_to_utf8(const uint16_t *in, size_t n, char *out, size_t outsz);
 size_t utf8_to_utf16(const char *in, uint16_t *out, size_t outmax); /* returns units, 0 on error */
+/* Next code point of the UTF-8 text at *p (before end), advancing *p.  An
+ * invalid byte stands for itself, with UTF8_INVALID set (never equal to a
+ * code point), and *p advances by one. */
+#define UTF8_INVALID 0x80000000u
+uint32_t utf8_decode(const unsigned char **p, const unsigned char *end);
 bool ask_yes_no(const char *prompt, bool def);
+/* Run a program (absolute path, no shell) and return its exit status, or -1. */
+int run_cmd(const char *const argv[], bool quiet);
 uint32_t crc32_update(uint32_t crc, const void *buf, size_t len);
 uint64_t hash64(const void *buf, size_t len, uint64_t h);
 
@@ -515,7 +522,9 @@ bool ui_live_active(void);
 
 /* Live progress: what is being done now (--json "progress" events). */
 void ui_phase(const char *phase, const char *path, uint32_t item, uint32_t items);
-/* --json "file" event for a node */
+/* --json "file" event for a node; at most JSON_MAX_FILES of them per list
+ * (the counts say how many more) */
+#define JSON_MAX_FILES 500
 void json_file(vol_t *v, uint32_t ni);
 
 /* ------------------------------------------------------------------ */

@@ -56,9 +56,6 @@ void report_volume(vol_t *v)
 	}
 }
 
-/* At most this many "file" events per list: the counts say how many more. */
-#define JSON_MAX_FILES 500
-
 void json_file(vol_t *v, uint32_t ni)
 {
 	const node_t *n = &v->nodes[ni];
@@ -328,7 +325,8 @@ void map_print(vol_t *v, FILE *f, int width, int rows)
 		json_map(v);
 		return;
 	}
-	bool color = use_color(f), utf8 = use_utf8();
+	/* without colour the letters keep the classes apart; the blocks would not */
+	bool color = use_color(f), utf8 = color && use_utf8();
 	int w, h;
 	uint32_t per;
 	geometry(v, width > 0 ? width : term_cols(fileno(f)), rows > 0 ? rows : 20, &w, &h, &per);
@@ -504,13 +502,15 @@ void ui_live_begin(vol_t *v, const dfstats_t *st)
 		draw(true);
 		return;
 	}
-	if (g_quiet || !isatty(STDERR_FILENO) || !use_color(stderr))
+	/* the display moves the cursor: it needs a terminal, not colour */
+	const char *term = getenv("TERM");
+	if (g_quiet || !isatty(STDERR_FILENO) || !term || !strcmp(term, "dumb"))
 		return;
 	memset(&L, 0, sizeof L);
 	L.v = v;
 	L.st = st;
-	L.color = true;
-	L.utf8 = use_utf8();
+	L.color = use_color(stderr);
+	L.utf8 = L.color && use_utf8();
 	geometry(v, term_cols(STDERR_FILENO), 16, &L.w, &L.h, &L.per);
 	L.ncells = (uint32_t)(L.w * L.h);
 	L.hl = xcalloc(L.ncells, 1);
