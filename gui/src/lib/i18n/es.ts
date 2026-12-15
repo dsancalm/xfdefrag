@@ -146,6 +146,8 @@ export const es = {
 	'result.notMounted': 'No se pudo volver a montar la unidad: móntala desde el gestor de archivos.',
 	'result.stoppedTitle': 'Detenido antes de terminar',
 	'result.stoppedLead': 'Lo detuviste a los {a}. Los archivos están enteros.',
+	'result.planChanged':
+		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.',
 	'result.canResume': 'Puedes seguir cuando quieras.',
 	'result.before': 'Antes',
 	'result.now': 'Ahora',

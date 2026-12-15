@@ -58,3 +58,6 @@ jobs:
         run: |
           sh ../scripts/cli.sh   # tauri-build wants the CLI that the app ships
           cargo clippy --all-targets -- -D warnings
+      - name: Rust tests
+        working-directory: gui/src-tauri
+        run: cargo test

@@ -4,8 +4,8 @@
 // Linux, real devices: the first run opens the device through udisks2
 // (unmounts it; polkit asks for the password) and the app keeps it open
 // between analysis, plan and work. It lets go and mounts it again after any
-// work that wrote (defrag ending with 0 or 3, copy, recover), and when the
-// user goes back to the drive list or closes the window.
+// work that wrote (defrag ending with 0 or 3, copy), and when the user goes
+// back to the drive list or closes the window.
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
@@ -56,6 +56,8 @@ export interface WorkResult {
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
 	remounted: boolean;
+	/** the drive changed after the dry run: stopped as soon as that was seen */
+	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
 
@@ -181,10 +183,15 @@ class App {
 		this.problemDuringWork = duringWork;
 	}
 
+	/** The CLI died (killed, crashed, out of memory): it sent no "done". */
+	private died(c: Collected) {
+		return c.exit < 0 || !c.events.some((e) => e.event === 'done');
+	}
+
 	private failFrom(c: Collected, duringWork = false) {
 		const e = c.errors[c.errors.length - 1];
 		if (e) this.fail(e, c.stderr, duringWork);
-		else if (c.exit < 0 || !c.events.some((e) => e.event === 'done'))
+		else if (this.died(c))
 			this.fail({ code: 'crashed', message: '' }, c.stderr, duringWork);
 		else this.fail({ code: 'error', message: '' }, c.stderr, duringWork);
 	}
@@ -260,6 +267,15 @@ class App {
 
 	// ---- 2 · analysis ---------------------------------------------------
 
+	/** The volume is marked dirty: the repair screen, left unmounted for
+	 * fsck. On macOS only a run that unmounts it (defrag -y, copy -y) sees
+	 * that, so plan and work end here too, not only analysis. */
+	private async toDirty() {
+		await this.release(false);
+		this.recoverKind = 'dirty';
+		this.screen = 'recover';
+	}
+
 	/** check --map --json: the volume, what is in pieces, the folders, the map. */
 	private async check(): Promise<Collected | null> {
 		try {
@@ -273,6 +289,7 @@ class App {
 	async analyze() {
 		this.screen = 'analysis';
 		this.problem = null;
+		this.work = null;
 		this.busy = true;
 		const c = await this.check();
 		this.busy = false;
@@ -286,10 +303,7 @@ class App {
 			return;
 		}
 		if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
-			// Left unmounted: fsck needs it that way.
-			await this.release(false);
-			this.recoverKind = 'dirty';
-			this.screen = 'recover';
+			await this.toDirty();
 			return;
 		}
 		const a = analysisFrom(c.events);
@@ -311,6 +325,7 @@ class App {
 	async makePlan() {
 		this.screen = 'plan';
 		this.problem = null;
+		this.work = null;
 		this.plan = null;
 		this.planResult = null;
 		this.busy = true;
@@ -326,6 +341,10 @@ class App {
 		this.busy = false;
 		const plan = c.events.find((e) => e.event === 'plan') as unknown as PlanEv | undefined;
 		const res = c.events.find((e) => e.event === 'result') as unknown as ResultEv | undefined;
+		if (c.errors.some((e) => e.code === 'dirty')) {
+			await this.toDirty();
+			return;
+		}
 		if (c.exit !== 0 || !plan) {
 			this.failFrom(c);
 			this.screen = 'analysis';
@@ -413,6 +432,13 @@ class App {
 			return;
 		}
 		if (this.closing) return;
+		if (c.errors.some((e) => e.code === 'dirty')) {
+			// Marked dirty: refused before defragmenting or copying (on macOS
+			// the first run to see it).
+			this.finishing = false;
+			await this.toDirty();
+			return;
+		}
 
 		let after: Analysis | null = null;
 		if (c.exit === 0 || c.exit === 3) {
@@ -424,12 +450,15 @@ class App {
 		const remounted = (await this.release(true)) && !c.warnings.some((w) => w.code === 'remount_failed');
 		this.finishing = false;
 
-		if (mismatch) {
+		// The stop sent on a changed plan may arrive after some moves, or
+		// after a short run has finished: then show what was done.
+		const wrote = c.exit === 0 || (!!result && (result.steps > 0 || result.marked_contiguous > 0));
+		if (mismatch && !wrote) {
 			this.fail({ code: 'plan_changed', message: '' }, '', true);
 			this.screen = 'analysis';
 			return;
 		}
-		if (c.exit < 0) {
+		if (this.died(c)) {
 			// The CLI died (killed, crashed): read the volume again, which
 			// shows the repair screen if a move was left half-done.
 			await this.analyze();
@@ -457,6 +486,7 @@ class App {
 			before,
 			after,
 			remounted,
+			planChanged: mismatch,
 			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
 		};
 		this.screen = 'result';
@@ -483,11 +513,10 @@ class App {
 		}
 		if (r && r.dirty) {
 			// Still dirty: left unmounted for fsck.
-			await this.release(false);
-			this.recoverKind = 'dirty';
+			await this.toDirty();
 			return;
 		}
-		await this.release(true);
+		// Kept open: analyze() reads it again without a mount in between.
 		await this.analyze();
 	}
 

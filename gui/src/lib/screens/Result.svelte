@@ -61,7 +61,11 @@
 				{stopped ? t('result.stoppedTitle') : nowFrag === 0 ? t('result.done0') : tn(nowFrag, 'result.done1', 'result.doneN')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">
-				{stopped ? t('result.stoppedLead', { a: duration(w.elapsed) }) : t('result.lead', { a: duration(w.elapsed) })}
+				{stopped
+					? w.planChanged
+						? t('result.planChanged')
+						: t('result.stoppedLead', { a: duration(w.elapsed) })
+					: t('result.lead', { a: duration(w.elapsed) })}
 				{mountNote}
 				{#if stopped}{t('result.canResume')}{/if}
 			</p>

@@ -174,14 +174,7 @@ pub fn run(
     for line in out.lines() {
         let Ok(line) = line else { break };
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-            // `recover` that leaves the volume dirty (no journal, or the
-            // volume was dirty before the run) exits 0 with no such code.
-            if (matches!(v["event"].as_str(), Some("warning" | "error"))
-                && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c)))
-                || (v["event"] == "recover" && v["dirty"] == true)
-            {
-                unsafe_to_mount = true;
-            }
+            unsafe_to_mount |= unsafe_event(&v);
             saw_done |= v["event"] == "done";
             // A closed window: keep reading so the CLI never blocks.
             let _ = on_event.send(v);
@@ -189,26 +182,44 @@ pub fn run(
     }
     let exit = child.wait().map(|s| s.code().unwrap_or(-1)).unwrap_or(-1);
     // Before the slot is freed (closing the window then remounts what is
-    // safe to mount): a run that died (no "done": it may have been cut off
-    // mid-run, whatever its exit code), needs `recover` or found the volume
-    // dirty or inconsistent keeps it unmounted until a clean check or
-    // recover.
+    // safe to mount).
+    let keep = keep_after(unsafe_to_mount, saw_done, exit);
     #[cfg(target_os = "linux")]
-    if let Some(dev) = held.as_deref() {
-        if unsafe_to_mount || exit == 4 || exit < 0 || !saw_done {
-            st.held.keep_unmounted(dev, true);
-        } else if exit == 0 || exit == 3 {
-            st.held.keep_unmounted(dev, false);
-        }
+    if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
+        st.held.keep_unmounted(dev, keep);
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = (unsafe_to_mount, saw_done);
+    let _ = keep;
     let stderr = err_thread.join().unwrap_or_default();
     Ok(RunEnd { exit, stderr })
 }
 
 /// Warnings and errors after which the volume must not be mounted by the app.
 const KEEP_UNMOUNTED: &[&str] = &["interrupted_run", "dirty", "inconsistent", "io", "journal"];
+
+/// An event after which the volume must not be mounted by the app. `recover`
+/// that leaves the volume dirty (no journal, or the volume was dirty before
+/// the run) exits 0 with no such code.
+fn unsafe_event(v: &serde_json::Value) -> bool {
+    (matches!(v["event"].as_str(), Some("warning" | "error"))
+        && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c)))
+        || (v["event"] == "recover" && v["dirty"] == true)
+}
+
+/// Whether the app must keep the volume unmounted after a run: `Some(true)`
+/// if the run died (no "done": it may have been cut off mid-run, whatever its
+/// exit code), needs `recover` or found the volume dirty or inconsistent,
+/// until a clean check or recover; `Some(false)` after a clean run (0 or 3);
+/// `None` leaves it as it was (an error that found nothing wrong).
+fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> {
+    if unsafe_to_mount || exit == 4 || exit < 0 || !saw_done {
+        Some(true)
+    } else if exit == 0 || exit == 3 {
+        Some(false)
+    } else {
+        None
+    }
+}
 
 /// macOS: `xfdefrag list --json` (no root needed there).
 #[cfg(not(target_os = "linux"))]
@@ -240,4 +251,67 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
         });
     }
     Ok(drives)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_unmounted_what_may_need_repair() {
+        // Died with no "done" (out of memory exits 1): may be cut off mid-run.
+        assert_eq!(keep_after(false, false, 1), Some(true));
+        assert_eq!(keep_after(false, false, 0), Some(true));
+        // Killed by a signal.
+        assert_eq!(keep_after(false, true, -1), Some(true));
+        // A write failed half-way: needs `recover`.
+        assert_eq!(keep_after(false, true, 4), Some(true));
+        // Finished or stopped, but reported the volume dirty, inconsistent...
+        assert_eq!(keep_after(true, true, 0), Some(true));
+        assert_eq!(keep_after(true, true, 1), Some(true));
+    }
+
+    #[test]
+    fn clean_runs_may_be_mounted_again() {
+        assert_eq!(keep_after(false, true, 0), Some(false));
+        assert_eq!(keep_after(false, true, 3), Some(false));
+        // An ordinary error (a usage error, no room) says nothing new.
+        assert_eq!(keep_after(false, true, 1), None);
+        assert_eq!(keep_after(false, true, 2), None);
+    }
+
+    #[test]
+    fn events_that_forbid_mounting() {
+        for code in KEEP_UNMOUNTED {
+            assert!(unsafe_event(&json!({ "event": "error", "code": code })));
+            assert!(unsafe_event(&json!({ "event": "warning", "code": code })));
+        }
+        assert!(unsafe_event(&json!({ "event": "recover", "found": false, "dirty": true })));
+        assert!(!unsafe_event(&json!({ "event": "recover", "found": true, "dirty": false })));
+        assert!(!unsafe_event(&json!({ "event": "warning", "code": "dirty_kept" })));
+        assert!(!unsafe_event(&json!({ "event": "error", "code": "no_space" })));
+        assert!(!unsafe_event(&json!({ "event": "done", "exit": 0 })));
+    }
+
+    /// A stop for another run (a late one for a finished run) must not reach
+    /// the CLI of this one; one for this run does.
+    #[test]
+    fn stop_reaches_only_its_run() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let slot = JobSlot::default();
+        *slot.stdin.lock().unwrap() = child.stdin.take().map(|s| (2, s));
+        slot.stop(1);
+        slot.stop(2);
+        assert_eq!(slot.stop.load(Ordering::SeqCst), 2);
+        slot.stdin.lock().unwrap().take(); // closes cat's stdin
+        let mut out = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child.wait().unwrap();
+        assert_eq!(out, "stop\n");
+    }
 }

@@ -56,11 +56,13 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   termina el movimiento en curso y sale. Si cierras la ventana mientras
   trabaja, la app pregunta antes y espera a que el programa acabe.
 - **Volver a montar**: solo las unidades que la app desmontó, tras terminar
-  bien, tras detener y tras reparar. No se montan mientras el volumen esté
-  sucio o incoherente, tenga un trabajo interrumpido que reparar o el
-  programa de terminal haya muerto a medias; eso lo decide la parte en Rust
-  (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
-  saltárselo.
+  bien, tras detener y tras reparar. En Linux no se montan mientras el
+  volumen esté sucio o incoherente, tenga un trabajo interrumpido que reparar
+  o el programa de terminal haya muerto a medias; eso lo decide la parte en
+  Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
+  saltárselo. En macOS lo decide el propio programa de terminal, con la regla
+  de «Montaje» del README principal: solo deja sin montar lo que está
+  pendiente de `xfdefrag recover` o falla la comprobación final.
 
 ## Pruebas de extremo a extremo
 
