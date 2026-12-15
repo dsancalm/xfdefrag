@@ -1,0 +1,79 @@
+{
+  "command": [
+    "mkimg.py pendrive.img exfat 256 64 7 0.6",
+    "xfdefrag defrag -y --no-map pendrive.img"
+  ],
+  "version": "xfdefrag 1.1.0",
+  "summary": [
+    "Defragmented 115 items, copied 172 MiB in 1275 steps (1 s).",
+    "Marked 140 files as contiguous.",
+    "Re-checked the volume: consistent."
+  ],
+  "volume": {
+    "used": "155 MiB",
+    "used_pct": 60.9,
+    "files_total": 237
+  },
+  "before": {
+    "fragmented_files": 115,
+    "pieces": 2296,
+    "free_pieces": 1225,
+    "largest_free": "512 KiB"
+  },
+  "after": {
+    "fragmented_files": 0,
+    "pieces": 0,
+    "free_pieces": 168,
+    "largest_free": "3.78 MiB"
+  },
+  "files": [
+    {
+      "path": "/DEEP/a/F0186.BIN",
+      "size": "5.98 MiB",
+      "before": 118,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/a/b/n141",
+      "size": "5.32 MiB",
+      "before": 96,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/n205",
+      "size": "4.98 MiB",
+      "before": 96,
+      "after": 1
+    },
+    {
+      "path": "/F0000.BIN",
+      "size": "5.91 MiB",
+      "before": 90,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/F0120.BIN",
+      "size": "5.09 MiB",
+      "before": 88,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/file number 217 with a long name.dat",
+      "size": "3.91 MiB",
+      "before": 83,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/file number 48 with a long name.dat",
+      "size": "4.45 MiB",
+      "before": 79,
+      "after": 1
+    },
+    {
+      "path": "/DEEP/F0229.BIN",
+      "size": "4.11 MiB",
+      "before": 79,
+      "after": 1
+    }
+  ]
+}

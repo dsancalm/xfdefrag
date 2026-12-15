@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+// Browser checks for the landing page in web/, run by .github/workflows/pages.yml.
+//
+//   node .github/pages/check.cjs [SHOTS_DIR]
+//
+// Serves web/ under /xfdefrag/ the way GitHub Pages does (404.html for any
+// missing path) and checks, in Chromium:
+//   - no console errors, CSP violations or failed requests, also from file://;
+//   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
+//   - the download button offers the right file for each system;
+//   - without JavaScript every download is listed and the hero links to them;
+//   - the 404 page loads its styles from /xfdefrag/.
+// Then saves screenshots (desktop and phone, light, dark and reduced motion)
+// to SHOTS_DIR for a person to look at; they never fail the run.
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const { AxeBuilder } = require('@axe-core/playwright');
+
+const WEB = path.resolve(__dirname, '..', '..', 'web');
+const SHOTS = process.argv[2];
+const REL = 'https://github.com/dsancalm/xfdefrag/releases/latest/download/';
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.json': 'application/json',
+  '.txt': 'text/plain', '.xml': 'application/xml', '.py': 'text/plain' };
+
+let failures = 0;
+function fail(msg) { failures++; console.log('FAIL ' + msg); }
+function ok(msg) { console.log('ok   ' + msg); }
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (!p.startsWith('/xfdefrag/')) { res.writeHead(404); return res.end(); }
+    p = path.join(WEB, p.slice('/xfdefrag/'.length));
+    if (!p.startsWith(WEB)) { res.writeHead(403); return res.end(); }
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+    let status = 200;
+    if (!fs.existsSync(p)) { status = 404; p = path.join(WEB, '404.html'); }
+    res.writeHead(status, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
+    fs.createReadStream(p).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+// Loads a page and reports console errors, CSP violations and failed requests.
+// From file:// Chromium refuses web fonts (their origin is null), so the page
+// falls back to system fonts there: those errors alone are expected.
+async function load(context, url, label) {
+  const page = await context.newPage();
+  const problems = [];
+  const fromDisk = url.startsWith('file:');
+  const expected = (text) => fromDisk && /\.woff2\b|^Access to font/.test(text);
+  page.on('console', (m) => {
+    if (m.type() !== 'error' || expected(m.text() + ' ' + m.location().url)) return;
+    // The 404 page itself is served with status 404, as GitHub Pages does.
+    if (m.location().url === url && /status of 404/.test(m.text())) return;
+    problems.push('console: ' + m.text());
+  });
+  page.on('pageerror', (e) => problems.push('exception: ' + e.message));
+  page.on('requestfailed', (r) => { if (!expected(r.url())) problems.push('request failed: ' + r.url()); });
+  page.on('response', (r) => {
+    if (r.status() >= 400 && r.url() !== url) problems.push('HTTP ' + r.status() + ': ' + r.url());
+  });
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.evaluate(() => document.fonts.ready);
+  if (problems.length) fail(label + ':\n  ' + problems.join('\n  '));
+  else ok(label + ': loads cleanly');
+  return page;
+}
+
+// Systems the download button must recognise. `uad` replaces
+// navigator.userAgentData (null removes it, as in Firefox and Safari).
+const UA = {
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  linuxChrome: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  linuxFirefoxArm: 'Mozilla/5.0 (X11; Linux aarch64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  linuxFirefoxArm32: 'Mozilla/5.0 (X11; Linux armv7l; rv:133.0) Gecko/20100101 Firefox/133.0',
+  linuxFirefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0',
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  android: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  ipad: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+  chromeos: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+};
+const CASES = [
+  { name: 'macOS', ua: UA.mac, uad: { platform: 'macOS', arch: 'arm', bits: '64' }, platform: 'MacIntel', file: 'xfdefrag-gui-macos-universal.dmg' },
+  { name: 'Linux x86_64 (Chrome)', ua: UA.linuxChrome, uad: { platform: 'Linux', arch: 'x86', bits: '64' }, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-x86_64.AppImage', hint: false },
+  { name: 'Linux ARM (Chrome, client hints)', ua: UA.linuxChrome, uad: { platform: 'Linux', arch: 'arm', bits: '64' }, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
+  { name: 'Linux ARM (Firefox)', ua: UA.linuxFirefoxArm, uad: null, platform: 'Linux aarch64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
+  { name: 'Linux, architecture unknown (Firefox)', ua: UA.linuxFirefox, uad: null, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-x86_64.AppImage', hint: true },
+  { name: 'Linux 32-bit ARM (Firefox)', ua: UA.linuxFirefoxArm32, uad: null, platform: 'Linux armv7l', file: null, note: 'linux-other' },
+  { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: null },
+  { name: 'Android', ua: UA.android, uad: { platform: 'Android', arch: 'arm', bits: '64' }, platform: 'Linux armv81', file: null },
+  { name: 'iPhone', ua: UA.iphone, uad: null, platform: 'iPhone', file: null, touch: 5 },
+  { name: 'iPad (desktop site)', ua: UA.ipad, uad: null, platform: 'MacIntel', file: null, touch: 5 },
+  { name: 'ChromeOS', ua: UA.chromeos, uad: { platform: 'Chrome OS', arch: 'x86', bits: '64' }, platform: 'Linux x86_64', file: null },
+];
+
+async function downloads(browser, base) {
+  for (const c of CASES) {
+    const context = await browser.newContext({ userAgent: c.ua });
+    await context.addInitScript((c) => {
+      Object.defineProperty(Navigator.prototype, 'platform', { get: () => c.platform });
+      Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => c.touch || 0 });
+      const uad = c.uad && {
+        platform: c.uad.platform, mobile: false, brands: [],
+        getHighEntropyValues: () => Promise.resolve({ architecture: c.uad.arch, bitness: c.uad.bits, platform: c.uad.platform }),
+      };
+      Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => uad || undefined });
+    }, c);
+    const page = await context.newPage();
+    await page.goto(base, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => !!document.querySelector('[data-get] .get-links, [data-get] .get-note'));
+    const got = await page.evaluate(() => ({
+      href: document.querySelector('[data-get] .btn').getAttribute('href'),
+      hint: !!document.querySelector('[data-get] .get-note a'),
+      mine: Array.from(document.querySelectorAll('#archivos tr.mine')).map((r) => r.dataset.os),
+      note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
+    }));
+    const want = c.file ? REL + c.file : '#archivos';
+    if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
+    else if (c.hint !== undefined && got.hint !== c.hint) fail(`download for ${c.name}: ARM hint ${got.hint ? 'shown' : 'missing'}`);
+    else if (c.note && got.note !== c.note) fail(`download for ${c.name}: note ${got.note}, expected ${c.note}`);
+    else if (!c.file && got.mine.length) fail(`download for ${c.name}: marks ${got.mine} as the visitor's system`);
+    else ok(`download for ${c.name}: ${c.file || 'all downloads'}${got.hint ? ' (with the ARM hint)' : ''}`);
+    await context.close();
+  }
+}
+
+async function main() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}/xfdefrag/`;
+  const browser = await chromium.launch();
+  const pages = [['es', base], ['en', base + 'en/']];
+
+  // Clean loads, over HTTP and from disk.
+  for (const [lang, url] of pages) {
+    const context = await browser.newContext();
+    await load(context, url, `${lang} page`);
+    await context.close();
+  }
+  for (const file of ['index.html', 'en/index.html']) {
+    const context = await browser.newContext();
+    await load(context, 'file://' + path.join(WEB, file), `${file} from disk`);
+    await context.close();
+  }
+
+  // 404 page, from a missing path two levels down.
+  {
+    const context = await browser.newContext();
+    const page = await load(context, base + 'no/such/page', '404 page');
+    const styled = await page.evaluate(() => getComputedStyle(document.body).fontFamily.includes('Atkinson'));
+    if (!styled) fail('404 page: site.css did not load'); else ok('404 page: styled');
+    await context.close();
+  }
+
+  // Accessibility.
+  for (const [lang, url] of pages) {
+    for (const scheme of ['light', 'dark']) {
+      const context = await browser.newContext({ colorScheme: scheme, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: 'networkidle' });
+      await page.evaluate(() => document.fonts.ready);
+      const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+      if (result.violations.length) {
+        fail(`axe ${lang} ${scheme}:\n  ` + result.violations.map((v) =>
+          `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(', ')})`).join('\n  '));
+      } else ok(`axe ${lang} ${scheme}: no violations`);
+      await context.close();
+    }
+  }
+
+  await downloads(browser, base);
+
+  // Without JavaScript.
+  for (const [lang, url] of pages) {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    const got = await page.evaluate(() => ({
+      hero: document.querySelector('.hero [data-get] .btn').getAttribute('href'),
+      files: Array.from(document.querySelectorAll('#archivos a')).filter((a) => a.offsetParent).map((a) => a.textContent),
+    }));
+    const want = ['xfdefrag-gui-macos-universal.dmg', 'xfdefrag-macos-universal.tar.gz', 'xfdefrag-gui-linux-x86_64.AppImage',
+      'xfdefrag-linux-x86_64.tar.gz', 'xfdefrag-gui-linux-arm64.AppImage', 'xfdefrag-linux-arm64.tar.gz'];
+    if (got.hero !== '#descargar' || want.some((f) => !got.files.includes(f))) fail(`${lang} without JavaScript: ${JSON.stringify(got)}`);
+    else ok(`${lang} without JavaScript: all ${want.length} downloads listed`);
+    await context.close();
+  }
+
+  // Screenshots for review.
+  if (SHOTS) {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const views = [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]];
+    for (const [lang, url] of pages) {
+      for (const [name, viewport] of views) {
+        for (const [mode, opts] of [['light', { colorScheme: 'light' }], ['dark', { colorScheme: 'dark' }], ['reduced', { reducedMotion: 'reduce' }]]) {
+          const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...opts });
+          const page = await context.newPage();
+          await page.goto(url, { waitUntil: 'networkidle' });
+          await page.evaluate(() => document.fonts.ready);
+          // Scroll through once so lazy images load, then back to the top.
+          await page.evaluate(async () => {
+            for (let y = 0; y < document.body.scrollHeight; y += innerHeight / 2) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
+            scrollTo(0, 0);
+          });
+          await page.waitForTimeout(mode === 'reduced' ? 500 : 8000);
+          await page.screenshot({ path: path.join(SHOTS, `${lang}-${name}-${mode}.png`), fullPage: true });
+          await context.close();
+        }
+      }
+    }
+    ok('screenshots saved to ' + SHOTS);
+  }
+
+  await browser.close();
+  server.close();
+  if (failures) { console.log(`\n${failures} check(s) failed`); process.exit(1); }
+  console.log('\nall checks passed');
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
