@@ -48,7 +48,7 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al elegir una,
   la app la desmonta, pide a udisks2 que la abra (`OpenDevice`, que pregunta
   la contraseña con polkit) y pasa ese descriptor al programa de terminal
-  con `--fd 3`. Así la app nunca se ejecuta como root. Al terminar la vuelve
+  con `--fd`. Así la app nunca se ejecuta como root. Al terminar la vuelve
   a montar, si estaba montada.
 - **macOS**: la lista sale de `xfdefrag list --json`; el propio programa de
   terminal pide la contraseña (authopen) y desmonta y vuelve a montar.
@@ -57,8 +57,9 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   trabaja, la app pregunta antes y espera a que el programa acabe.
 - **Volver a montar**: solo las unidades que la app desmontó, tras terminar
   bien, tras detener y tras reparar. En Linux no se montan mientras el
-  volumen esté sucio o incoherente, tenga un trabajo interrumpido que reparar
-  o el programa de terminal haya muerto a medias; eso lo decide la parte en
+  volumen esté sucio o incoherente, tenga un trabajo interrumpido que reparar,
+  haya dado un error de lectura/escritura (`io`) o del diario (`journal`), o
+  el programa de terminal haya muerto a medias; eso lo decide la parte en
   Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
   saltárselo. En macOS lo decide el propio programa de terminal, con la regla
   de «Montaje» del README principal: solo deja sin montar lo que está

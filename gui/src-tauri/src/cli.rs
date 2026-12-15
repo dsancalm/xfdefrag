@@ -126,18 +126,18 @@ pub fn run(
     #[cfg(target_os = "linux")]
     if let Some(dev) = held.as_deref() {
         let fd = st.held.acquire(dev)?;
-        // The descriptor becomes fd 3 in the child (--fd 3).
+        // The child inherits the descriptor under the same number (--fd N).
         use std::os::unix::process::CommandExt;
         unsafe {
             cmd.pre_exec(move || {
-                if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
+                if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
             });
         }
         args.insert(1, "--fd".into());
-        args.insert(2, "3".into());
+        args.insert(2, fd.to_string());
     }
     #[cfg(not(target_os = "linux"))]
     let _ = &device;

@@ -230,7 +230,8 @@ impl Held {
             })?;
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
         let fd: OwnedFd = fd.into();
-        // Above 2 and close-on-exec: it reaches the CLI only as its fd 3.
+        // Above 2 and close-on-exec: it reaches only the CLI (run_cli
+        // clears close-on-exec in the child).
         let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
         if raw < 0 {
             return Err(std::io::Error::last_os_error().to_string());
@@ -301,10 +302,17 @@ impl Held {
 }
 
 fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, Props>)> {
+    // A link such as /dev/disk/by-id/... names the device it points to.
+    let real = std::fs::canonicalize(dev)
+        .map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned());
     objs.iter()
         .find(|(_, i)| {
             i.get(BLOCK).is_some_and(|bl| {
-                device_of(bl) == dev || bl.get("Device").is_some_and(|v| bytes_of(v) == dev)
+                device_of(bl) == dev
+                    || bl.get("Device").is_some_and(|v| {
+                        let d = bytes_of(v);
+                        d == dev || d == real
+                    })
             })
         })
         .map(|(p, i)| (p.clone(), i.clone()))

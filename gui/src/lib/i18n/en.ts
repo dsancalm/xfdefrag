@@ -156,7 +156,7 @@ export const en: Record<keyof typeof es, string> = {
 	'result.copyTitle': 'Copied in one piece',
 	'result.copyLead': '{a} is in {b}, in a single block.',
 	'result.copyStopped': 'Copy stopped',
-	'result.copyStoppedLead': 'The file was not added; everything else is as it was.',
+	'result.copyStoppedLead': 'The file was not copied; your other files are untouched.',
 	'result.copyAnother': 'Copy another file…',
 	'result.size': 'Size',
 

@@ -163,7 +163,7 @@ export const es = {
 	'result.copyTitle': 'Copiado en una pieza',
 	'result.copyLead': '{a} está en {b}, en un solo bloque.',
 	'result.copyStopped': 'Copia detenida',
-	'result.copyStoppedLead': 'No se ha añadido el archivo; lo demás queda como estaba.',
+	'result.copyStoppedLead': 'No se ha copiado el archivo; los demás archivos están intactos.',
 	'result.copyAnother': 'Copiar otro archivo…',
 	'result.size': 'Tamaño',
 

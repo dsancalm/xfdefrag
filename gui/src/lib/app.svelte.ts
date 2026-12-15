@@ -112,6 +112,8 @@ class App {
 	problem = $state<Problem | null>(null);
 	problemDuringWork = $state(false);
 	details = $state('');
+	/** how the drive was left with the problem shown (analysis or copy screen) */
+	released = $state<Released>('ok');
 
 	// 2–3 · plan
 	consolidate = $state(false);
@@ -271,6 +273,7 @@ class App {
 		this.drive = null;
 		this.analysis = null;
 		this.problem = null;
+		this.released = 'ok';
 		this.screen = 'drives';
 		await this.refresh();
 	}
@@ -300,6 +303,7 @@ class App {
 	async analyze() {
 		this.screen = 'analysis';
 		this.problem = null;
+		this.released = 'ok';
 		this.work = null;
 		this.busy = true;
 		const c = await this.check();
@@ -321,7 +325,7 @@ class App {
 		if (c.exit !== 0 || !a) {
 			this.analysis = null;
 			this.failFrom(c);
-			await this.release(true);
+			this.released = await this.release(true);
 			return;
 		}
 		this.analysis = a;
@@ -379,6 +383,7 @@ class App {
 		this.speed = 0;
 		this.samples = [];
 		this.problem = null;
+		this.released = 'ok';
 		this.screen = 'progress';
 	}
 
@@ -469,12 +474,13 @@ class App {
 		// On macOS the CLI mounts it again itself and warns if it could not.
 		let remount = await this.release(true);
 		if (remount === 'ok' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
+		this.released = remount;
 		this.finishing = false;
 
 		// The stop sent on a changed plan may arrive after some moves, or
 		// after a short run has finished: then show what was done. A run that
 		// ended with an error before stopping shows that error.
-		const wrote = c.exit === 0 || (!!result && (result.steps > 0 || result.marked_contiguous > 0));
+		const wrote = !!result && (result.steps > 0 || result.marked_contiguous > 0);
 		if (mismatch && c.exit === 3 && !wrote) {
 			this.fail({ code: 'plan_changed', message: '' }, '', true);
 			this.screen = 'analysis';

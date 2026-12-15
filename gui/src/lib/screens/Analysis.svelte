@@ -16,6 +16,13 @@
 	let all = $state(false);
 	const list = $derived((a?.files ?? []).filter((f) => f.pieces > 1));
 	const shown = $derived(all ? list : list.slice(0, 5));
+	const mountNote = $derived(
+		app.drive?.image || !app.drive?.mounted_at || app.released === 'ok'
+			? ''
+			: app.released === 'kept'
+				? t('result.kept')
+				: t('result.notMounted')
+	);
 </script>
 
 <Frame>
@@ -34,6 +41,7 @@
 				problem={app.problem}
 				details={app.details}
 			/>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 			{#snippet actions()}
 				<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
 			{/snippet}

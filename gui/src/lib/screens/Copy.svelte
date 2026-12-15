@@ -25,6 +25,13 @@
 	const fits = $derived(!!src && src.size <= largest);
 	const folders = $derived(['/', ...(a?.folders ?? []).slice().sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
+	const mountNote = $derived(
+		app.drive?.image || !app.drive?.mounted_at || app.released === 'ok'
+			? ''
+			: app.released === 'kept'
+				? t('result.kept')
+				: t('result.notMounted')
+	);
 </script>
 
 <Frame>
@@ -81,6 +88,7 @@
 
 		{#if app.copyProblem}
 			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 		{/if}
 
 		{#snippet actions()}
