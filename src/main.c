@@ -121,6 +121,30 @@ static void install_signals(const char *dev)
 /* helpers                                                            */
 /* ------------------------------------------------------------------ */
 
+/* Finishes an interrupted run on this volume, if there is one (journal_recover).
+ * On macOS a volume that such a run left unmounted is mounted again at the end
+ * of this command (with --fd, mounting is the caller's business). */
+static int repair(const opts_t *o, disk_t *d, bool ask)
+{
+	int r = journal_recover(d, o->jdir, ask);
+	if (r == 1 && d->bsd[0] && !d->mountpoint[0] && !d->we_unmounted && g_fd < 0) {
+		d->we_unmounted = true;
+		d->nwas_mounted = 1;
+		snprintf(d->was_mounted[0], sizeof d->was_mounted[0], "%s", d->bsd);
+	}
+	return r;
+}
+
+/* Mounts again what this command unmounted, except a volume that needs
+ * 'recover': mounting it could let the OS check or write it first. */
+static void remount_unless_recover(const opts_t *o, disk_t *d, int rc)
+{
+	if (rc == EXIT_RECOVER && d->we_unmounted)
+		msg("The volume was left unmounted until 'xfdefrag recover' repairs it.\n");
+	else if (!o->no_remount)
+		disk_remount(d);
+}
+
 static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 {
 	if (disk_open(d, o->dev, mode, unmount) < 0)
@@ -327,7 +351,7 @@ static int cmd_defrag(const opts_t *o)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
 
-	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
+	if (write && repair(o, &d, !o->yes) < 0)
 		goto out_disk;
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
@@ -515,12 +539,7 @@ out_vol:
 	vol_close(&v);
 out_disk:
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	/* A volume that needs 'recover' stays unmounted: mounting it could let the
-	 * OS check or write it first. On macOS 'recover' mounts it afterwards. */
-	if (rc == EXIT_RECOVER && d.we_unmounted)
-		msg("The volume was left unmounted until it is repaired.\n");
-	else if (!o->no_remount)
-		disk_remount(&d);
+	remount_unless_recover(o, &d, rc);
 	return rc;
 }
 
@@ -529,14 +548,7 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	if (open_volume(o, &d, DISK_RW, true) < 0)
 		return EXIT_ERR;
-	int r = journal_recover(&d, o->jdir, false);
-	if (r == 1 && d.bsd[0] && !d.mountpoint[0] && !d.we_unmounted && g_fd < 0) {
-		/* an aborted run left the volume unmounted: mount it again (with
-		 * --fd, mounting is the caller's business) */
-		d.we_unmounted = true;
-		d.nwas_mounted = 1;
-		snprintf(d.was_mounted[0], sizeof d.was_mounted[0], "%s", d.bsd);
-	}
+	int r = repair(o, &d, false);
 	if (r == 0) {
 		vol_t v;
 		if (vol_open(&v, &d, true) == 0) {
@@ -568,7 +580,7 @@ static int cmd_copy(const opts_t *o)
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	if (write && journal_recover(&d, o->jdir, !o->yes) < 0)
+	if (write && repair(o, &d, !o->yes) < 0)
 		goto out;
 	vol_t v;
 	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
@@ -579,6 +591,8 @@ static int cmd_copy(const opts_t *o)
 		rc = EXIT_OK;
 	else if (r == -2)
 		rc = EXIT_STOPPED; /* nothing was changed, as with defrag */
+	else if (r == -9)
+		rc = EXIT_RECOVER;
 	bool was_dirty = v.was_dirty;
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
@@ -600,8 +614,7 @@ static int cmd_copy(const opts_t *o)
 	}
 out:
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	if (!o->no_remount)
-		disk_remount(&d);
+	remount_unless_recover(o, &d, rc);
 	return rc;
 }
 

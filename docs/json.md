@@ -86,7 +86,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `1`    | Error (ver los eventos `error`)                                     |
 | `2`    | Uso incorrecto (argumentos)                                         |
 | `3`    | Parado (`stop`, Ctrl-C o salida cerrada); los archivos están intactos |
-| `4`    | Hace falta `xfdefrag recover DEVICE`                                |
+| `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
 
 ## Eventos
 

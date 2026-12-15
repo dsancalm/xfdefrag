@@ -252,9 +252,10 @@ sudo xfdefrag recover /dev/sdb1
 **Montaje.** `xfdefrag` desmonta el volumen mientras trabaja y lo vuelve a montar al acabar, en
 el mismo sitio y con las mismas opciones. En macOS usa `diskutil`. En Linux, con `sudo` usa
 `umount`/`mount`; sin `sudo` se lo pide a udisks (el automontador del escritorio), que lo permite
-en unidades extraíbles. Si termina pidiendo `xfdefrag recover` (código 4), lo deja desmontado
-para que el sistema no lo revise ni escriba en él antes de repararlo; en macOS `recover` lo
-vuelve a montar al terminar, y en Linux hay que montarlo a mano (o desconectar y conectar la
+en unidades extraíbles. Si `defrag` o `copy` terminan pidiendo `xfdefrag recover` (código 4),
+dejan desmontado lo que desmontaron, para que el sistema no lo revise ni escriba en ello antes de
+repararlo. En macOS, la reparación (`recover`, o `defrag`/`copy`, que la hacen solos al empezar)
+lo vuelve a montar al terminar; en Linux hay que montarlo a mano (o desconectar y conectar la
 unidad). Escribir en un dispositivo de bloque requiere permisos de root o
 pertenecer al grupo `disk`. `check`, `map` y `defrag -n` pueden leer un volumen montado sin
 desmontarlo.
