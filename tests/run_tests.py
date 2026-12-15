@@ -19,9 +19,9 @@ Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
     python3 tests/run_tests.py            # full suite
     python3 tests/run_tests.py --quick    # a smaller set
     python3 tests/run_tests.py --short    # about half of --quick (macOS CI)
-    python3 tests/run_tests.py --keep     # keep failing images
 """
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +90,8 @@ class Image:
             if r.returncode == 0:
                 break
             time.sleep(0.5)
+        else:
+            raise RuntimeError("could not detach %s: %s" % (self.dev, r.stdout))
         self.dev = None
 
     def raw(self):
@@ -126,19 +129,27 @@ class Image:
         read-write mount macOS writes .fseventsd, whose new entries
         can collide with existing ones (see macos_misread)."""
         self.attach()
-        if IS_MAC:
-            run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])
-            out = run(["mount"]).stdout
-            m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
-            self.mnt = m.group(1)
-        else:
-            self.mnt = tempfile.mkdtemp(prefix="xfdefrag-mnt-")
-            # names are UTF-8 everywhere in these tests; vfat's default
-            # iocharset depends on the kernel build
-            ro = ["-o", "ro"] if readonly else []
-            if run(["mount", "-o", "iocharset=utf8"] + ro + [self.dev, self.mnt],
-                   check=False).returncode != 0:
-                run(["mount"] + ro + [self.dev, self.mnt])
+        try:
+            if IS_MAC:
+                run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])
+                out = run(["mount"]).stdout
+                m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
+                self.mnt = m.group(1)
+            else:
+                self.mnt = tempfile.mkdtemp(prefix="xfdefrag-mnt-")
+                # names are UTF-8 everywhere in these tests; vfat's default
+                # iocharset depends on the kernel build
+                ro = ["-o", "ro"] if readonly else []
+                if run(["mount", "-o", "iocharset=utf8"] + ro + [self.dev, self.mnt],
+                       check=False).returncode != 0:
+                    run(["mount"] + ro + [self.dev, self.mnt])
+        except Exception:
+            # not mounted: callers only unmount once this returns
+            if self.mnt and not IS_MAC:
+                os.rmdir(self.mnt)
+            self.mnt = None
+            self.detach()
+            raise
         return self.mnt
 
     def unmount(self):
@@ -151,6 +162,10 @@ class Image:
                 if r.returncode == 0:
                     break
                 time.sleep(0.5)
+            else:
+                # macOS: 'hdiutil detach' below unmounts too, and raises if it cannot
+                if not IS_MAC:
+                    raise RuntimeError("could not unmount %s: %s" % (self.mnt, r.stdout))
             if not IS_MAC:
                 os.rmdir(self.mnt)
             self.mnt = None
@@ -1123,6 +1138,21 @@ def parse_events(out, rc, done=True):
     return evs
 
 
+@contextlib.contextmanager
+def watchdog(p, what):
+    """Kill 'p' after 30 minutes: reading its stdout has no timeout, so a
+    hung run would otherwise block until the CI job's time limit."""
+    killed = []
+    t = threading.Timer(1800, lambda: (killed.append(True), p.kill()))
+    t.start()
+    try:
+        yield
+    finally:
+        t.cancel()
+        if killed:  # whatever the reads then raised, this is why
+            raise AssertionError("xfdefrag --json %s hung for 30 min" % what)
+
+
 def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
     """Run 'xfdefrag --json ...'.  stdin stays open until it exits (closed
     stdin means "stop"), unless 'stdin' is given.  Returns (exit code,
@@ -1131,8 +1161,9 @@ def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
         p = subprocess.Popen([XFDEFRAG, "--json"] + list(a), stdout=subprocess.PIPE,
                              stderr=err, stdin=subprocess.PIPE if stdin is None else stdin,
                              env=env or ctx.env(), pass_fds=pass_fds)
-        out = p.stdout.read()
-        rc = p.wait(timeout=1800)
+        with watchdog(p, " ".join(a)):
+            out = p.stdout.read()
+            rc = p.wait(timeout=1800)
         if p.stdin:
             p.stdin.close()
         err.seek(0)
@@ -1220,10 +1251,11 @@ def case_json(ctx, fs, size_mb, spc, seed):
             p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, env=ctx.env())
-            p.stdin.write(b"stop\n")
-            p.stdin.flush()
-            out = p.stdout.read()
-            rc = p.wait(timeout=1800)
+            with watchdog(p, "defrag (stop on stdin)"):
+                p.stdin.write(b"stop\n")
+                p.stdin.flush()
+                out = p.stdout.read()
+                rc = p.wait(timeout=1800)
             p.stdin.close()
             ev = parse_events(out, rc)
         else:
@@ -1240,9 +1272,10 @@ def case_json(ctx, fs, size_mb, spc, seed):
     p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=ctx.env())
-    json.loads(p.stdout.readline())  # gone after the first line
-    p.stdout.close()
-    rc = p.wait(timeout=1800)
+    with watchdog(p, "defrag (stdout closed)"):
+        json.loads(p.stdout.readline())  # gone after the first line
+        p.stdout.close()
+        rc = p.wait(timeout=1800)
     p.stdin.close()
     assert rc == 3, "closed stdout: exit %d, expected 3 (stopped)" % rc
     verify(ctx, c, fs, man, label + " stdout closed")
@@ -1346,19 +1379,23 @@ def case_json(ctx, fs, size_mb, spc, seed):
         "--json (%d bytes differ)" % nbytes
 
 
+def check_can_run():
+    """Stop with a message, not a losetup/mkfs error later on."""
+    if not os.path.exists(XFDEFRAG):
+        sys.exit("build xfdefrag first (make)")
+    if not IS_MAC and os.geteuid() != 0:
+        sys.exit("on Linux the tests need root (losetup/mount)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--short", action="store_true",
                     help="about half of --quick: what matters most on a slow runner (macOS CI)")
-    ap.add_argument("--keep", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--seeds", type=int, default=0)
     args = ap.parse_args()
-    if not os.path.exists(XFDEFRAG):
-        sys.exit("build xfdefrag first (make)")
-    if not IS_MAC and os.geteuid() != 0:
-        sys.exit("on Linux the tests need root (losetup/mount)")
+    check_can_run()
     ctx = Ctx(args)
 
     if args.short:
@@ -1367,12 +1404,13 @@ def main():
     cases = []
 
     def add(kind, fn, a, short=True):
-        """'short=False': left out with --short.  What --short keeps is what
-        the OS can change: one defrag per file system and cluster size, the
-        macOS-only mounted-volume forms (cli), Unicode names, the journal
-        paths, and every torn-write crash (a clean cut is a lighter case of
-        the same crash point).  The rest is the same code on every OS and
-        is run in full on Linux."""
+        """'short=False': left out with --short, which CI runs on macOS pull
+        requests (pushes to main and releases run --quick there).  --short
+        keeps: the seed-1 defrag cases; args, cli, select, copy and
+        copy_verify on FAT32 and/or exFAT; guards and json on exFAT; the
+        4Kn-sector crash, mbr4k and journal_home; every torn-write crash of
+        --quick, and the clean-cut FAT32 crash (only clean cuts leave a
+        multi-block write that never started)."""
         if short or not args.short:
             cases.append((kind, fn, a))
 
@@ -1390,12 +1428,12 @@ def main():
     add("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",)), short=False)
     add("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",)), short=False)
     add("args", case_args, ("exfat", 64, 8, 51), short=False)
-    add("args", case_args, ("fat32", 96, 1, 52))           # a Unicode file name
+    add("args", case_args, ("fat32", 96, 1, 52))           # a FAT32 long name typed as a path
     add("cli", case_cli, ("exfat", 64, 8, 41))
     add("cli", case_cli, ("fat32", 96, 1, 42))
     add("livemap", case_livemap, ("fat32", 96, 1, 43), short=False)
     add("select", case_select, ("exfat", 64, 8, 31))
-    add("select", case_select, ("fat32", 96, 1, 32), short=False)
+    add("select", case_select, ("fat32", 96, 1, 32))
     add("copy", case_copy, ("exfat", 64, 1, 5), short=False)
     add("copy", case_copy, ("exfat", 64, 8, 6))
     add("copy", case_copy, ("fat32", 96, 1, 7))
@@ -1413,7 +1451,7 @@ def main():
         add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
         add("crash", case_copy_crash, ("fat32", 64, 1, 22, torn), short=torn)
         add("crash", case_crash, ("exfat", 32, 4, 11, torn), short=torn)
-        add("crash", case_crash, ("fat32", 64, 1, 12, torn), short=torn)
+        add("crash", case_crash, ("fat32", 64, 1, 12, torn))
         add("crash", case_crash, ("exfat", 32, 4, 14, torn, True), short=torn)
         add("crash", case_crash, ("fat32", 64, 1, 15, torn, True), short=torn)
         if not args.quick:
@@ -1434,6 +1472,9 @@ def main():
                 e = RuntimeError(traceback.format_exc())
             ctx.failures.append((name, e))
             print("FAIL  %-46s %5.1fs\n%s" % (name, time.time() - t0, e), flush=True)
+    if ctx.passed + len(ctx.failures) == 0:
+        shutil.rmtree(ctx.tmp, ignore_errors=True)
+        sys.exit("no test case matches --only %r" % args.only)
     for name, e in ctx.failures:
         print("\n--- FAILED: %s\n%s" % (name, e))
     if ctx.refused:
@@ -1445,7 +1486,7 @@ def main():
               "see macos_misread in this file); those paths were checked by reading the image only."
               % ctx.misread)
     print("\n%d passed, %d failed" % (ctx.passed, len(ctx.failures)))
-    if not ctx.failures and not args.keep:
+    if not ctx.failures:
         shutil.rmtree(ctx.tmp, ignore_errors=True)
     else:
         print("work directory:", ctx.tmp)

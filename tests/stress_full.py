@@ -11,6 +11,7 @@ be byte-identical, and no file that was in one piece may have been split.
 """
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,9 +29,11 @@ def pieces(path):
 
 def main():
     kinds = sys.argv[1:] or ["exfat", "fat32"]
+    T.check_can_run()
     work = tempfile.mkdtemp(prefix="xfdefrag-stress-")
     env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(work, "state"))
     ok_all = True
+    tested = 0
     for fs in kinds:
         p = os.path.join(work, "full-%s.img" % fs)
         with open(p, "wb") as f:
@@ -57,7 +60,9 @@ def main():
         ok, out = img.fsck(fs)
         if not ok:
             print(fs, ": the OS left the volume inconsistent; skipped")
+            os.remove(p)
             continue
+        tested += 1
         before = T.image_contents(p)
         for rnd_no in (1, 2):
             start = pieces(p)
@@ -79,6 +84,12 @@ def main():
                 ok_all = False
                 print(r.stdout[-2000:], r.stderr[-2000:])
         os.remove(p)
+    if ok_all:
+        shutil.rmtree(work)
+    else:
+        print("work directory:", work)
+    if not tested:
+        sys.exit("nothing tested: the OS left every volume inconsistent")
     sys.exit(0 if ok_all else 1)
 
 

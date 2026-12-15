@@ -98,7 +98,6 @@ python3 tests/run_tests.py --quick        # versión reducida, para iterar
 python3 tests/run_tests.py --short        # la mitad de --quick, lo que más depende del SO
 python3 tests/run_tests.py --only crash   # solo casos cuyo nombre contiene "crash"
 python3 tests/run_tests.py --seeds 8      # más semillas aleatorias
-python3 tests/run_tests.py --keep         # conserva las imágenes que fallan
 python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
 ```
 
@@ -119,7 +118,7 @@ la imagen directamente.
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
 `-Werror` y ejecuta en cada PR `--quick` en Linux y `--short` en macOS, donde `--quick` tarda
 unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
-tienes. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
+tienes. Al llegar a `main` y antes de publicar una versión ejecuta `--quick` también en macOS. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
 y `stress_full.py`.
 
 **Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
@@ -194,8 +193,8 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`; las etiquetas las crea él,
-nunca a mano:
+Las versiones las publica el workflow `.github/workflows/release.yml`; normalmente las etiquetas
+las crea él:
 
 1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
    `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
@@ -206,12 +205,14 @@ nunca a mano:
    solo compila.
 
 También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
-`main` (falla sin publicar nada si la etiqueta ya existe).
+`main` (falla sin publicar nada si la etiqueta ya existe), o subiendo la etiqueta a mano:
+`git tag vX.Y.Z && git push origin vX.Y.Z` (debe coincidir con `XFDEFRAG_VERSION`).
 
 Antes de publicar, el workflow comprueba que la versión de la app coincide con
 `XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
 y el binario universal de macOS, empaqueta con ellos la app (AppImage de x86_64 y arm64, `.dmg`
-universal), comprueba que todo arranca y pasa las pruebas del CI. Si algo falla, no publica nada.
+universal), comprueba que todo arranca, prueba el binario de Linux x86_64 con los casos `defrag`
+y pasa las pruebas del CI. Si algo falla, no publica nada.
 Si todo va bien, crea la *release* con los `.tar.gz`, las AppImage, el `.dmg`, `SHA256SUMS` y
 notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc.1`) se publica
 como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workflow lo ejecutan

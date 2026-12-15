@@ -11,8 +11,9 @@
 # creates the tag the same way.
 #
 # The tag must match XFDEFRAG_VERSION in src/xfdefrag.h, and so must the
-# app's version in gui/src-tauri/tauri.conf.json and Cargo.toml; a version
-# with a "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that
+# app's version in gui/package.json, gui/src-tauri/tauri.conf.json,
+# Cargo.toml and Cargo.lock; a version with a "-" (1.2.0-rc.1) is published
+# as a pre-release.  Pull requests that
 # change the code, the app, the Makefile or this file build the packages too
 # (Actions > the run > Artifacts), but publish nothing.
 name: Release
@@ -45,11 +46,14 @@ jobs:
           # Also keeps the value safe to use in shell commands below.
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
           # The app carries the same version as the CLI inside it.
+          pkg=$(jq -r .version gui/package.json)
           conf=$(jq -r .version gui/src-tauri/tauri.conf.json)
           cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' gui/src-tauri/Cargo.toml | head -n 1)
-          for v in "tauri.conf.json:$conf" "Cargo.toml:$cargo"; do
+          lock=$(awk '/^name = "xfdefrag-gui"$/{getline; print}' gui/src-tauri/Cargo.lock | sed 's/^version = "\(.*\)"$/\1/')
+          for v in "gui/package.json:$pkg" "gui/src-tauri/tauri.conf.json:$conf" \
+                   "gui/src-tauri/Cargo.toml:$cargo" "gui/src-tauri/Cargo.lock:$lock"; do
             if [ "${v#*:}" != "$version" ]; then
-              echo "::error::gui/src-tauri/${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
+              echo "::error::${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
               exit 1
             fi
           done
@@ -105,6 +109,14 @@ jobs:
           test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
+      # The tests in ci.yml run a glibc build; run the defrag cases on the
+      # binary that is published too.
+      - name: Test the binary
+        if: matrix.arch == 'x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools exfatprogs
+          sudo python3 tests/run_tests.py --short --only defrag
       - name: Package
         run: |
           d=xfdefrag-linux-${{ matrix.arch }}
@@ -124,9 +136,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
+      # What 'make universal' builds, plus -Werror.
       - name: Build (arm64 + x86_64)
         run: |
-          make universal
+          make clean && make CFLAGS="-O2 -Werror -arch arm64 -arch x86_64"
           codesign --force --sign - xfdefrag
       - name: Check the binary
         run: |
@@ -181,14 +194,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1    # v4.3.0
         with:
           version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
+          toolchain: stable
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Install
         working-directory: gui

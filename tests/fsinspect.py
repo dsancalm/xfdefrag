@@ -142,14 +142,21 @@ class FS:
                 lfn = {}
                 continue
             if e[11] & 0x3F == 0x0F:
+                if e[0] & 0x40:  # the last piece comes first: a new name
+                    lfn = {}
                 ordn = e[0] & 0x1F
-                lfn[ordn] = e[1:11] + e[14:26] + e[28:32]
+                lfn[ordn] = (e[13], e[1:11] + e[14:26] + e[28:32])
                 continue
             if e[11] & 0x08 or e[0:2] in (b". ", b".."):
                 lfn = {}
                 continue
+            ck = 0
+            for c in e[0:11]:
+                ck = (((ck & 1) << 7) + (ck >> 1) + c) & 0xFF
+            if any(lfn[k][0] != ck for k in lfn):
+                lfn = {}  # pieces left over from a name that is gone
             if lfn:
-                s = b"".join(lfn[k] for k in sorted(lfn)).decode("utf-16-le", "replace")
+                s = b"".join(lfn[k][1] for k in sorted(lfn)).decode("utf-16-le", "replace")
                 name = s.split("\x00")[0]
             else:
                 base = e[0:8].rstrip().decode("cp437")
