@@ -515,7 +515,11 @@ out_vol:
 	vol_close(&v);
 out_disk:
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	if (!o->no_remount)
+	/* A volume that needs 'recover' stays unmounted: mounting it could let the
+	 * OS check or write it first. On macOS 'recover' mounts it afterwards. */
+	if (rc == EXIT_RECOVER && d.we_unmounted)
+		msg("The volume was left unmounted until it is repaired.\n");
+	else if (!o->no_remount)
 		disk_remount(&d);
 	return rc;
 }
