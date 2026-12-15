@@ -256,6 +256,16 @@ static int full_sync(int fd)
 	return plat_fsync_file(fd);
 }
 
+/* Make a new name in the journal directory survive a crash.  A directory
+ * whose filesystem does not support syncing it (EINVAL, ENOTSUP) is
+ * accepted as before: the file itself was synced. */
+static int sync_dir(int dfd)
+{
+	if (fsync(dfd) < 0 && errno != EINVAL && errno != ENOTSUP)
+		return -1;
+	return 0;
+}
+
 static int write_all(int fd, const void *buf, size_t len, off_t off)
 {
 	const uint8_t *p = buf;
@@ -361,12 +371,11 @@ int journal_begin(journal_t *j, vol_t *v, const char *dir)
 	uint8_t h[J_HDR_SIZE];
 	j->v = v;
 	encode_header(h, &id, j->gen, v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
-	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
+	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0 || sync_dir(j->dfd) < 0) {
 		errcode("journal");
 		errmsg("cannot write journal %s: %s\n", j->path, strerror(errno));
 		goto fail;
 	}
-	fsync(j->dfd);
 	v->j = j;
 	return 0;
 fail:
@@ -870,7 +879,7 @@ static int restart_journal(journal_t *j, vol_t *v, const char *dir, const ident_
 	if (fd >= 0)
 		fix_owner_fd(fd);
 	if (fd < 0 || write_all(fd, h, sizeof h, 0) < 0 || full_sync(fd) < 0 ||
-	    renameat(dfd, tmp, dfd, name) < 0) {
+	    renameat(dfd, tmp, dfd, name) < 0 || sync_dir(dfd) < 0) {
 		int e = errno;
 		if (fd >= 0)
 			close(fd);
@@ -879,7 +888,6 @@ static int restart_journal(journal_t *j, vol_t *v, const char *dir, const ident_
 		warnmsg("cannot write journal %s: %s\n", out, strerror(e));
 		return -1;
 	}
-	fsync(dfd);
 	close(dfd);
 	j->fd = fd;
 	j->gen = gen;

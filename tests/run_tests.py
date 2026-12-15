@@ -1052,7 +1052,8 @@ def case_mbr4k(ctx):
     on the device and in an image file of it (whose block size is unknown).
     An image with a 512-byte table is not read with 4096-byte LBAs, and one
     entry that finds another partition's filesystem at 512-byte LBAs does
-    not keep a 4Kn image's table at 512."""
+    not keep a 4Kn image's table at 512.  A tie goes to the scale whose
+    fitting entry has a FAT/exFAT type."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
@@ -1121,17 +1122,44 @@ def case_mbr4k(ctx):
     for no, label in ((1, "P1"), (2, "P2")):
         r = ctx.xfdefrag("check", disk, "--partition", str(no))
         assert '"%s"' % label in r.stdout, r.stdout
+    # A tie: a FAT at 1 MiB fits entry 1 (LBA 256, 1792) at 4096-byte LBAs
+    # and entry 2 (LBA 2048, 14336) at 512-byte LBAs.  Only the types tell
+    # which: the FAT/exFAT-typed entry is the one, and the FAT must open
+    # under its number (and bound), never under the type-83 entry's.
+    with open(fsimg, "wb") as f:
+        f.truncate(7 << 20)
+    run(["mkfs.vfat", "-F", "12", "-n", "TIE", fsimg])
+    fat = open(fsimg, "rb").read()
+    for fatno, types in ((1, (0x06, 0x83)), (2, (0x83, 0x06))):
+        mbr = bytearray(64 << 20)
+        for k, (typ, lba, cnt) in enumerate(zip(types, (256, 2048), (1792, 14336))):
+            e = 446 + 16 * k
+            mbr[e + 4] = typ
+            mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
+        mbr[510:512] = b"\x55\xaa"
+        mbr[1 << 20:(1 << 20) + len(fat)] = fat
+        with open(disk, "wb") as f:
+            f.write(mbr)
+        r = ctx.xfdefrag("check", disk, "-v")
+        assert "Using partition %d (FAT12)" % fatno in r.stdout, r.stdout
+        r = ctx.xfdefrag("check", disk, "--partition", str(3 - fatno), check=False)
+        assert r.returncode != 0 and "is not a FAT/exFAT filesystem" in r.stdout, r.stdout
+    # an unreadable partition boot sector is a failing drive, not "no FAT"
+    rc, ev, _ = xjson(ctx, "check", disk, env=ctx.env(XFDEFRAG_FAIL_READ_AT=1 << 20))
+    assert rc == 1 and codes(ev)[-1:] == ["io"], ev
     os.remove(fsimg)
     os.remove(disk)
     return "partition found at LBA 256 x 4096 (%s); 512-byte table kept; " \
-        "4Kn table kept with a 512-byte coincidence" % done
+        "4Kn table kept with a 512-byte coincidence; a tie settled by type" % done
 
 
 def case_fsinfo(ctx):
     """The FAT32 FSInfo free count is advisory: a read or write error on its
     sector is one warning, not an error, and the run still succeeds and
     leaves the volume clean (a failed write must not keep it dirty and
-    journaled for good, as 'recover' would fail at the same sector)."""
+    journaled for good, as 'recover' would fail at the same sector).  An
+    unreadable boot sector is an I/O error, never "not FAT" (the GUI shows
+    the last error: "not FAT" invites a reformat of a failing drive)."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "fsinfo.img")
@@ -1159,6 +1187,8 @@ def case_fsinfo(ctx):
     assert len(warns) == 1 and "FSInfo" in warns[0], warns
     rc, ev, _ = xjson(ctx, "check", img)
     assert rc == 0 and codes(ev) == [] and codes(ev, "warning") == [], ev  # not dirty
+    rc, ev, _ = xjson(ctx, "check", img, env=ctx.env(XFDEFRAG_FAIL_READ_AT=0))
+    assert rc == 1 and codes(ev) == ["io"], ev
     os.remove(src)
     os.remove(img)
     return "FSInfo read and write errors: exit 0, one warning, no error event, clean"

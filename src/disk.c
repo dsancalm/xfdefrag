@@ -391,22 +391,28 @@ typedef struct {
 static const uint8_t esp_guid[16] = { 0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
 				      0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B };
 
-static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len)
+/* Quiet: a read error sets *ioerr (if not yet set) to its errno, so that
+ * the caller reports an unreadable drive as such, not as "not FAT".  Reads
+ * beyond the end (a table pointing past it) are not read errors. */
+static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len, int *ioerr)
 {
 	uint64_t save = d->base;
 	d->base = 0;
-	int r = disk_read(d, abs, buf, len);
+	int r = read_quiet(d, abs, buf, len);
 	d->base = save;
-	return r;
+	if (r == -1 && !*ioerr)
+		*ioerr = errno;
+	return r < 0 ? -1 : 0;
 }
 
 /* The filesystem at 'off'; *vbytes (if not NULL) = the size its boot
  * sector claims for the volume. */
-static int probe_at(disk_t *d, uint64_t off, uint64_t *vbytes)
+static int probe_at(disk_t *d, uint64_t off, uint64_t *vbytes, int *ioerr)
 {
 	uint8_t *b = xmalloc_aligned(4096);
 	int fs = FS_UNKNOWN;
-	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
+	if ((!d->size || (off <= d->size && d->size - off >= 4096)) &&
+	    read_abs(d, off, b, 4096, ioerr) == 0)
 		fs = vol_probe(b);
 	if (vbytes && fs != FS_UNKNOWN)
 		*vbytes = vol_probe_bytes(b, fs);
@@ -422,11 +428,18 @@ static bool mbr_entry_fits(const disk_t *d, uint64_t lba, uint64_t cnt, uint64_t
 	return fs != FS_UNKNOWN && (lba + cnt) * sc <= d->size && vbytes <= cnt * sc;
 }
 
-static int collect_partitions(disk_t *d, part_t *p, int max)
+/* An MBR partition type that holds FAT or exFAT (0x07: exFAT or NTFS). */
+static bool mbr_fat_type(uint8_t t)
+{
+	return t == 0x01 || t == 0x04 || t == 0x06 || t == 0x07 || t == 0x0B || t == 0x0C ||
+	       t == 0x0E || t == 0xEF;
+}
+
+static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
 {
 	uint8_t *s = xmalloc_aligned(4096);
 	int n = 0;
-	if (read_abs(d, 0, s, 4096) < 0 || s[510] != 0x55 || s[511] != 0xAA) {
+	if (read_abs(d, 0, s, 4096, ioerr) < 0 || s[510] != 0x55 || s[511] != 0xAA) {
 		free(s);
 		return 0;
 	}
@@ -447,7 +460,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 			/* LBAs count the drive's logical sectors (4096 bytes on 4Kn) */
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
-			p[n].fs = probe_at(d, p[n].off, &vb512[n]);
+			p[n].fs = probe_at(d, p[n].off, &vb512[n], ioerr);
 			p[n].esp = e[4] == 0xEF;
 			n++;
 		}
@@ -456,20 +469,27 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		 * FAT/exFAT filesystem that fits them (and the file) at 4096 than
 		 * at 512, or when no entry holds one at 512 and some entry does at
 		 * 4096.  At the wrong scale an entry can point at another
-		 * partition's filesystem, which is then larger than the entry. */
+		 * partition's filesystem, which is then larger than the entry.  On
+		 * a tie the entries' types decide: the scale at which more of the
+		 * fitting entries have a FAT/exFAT type wins, else 512 stays. */
 		if (!d->is_dev && d->blksz == 512) {
-			int fs4k[4], fit512 = 0, fit4k = 0;
+			int fs4k[4], fit512 = 0, fit4k = 0, typed512 = 0, typed4k = 0;
 			bool any512 = false, any4k = false;
 			for (int i = 0; i < n; i++) {
 				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
 				uint64_t lba = rd32(e + 8), cnt = rd32(e + 12), vb4k = 0;
-				fs4k[i] = probe_at(d, lba * 4096, &vb4k);
+				fs4k[i] = probe_at(d, lba * 4096, &vb4k, ioerr);
 				any512 |= p[i].fs != FS_UNKNOWN;
 				any4k |= fs4k[i] != FS_UNKNOWN;
-				fit512 += mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
-				fit4k += mbr_entry_fits(d, lba, cnt, 4096, fs4k[i], vb4k);
+				bool f512 = mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
+				bool f4k = mbr_entry_fits(d, lba, cnt, 4096, fs4k[i], vb4k);
+				fit512 += f512;
+				fit4k += f4k;
+				typed512 += f512 && mbr_fat_type(e[4]);
+				typed4k += f4k && mbr_fat_type(e[4]);
 			}
-			bool use4k = fit4k > fit512 || (!any512 && any4k);
+			bool use4k = fit4k > fit512 || (fit4k == fit512 && typed4k > typed512) ||
+				     (!any512 && any4k);
 			for (int i = 0; use4k && i < n; i++) {
 				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
 				p[i].off = (uint64_t)rd32(e + 8) * 4096;
@@ -484,7 +504,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 	uint32_t lbs[2] = { 512, 4096 };
 	for (int t = 0; t < 2 && n == 0; t++) {
 		uint32_t lb = lbs[t];
-		if (read_abs(d, lb, s, 4096) < 0 || memcmp(s, "EFI PART", 8) != 0)
+		if (read_abs(d, lb, s, 4096, ioerr) < 0 || memcmp(s, "EFI PART", 8) != 0)
 			continue;
 		uint64_t elba = rd64(s + 72);
 		uint32_t ecnt = rd32(s + 80), esz = rd32(s + 84);
@@ -493,7 +513,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		uint64_t bytes = (uint64_t)ecnt * esz;
 		uint64_t abytes = (bytes + 4095) / 4096 * 4096;
 		uint8_t *tab = xmalloc_aligned((size_t)abytes);
-		if (read_abs(d, elba * lb, tab, (size_t)abytes) == 0) {
+		if (read_abs(d, elba * lb, tab, (size_t)abytes, ioerr) == 0) {
 			for (uint32_t i = 0; i < ecnt && n < max; i++) {
 				const uint8_t *e = tab + (uint64_t)i * esz;
 				bool used = false;
@@ -507,7 +527,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 				p[n].no = (int)i + 1;
 				p[n].off = first * lb;
 				p[n].size = (last - first + 1) * lb;
-				p[n].fs = probe_at(d, p[n].off, NULL);
+				p[n].fs = probe_at(d, p[n].off, NULL, ioerr);
 				p[n].esp = !memcmp(e, esp_guid, 16);
 				n++;
 			}
@@ -532,16 +552,12 @@ static const char *fs_name(int fs)
 int disk_select_partition(disk_t *d, int partno)
 {
 	d->base = 0;
-	if (partno <= 0 && probe_at(d, 0, NULL) != FS_UNKNOWN)
+	int ioerr = 0;
+	if (partno <= 0 && probe_at(d, 0, NULL, &ioerr) != FS_UNKNOWN)
 		return 0;
 
 	part_t p[128];
-	int n = collect_partitions(d, p, 128);
-	if (n == 0) {
-		errcode("not_fat");
-		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
-		return -1;
-	}
+	int n = collect_partitions(d, p, 128, &ioerr);
 	int pick = -1, cand = 0;
 	for (int i = 0; i < n; i++) {
 		if (partno > 0 && p[i].no == partno)
@@ -551,6 +567,16 @@ int disk_select_partition(disk_t *d, int partno)
 			if (pick < 0)
 				pick = i;
 		}
+	}
+	if (ioerr && (partno > 0 ? pick < 0 || p[pick].fs == FS_UNKNOWN : cand == 0)) {
+		errcode("io");
+		errmsg("cannot read %s: %s\n", d->spec, strerror(ioerr));
+		return -1;
+	}
+	if (n == 0) {
+		errcode("not_fat");
+		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
+		return -1;
 	}
 	if (partno > 0 && (pick < 0 || p[pick].fs == FS_UNKNOWN)) {
 		errcode("not_fat");
