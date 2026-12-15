@@ -86,6 +86,9 @@ static void usage(FILE *f)
 /* signals                                                            */
 /* ------------------------------------------------------------------ */
 
+/* What an abort says when the volume is not mid-change: [g_changed] */
+static char abort_msg[2][192];
+
 static void on_signal(int sig)
 {
 	(void)sig;
@@ -96,21 +99,27 @@ static void on_signal(int sig)
 		ssize_t r = write(STDERR_FILENO, m1, sizeof m1 - 1);
 		(void)r;
 	} else if (g_stop >= 3) {
-		static const char m3[] = "\nAborted; nothing was changed.\n";
 		ssize_t r = write(STDERR_FILENO, "\033[?25h", 6);
 		if (g_writing) {
 			r = write(STDERR_FILENO, g_abort_msg, strlen(g_abort_msg));
 			(void)r;
 			_exit(EXIT_RECOVER);
 		}
-		r = write(STDERR_FILENO, m3, sizeof m3 - 1);
+		const char *m = abort_msg[g_changed != 0];
+		r = write(STDERR_FILENO, m, strlen(m));
 		(void)r;
 		_exit(EXIT_STOPPED);
 	}
 }
 
-static void install_signals(const char *dev)
+static void install_signals(const disk_t *d, const char *dev)
 {
+	const char *um = d->we_unmounted
+				 ? "The drive was left unmounted; mount it again or reconnect it.\n"
+				 : "";
+	snprintf(abort_msg[0], sizeof abort_msg[0], "\nAborted; nothing was changed.\n%s", um);
+	snprintf(abort_msg[1], sizeof abort_msg[1],
+		 "\nAborted after changing the volume; nothing is left half-moved.\n%s", um);
 	snprintf(g_abort_msg, sizeof g_abort_msg,
 		 "\nAborted. Your files are intact. To tidy up the unfinished step, run:\n"
 		 "    xfdefrag recover %s\n"
@@ -138,12 +147,29 @@ static int repair(const opts_t *o, disk_t *d, bool ask)
 	int r = journal_recover(d, o->jdir, ask);
 	if (r >= 0)
 		g_writing = 0;
-	if (r == 1 && d->bsd[0] && !d->mountpoint[0] && !d->we_unmounted && g_fd < 0) {
+	if (r == JR_DONE)
+		g_changed = 1;
+	if (r == JR_DONE && d->bsd[0] && !d->mountpoint[0] && !d->we_unmounted && g_fd < 0) {
 		d->we_unmounted = true;
 		d->nwas_mounted = 1;
 		snprintf(d->was_mounted[0], sizeof d->was_mounted[0], "%s", d->bsd);
 	}
 	return r;
+}
+
+/* For defrag and copy: did repair() (its result rr) fail?  Then sets how the
+ * command ends: *rc, and *recover or *bad as remount_unless_recover takes them. */
+static bool repair_failed(int rr, int *rc, bool *recover, bool *bad)
+{
+	if (rr >= 0)
+		return false;
+	if (rr == JR_NEEDS_FSCK) {
+		*bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
+	} else {
+		*recover = true;
+		*rc = rr == JR_UNCONFIRMED ? EXIT_USAGE : EXIT_RECOVER;
+	}
+	return true;
 }
 
 /* Mounts again what this command unmounted, except a volume that needs
@@ -384,18 +410,10 @@ static int cmd_defrag(const opts_t *o)
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	install_signals(o->dev); /* Ctrl-C from here on still mounts the volume again */
+	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
 
-	int rr = write ? repair(o, &d, !o->yes) : 0;
-	if (rr < 0) {
-		if (rr == -3) {
-			bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
-		} else {
-			recover = true;
-			rc = rr == -2 ? EXIT_USAGE : EXIT_RECOVER;
-		}
+	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out_disk;
-	}
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
 	bool live = !write && d.mountpoint[0];
@@ -447,7 +465,7 @@ static int cmd_defrag(const opts_t *o)
 		msg("%sconsolidate free space", frag || flags ? "; " : "");
 	msg(".\n");
 
-	if (write && !o->yes) {
+	if (write && !o->yes && !g_stop) {
 		if (!isatty(STDIN_FILENO)) {
 			errcode("usage");
 			errmsg("not running interactively; add --yes to confirm\n");
@@ -455,14 +473,14 @@ static int cmd_defrag(const opts_t *o)
 			goto out_vol;
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
-		if (!ask_yes_no("Defragment now?", false)) {
+		if (!ask_yes_no("Defragment now?", false) && !g_stop) { /* Ctrl-C there stops */
 			msg("Cancelled; nothing was changed.\n");
 			rc = EXIT_OK;
 			goto out_vol;
 		}
 	}
 
-	if (write && g_stop) { /* before the volume is touched */
+	if (write && g_stop) { /* before the volume is touched, or at the question */
 		msg("Stopped; nothing was changed.\n");
 		dfstats_t none;
 		memset(&none, 0, sizeof none);
@@ -572,10 +590,10 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	if (open_volume(o, &d, DISK_RW, true) < 0)
 		return EXIT_ERR;
-	install_signals(o->dev); /* Ctrl-C from here on still mounts the volume again */
+	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
 	int r = repair(o, &d, false);
-	bool recover = r < 0 && r != -3, bad = r == -3;
-	if (r == 0) {
+	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
+	if (r == JR_NONE) {
 		vol_t v;
 		if (vol_open(&v, &d, true) == 0) {
 			if (g_json) {
@@ -591,7 +609,7 @@ static int cmd_recover(const opts_t *o)
 				msg("No interrupted xfdefrag run found; the volume is clean.\n");
 			vol_close(&v);
 		} else {
-			r = -1;
+			r = JR_ERR;
 		}
 	}
 	disk_close(&d); /* release the device before asking the OS to mount it */
@@ -607,17 +625,9 @@ static int cmd_copy(const opts_t *o)
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	install_signals(o->dev); /* Ctrl-C from here on still mounts the volume again */
-	int rr = write ? repair(o, &d, !o->yes) : 0;
-	if (rr < 0) {
-		if (rr == -3) {
-			bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
-		} else {
-			recover = true;
-			rc = rr == -2 ? EXIT_USAGE : EXIT_RECOVER;
-		}
+	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
+	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out;
-	}
 	vol_t v;
 	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
 		goto out;
@@ -810,8 +820,9 @@ static bool not_fat_hint(const char *path)
 	}
 	if (!plat_fstype_of(path, fst, sizeof fst))
 		return false;
-	errcode("not_fat");
-	if (!strcmp(fst, "vfat") || !strcmp(fst, "msdos") || !strcmp(fst, "exfat"))
+	bool fat = !strcmp(fst, "vfat") || !strcmp(fst, "msdos") || !strcmp(fst, "exfat");
+	errcode(fat ? "usage" : "not_fat"); /* on FAT, the fix is to give its DEVICE */
+	if (fat)
 		errmsg("%s is on a FAT/exFAT drive mounted in a way xfdefrag cannot use; give its "
 		       "DEVICE instead (see xfdefrag list)\n", path);
 	else if (S_ISREG(st.st_mode))

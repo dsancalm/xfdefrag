@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/magic.h>
 #include <mntent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
@@ -476,23 +478,47 @@ static bool mount_of(const char *path, minfo_t *m)
 	return found;
 }
 
-/* What udev says the device holds (ID_FS_TYPE), if it knows. */
-static bool udev_fstype(const minfo_t *m, char *out, size_t n)
+/* The udev property 'key' of the block device 'majmin' ("8:17"), if udev
+ * recorded it (the last one listed). */
+static bool udev_prop(const char *majmin, const char *key, char *out, size_t n)
 {
 	char p[64], line[256];
-	snprintf(p, sizeof p, "/run/udev/data/b%u:%u", m->maj, m->min);
+	snprintf(p, sizeof p, "/run/udev/data/b%s", majmin);
 	FILE *f = fopen(p, "r");
 	if (!f)
 		return false;
+	size_t kl = strlen(key);
 	bool known = false;
 	while (fgets(line, sizeof line, f))
-		if (!strncmp(line, "E:ID_FS_TYPE=", 13)) {
+		if (!strncmp(line, "E:", 2) && !strncmp(line + 2, key, kl) && line[2 + kl] == '=') {
 			line[strcspn(line, "\n")] = 0;
 			known = true;
-			snprintf(out, n, "%s", line + 13);
+			snprintf(out, n, "%s", line + 3 + kl);
 		}
 	fclose(f);
 	return known;
+}
+
+/* What udev says the device holds (ID_FS_TYPE), if it knows. */
+static bool udev_fstype(const minfo_t *m, char *out, size_t n)
+{
+	char mm[24];
+	snprintf(mm, sizeof mm, "%u:%u", m->maj, m->min);
+	return udev_prop(mm, "ID_FS_TYPE", out, n);
+}
+
+/* What the start of the device holds (FS_*); FS_UNKNOWN if it cannot be read. */
+static int probe_fs(const char *dev)
+{
+	int fd = open(dev, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return FS_UNKNOWN;
+	uint8_t *b = xmalloc_aligned(4096);
+	ssize_t r = pread(fd, b, 4096, 0);
+	close(fd);
+	int fs = r == 4096 ? vol_probe(b) : FS_UNKNOWN;
+	free(b);
+	return fs;
 }
 
 /* A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g:
@@ -502,15 +528,7 @@ static bool fuseblk_is_fat(const minfo_t *m)
 	char t[256];
 	if (udev_fstype(m, t, sizeof t))
 		return !strcmp(t, "vfat") || !strcmp(t, "exfat");
-	int fd = open(m->src, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	uint8_t *b = xmalloc_aligned(4096);
-	ssize_t r = pread(fd, b, 4096, 0);
-	close(fd);
-	bool fat = r == 4096 && vol_probe(b) != FS_UNKNOWN;
-	free(b);
-	return fat;
+	return probe_fs(m->src) != FS_UNKNOWN;
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
@@ -537,24 +555,13 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 		snprintf(out, n, "%s", fuse ? t : m.type);
 		return true;
 	}
-	/* a device number no mount has (btrfs subvolumes): compare with each
-	 * mount point instead */
-	struct stat st, s2;
-	if (stat(path, &st) != 0)
+	/* a device number no mount has (btrfs subvolumes): ask the file system
+	 * of the path itself; no mount point is stat()ed (see mount_of) */
+	struct statfs sf;
+	if (statfs(path, &sf) != 0 || (uint32_t)sf.f_type != BTRFS_SUPER_MAGIC)
 		return false;
-	FILE *f = setmntent("/proc/self/mounts", "r");
-	if (!f)
-		return false;
-	struct mntent *me;
-	bool found = false;
-	while (!found && (me = getmntent(f))) {
-		if (stat(me->mnt_dir, &s2) == 0 && s2.st_dev == st.st_dev) {
-			snprintf(out, n, "%s", me->mnt_type);
-			found = true;
-		}
-	}
-	endmntent(f);
-	return found;
+	snprintf(out, n, "btrfs");
+	return true;
 }
 
 /* Simple uppercase mapping for the scripts people name files in most
@@ -641,22 +648,11 @@ static bool read_line(const char *path, char *buf, size_t n)
  * records the partition type GUID. */
 static bool is_esp(const char *name)
 {
-	char p[PATH_MAX], dev[32], line[256];
+	char p[PATH_MAX], dev[32], t[64];
 	snprintf(p, sizeof p, "/sys/class/block/%s/dev", name);
-	if (!read_line(p, dev, sizeof dev))
+	if (!read_line(p, dev, sizeof dev) || !udev_prop(dev, "ID_PART_ENTRY_TYPE", t, sizeof t))
 		return false;
-	snprintf(p, sizeof p, "/run/udev/data/b%s", dev);
-	FILE *f = fopen(p, "r");
-	if (!f)
-		return false;
-	bool esp = false;
-	while (fgets(line, sizeof line, f))
-		if (!strncasecmp(line, "E:ID_PART_ENTRY_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
-				 57) ||
-		    !strncmp(line, "E:ID_PART_ENTRY_TYPE=0xef", 25))
-			esp = true;
-	fclose(f);
-	return esp;
+	return !strncasecmp(t, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", 36) || !strncmp(t, "0xef", 4);
 }
 
 static void label_for(const char *name, char *out, size_t n)
@@ -736,14 +732,7 @@ int list_volumes(volinfo_t **out, bool all)
 		if (!vi.removable && realpath(p, sys) && strstr(sys, "/usb"))
 			vi.removable = true;
 		vi.internal = !vi.removable;
-		int fd = open(vi.dev, O_RDONLY | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		uint8_t *b = xmalloc_aligned(4096);
-		ssize_t r = pread(fd, b, 4096, 0);
-		close(fd);
-		int fs = r == 4096 ? vol_probe(b) : FS_UNKNOWN;
-		free(b);
+		int fs = probe_fs(vi.dev);
 		if (fs == FS_UNKNOWN || is_esp(name))
 			continue;
 		snprintf(vi.fstype, sizeof vi.fstype, "%s", fs == FS_EXFAT ? "exFAT" : "FAT");

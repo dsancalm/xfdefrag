@@ -761,7 +761,7 @@ static int recover_now(vol_t *v, journal_t *j, const char *jdir)
 	v->j = NULL;
 	journal_end(j, false);
 	int r = journal_recover(v->d, jdir, false);
-	if (r == -3)
+	if (r == JR_NEEDS_FSCK)
 		return MV_UNRECOVERABLE;
 	if (r < 0) {
 		errcode("io");
@@ -777,6 +777,7 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 	if (journal_begin(j, v, jdir) < 0)
 		return MV_ERR;
 	g_writing = 1;
+	g_changed = 1;
 	if (journal_file_invalidate(v) < 0) {
 		/* the volume was not marked dirty yet: nothing to recover */
 		g_writing = 0;

@@ -22,6 +22,7 @@ bool g_quiet;
 volatile sig_atomic_t g_stop;
 volatile int g_ui_live;
 volatile sig_atomic_t g_writing;
+volatile sig_atomic_t g_changed;
 char g_abort_msg[512] = "\nAborted. Your files are intact; run 'xfdefrag recover' on the "
 			"drive to tidy up\nthe unfinished step (xfdefrag also does this "
 			"by itself the next time).\n";

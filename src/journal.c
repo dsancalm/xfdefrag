@@ -875,7 +875,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	uint8_t *b = xmalloc_aligned(4096);
 	if (disk_read(d, 0, b, 4096) < 0) {
 		free(b);
-		return -1;
+		return JR_ERR;
 	}
 	int fs = vol_probe(b);
 	ident_t id;
@@ -945,7 +945,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	}
 	if (fs == FS_UNKNOWN) {
 		free(b);
-		return 0;
+		return JR_NONE;
 	}
 	id.fs = (uint32_t)fs;
 	id.ncl = g.ncl;
@@ -997,7 +997,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	}
 	free(b);
 	if (!jb)
-		return 0;
+		return JR_NONE;
 	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
 		errcode("journal");
 		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
@@ -1005,7 +1005,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		       "       Run xfdefrag on that computer, or repair the volume\n"
 		       "       (" REPAIR_HINT ").\n");
 		free(jb);
-		return -3;
+		return JR_NEEDS_FSCK;
 	}
 	if (on_disk)
 		msg("Using the recovery journal stored on the drive.\n");
@@ -1022,7 +1022,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free(recs[i].old);
 		free(recs);
 		free(jb);
-		return 0;
+		return JR_NONE;
 	}
 
 	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
@@ -1037,10 +1037,10 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free(recs[i].old);
 		free(recs);
 		free(jb);
-		return tty ? -1 : -2;
+		return tty ? JR_ERR : JR_UNCONFIRMED;
 	}
 
-	int rc = -1;
+	int rc = JR_ERR;
 	bool rolled_back = false, any_after = false;
 	/* 1. The last commit may be torn (partly written): then undo it.
 	 *
@@ -1112,7 +1112,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			       "       cannot be applied safely. Repair the volume\n"
 			       "       (" REPAIR_HINT "). Journal: %s\n",
 			       on_disk ? "the copy stored on the drive (" JOURNAL_FILE_NAME ")" : path);
-			rc = -3;
+			rc = JR_NEEDS_FSCK;
 			goto out;
 		}
 		if (any_after && !all_after) {
@@ -1131,7 +1131,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		errcode("inconsistent");
 		errmsg("the volume could not be read after rolling back the last step.\n"
 		       "       Repair it (" REPAIR_HINT ").\n");
-		rc = -3;
+		rc = JR_NEEDS_FSCK;
 		goto out;
 	}
 	/* FAT mirrors may be one write behind the active FAT: compared first,
@@ -1193,7 +1193,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		errcode("dirty_kept");
 		warnmsg(DIRTY_KEPT);
 	}
-	rc = 1;
+	rc = JR_DONE;
 out:
 	for (int i = 0; i < nrec; i++)
 		free(recs[i].old);

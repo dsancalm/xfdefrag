@@ -88,6 +88,8 @@ extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progres
 extern volatile int g_ui_live; /* the live map is on screen */
 extern volatile sig_atomic_t g_writing; /* the volume may be mid-change: an abort
 					  * (Ctrl-C x3) leaves it for 'recover' */
+extern volatile sig_atomic_t g_changed; /* this run has written to the volume
+					  * (set with g_writing, never cleared) */
 extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 while writing */
 
 void msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -473,9 +475,11 @@ void journal_detach_disk(journal_t *j);
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
-/* returns 0 = nothing to do, 1 = recovered, -1 = error ('recover' may succeed
- * later), -2 = not confirmed because stdin is not a terminal (a usage error:
- * exit 2), -3 = 'recover' cannot do it: the volume needs fsck (said already) */
+/* Results of journal_recover: JR_NONE: nothing to do; JR_DONE: recovered;
+ * JR_ERR: error ('recover' may succeed later); JR_UNCONFIRMED: not confirmed
+ * because stdin is not a terminal (a usage error: exit 2); JR_NEEDS_FSCK:
+ * 'recover' cannot do it: the volume needs fsck (said already). */
+enum { JR_NONE = 0, JR_DONE = 1, JR_ERR = -1, JR_UNCONFIRMED = -2, JR_NEEDS_FSCK = -3 };
 int journal_recover(disk_t *d, const char *dir, bool interactive);
 
 /* ------------------------------------------------------------------ */
