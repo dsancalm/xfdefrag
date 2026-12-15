@@ -372,14 +372,28 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
 			p[n].fs = probe_at(d, p[n].off);
-			if (p[n].fs == FS_UNKNOWN && d->blksz == 512 &&
-			    (p[n].fs = probe_at(d, (uint64_t)lba * 4096)) != FS_UNKNOWN) {
-				/* an image file of a 4Kn drive (its block size is not known) */
-				p[n].off = (uint64_t)lba * 4096;
-				p[n].size = (uint64_t)cnt * 4096;
-			}
 			p[n].esp = e[4] == 0xEF;
 			n++;
+		}
+		/* An image file of a 4Kn drive (its block size is not known): use
+		 * 4096-byte LBAs for the whole table, but only when no entry holds a
+		 * FAT/exFAT filesystem at 512-byte LBAs and some entry does at 4096. */
+		bool any512 = false, any4k = false;
+		for (int i = 0; i < n; i++)
+			any512 |= p[i].fs != FS_UNKNOWN;
+		if (!d->is_dev && d->blksz == 512 && !any512) {
+			int fs4k[4];
+			for (int i = 0; i < n; i++) {
+				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
+				fs4k[i] = probe_at(d, (uint64_t)rd32(e + 8) * 4096);
+				any4k |= fs4k[i] != FS_UNKNOWN;
+			}
+			for (int i = 0; any4k && i < n; i++) {
+				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
+				p[i].off = (uint64_t)rd32(e + 8) * 4096;
+				p[i].size = (uint64_t)rd32(e + 12) * 4096;
+				p[i].fs = fs4k[i];
+			}
 		}
 		free(s);
 		return n;

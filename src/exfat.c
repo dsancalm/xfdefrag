@@ -121,8 +121,12 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 					       false, &v->bmp_node) < 0)
 					goto out;
 			} else if (t == EX_UPCASE) {
+				if (v->upcase_node) {
+					errmsg("more than one up-case table\n");
+					goto out;
+				}
 				if (sys_object(v, dni, "$UpCase", rd32(e + 20), rd64(e + 24), false,
-					       NULL) < 0)
+					       &v->upcase_node) < 0)
 					goto out;
 			} else {
 				uint8_t cnt = e[1] > 11 ? 11 : e[1];
@@ -497,11 +501,7 @@ int exfat_load_upcase(vol_t *v)
 {
 	if (v->upcase)
 		return 0;
-	uint32_t ui = 0;
-	for (uint32_t i = 1; i < v->nnodes; i++)
-		if (v->nodes[i].type == N_SYS && v->nodes[i].name &&
-		    !strcmp(v->nodes[i].name, "$UpCase"))
-			ui = i;
+	uint32_t ui = v->upcase_node;
 	v->upcase = xmalloc(65536 * sizeof(uint16_t));
 	for (uint32_t i = 0; i < 65536; i++)
 		v->upcase[i] = (uint16_t)i;

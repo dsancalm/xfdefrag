@@ -517,7 +517,8 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 {
 	/* exFAT: also what the volume's up-case table calls equal (as copy's
 	 * check for an existing name does); name_eq stays for macOS's paths */
-	bool upcase = v->fs == FS_EXFAT && exfat_load_upcase(v) == 0;
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
+		return -1;
 	uint32_t cur = 0;
 	const char *p = path;
 	while (*p) {
@@ -529,7 +530,7 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 		size_t l = e ? (size_t)(e - p) : strlen(p);
 		uint16_t u[600];
 		size_t un = 0;
-		if (upcase) {
+		if (v->fs == FS_EXFAT) {
 			char seg[2048];
 			if (l < sizeof seg) {
 				memcpy(seg, p, l);

@@ -857,6 +857,10 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	bool folder = pl && path[pl - 1] == '/';
 	while (pl > 1 && path[pl - 1] == '/')
 		path[--pl] = 0;
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
+		close(sfd);
+		return MV_ERR;
+	}
 	uint32_t dir;
 	if (!folder && vol_find_path(v, path, &dir) == 0)
 		folder = v->nodes[dir].type == N_DIR || v->nodes[dir].type == N_ROOT;
@@ -882,10 +886,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	    (v->nodes[dir].type != N_DIR && v->nodes[dir].type != N_ROOT)) {
 		errcode("no_such_file");
 		errmsg("folder '%s' does not exist on the volume\n", parent[0] ? parent : "/");
-		close(sfd);
-		return MV_ERR;
-	}
-	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
 		close(sfd);
 		return MV_ERR;
 	}

@@ -299,6 +299,7 @@ typedef struct vol {
 
 	/* exFAT up-case table (loaded on demand) */
 	uint16_t *upcase;
+	uint32_t upcase_node;   /* its N_SYS node; 0 = none on the volume */
 
 	/* FAT32 FSInfo sector (0 = none) */
 	uint32_t fsinfo_sec;

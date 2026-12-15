@@ -965,7 +965,8 @@ def case_guards(ctx, fs, size_mb, spc, seed):
 
 def case_mbr4k(ctx):
     """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors, both
-    on the device and in an image file of it (whose block size is unknown)."""
+    on the device and in an image file of it (whose block size is unknown).
+    An image with a 512-byte table is not read with 4096-byte LBAs."""
     if not shutil.which("mkfs.vfat"):
         return "needs mkfs.vfat (dosfstools; skipped)"
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
@@ -992,9 +993,28 @@ def case_mbr4k(ctx):
             run(["losetup", "-d", dev], check=False)
         assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
         done += " and device"
+    # A 512-byte table must not be read with 4096-byte LBAs: partition 1 is
+    # not FAT at LBA 2048, while 2048 x 4096 = 8 MiB is where partition 2's
+    # FAT starts (LBA 16384 x 512). Auto-select must still pick partition 2.
+    run(["mkfs.vfat", "-F", "16", "-n", "MBR512", fsimg])
+    mbr = bytearray(8 << 20)
+    for k, (typ, lba, cnt) in enumerate(((0x83, 2048, 2048),
+                                         (0x0E, 16384, (32 << 20) // 512))):
+        e = 446 + 16 * k
+        mbr[e + 4] = typ
+        mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(disk, "wb") as f:
+        f.write(mbr)
+        f.write(open(fsimg, "rb").read())
+    r = ctx.xfdefrag("check", disk)
+    assert "FAT16" in r.stdout and "MBR512" in r.stdout, r.stdout
+    r = ctx.xfdefrag("check", disk, "--partition", "1", check=False)
+    assert r.returncode != 0 and "partition 1 of" in r.stdout and \
+        "is not a FAT/exFAT filesystem" in r.stdout, r.stdout
     os.remove(fsimg)
     os.remove(disk)
-    return "partition found at LBA 256 x 4096 (%s)" % done
+    return "partition found at LBA 256 x 4096 (%s); 512-byte table kept" % done
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
