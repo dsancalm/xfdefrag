@@ -189,14 +189,15 @@ static int select_files(vol_t *v, const opts_t *o)
 		next[i] = first[p];
 		first[p] = i;
 	}
-	/* exFAT names match through the up-case table; its read error is
-	 * already reported, so do not call the paths missing */
-	int rc = v->fs == FS_EXFAT && exfat_load_upcase(v) < 0 ? -1 : 0;
+	int rc = 0;
 	for (int k = 0; k < o->nfiles && rc == 0; k++) {
 		uint32_t ni;
-		if (vol_find_path(v, o->files[k], &ni) < 0) {
-			errcode("no_such_file");
-			errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+		int fr = vol_find_path(v, o->files[k], &ni);
+		if (fr < 0) {
+			if (fr == -1) { /* -2: up-case table read error, already reported */
+				errcode("no_such_file");
+				errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			}
 			rc = -1;
 			break;
 		}

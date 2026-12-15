@@ -68,6 +68,13 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		warnmsg("XFDEFRAG_CRASH_AFTER is set: this run will stop after %lld writes "
 			"(testing only)\n", d->crash_after);
 	}
+	const char *fr = getenv("XFDEFRAG_FAIL_READ_AT"); /* testing only */
+	d->fail_read_at = -1;
+	if (fr && *fr) {
+		d->fail_read_at = atoll(fr);
+		warnmsg("XFDEFRAG_FAIL_READ_AT is set: a read starting at byte %lld of the "
+			"device will fail (testing only)\n", d->fail_read_at);
+	}
 	const char *cr = getenv("XFDEFRAG_CORRUPT_READBACK"); /* testing only */
 	if (cr && *cr) {
 		d->corrupt_readback = true;
@@ -211,15 +218,19 @@ static uint8_t *bounce(disk_t *d, size_t n)
 	return d->bounce;
 }
 
-int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
+/* disk_read without reporting anything: 0, -1 = read error or -2 = beyond
+ * the end of the device (errno set) */
+static int read_quiet(disk_t *d, uint64_t off, void *buf, size_t len)
 {
 	uint64_t abs = d->base + off;
 	if (len == 0)
 		return 0;
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
-		errcode("io");
-		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
+		return -2;
+	}
+	if (d->fail_read_at >= 0 && abs == (uint64_t)d->fail_read_at) {
+		errno = EIO; /* simulated bad sector (testing) */
 		return -1;
 	}
 	if (abs % d->blksz == 0 && len % d->blksz == 0) {
@@ -234,8 +245,27 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 			return 0;
 		}
 	}
+	return -1;
+}
+
+int disk_read_quiet(disk_t *d, uint64_t off, void *buf, size_t len)
+{
+	return read_quiet(d, off, buf, len) < 0 ? -1 : 0;
+}
+
+int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
+{
+	int r = read_quiet(d, off, buf, len);
+	if (r == 0)
+		return 0;
+	int e = errno;
+	unsigned long long abs = d->base + off;
 	errcode("io");
-	errmsg("read error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
+	if (r == -2)
+		errmsg("read beyond end of device (offset %llu)\n", abs);
+	else
+		errmsg("read error at offset %llu: %s\n", abs, strerror(e));
+	errno = e;
 	return -1;
 }
 
@@ -337,14 +367,29 @@ static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len)
 	return r;
 }
 
-static int probe_at(disk_t *d, uint64_t off)
+/* The filesystem at 'off'; *vbytes (if not NULL) = the size its boot
+ * sector claims for the volume. */
+static int probe_at(disk_t *d, uint64_t off, uint64_t *vbytes)
 {
 	uint8_t *b = xmalloc_aligned(4096);
 	int fs = FS_UNKNOWN;
 	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
 		fs = vol_probe(b);
+	if (vbytes && fs == FS_EXFAT)
+		*vbytes = b[108] <= 12 && rd64(b + 72) <= UINT64_MAX >> 12 ? rd64(b + 72) << b[108]
+									  : UINT64_MAX;
+	else if (vbytes && fs != FS_UNKNOWN)
+		*vbytes = (uint64_t)(rd16(b + 19) ? rd16(b + 19) : rd32(b + 32)) * rd16(b + 11);
 	free(b);
 	return fs;
+}
+
+/* Does MBR entry (lba, cnt), read with 'sc'-byte LBAs, hold the filesystem
+ * 'fs' of vbytes bytes found at its start, all inside the image file? */
+static bool mbr_entry_fits(const disk_t *d, uint64_t lba, uint64_t cnt, uint64_t sc, int fs,
+			   uint64_t vbytes)
+{
+	return fs != FS_UNKNOWN && (lba + cnt) * sc <= d->size && vbytes <= cnt * sc;
 }
 
 static int collect_partitions(disk_t *d, part_t *p, int max)
@@ -360,6 +405,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		if (s[446 + 16 * i + 4] == 0xEE)
 			gpt = true;
 	if (!gpt) {
+		uint64_t vb512[4] = { 0 };
 		for (int i = 0; i < 4 && n < max; i++) {
 			const uint8_t *e = s + 446 + 16 * i;
 			uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
@@ -371,24 +417,30 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 			/* LBAs count the drive's logical sectors (4096 bytes on 4Kn) */
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
-			p[n].fs = probe_at(d, p[n].off);
+			p[n].fs = probe_at(d, p[n].off, &vb512[n]);
 			p[n].esp = e[4] == 0xEF;
 			n++;
 		}
 		/* An image file of a 4Kn drive (its block size is not known): use
-		 * 4096-byte LBAs for the whole table, but only when no entry holds a
-		 * FAT/exFAT filesystem at 512-byte LBAs and some entry does at 4096. */
-		bool any512 = false, any4k = false;
-		for (int i = 0; i < n; i++)
-			any512 |= p[i].fs != FS_UNKNOWN;
-		if (!d->is_dev && d->blksz == 512 && !any512) {
-			int fs4k[4];
+		 * 4096-byte LBAs for the whole table when more entries hold a
+		 * FAT/exFAT filesystem that fits them (and the file) at 4096 than
+		 * at 512, or when no entry holds one at 512 and some entry does at
+		 * 4096.  At the wrong scale an entry can point at another
+		 * partition's filesystem, which is then larger than the entry. */
+		if (!d->is_dev && d->blksz == 512) {
+			int fs4k[4], fit512 = 0, fit4k = 0;
+			bool any512 = false, any4k = false;
 			for (int i = 0; i < n; i++) {
 				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
-				fs4k[i] = probe_at(d, (uint64_t)rd32(e + 8) * 4096);
+				uint64_t lba = rd32(e + 8), cnt = rd32(e + 12), vb4k = 0;
+				fs4k[i] = probe_at(d, lba * 4096, &vb4k);
+				any512 |= p[i].fs != FS_UNKNOWN;
 				any4k |= fs4k[i] != FS_UNKNOWN;
+				fit512 += mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
+				fit4k += mbr_entry_fits(d, lba, cnt, 4096, fs4k[i], vb4k);
 			}
-			for (int i = 0; any4k && i < n; i++) {
+			bool use4k = fit4k > fit512 || (!any512 && any4k);
+			for (int i = 0; use4k && i < n; i++) {
 				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
 				p[i].off = (uint64_t)rd32(e + 8) * 4096;
 				p[i].size = (uint64_t)rd32(e + 12) * 4096;
@@ -425,7 +477,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 				p[n].no = (int)i + 1;
 				p[n].off = first * lb;
 				p[n].size = (last - first + 1) * lb;
-				p[n].fs = probe_at(d, p[n].off);
+				p[n].fs = probe_at(d, p[n].off, NULL);
 				p[n].esp = !memcmp(e, esp_guid, 16);
 				n++;
 			}
@@ -450,7 +502,7 @@ static const char *fs_name(int fs)
 int disk_select_partition(disk_t *d, int partno)
 {
 	d->base = 0;
-	if (partno <= 0 && probe_at(d, 0) != FS_UNKNOWN)
+	if (partno <= 0 && probe_at(d, 0, NULL) != FS_UNKNOWN)
 		return 0;
 
 	part_t p[128];

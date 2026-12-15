@@ -128,6 +128,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				if (sys_object(v, dni, "$UpCase", rd32(e + 20), rd64(e + 24), false,
 					       &v->upcase_node) < 0)
 					goto out;
+				v->upcase_sum = rd32(e + 4);
 			} else {
 				uint8_t cnt = e[1] > 11 ? 11 : e[1];
 				uint16_t name[11];
@@ -445,13 +446,7 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	return 0;
 }
 
-struct first_fix {
-	uint32_t cur, first;
-	bool nofatchain;
-	bool changed; /* the set on disk is not the one we read */
-};
-
-static void patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx)
+void exfat_patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx)
 {
 	struct first_fix *f = ctx;
 	(void)v;
@@ -466,21 +461,6 @@ static void patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx)
 	else
 		set[33] &= (uint8_t)~EX_FLAG_NOFATCHAIN;
 	wr16(set + 2, exfat_set_checksum(set, len));
-}
-
-int exfat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)
-{
-	const node_t *n = &v->nodes[ni];
-	struct first_fix f = { n->next ? n->ext[0].pstart : 0, first, nofatchain, false };
-	if (dir_patch(v, n->parent, n->entry_off, 32u * n->nentries, patch_first, &f, c) < 0)
-		return -1;
-	if (f.changed) {
-		char *p = node_path(v, ni);
-		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
-		free(p);
-		return -1;
-	}
-	return 0;
 }
 
 int exfat_set_dirty(vol_t *v, bool dirty)
@@ -519,6 +499,17 @@ int exfat_load_upcase(vol_t *v)
 	}
 	if (len > v->nodes[ui].size)
 		len = v->nodes[ui].size;
+	uint32_t sum = 0;
+	for (uint64_t i = 0; i < len; i++)
+		sum = ((sum & 1) ? 0x80000000u : 0) + (sum >> 1) + data[i];
+	if (len == 0 || sum != v->upcase_sum) {
+		free(data);
+		free(v->upcase);
+		v->upcase = NULL;
+		errcode("inconsistent");
+		errmsg("the up-case table is damaged; repair the volume first\n");
+		return -1;
+	}
 	uint32_t ch = 0;
 	for (uint64_t i = 0; i + 1 < len && ch < 65536; i += 2) {
 		uint16_t x = rd16(data + i);

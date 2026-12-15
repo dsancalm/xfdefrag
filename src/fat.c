@@ -4,6 +4,7 @@
  */
 #include "xfdefrag.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -367,15 +368,9 @@ int fat_load(vol_t *v, const uint8_t *b)
 	return 0;
 }
 
-struct fat_first_fix {
-	uint32_t cur, first;
-	bool fat32;
-	bool changed; /* the entry on disk is not the one we read */
-};
-
-static void patch_fat_first(vol_t *v, uint8_t *e, size_t len, void *ctx)
+void fat_patch_first(vol_t *v, uint8_t *e, size_t len, void *ctx)
 {
-	struct fat_first_fix *f = ctx;
+	struct first_fix *f = ctx;
 	(void)v;
 	(void)len;
 	uint32_t cur = rd16(e + 26) | (f->fat32 ? (uint32_t)rd16(e + 20) << 16 : 0);
@@ -388,21 +383,6 @@ static void patch_fat_first(vol_t *v, uint8_t *e, size_t len, void *ctx)
 		wr16(e + 20, (uint16_t)(f->first >> 16));
 }
 
-int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c)
-{
-	const node_t *n = &v->nodes[ni];
-	struct fat_first_fix f = { n->next ? n->ext[0].pstart : 0, first, v->fs == FS_FAT32, false };
-	if (dir_patch(v, n->parent, n->entry_off, 32, patch_fat_first, &f, c) < 0)
-		return -1;
-	if (f.changed) {
-		char *p = node_path(v, ni);
-		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
-		free(p);
-		return -1;
-	}
-	return 0;
-}
-
 /* Keep the FAT32 FSInfo free-cluster count accurate (fsck checks it). */
 int fat_update_fsinfo(vol_t *v)
 {
@@ -410,9 +390,10 @@ int fat_update_fsinfo(vol_t *v)
 		return 0;
 	uint8_t *b = xmalloc_aligned(v->ss);
 	int rc = 0;
-	if (disk_read(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0) {
+	if (disk_read_quiet(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0) {
 		/* the count is only advisory: do not fail the run over it */
-		warnmsg("could not read the FSInfo sector; its free-cluster count was not updated\n");
+		warnmsg("could not read the FSInfo sector (%s); its free-cluster count was not "
+			"updated\n", strerror(errno));
 	} else {
 		uint32_t nfree = vol_free_count(v);
 		if (rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272 &&

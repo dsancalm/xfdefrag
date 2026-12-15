@@ -161,6 +161,7 @@ typedef struct disk {
 	long long nwrites;
 	bool crash_torn;        /* testing: tear the crashing write */
 	bool corrupt_readback;  /* testing: data read back differs from what was written */
+	long long fail_read_at; /* testing: a read starting at this byte fails; -1 = none */
 	uint8_t *bounce;
 	size_t bounce_sz;
 } disk_t;
@@ -171,6 +172,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount);
 int disk_select_partition(disk_t *d, int partno); /* finds FAT/exFAT; sets base */
 void disk_close(disk_t *d);
 int disk_read(disk_t *d, uint64_t off, void *buf, size_t len);
+int disk_read_quiet(disk_t *d, uint64_t off, void *buf, size_t len); /* -1: errno, no message */
 int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len);
 int disk_sync(disk_t *d);
 void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len);
@@ -304,6 +306,7 @@ typedef struct vol {
 	/* exFAT up-case table (loaded on demand) */
 	uint16_t *upcase;
 	uint32_t upcase_node;   /* its N_SYS node; 0 = none on the volume */
+	uint32_t upcase_sum;    /* its TableChecksum */
 
 	/* FAT32 FSInfo sector (0 = none) */
 	uint32_t fsinfo_sec;
@@ -385,6 +388,8 @@ void node_replace(node_t *n, uint32_t lidx, uint32_t cnt, uint32_t dst);
 char *node_path(const vol_t *v, uint32_t ni);
 int node_dir_disk_off(const vol_t *v, uint32_t dir, uint64_t off, uint64_t *out);
 int node_read_data(vol_t *v, uint32_t ni, uint8_t **buf, uint64_t *len);
+/* 0 = found (*out), -1 = not found, -2 = the exFAT up-case table could not
+ * be read (already reported) */
 int vol_find_path(vol_t *v, const char *path, uint32_t *out);
 /* Is a node's 'name' the name s[0..slen) (UTF-8), ignoring case like the file
  * system does?  u[0..un) is the same name in UTF-16, or un = 0: on exFAT with
@@ -407,18 +412,25 @@ int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *befo
 typedef void (*patch_fn)(vol_t *v, uint8_t *bytes, size_t len, void *ctx);
 int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
 	      commit_t *c);
+/* dirent_prepare's patch_fn context: a node's first cluster cur -> first */
+struct first_fix {
+	uint32_t cur, first;
+	bool nofatchain; /* exFAT: the new NoFatChain flag */
+	bool fat32;
+	bool changed; /* the entry on disk is not the one we read */
+};
 
 /* exfat.c */
 int exfat_load(vol_t *v, const uint8_t *boot);
 uint16_t exfat_set_checksum(const uint8_t *set, size_t len);
-int exfat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
+void exfat_patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx); /* struct first_fix */
 int exfat_set_dirty(vol_t *v, bool dirty);
 int exfat_load_upcase(vol_t *v);
 uint16_t exfat_name_hash(const vol_t *v, const uint16_t *name, size_t n);
 
 /* fat.c */
 int fat_load(vol_t *v, const uint8_t *boot);
-int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c);
+void fat_patch_first(vol_t *v, uint8_t *e, size_t len, void *ctx); /* struct first_fix */
 int fat_set_dirty(vol_t *v, bool dirty);
 int fat_update_fsinfo(vol_t *v);
 uint8_t sfn_checksum(const uint8_t *name); /* of an 8.3 name, for its long-name entries */

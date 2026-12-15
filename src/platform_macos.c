@@ -311,6 +311,8 @@ int plat_open(disk_t *d, int mode)
 		    "password)...\n", d->path);
 		fd = authopen_fd(d->path, mode == DISK_RW ? O_RDWR : O_RDONLY);
 	}
+	if (fd >= 0 && !d->is_dev)
+		(void)fcntl(fd, F_NOCACHE, 1); /* read-back verification reads the file */
 	return fd;
 }
 
@@ -345,7 +347,9 @@ int plat_sync(disk_t *d)
 
 void plat_drop_cache(disk_t *d, uint64_t off, uint64_t len)
 {
-	/* raw devices are not cached */
+	/* raw devices are not cached; image files are opened with F_NOCACHE
+	 * (whether that also drops pages cached before the open is not
+	 * verified) */
 	(void)d;
 	(void)off;
 	(void)len;

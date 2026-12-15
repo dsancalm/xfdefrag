@@ -518,7 +518,7 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 	/* exFAT: also what the volume's up-case table calls equal (as copy's
 	 * check for an existing name does); name_eq stays for macOS's paths */
 	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0)
-		return -1;
+		return -2;
 	uint32_t cur = 0;
 	const char *p = path;
 	while (*p) {
@@ -799,9 +799,20 @@ int commit_write(vol_t *v, const commit_t *c)
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)
 {
-	if (v->fs == FS_EXFAT)
-		return exfat_dirent_prepare(v, ni, first, nofatchain, c);
-	return fat_dirent_prepare(v, ni, first, c);
+	const node_t *n = &v->nodes[ni];
+	bool ex = v->fs == FS_EXFAT;
+	struct first_fix f = { n->next ? n->ext[0].pstart : 0, first, nofatchain, v->fs == FS_FAT32,
+			       false };
+	if (dir_patch(v, n->parent, n->entry_off, ex ? 32u * n->nentries : 32,
+		      ex ? exfat_patch_first : fat_patch_first, &f, c) < 0)
+		return -1;
+	if (f.changed) {
+		char *p = node_path(v, ni);
+		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
+		free(p);
+		return -1;
+	}
+	return 0;
 }
 
 /* Prepare changing FAT entry 'cl' to 'val' in every FAT copy we write. */

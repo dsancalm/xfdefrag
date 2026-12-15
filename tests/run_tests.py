@@ -439,6 +439,7 @@ class Ctx:
         e.pop("XFDEFRAG_CRASH_AFTER", None)
         e.pop("XFDEFRAG_CRASH_TORN", None)
         e.pop("XFDEFRAG_CORRUPT_READBACK", None)
+        e.pop("XFDEFRAG_FAIL_READ_AT", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
@@ -1030,7 +1031,9 @@ def case_guards(ctx, fs, size_mb, spc, seed):
 def case_mbr4k(ctx):
     """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors, both
     on the device and in an image file of it (whose block size is unknown).
-    An image with a 512-byte table is not read with 4096-byte LBAs."""
+    An image with a 512-byte table is not read with 4096-byte LBAs, and one
+    entry that finds another partition's filesystem at 512-byte LBAs does
+    not keep a 4Kn image's table at 512."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
@@ -1076,9 +1079,60 @@ def case_mbr4k(ctx):
     r = ctx.xfdefrag("check", disk, "--partition", "1", check=False)
     assert r.returncode != 0 and "partition 1 of" in r.stdout and \
         "is not a FAT/exFAT filesystem" in r.stdout, r.stdout
+    # 4Kn: partition 1 at LBA 256 (7 MiB), partition 2 at LBA 2048.  At
+    # 512-byte LBAs partition 2 starts at 1 MiB, where partition 1's FAT is:
+    # that FAT is larger than partition 2's 512-byte length, so it does not
+    # count, and each --partition must open its own filesystem.
+    parts = []
+    for label, mb, fat in (("P1", 7, ()), ("P2", 32, ("-F", "16"))):
+        with open(fsimg, "wb") as f:
+            f.truncate(mb << 20)
+        run(["mkfs.vfat", *fat, "-S", "4096", "-s", "1", "-n", label, fsimg])
+        parts.append(open(fsimg, "rb").read())
+    mbr = bytearray(1 << 20)
+    for k, (lba, cnt) in enumerate(((256, (7 << 20) // 4096), (2048, (32 << 20) // 4096))):
+        e = 446 + 16 * k
+        mbr[e + 4] = 0x0E
+        mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(disk, "wb") as f:
+        f.write(mbr)
+        for b in parts:
+            f.write(b)
+    for no, label in ((1, "P1"), (2, "P2")):
+        r = ctx.xfdefrag("check", disk, "--partition", str(no))
+        assert '"%s"' % label in r.stdout, r.stdout
     os.remove(fsimg)
     os.remove(disk)
-    return "partition found at LBA 256 x 4096 (%s); 512-byte table kept" % done
+    return "partition found at LBA 256 x 4096 (%s); 512-byte table kept; " \
+        "4Kn table kept with a 512-byte coincidence" % done
+
+
+def case_fsinfo(ctx):
+    """The FAT32 FSInfo free count is advisory: a read error on its sector
+    is one warning, not an error, and the run still succeeds."""
+    if not shutil.which("mkfs.vfat"):
+        return Skip("needs mkfs.vfat (dosfstools)")
+    img = os.path.join(ctx.tmp, "fsinfo.img")
+    with open(img, "wb") as f:
+        f.truncate(40 << 20)
+    run(["mkfs.vfat", "-F", "32", "-s", "1", "-n", "FSINFO", img])
+    with open(img, "rb") as f:
+        boot = f.read(512)
+    fsinfo = struct.unpack_from("<H", boot, 48)[0] * struct.unpack_from("<H", boot, 11)[0]
+    src = os.path.join(ctx.tmp, "fsinfo.src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(100000))
+    rc, ev, _ = xjson(ctx, "copy", "-y", src, img + ":/a.bin",
+                      env=ctx.env(XFDEFRAG_FAIL_READ_AT=fsinfo))
+    warns = [e["message"] for e in ev if e["event"] == "warning"
+             and "XFDEFRAG_FAIL_READ_AT" not in e["message"]]
+    assert rc == 0 and codes(ev) == [], ev
+    assert len(warns) == 1 and "FSInfo" in warns[0], warns
+    ctx.xfdefrag("check", img)
+    os.remove(src)
+    os.remove(img)
+    return "FSInfo read error: exit 0, one warning, no error event"
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
@@ -1536,6 +1590,7 @@ def main():
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
+    add("fsinfo", case_fsinfo, ())
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
