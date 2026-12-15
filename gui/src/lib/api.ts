@@ -3,7 +3,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
 	device: string;
-	/** FAT12, FAT16, FAT32, FAT (exact type known after check) or exFAT; '' for an image not yet read */
+	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or not
+	 * known: the check gives it) or exFAT; '' for an image not yet read */
 	fs: string;
 	label: string;
 	mounted_at: string;
@@ -167,9 +168,11 @@ export async function runCli(
 	return end;
 }
 
-/** Problem codes from a rejected invoke ("cli_failed: …" → cli_failed). */
+/** Problem codes from a rejected invoke ("cli_failed: …" → cli_failed);
+ * any other text (an OS error) is code "error" with that text. */
 export function codeOf(e: unknown): Problem {
 	const s = String(e);
 	const code = s.split(':')[0].trim();
+	if (!/^[a-z_]+$/.test(code)) return { code: 'error', message: s };
 	return { code, message: s === code ? '' : s };
 }

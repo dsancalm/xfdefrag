@@ -53,6 +53,8 @@ export interface WorkResult {
 	failed: number;
 	elapsed: number;
 	before: Analysis | null;
+	/** the re-check after the work; null if it failed */
+	after: Analysis | null;
 	remounted: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
@@ -64,8 +66,8 @@ export interface CopySource {
 	size: number;
 }
 
-const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
-const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
+export const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
+export const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
 function analysisFrom(events: Ev[]): Analysis | null {
 	const info = events.find((e) => e.event === 'info') as unknown as Info | undefined;
@@ -91,6 +93,7 @@ class App {
 	drivesLoading = $state(false);
 	drivesProblem = $state<Problem | null>(null);
 	showAll = $state(false);
+	private listSeq = 0;
 
 	// the drive being worked on
 	drive = $state<Drive | null>(null);
@@ -201,14 +204,20 @@ class App {
 	// ---- 1 · drives -----------------------------------------------------
 
 	async refresh() {
+		// Only the latest of overlapping calls sets the list.
+		const n = ++this.listSeq;
 		this.drivesLoading = true;
 		this.drivesProblem = null;
+		let drives: Drive[] = [];
+		let problem: Problem | null = null;
 		try {
-			this.drives = await api.listDrives(this.showAll);
+			drives = await api.listDrives(this.showAll);
 		} catch (e) {
-			this.drives = [];
-			this.drivesProblem = api.codeOf(e);
+			problem = api.codeOf(e);
 		}
+		if (n !== this.listSeq) return;
+		this.drives = drives;
+		this.drivesProblem = problem;
 		this.drivesLoading = false;
 	}
 
@@ -226,7 +235,7 @@ class App {
 		} catch {
 			/* the CLI says what is wrong */
 		}
-		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image: true });
+		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image: !path.startsWith('/dev/') });
 	}
 
 	choose(d: Drive) {
@@ -405,12 +414,14 @@ class App {
 		}
 		if (this.closing) return;
 
+		let after: Analysis | null = null;
 		if (c.exit === 0 || c.exit === 3) {
 			const again = await this.check();
-			const a = again && again.exit === 0 ? analysisFrom(again.events) : null;
-			if (a) this.analysis = a;
+			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
+			if (after) this.analysis = after;
 		}
-		const remounted = await this.release(true);
+		// On macOS the CLI mounts it again itself and warns if it could not.
+		const remounted = (await this.release(true)) && !c.warnings.some((w) => w.code === 'remount_failed');
 		this.finishing = false;
 
 		if (mismatch) {
@@ -444,6 +455,7 @@ class App {
 			failed: c.events.filter((e) => e.event === 'not_defragmented').length,
 			elapsed: result?.elapsed ?? last?.elapsed ?? 0,
 			before,
+			after,
 			remounted,
 			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
 		};

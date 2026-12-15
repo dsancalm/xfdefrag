@@ -7,7 +7,7 @@
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
-	import { app } from '$lib/app.svelte';
+	import { app, base, dirOf } from '$lib/app.svelte';
 	import { t, tn, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
@@ -16,8 +16,6 @@
 	let all = $state(false);
 	const list = $derived((a?.files ?? []).filter((f) => f.pieces > 1));
 	const shown = $derived(all ? list : list.slice(0, 5));
-	const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
-	const dir = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 </script>
 
 <Frame>
@@ -65,7 +63,7 @@
 					{#each shown as f (f.path)}
 						<li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t py-2 first:border-t-0">
 							<span class="truncate font-medium" title={f.path}>{base(f.path)}</span>
-							<span class="col-start-1 truncate text-xs text-muted-foreground">{dir(f.path)}</span>
+							<span class="col-start-1 truncate text-xs text-muted-foreground">{dirOf(f.path)}</span>
 							<span class="col-start-2 row-span-2 row-start-1 self-center text-right">
 								<b class="block font-semibold text-destructive">{t('analysis.pieces', { n: f.pieces })}</b>
 								<small class="text-xs text-muted-foreground">{f.movable ? bytes(f.size) : t('analysis.fixed')}</small>

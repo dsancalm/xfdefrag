@@ -1,5 +1,4 @@
-// The cluster map (canvas), drawn as in the approved design
-// (v1.1/diseno/bocetos/mapa.js). One digit per cell, from the CLI's "map"
+// The cluster map (canvas). One digit per cell, from the CLI's "map"
 // and "progress" events: 0 free, 1 in use, 2 in pieces, 3 system,
 // 4 reading, 5 writing. The warning and activity classes also have a shape
 // of their own, so they do not depend on colour alone.

@@ -174,8 +174,11 @@ pub fn run(
     for line in out.lines() {
         let Ok(line) = line else { break };
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-            if matches!(v["event"].as_str(), Some("warning" | "error"))
-                && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c))
+            // `recover` that leaves the volume dirty (no journal, or the
+            // volume was dirty before the run) exits 0 with no such code.
+            if (matches!(v["event"].as_str(), Some("warning" | "error"))
+                && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c)))
+                || (v["event"] == "recover" && v["dirty"] == true)
             {
                 unsafe_to_mount = true;
             }

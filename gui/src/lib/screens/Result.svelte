@@ -16,7 +16,8 @@
 	const a = $derived(app.analysis);
 	const stopped = $derived(w.exit === 3);
 	const before = $derived(w.before);
-	const nowFrag = $derived(a?.frag?.files ?? w.recheck?.fragmented ?? 0);
+	const after = $derived(w.after);
+	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
 	const mountNote = $derived(
 		app.drive?.image || !app.drive?.mounted_at ? '' : w.remounted ? t('result.mounted') : t('result.notMounted')
 	);
@@ -65,15 +66,15 @@
 				{#if stopped}{t('result.canResume')}{/if}
 			</p>
 
-			{#if before && a}
+			{#if before && after}
 				<table class="mt-5 w-full border-collapse">
 					<thead>
 						<tr><th></th><th class="pb-1.5 text-right text-xs font-normal text-muted-foreground">{t('result.before')}</th><th class="pb-1.5 text-right text-xs font-normal text-muted-foreground">{t('result.now')}</th></tr>
 					</thead>
 					<tbody>
 						<tr><th class={th}>{t('result.fragFiles')}</th><td class={was}>{num(before.frag?.files ?? 0)}</td><td class={td}>{num(nowFrag)}</td></tr>
-						<tr class="border-t"><th class={th}>{t('result.holes')}</th><td class={was}>{num(before.info.free_pieces)}</td><td class={td}>{num(a.info.free_pieces)}</td></tr>
-						<tr class="border-t"><th class={th}>{t('result.largest')}</th><td class={was}>{bytes(before.info.largest_free)}</td><td class={td}>{bytes(a.info.largest_free)}</td></tr>
+						<tr class="border-t"><th class={th}>{t('result.holes')}</th><td class={was}>{num(before.info.free_pieces)}</td><td class={td}>{num(after.info.free_pieces)}</td></tr>
+						<tr class="border-t"><th class={th}>{t('result.largest')}</th><td class={was}>{bytes(before.info.largest_free)}</td><td class={td}>{bytes(after.info.largest_free)}</td></tr>
 						<tr class="border-t"><th class={th}>{t('result.copied')}</th><td class={was}></td><td class={td}>{bytes(w.result?.bytes_copied ?? 0)}</td></tr>
 					</tbody>
 				</table>

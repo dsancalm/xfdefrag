@@ -106,10 +106,21 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
     .map_err(|e| e.to_string())?
 }
 
-/// Size of a file the user picked to copy onto the drive.
+/// Size of a file the user picked to copy onto the drive. Opened (not
+/// blocking on a FIFO), so a file that cannot be read is told apart now.
 #[tauri::command]
 fn file_size(path: String) -> Result<u64, String> {
-    std::fs::metadata(&path).map(|m| m.len()).map_err(|_| "no_such_file".to_string())
+    use std::os::unix::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&path)
+        .and_then(|f| f.metadata())
+        .map(|m| m.len())
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
+            _ => "no_such_file".to_string(),
+        })
 }
 
 /// Closes the app once the window has stopped the work (or there was none).
@@ -151,6 +162,8 @@ pub fn run() {
                     api.prevent_close();
                     let _ = win.emit("close-requested", ());
                 } else {
+                    // ExitRequested follows: do not release everything twice.
+                    st.quitting.store(true, Ordering::SeqCst);
                     release_all(&st, true);
                 }
             }

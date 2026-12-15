@@ -8,7 +8,7 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Side from '$lib/components/Side.svelte';
-	import { app } from '$lib/app.svelte';
+	import { app, base, dirOf } from '$lib/app.svelte';
 	import { t, num, bytes, duration, percent, type Key } from '$lib/i18n/index.svelte';
 
 	const p = $derived(app.progress);
@@ -23,10 +23,8 @@
 	const filesTotal = $derived((dry?.defragmented ?? 0) + (dry?.packed ?? 0));
 	const filesDone = $derived((p?.files_done ?? 0) + (p?.files_packed ?? 0));
 	const phaseKey = $derived(`phase.${p?.phase ?? 'start'}` as Key);
-	const base = (s: string) => s.slice(s.lastIndexOf('/') + 1);
-	const dir = (s: string) => s.slice(0, s.lastIndexOf('/')) || '/';
 	const path = $derived(copying ? (app.copySource?.name ?? '') : (p?.path ?? ''));
-	const where = $derived(copying ? app.copyDest : dir(p?.path ?? ''));
+	const where = $derived(copying ? app.copyDest : dirOf(p?.path ?? ''));
 </script>
 
 <Frame>

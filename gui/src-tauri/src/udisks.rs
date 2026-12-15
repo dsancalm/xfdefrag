@@ -97,11 +97,14 @@ fn device_of(block: &Props) -> String {
     }
 }
 
-/// The same choice as list_volumes in src/platform_linux.c: FAT and exFAT,
-/// not the EFI system partition; internal disks only with `all`.  Removable
-/// means removable media, USB or an SD card there (the sysfs `removable` bit,
-/// a `/usb` sysfs path, an `mmcblk` name); here udisks' own view of that
-/// (`HintSystem` off), or the drive's removable flags or USB bus.
+/// FAT and exFAT volumes, not the EFI system partition nor those udisks
+/// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
+/// own view (`HintSystem` off, which loop devices also are), or the drive's
+/// removable flags or USB bus. Not the same as list_volumes in
+/// src/platform_linux.c (and so the macOS app): the CLI goes by the sysfs
+/// `removable` bit, a `/usb` sysfs path or an `mmcblk` name and skips loop
+/// devices without --all, and its fs is only "FAT" or "exFAT", where this
+/// gives FAT12/FAT16/FAT32 when udisks knows it.
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let c = connect()?;
     let objs = objects(&c)?;
@@ -280,9 +283,10 @@ impl Held {
     /// Closing the app: let go of everything; with `remount`, mount again
     /// what the app unmounted.
     pub fn release_all(&self, remount: bool) {
-        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
-        let ours: Vec<String> = self.ours.lock().unwrap().iter().cloned().collect();
-        for d in open.into_iter().chain(ours) {
+        // Each device once: a failed remount must not be tried again.
+        let mut devs: HashSet<String> = self.open.lock().unwrap().keys().cloned().collect();
+        devs.extend(self.ours.lock().unwrap().iter().cloned());
+        for d in devs {
             let _ = self.release(&d, remount);
         }
     }

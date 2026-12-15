@@ -40,7 +40,7 @@
 					<span class="text-[13px] leading-[18px] text-muted-foreground">
 						{t('dirty.linuxHow')}
 						<span class="selectable font-mono">sudo {exfat ? 'fsck.exfat' : 'fsck.vfat'} {dev}</span>
-						{#if !app.fs || app.fs === 'FAT'}{t('dirty.linuxOr', { a: 'fsck.exfat' })}{/if}
+						{#if !app.fs}{t('dirty.linuxOr', { a: 'fsck.exfat' })}{/if}
 					</span>
 				</li>
 				<li class="border-t py-2.5">
