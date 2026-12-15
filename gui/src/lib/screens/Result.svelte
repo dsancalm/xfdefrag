@@ -19,7 +19,13 @@
 	const after = $derived(w.after);
 	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
 	const mountNote = $derived(
-		app.drive?.image || !app.drive?.mounted_at ? '' : w.remounted ? t('result.mounted') : t('result.notMounted')
+		app.drive?.image || !app.drive?.mounted_at
+			? ''
+			: w.remount === 'ok'
+				? t('result.mounted')
+				: w.remount === 'kept'
+					? t('result.kept')
+					: t('result.notMounted')
 	);
 	const th = 'py-2 text-left text-[13px] font-normal text-muted-foreground';
 	const td = 'py-2 pl-3 text-right font-medium whitespace-nowrap';

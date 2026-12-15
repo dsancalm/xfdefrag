@@ -137,6 +137,7 @@ export const en: Record<keyof typeof es, string> = {
 	'result.lead': 'Finished in {a}.',
 	'result.mounted': 'The drive is mounted again.',
 	'result.notMounted': 'The drive could not be mounted again: mount it from the file manager.',
+	'result.kept': 'The drive was left unmounted because xfdefrag found a problem with it: analyze it again to see what it needs.',
 	'result.stoppedTitle': 'Stopped before finishing',
 	'result.stoppedLead': 'You stopped it at {a}. The files are whole.',
 	'result.planChanged':

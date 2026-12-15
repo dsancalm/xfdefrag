@@ -194,7 +194,15 @@ impl Held {
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
-            return Ok(h.fd.as_raw_fd());
+            // A drive unplugged and plugged in again keeps its name, but the
+            // old descriptor fails every read: open the new one.
+            let mut sector = [0u8; 512];
+            let fd = h.fd.as_raw_fd();
+            let n = unsafe { libc::pread(fd, sector.as_mut_ptr().cast(), sector.len(), 0) };
+            if n == sector.len() as isize {
+                return Ok(fd);
+            }
+            held.remove(dev);
         }
         let c = connect()?;
         let objs = objects(&c)?;

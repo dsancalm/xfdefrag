@@ -144,6 +144,7 @@ export const es = {
 	'result.lead': 'Terminado en {a}.',
 	'result.mounted': 'La unidad vuelve a estar montada.',
 	'result.notMounted': 'No se pudo volver a montar la unidad: móntala desde el gestor de archivos.',
+	'result.kept': 'La unidad se dejó sin montar porque xfdefrag encontró un problema en ella: vuelve a analizarla para ver qué necesita.',
 	'result.stoppedTitle': 'Detenido antes de terminar',
 	'result.stoppedLead': 'Lo detuviste a los {a}. Los archivos están enteros.',
 	'result.planChanged':

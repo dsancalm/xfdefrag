@@ -28,6 +28,8 @@ pub struct RunEnd {
     pub exit: i32,
     /// The last lines it wrote to stderr (texts for people, for the log).
     pub stderr: String,
+    /// It sent "done" (always its last line): false if it died.
+    pub done: bool,
 }
 
 /// The one CLI run the window may have going. `busy` is taken before the
@@ -144,7 +146,7 @@ pub fn run(
         // Stopped while the password was being asked: nothing was started.
         // "done" as the CLI would send it, so the window need not wait for it.
         let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
-        return Ok(RunEnd { exit: 3, stderr: String::new() });
+        return Ok(RunEnd { exit: 3, stderr: String::new(), done: true });
     }
     let mut child = cmd
         .args(&args)
@@ -191,7 +193,7 @@ pub fn run(
     #[cfg(not(target_os = "linux"))]
     let _ = keep;
     let stderr = err_thread.join().unwrap_or_default();
-    Ok(RunEnd { exit, stderr })
+    Ok(RunEnd { exit, stderr, done: saw_done })
 }
 
 /// Warnings and errors after which the volume must not be mounted by the app.

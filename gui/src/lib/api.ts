@@ -133,6 +133,8 @@ export type Ev = { v: number; event: string } & Record<string, any>;
 export interface RunEnd {
 	exit: number;
 	stderr: string;
+	/** the CLI sent "done": false if it died */
+	done: boolean;
 }
 
 export const platform = () => invoke<Platform>('platform');
@@ -157,7 +159,7 @@ export async function runCli(
 	const ch = new Channel<Ev>();
 	// The channel's last messages can arrive after the command has
 	// returned: wait for "done" (always the CLI's last line), or a moment
-	// if it never comes (the CLI died).
+	// if it never comes (the CLI died: end.done says so).
 	let gotDone: () => void = () => {};
 	const done = new Promise<void>((r) => (gotDone = r));
 	ch.onmessage = (e) => {

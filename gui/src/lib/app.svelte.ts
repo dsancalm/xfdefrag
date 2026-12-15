@@ -39,6 +39,8 @@ export interface Analysis {
 /** What one CLI run said. */
 interface Collected {
 	exit: number;
+	/** the CLI sent "done" (as Rust saw it) */
+	done: boolean;
 	stderr: string;
 	events: Ev[];
 	errors: Problem[];
@@ -55,11 +57,17 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	remounted: boolean;
+	/** mounted again, kept unmounted (the app found a problem), or mounting failed */
+	remount: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
+
+/** How release() left the drive: 'ok' (mounted again, or nothing to
+ * mount), 'kept' unmounted after a run that found a problem, or mounting
+ * 'failed'. */
+export type Released = 'ok' | 'kept' | 'failed';
 
 export interface CopySource {
 	path: string;
@@ -161,7 +169,7 @@ class App {
 	// ---- running the CLI ------------------------------------------------
 
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
-		const c: Collected = { exit: -1, stderr: '', events: [], errors: [], warnings: [] };
+		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
 		const dev = this.drive!.device;
 		const run = api.runCli(args, dev, (e) => {
 			c.events.push(e);
@@ -173,6 +181,7 @@ class App {
 		const end = await run;
 		this.current = null;
 		c.exit = end.exit;
+		c.done = end.done;
 		c.stderr = end.stderr;
 		return c;
 	}
@@ -185,7 +194,7 @@ class App {
 
 	/** The CLI died (killed, crashed, out of memory): it sent no "done". */
 	private died(c: Collected) {
-		return c.exit < 0 || !c.events.some((e) => e.event === 'done');
+		return c.exit < 0 || !c.done;
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
@@ -197,14 +206,14 @@ class App {
 	}
 
 	/** Lets go of the drive; with `remount`, mounts it again if the app
-	 * unmounted it. False if it stays unmounted: mounting failed, or the
-	 * app keeps it so after a run that left work to repair. */
-	private async release(remount: boolean): Promise<boolean> {
-		if (!this.isDevice) return true;
+	 * unmounted it, unless it keeps it unmounted after a run that found a
+	 * problem ('kept'). */
+	private async release(remount: boolean): Promise<Released> {
+		if (!this.isDevice) return 'ok';
 		try {
-			return await api.releaseDrive(this.drive!.device, remount);
+			return (await api.releaseDrive(this.drive!.device, remount)) ? 'ok' : 'kept';
 		} catch {
-			return false;
+			return 'failed';
 		}
 	}
 
@@ -458,13 +467,15 @@ class App {
 			if (after) this.analysis = after;
 		}
 		// On macOS the CLI mounts it again itself and warns if it could not.
-		const remounted = (await this.release(true)) && !c.warnings.some((w) => w.code === 'remount_failed');
+		let remount = await this.release(true);
+		if (remount === 'ok' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
 		this.finishing = false;
 
 		// The stop sent on a changed plan may arrive after some moves, or
-		// after a short run has finished: then show what was done.
+		// after a short run has finished: then show what was done. A run that
+		// ended with an error before stopping shows that error.
 		const wrote = c.exit === 0 || (!!result && (result.steps > 0 || result.marked_contiguous > 0));
-		if (mismatch && !wrote) {
+		if (mismatch && c.exit === 3 && !wrote) {
 			this.fail({ code: 'plan_changed', message: '' }, '', true);
 			this.screen = 'analysis';
 			return;
@@ -489,7 +500,7 @@ class App {
 			elapsed: result?.elapsed ?? last?.elapsed ?? 0,
 			before,
 			after,
-			remounted,
+			remount,
 			planChanged: mismatch,
 			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
 		};
@@ -541,6 +552,7 @@ class App {
 			size = await api.fileSize(path);
 		} catch (e) {
 			this.copyProblem = api.codeOf(e);
+			this.copySource = null;
 			return;
 		}
 		this.copyProblem = null;

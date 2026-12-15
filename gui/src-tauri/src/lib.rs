@@ -125,13 +125,21 @@ fn file_size(path: String) -> Result<u64, String> {
         })
 }
 
-/// Whether the CLI takes `path` as a device, not an image file: a block or
+/// Whether the app treats `path` as a device, not an image file: on Linux a
+/// block device, which run_cli opens through udisks2; on macOS a block or
 /// character device, as disk.c decides it.
 #[tauri::command]
 fn is_device(path: String) -> bool {
-    use std::os::unix::fs::FileTypeExt;
-    std::fs::metadata(path)
-        .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
+    #[cfg(target_os = "linux")]
+    {
+        udisks::is_device(&path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::metadata(path)
+            .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
+    }
 }
 
 /// Closes the app once the window has stopped the work (or there was none).
