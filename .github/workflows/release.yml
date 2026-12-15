@@ -1,23 +1,29 @@
 # SPDX-License-Identifier: MIT
 #
-# Builds ready-to-run binaries and publishes them as a GitHub Release.
+# Builds ready-to-run binaries of the CLI and the app (gui/) and publishes
+# them as a GitHub Release.  It publishes on its own when a change of
+# XFDEFRAG_VERSION reaches main and there is no tag v<XFDEFRAG_VERSION> yet:
+# it creates that tag on the commit it builds.  Also by hand:
 #
 #   git tag v1.2.3 && git push origin v1.2.3
 #
 # or, from the browser: Actions > Release > Run workflow on main, which
-# creates the tag v<XFDEFRAG_VERSION> on the commit it builds.
+# creates the tag the same way.
 #
-# The tag must match XFDEFRAG_VERSION in src/xfdefrag.h; a version with a
-# "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that change
-# the code, the Makefile or this file build the packages too, but publish
-# nothing.
+# The tag must match XFDEFRAG_VERSION in src/xfdefrag.h, and so must the
+# app's version in gui/src-tauri/tauri.conf.json and Cargo.toml; a version
+# with a "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that
+# change the code, the app, the Makefile or this file build the packages too
+# (Actions > the run > Artifacts), but publish nothing.
 name: Release
 
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['src/xfdefrag.h']    # where the version is
   pull_request:
-    paths: ['src/**', 'Makefile', '.github/workflows/release.yml']
+    paths: ['src/**', 'gui/**', 'Makefile', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -29,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - name: Read the version and check it against the tag
@@ -37,23 +44,41 @@ jobs:
           version=$(sed -n 's/^#define XFDEFRAG_VERSION "\(.*\)"$/\1/p' src/xfdefrag.h)
           # Also keeps the value safe to use in shell commands below.
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
+          # The app carries the same version as the CLI inside it.
+          conf=$(jq -r .version gui/src-tauri/tauri.conf.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' gui/src-tauri/Cargo.toml | head -n 1)
+          for v in "tauri.conf.json:$conf" "Cargo.toml:$cargo"; do
+            if [ "${v#*:}" != "$version" ]; then
+              echo "::error::gui/src-tauri/${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
+              exit 1
+            fi
+          done
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match XFDEFRAG_VERSION $version (expected v$version)"
             exit 1
           fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          publish=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            publish=false
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE" = branch ]; then
+            # Run workflow, or a push to main
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
               exit 1
             fi
             rc=0
             git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || rc=$?
-            if [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
+            if [ "$rc" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+              # src/xfdefrag.h changed but not the version: nothing to publish.
+              echo "::notice::v$version is already published; this push only builds"
+              publish=false
+            elif [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
               echo "::error::Tag v$version already exists (or the check failed, rc=$rc): bump XFDEFRAG_VERSION first"
               exit 1
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Linux ${{ matrix.arch }}
@@ -124,12 +149,111 @@ jobs:
           path: xfdefrag-macos-universal.tar.gz
           if-no-files-found: error
 
+  gui:
+    name: App ${{ matrix.name }}
+    needs: [version, linux, macos]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          # Ubuntu 22.04, not 24.04: an AppImage runs only where the glibc is
+          # at least as new as the one it was built with.
+          - { name: Linux x86_64, runner: ubuntu-22.04,     cli: xfdefrag-linux-x86_64,    file: xfdefrag-gui-linux-x86_64.AppImage, elf: x86-64 }
+          - { name: Linux arm64,  runner: ubuntu-22.04-arm, cli: xfdefrag-linux-arm64,     file: xfdefrag-gui-linux-arm64.AppImage,  elf: aarch64 }
+          - { name: macOS universal, runner: macos-latest,  cli: xfdefrag-macos-universal, file: xfdefrag-gui-macos-universal.dmg }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@v4
+      # The app ships the CLI built above, not one of its own: on Linux, the
+      # static one, which does not depend on the glibc of the AppImage.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.cli }}
+          path: cli
+      - name: Unpack the CLI
+        run: |
+          tar xzf cli/${{ matrix.cli }}.tar.gz -C cli
+          echo "XFDEFRAG_CLI=$PWD/cli/${{ matrix.cli }}/xfdefrag" >> "$GITHUB_ENV"
+      - name: Linux libraries for Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Install
+        working-directory: gui
+        run: pnpm install --frozen-lockfile
+      # gui/scripts/cli.sh, run by Tauri before building, copies $XFDEFRAG_CLI
+      # to the name bundle.externalBin expects.
+      - name: Build the AppImage
+        if: runner.os == 'Linux'
+        working-directory: gui
+        run: |
+          pnpm tauri build --bundles appimage
+          mv src-tauri/target/release/bundle/appimage/xfdefrag_*.AppImage "$GITHUB_WORKSPACE/$FILE"
+      - name: Build the disk image (arm64 + x86_64, ad hoc signature)
+        if: runner.os == 'macOS'
+        working-directory: gui
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+          mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/xfdefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
+      - name: Check the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x "$FILE"
+          file "$FILE" | grep -q '${{ matrix.elf }}'
+          mkdir check && cd check
+          "../$FILE" --appimage-extract >/dev/null
+          cd squashfs-root
+          file usr/bin/xfdefrag-gui | grep -q '${{ matrix.elf }}'
+          cmp usr/bin/xfdefrag "$XFDEFRAG_CLI"
+          test "$(usr/bin/xfdefrag --version)" = "xfdefrag $VERSION"
+          cat xfdefrag.desktop
+          grep -qx 'Exec=xfdefrag-gui' xfdefrag.desktop
+          test -s "$(readlink -f .DirIcon)"
+      - name: Check the disk image
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint dmg "$FILE"
+          app=dmg/xfdefrag.app
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
+          for bin in xfdefrag-gui xfdefrag; do
+            lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
+          done
+          test "$("$app/Contents/MacOS/xfdefrag" --version)" = "xfdefrag $VERSION"
+          test "$(arch -x86_64 "$app/Contents/MacOS/xfdefrag" --version)" = "xfdefrag $VERSION"
+          hdiutil detach dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  # The CI tests, on the commit about to be published (pull requests run
+  # them in the CI workflow already).
+  tests:
+    name: Tests
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    needs: [version, linux, macos]
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, linux, macos, gui, tests]
     runs-on: ubuntu-latest
-    concurrency: release    # two clicks on Run workflow publish one at a time
+    concurrency: release    # one publish at a time
     permissions:
       contents: write
     steps:
@@ -142,9 +266,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          sha256sum xfdefrag-*.tar.gz > SHA256SUMS
+          shopt -s failglob    # a missing package stops here
+          files=(xfdefrag-*.tar.gz xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg)
+          test ${#files[@]} -eq 6
+          sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ] &&
+             gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # published meanwhile by Run workflow or another push
+            echo "::notice::v$VERSION was published by another run; nothing to do"
+            exit 0
+          fi
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
             tag=v$VERSION; how=(--target "$GITHUB_SHA")    # creates the tag
           else
             tag=$GITHUB_REF_NAME; how=(--verify-tag)
@@ -152,4 +285,4 @@ jobs:
           case "$VERSION" in *-*) how+=(--prerelease) ;; esac
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${how[@]}" \
             --title "xfdefrag $VERSION" --generate-notes \
-            xfdefrag-*.tar.gz SHA256SUMS
+            "${files[@]}" SHA256SUMS

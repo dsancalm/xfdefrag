@@ -188,33 +188,30 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`:
+Las versiones las publica el workflow `.github/workflows/release.yml`; las etiquetas las crea él,
+nunca a mano:
 
-1. Cambia `XFDEFRAG_VERSION` en `src/xfdefrag.h` (p. ej. a `1.1.0`) y fusiona el cambio en `main`.
-2. Crea y sube la etiqueta con la misma versión y una `v` delante:
+1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
+   `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
+   `gui/package.json`.
+2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `src/xfdefrag.h` cuya versión aún
+   no tiene etiqueta, el workflow publica la *release* y crea la etiqueta `v` +
+   `XFDEFRAG_VERSION` en ese *commit*. Si la etiqueta ya existe (el archivo cambió por otra cosa),
+   solo compila.
 
-   ```sh
-   git checkout main && git pull
-   git tag v1.1.0
-   git push origin v1.1.0
-   ```
+También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
+`main` (falla sin publicar nada si la etiqueta ya existe).
 
-   O, sin terminal, desde la web de GitHub: pestaña *Actions* → *Release* → *Run workflow*,
-   con la rama `main`. El workflow crea él mismo la etiqueta `v` + `XFDEFRAG_VERSION` en el
-   *commit* de `main` del momento en que se lanza (falla sin publicar nada si esa etiqueta ya
-   existe).
-
-El workflow comprueba que la etiqueta coincide con `XFDEFRAG_VERSION` (si no, falla sin publicar
-nada), compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine) y el binario
-universal de macOS, comprueba que arrancan y crea la *release* con los `.tar.gz`, `SHA256SUMS` y
+Antes de publicar, el workflow comprueba que la versión de la app coincide con
+`XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
+y el binario universal de macOS, empaqueta con ellos la app (AppImage de x86_64 y arm64, `.dmg`
+universal), comprueba que todo arranca y pasa las pruebas del CI. Si algo falla, no publica nada.
+Si todo va bien, crea la *release* con los `.tar.gz`, las AppImage, el `.dmg`, `SHA256SUMS` y
 notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc.1`) se publica
-como *pre-release*. Los PR que cambian `src/`, el `Makefile` o ese workflow lo ejecutan también,
-pero sin publicar nada.
+como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workflow lo ejecutan
+también, pero sin publicar nada.
 
-Si el workflow falla tras subir la etiqueta, no se publica nada: corrige el problema y vuelve a
-crear la etiqueta (`git push --delete origin v1.1.0`, `git tag -f v1.1.0`, `git push origin
-v1.1.0`). Si falla una ejecución lanzada desde la web, basta con volver a lanzarla cuando esté
-corregido (si quedó un borrador en *Releases*, bórralo antes).
+Si una ejecución falla, corrige el problema en `main` y vuelve a lanzarla con *Run workflow*.
 
 ## Licencia
 
