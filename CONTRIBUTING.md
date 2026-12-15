@@ -212,9 +212,10 @@ como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workf
 también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
-una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*. Si hay que
-corregir algo, corrígelo en `main` y lánzala con *Run workflow*, que publica lo que haya en `main`
-en ese momento.
+una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*, con los
+workflows (y sus límites de tiempo) de ese *commit*. Si hay que corregir algo, también en los
+workflows, corrígelo en `main` y lánzala con *Run workflow*, que publica lo que haya en `main` en
+ese momento.
 
 ## Licencia
 
