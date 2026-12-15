@@ -202,32 +202,50 @@ static void find_journal(const ident_t *id, const char *dir, char *out, size_t o
 	char d[900], old[1024];
 	default_dir(d, sizeof d);
 	struct stat st;
-	if (default_dir_safe(d)) {
+	bool safe = default_dir_safe(d);
+	if (safe) {
 		if (access(out, F_OK) == 0)
 			return;
 	} else if (lstat(d, &st) == 0) {
 		warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
 	}
 	plat_old_state_dir(d, sizeof d);
-	path_for(id, d, old, sizeof old);
-	snprintf(out, outsz, "%s", old);
-}
-
-/* Delete a journal file find_journal found; in the default directory
- * through a checked handle on it (open_journal_dir). */
-static void remove_journal(const char *dir, const char *path)
-{
-	char d[1024], def[900];
-	snprintf(d, sizeof d, "%s", path);
-	char *slash = strrchr(d, '/');
-	default_dir(def, sizeof def);
-	if (!slash || dir_chosen(dir) || (*slash = 0, strcmp(d, def) != 0)) {
-		unlink(path);
+	int fd = open_journal_dir(d, dir); /* the same test as the default one */
+	if (fd >= 0) {
+		close(fd);
+		path_for(id, d, old, sizeof old);
+		snprintf(out, outsz, "%s", old);
 		return;
 	}
-	int dfd = open_journal_dir(d, dir);
+	if (fd == -2)
+		warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
+	if (!safe)
+		out[0] = 0; /* no journal */
+}
+
+/* The directory of a journal file find_journal found, opened through
+ * open_journal_dir (checked unless the user chose it); *name: the file's
+ * name in it.  -1 if it cannot be opened. */
+static int journal_dir_of(const char *dir, const char *path, char *d, size_t dsz,
+			  const char **name)
+{
+	snprintf(d, dsz, "%s", path);
+	char *slash = strrchr(d, '/');
+	if (!slash)
+		return -1;
+	*slash = 0;
+	*name = slash + 1;
+	return open_journal_dir(d, dir);
+}
+
+/* Delete a journal file find_journal found, through its directory. */
+static void remove_journal(const char *dir, const char *path)
+{
+	char d[1024];
+	const char *name;
+	int dfd = journal_dir_of(dir, path, d, sizeof d, &name);
 	if (dfd >= 0) {
-		unlinkat(dfd, slash + 1, 0);
+		unlinkat(dfd, name, 0);
 		close(dfd);
 	}
 }
@@ -822,6 +840,34 @@ static uint32_t resync_mirrors(vol_t *v)
 	return n;
 }
 
+/* Every record of the journal at 'path' has been dealt with and the result
+ * is on the volume: keep only its header, and open it in j to journal the
+ * removal of the journal file on the volume like any step.  Recovery cut
+ * off after that runs again with only that step to check (the removal
+ * would make the earlier records look foreign) and frees the file's
+ * clusters if the removal was done.  -1: not done. */
+static int restart_journal(journal_t *j, vol_t *v, const char *dir, const char *path,
+			   uint32_t gen)
+{
+	memset(j, 0, sizeof *j);
+	j->dfd = -1;
+	char d[1024];
+	const char *name;
+	int dfd = journal_dir_of(dir, path, d, sizeof d, &name);
+	j->fd = dfd < 0 ? -1 : openat(dfd, name, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (dfd >= 0)
+		close(dfd);
+	if (j->fd < 0)
+		return -1;
+	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || full_sync(j->fd) < 0) {
+		journal_end(j, false);
+		return -1;
+	}
+	j->gen = gen;
+	j->v = v;
+	return 0;
+}
+
 int journal_recover(disk_t *d, const char *dir, bool interactive)
 {
 	/* Identify the volume from its boot sector only: a torn directory
@@ -1101,8 +1147,19 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	bool keep_dirty = jflags & JH_FLAG_KEEP_DIRTY;
 	/* 3. the journal file goes last: cut off before that, recovery runs
 	 *    again from the same journal (freeing only takes clusters no file
-	 *    owns), then the volume is marked clean */
-	bool fail = vol_flush(&v) < 0 || disk_sync(d) < 0 || journal_file_remove(&v) < 0;
+	 *    owns); its removal is journaled (restart_journal), then the volume
+	 *    is marked clean */
+	bool fail = vol_flush(&v) < 0 || disk_sync(d) < 0;
+	if (!fail) {
+		journal_t jr;
+		if (!on_disk && restart_journal(&jr, &v, dir, path, (uint32_t)gen) == 0)
+			v.j = &jr;
+		fail = journal_file_remove(&v) < 0;
+		if (v.j) {
+			v.j = NULL;
+			journal_end(&jr, false);
+		}
+	}
 	if (!fail)
 		fail = vol_flush(&v) < 0 || disk_sync(d) < 0 || vol_mark_clean(&v, keep_dirty) < 0 ||
 		       disk_sync(d) < 0;
@@ -1113,7 +1170,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	vol_close(&v);
 	remove_journal(dir, path);
 	if (nrec == 0 && !freed && !resynced)
-		msg("Recovered: nothing had been changed yet%s.\n",
+		msg("Recovered: no step was pending%s.\n",
 		    keep_dirty ? "" : "; the volume is marked clean again");
 	else
 		msg("Recovered: %s; released %u orphaned cluster%s%s.\n",

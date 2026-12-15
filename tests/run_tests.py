@@ -1135,6 +1135,116 @@ def case_fsinfo(ctx):
     return "FSInfo read error: exit 0, one warning, no error event"
 
 
+def case_recover_fsck(ctx):
+    """When recovery after a failed copy finds the volume unreadable (here: a
+    read error on the root folder's new cluster), 'recover' cannot do better:
+    exit 1 with one error that says so ("inconsistent", fsck), not exit 4 with
+    a second one that sends the user to 'xfdefrag recover'."""
+    if not shutil.which("mkfs.vfat"):
+        return Skip("needs mkfs.vfat (dosfstools)")
+    img = os.path.join(ctx.tmp, "rfsck.img")
+    with open(img, "wb") as f:
+        f.truncate(40 << 20)
+    run(["mkfs.vfat", "-F", "32", "-s", "1", img])
+    small, big = os.path.join(ctx.tmp, "rfsck.small"), os.path.join(ctx.tmp, "rfsck.big")
+    with open(small, "wb") as f:
+        f.write(os.urandom(1000))
+    with open(big, "wb") as f:
+        f.write(os.urandom(200000))
+    probe = img + ".probe"
+
+    def root_chain(p):
+        fs = fsinspect.FS(p)
+        return fs.chain(fs.root), fs
+
+    # fill the root folder until the next copy has to give it a new cluster
+    for k in range(64):
+        shutil.copyfile(img, probe)
+        ctx.xfdefrag("copy", big, probe + ":/BIG.BIN")
+        grown, fs = root_chain(probe)
+        if len(grown) > len(root_chain(img)[0]):
+            break
+        ctx.xfdefrag("copy", small, img + ":/F%02d.BIN" % k)
+    else:
+        raise AssertionError("the root folder never had to grow")
+    os.remove(probe)
+    bad = fs.heap + (grown[-1] - 2) * fs.cs  # that cluster cannot be read
+    rc, ev, err = xjson(ctx, "copy", "-y", big, img + ":/BIG.BIN",
+                        env=ctx.env(XFDEFRAG_FAIL_READ_AT=bad))
+    errs = [e for e in ev if e["event"] == "error"]
+    assert rc == 1, (rc, err)
+    assert errs and errs[-1]["code"] == "inconsistent", errs
+    assert codes(ev).count("inconsistent") == 1, errs
+    assert not any("xfdefrag recover" in e["message"] for e in errs), errs
+    for p in (img, small, big):
+        os.remove(p)
+    return "exit 1, one 'inconsistent' error, no 'recover' advice"
+
+
+def case_recover_rerun(ctx, fs):
+    """Recovery cut off at any point, also after it removed XFDEFRAG.JNL from
+    the root folder (where 'copy' had just added an entry), runs again: the
+    second 'recover' succeeds and leaves a clean volume (no lost clusters)
+    with the new file either absent or complete."""
+    mkfs = "mkfs.exfat" if fs == "exfat" else "mkfs.vfat"
+    if not shutil.which(mkfs):
+        return Skip("needs " + mkfs)
+    img = os.path.join(ctx.tmp, "rerun-%s.img" % fs)
+    pristine, cut = img + ".orig", img + ".cut"
+    with open(pristine, "wb") as f:
+        f.truncate(64 << 20)
+    run([mkfs, pristine] if fs == "exfat" else [mkfs, "-F", "32", "-s", "1", pristine])
+    src = os.path.join(ctx.tmp, "rerun.src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(300000))
+    h = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    sd, sd_cut = os.path.join(ctx.tmp, "rerun-state"), os.path.join(ctx.tmp, "rerun-state.cut")
+    fsck = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-n", img]
+    tried = 0
+    for torn in (False, True):
+        kw = {"XFDEFRAG_STATE_DIR": sd}
+        if torn:
+            kw["XFDEFRAG_CRASH_TORN"] = 1
+        n = 1
+        while True:
+            shutil.copyfile(pristine, img)
+            shutil.rmtree(sd, ignore_errors=True)
+            os.makedirs(sd)
+            r = ctx.xfdefrag("copy", src, img + ":/NEW.BIN", check=False,
+                             XFDEFRAG_CRASH_AFTER=n, **kw)
+            if r.returncode == 0:
+                break
+            assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+            shutil.copyfile(img, cut)
+            shutil.rmtree(sd_cut, ignore_errors=True)
+            shutil.copytree(sd, sd_cut)
+            m = 1
+            while True:
+                shutil.copyfile(cut, img)
+                shutil.rmtree(sd)
+                shutil.copytree(sd_cut, sd)
+                rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
+                if rr.returncode == 0:
+                    break
+                assert rr.returncode == 99, "recover cut at %d/%d exited %d:\n%s" \
+                    % (n, m, rr.returncode, rr.stdout)
+                r2 = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
+                assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s) " \
+                    "failed:\n%s" % (n, m, torn, r2.stdout)
+                f = run(fsck, check=False)
+                assert f.returncode == 0, "fsck after %d/%d (torn=%s):\n%s" % (n, m, torn, f.stdout)
+                got = image_contents(img)
+                assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, got
+                tried += 1
+                m += 1
+            n += 1
+    for p in (img, pristine, cut, src):
+        os.remove(p)
+    shutil.rmtree(sd, ignore_errors=True)
+    shutil.rmtree(sd_cut, ignore_errors=True)
+    return "%d cut recoveries run again" % tried
+
+
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
@@ -1591,6 +1701,9 @@ def main():
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
     add("fsinfo", case_fsinfo, ())
+    add("recover", case_recover_fsck, ())
+    add("recover", case_recover_rerun, ("fat32",))
+    add("recover", case_recover_rerun, ("exfat",))
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)

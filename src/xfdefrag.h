@@ -367,6 +367,9 @@ void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
+/* Is the mark vol_set_dirty(v, true) writes on the disk?  true if that
+ * cannot be read. */
+bool vol_dirty_on_disk(vol_t *v);
 /* End of a run: mark the volume clean, unless it was dirty before the run
  * (--force): it then stays dirty for the user's repair tool. */
 int vol_mark_clean(vol_t *v, bool was_dirty);
@@ -497,8 +500,11 @@ typedef struct dfstats {
 
 /* Results of the engine (move_range, defrag_run, copy_into, journal_start).
  * MV_STOPPED: stopped (g_stop) between steps; MV_NOSPACE: placement only;
- * MV_FATAL: a step may be half done: the volume needs 'xfdefrag recover'. */
-enum { MV_OK = 0, MV_STOPPED = 1, MV_ERR = -1, MV_NOSPACE = -2, MV_FATAL = -9 };
+ * MV_FATAL: a step may be half done: the volume needs 'xfdefrag recover'.
+ * MV_UNRECOVERABLE: recovery after a failure found that 'recover' cannot do
+ * it either: the volume needs fsck (said already). */
+enum { MV_OK = 0, MV_STOPPED = 1, MV_ERR = -1, MV_NOSPACE = -2, MV_FATAL = -9,
+       MV_UNRECOVERABLE = -10 };
 
 /* Data is copied and read back in pieces of at most CHUNK bytes (whole clusters). */
 #define CHUNK ((size_t)8 << 20)
@@ -581,14 +587,15 @@ int journal_file_remove(vol_t *v);
  * dirty, then (if on_volume) the journal file on the volume ('keep': see
  * journal_file_setup).  MV_OK; MV_ERR: it failed and the volume is as before
  * (recovered if it may have been marked dirty); MV_FATAL: it needs 'xfdefrag
- * recover' (said already). */
+ * recover' (said already); MV_UNRECOVERABLE: it needs fsck (said already). */
 int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep);
 /* End a journaled run whose steps are all complete: the journal file
  * removed, the volume marked clean, the journal on this computer deleted.
  * MV_OK or MV_FATAL (said already). */
 int journal_finish(vol_t *v, journal_t *j);
 /* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (nothing
- * changed), MV_FATAL (the volume needs 'xfdefrag recover') or MV_ERR. */
+ * changed), MV_FATAL (the volume needs 'xfdefrag recover'), MV_UNRECOVERABLE
+ * (it needs fsck) or MV_ERR. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 

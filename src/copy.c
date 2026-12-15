@@ -715,7 +715,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	}
 	newent_t ne;
 	if (v->fs == FS_EXFAT) {
-		build_exfat(v, &ne, u, n, first, cap, time(NULL), true);
+		build_exfat(v, &ne, u, n, first, cap, time(NULL), !v->keep_chains);
 		wr16(ne.set + 4, 0x26); /* archive, system, hidden */
 		wr16(ne.set + 2, exfat_set_checksum(ne.set, ne.len));
 	} else {
@@ -744,7 +744,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	jn->entry_off = slot;
 	jn->nentries = (uint16_t)(ne.len / 32);
 	jn->size = jn->valid = cap;
-	if (v->fs == FS_EXFAT)
+	if (v->fs == FS_EXFAT && !v->keep_chains)
 		jn->flags |= NF_NOFATCHAIN;
 	node_append(jn, first, ncl);
 	for (uint32_t k = 0; k < ncl; k++)
@@ -754,12 +754,16 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 
 /* Something failed or was stopped after the volume may have been marked
  * dirty: keep the journal, and let recovery undo what was done and mark the
- * volume clean again.  MV_ERR, or MV_FATAL if that failed too. */
+ * volume clean again.  MV_ERR, or MV_FATAL if that failed too, or
+ * MV_UNRECOVERABLE if 'recover' cannot do it either (said already). */
 static int recover_now(vol_t *v, journal_t *j, const char *jdir)
 {
 	v->j = NULL;
 	journal_end(j, false);
-	if (journal_recover(v->d, jdir, false) < 0) {
+	int r = journal_recover(v->d, jdir, false);
+	if (r == -3)
+		return MV_UNRECOVERABLE;
+	if (r < 0) {
 		errcode("io");
 		errmsg("automatic recovery failed; " NEEDS_RECOVER, v->d->spec);
 		return MV_FATAL;
@@ -780,8 +784,16 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 		journal_end(j, true);
 		return MV_ERR;
 	}
-	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0)
+	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+		if (!v->was_dirty && !vol_dirty_on_disk(v)) {
+			/* the mark never reached the disk: nothing to recover */
+			g_writing = 0;
+			v->j = NULL;
+			journal_end(j, true);
+			return MV_ERR;
+		}
 		return recover_now(v, j, jdir);
+	}
 	if (on_volume && journal_file_setup(v, keep) < 0) {
 		errcode("journal");
 		errmsg("could not set up the recovery journal on the volume\n");

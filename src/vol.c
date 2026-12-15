@@ -286,6 +286,21 @@ int vol_set_dirty(vol_t *v, bool dirty)
 	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
 }
 
+bool vol_dirty_on_disk(vol_t *v)
+{
+	uint8_t *b = xmalloc_aligned(v->ss);
+	bool dirty = true;
+	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) { /* FAT[1] of the active copy */
+		if (disk_read(v->d, v->fat_off + (uint64_t)v->fat_active * v->fat_bytes, b, v->ss) == 0)
+			dirty = v->fs == FS_FAT16 ? !(rd16(b + 2) & 0x8000) : !(rd32(b + 4) & 0x08000000);
+	} else if (disk_read(v->d, 0, b, v->ss) == 0) { /* the boot sector */
+		dirty = v->fs == FS_EXFAT ? (rd16(b + 106) & 2) != 0
+					  : (b[38] == 0x29 || b[38] == 0x28) && (b[37] & 1);
+	}
+	free(b);
+	return dirty;
+}
+
 int vol_mark_clean(vol_t *v, bool was_dirty)
 {
 	if (!was_dirty)

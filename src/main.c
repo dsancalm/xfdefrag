@@ -148,12 +148,13 @@ static int repair(const opts_t *o, disk_t *d, bool ask)
 
 /* Mounts again what this command unmounted, except a volume that needs
  * 'recover' or failed its re-check after writing (bad): mounting it could
- * let the OS check or write it first. */
+ * let the OS check or write it first.  How to repair a bad one was said
+ * with its error. */
 static void remount_unless_recover(const opts_t *o, disk_t *d, bool recover, bool bad)
 {
 	if ((recover || bad) && d->we_unmounted)
 		msg("The volume was left unmounted until %s.\n",
-		    recover ? "'xfdefrag recover' repairs it" : "it is checked (" REPAIR_HINT ")");
+		    recover ? "'xfdefrag recover' repairs it" : "it is repaired (see above)");
 	else if (!o->no_remount)
 		disk_remount(d);
 }
@@ -484,6 +485,8 @@ static int cmd_defrag(const opts_t *o)
 		if (jr != MV_OK) {
 			if (jr == MV_FATAL)
 				rc = EXIT_RECOVER;
+			else if (jr == MV_UNRECOVERABLE)
+				bad = true; /* rc stays EXIT_ERR */
 			goto out_vol;
 		}
 	}
@@ -539,7 +542,8 @@ static int cmd_defrag(const opts_t *o)
 		if (vol_open(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
-			errmsg("the volume failed its consistency check after defragmenting!\n");
+			errmsg("the volume failed its consistency check after defragmenting!\n"
+			       "       Repair it (" REPAIR_HINT ").\n");
 			rc = EXIT_ERR;
 			bad = true;
 			goto out_disk;
@@ -626,6 +630,8 @@ static int cmd_copy(const opts_t *o)
 		rc = EXIT_STOPPED; /* nothing was changed, as with defrag */
 	else if (r == MV_FATAL)
 		rc = EXIT_RECOVER;
+	else if (r == MV_UNRECOVERABLE)
+		bad = true; /* rc stays EXIT_ERR */
 	bool was_dirty = v.was_dirty;
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
@@ -633,7 +639,8 @@ static int cmd_copy(const opts_t *o)
 		if (vol_open(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
-			errmsg("the volume failed its consistency check after copying!\n");
+			errmsg("the volume failed its consistency check after copying!\n"
+			       "       Repair it (" REPAIR_HINT ").\n");
 			rc = EXIT_ERR;
 			bad = true;
 		} else {

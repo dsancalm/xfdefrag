@@ -357,7 +357,8 @@ El diario se guarda en dos sitios:
   `$XDG_STATE_HOME/xfdefrag`) en Linux y en `~/Library/Application Support/xfdefrag` en macOS.
   Si una ejecución con una de esas versiones se interrumpió, `xfdefrag recover` sigue
   encontrando allí su diario y lo borra al terminar (salvo que se elija otro directorio con
-  `--journal-dir` o `XFDEFRAG_STATE_DIR`: entonces solo se busca en ese).
+  `--journal-dir` o `XFDEFRAG_STATE_DIR`: entonces solo se busca en ese). Con `sudo`, esa
+  carpeta pasa la misma comprobación de seguridad que `~/.xfdefrag`.
 
 - **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (al menos
   256 KiB; hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como mucho, en
