@@ -629,6 +629,14 @@ int journal_file_invalidate(vol_t *v)
 	return r;
 }
 
+/* journal_file_setup found no place for the copy on the volume: the run
+ * goes on, but only this computer can recover it. */
+static int host_journal_only(const char *why)
+{
+	warnmsg("keeping the recovery journal on this computer only (%s)\n", why);
+	return 0;
+}
+
 int journal_file_setup(vol_t *v, uint32_t keep)
 {
 	journal_t *j = v->j;
@@ -658,19 +666,13 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	}
 	uint16_t u[16];
 	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
-	if (find_child(v, 0, u, n) != OWNER_NONE) {
-		warnmsg("the root folder already has an entry named " JOURNAL_FILE_NAME "; keeping the "
-			"recovery journal on this computer only\n");
-		return 0;
-	}
-	if ((uint64_t)vol_free_count(v) < 4ull * ncl) {
-		vmsg("Not enough free space for a recovery journal on the volume.\n");
-		return 0;
-	}
-	if (!journal_space(v, ncl, keep)) {
-		vmsg("No suitable free space for a recovery journal on the volume.\n");
-		return 0;
-	}
+	if (find_child(v, 0, u, n) != OWNER_NONE)
+		return host_journal_only("the root folder already has an entry named "
+					 JOURNAL_FILE_NAME);
+	if ((uint64_t)vol_free_count(v) < 4ull * ncl)
+		return host_journal_only("not enough free space on the volume");
+	if (!journal_space(v, ncl, keep))
+		return host_journal_only("no suitable free space on the volume");
 
 	/* the directory entry's slot first: growing the root folder takes a
 	 * cluster, which must not come out of the space chosen below, nor out
@@ -683,11 +685,8 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	while ((fsr = find_slots(v, 0, count, &slot, &ddata, &dlen)) == 1) {
 		free(ddata);
 		ddata = NULL;
-		if (v->nodes[0].flags & NF_FIXEDROOT) {
-			warnmsg("no room in the root folder for the recovery journal; keeping it "
-				"on this computer only\n");
-			return 0;
-		}
+		if (v->nodes[0].flags & NF_FIXEDROOT)
+			return host_journal_only("the root folder is full");
 		/* a failure here may have left the step half done (on disk and
 		 * in memory): stop, and let recovery finish it */
 		if (grow_dir(v, 0, kr) < 0)
@@ -698,10 +697,8 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		return -1;
 
 	uint32_t first = journal_space(v, ncl, keep);
-	if (!first) {
-		vmsg("No suitable free space for a recovery journal on the volume.\n");
-		return 0;
-	}
+	if (!first)
+		return host_journal_only("no suitable free space on the volume");
 
 	for (uint32_t k = 0; k < ncl; k++) {
 		vol_alloc(v, first + k);
@@ -880,7 +877,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	/* destination: parent folder and name; a folder (or a path ending in
 	 * '/') keeps the source file's name */
 	char path[2048];
-	snprintf(path, sizeof path, "%s", dst_path);
+	bool too_long = snprintf(path, sizeof path, "%s", dst_path) >= (int)sizeof path;
 	size_t pl = strlen(path);
 	bool folder = pl && path[pl - 1] == '/';
 	while (pl > 1 && path[pl - 1] == '/')
@@ -891,9 +888,15 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		folder = v->nodes[dir].type == N_DIR || v->nodes[dir].type == N_ROOT;
 	if (folder) {
 		const char *base = strrchr(src, '/');
-		snprintf(path + pl, sizeof path - pl, "%s%s", pl > 1 ? "/" : "",
-			 base ? base + 1 : src);
+		too_long |= snprintf(path + pl, sizeof path - pl, "%s%s", pl > 1 ? "/" : "",
+				     base ? base + 1 : src) >= (int)(sizeof path - pl);
 		dst_path = path;
+	}
+	if (too_long) {
+		errcode("invalid_name");
+		errmsg("destination path too long\n");
+		close(sfd);
+		return MV_ERR;
 	}
 	char *slash = strrchr(path, '/');
 	const char *name = slash ? slash + 1 : path;
@@ -1069,7 +1072,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			if (g_stop) {
 				free(buf);
 				free(vc);
-				msg("\nStopped; nothing was changed.\n");
+				msg("\nStopped; the file was not copied.\n");
 				stopped = true;
 				goto out;
 			}
@@ -1117,7 +1120,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			 : v->verify ? verify_chunks(v, vc, nvc) : MV_OK; /* read back */
 		free(vc);
 		if (vr == MV_STOPPED) {
-			msg("\nStopped; nothing was changed.\n");
+			msg("\nStopped; the file was not copied.\n");
 			stopped = true;
 		}
 		if (vr != MV_OK)

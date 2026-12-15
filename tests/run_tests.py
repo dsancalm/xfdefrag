@@ -1279,7 +1279,9 @@ def case_recover_rerun(ctx, fs):
     """Recovery cut off at any point, also after it removed XFDEFRAG.JNL from
     the root folder (where 'copy' had just added an entry), runs again: the
     second 'recover' succeeds and leaves a clean volume (no lost clusters)
-    with the new file either absent or complete."""
+    with the new file either absent or complete.  Also when the first
+    'recover' ran elsewhere (an empty state dir: only the drive's copy of the
+    journal), since removing that copy must not leave nothing to run again."""
     mkfs = "mkfs.exfat" if fs == "exfat" else "mkfs.vfat"
     if not shutil.which(mkfs):
         return Skip("needs " + mkfs)
@@ -1312,25 +1314,33 @@ def case_recover_rerun(ctx, fs):
             shutil.copyfile(img, cut)
             shutil.rmtree(sd_cut, ignore_errors=True)
             shutil.copytree(sd, sd_cut)
-            m = 1
-            while True:
-                shutil.copyfile(cut, img)
-                shutil.rmtree(sd)
-                shutil.copytree(sd_cut, sd)
-                rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
-                if rr.returncode == 0:
-                    break
-                assert rr.returncode == 99, "recover cut at %d/%d exited %d:\n%s" \
-                    % (n, m, rr.returncode, rr.stdout)
-                r2 = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
-                assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s) " \
-                    "failed:\n%s" % (n, m, torn, r2.stdout)
-                f = run(fsck, check=False)
-                assert f.returncode == 0, "fsck after %d/%d (torn=%s):\n%s" % (n, m, torn, f.stdout)
-                got = image_contents(img)
-                assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, got
-                tried += 1
-                m += 1
+            for elsewhere in (False, True):
+                m = 1
+                while True:
+                    shutil.copyfile(cut, img)
+                    shutil.rmtree(sd)
+                    if elsewhere:
+                        os.makedirs(sd)
+                    else:
+                        shutil.copytree(sd_cut, sd)
+                    rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
+                    if rr.returncode == 0:
+                        break
+                    assert rr.returncode == 99, "recover cut at %d/%d (elsewhere=%s) exited " \
+                        "%d:\n%s" % (n, m, elsewhere, rr.returncode, rr.stdout)
+                    r2 = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
+                    assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s, " \
+                        "elsewhere=%s) failed:\n%s" % (n, m, torn, elsewhere, r2.stdout)
+                    # fsck.exfat does not report a volume left marked dirty
+                    assert "marked dirty" not in r2.stdout, "recover after %d/%d (torn=%s, " \
+                        "elsewhere=%s) left it dirty:\n%s" % (n, m, torn, elsewhere, r2.stdout)
+                    f = run(fsck, check=False)
+                    assert f.returncode == 0, "fsck after %d/%d (torn=%s, elsewhere=%s):\n%s" \
+                        % (n, m, torn, elsewhere, f.stdout)
+                    got = image_contents(img)
+                    assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, got
+                    tried += 1
+                    m += 1
             n += 1
     for p in (img, pristine, cut, src):
         os.remove(p)

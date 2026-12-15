@@ -250,12 +250,11 @@ static void remove_journal(const char *dir, const char *path)
 	}
 }
 
-int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz)
+void journal_path(const vol_t *v, const char *dir, char *out, size_t outsz)
 {
 	ident_t id;
 	ident_of(v, &id);
 	find_journal(&id, dir, out, outsz);
-	return 0;
 }
 
 static int full_sync(int fd)
@@ -561,7 +560,8 @@ typedef struct rec {
 
 static uint8_t *read_file(const char *path, size_t *len)
 {
-	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	/* O_NONBLOCK: a FIFO put there must not block (it is rejected below) */
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0)
 		return NULL;
 	struct stat st;
@@ -840,29 +840,56 @@ static uint32_t resync_mirrors(vol_t *v)
 	return n;
 }
 
-/* Every record of the journal at 'path' has been dealt with and the result
- * is on the volume: keep only its header, and open it in j to journal the
- * removal of the journal file on the volume like any step.  Recovery cut
- * off after that runs again with only that step to check (the removal
- * would make the earlier records look foreign) and frees the file's
- * clusters if the removal was done.  -1: not done. */
-static int restart_journal(journal_t *j, vol_t *v, const char *dir, const char *path,
-			   uint32_t gen)
+/* Every record of the journal (on this computer or on the drive) has been
+ * dealt with and the result is on the volume: make a fresh journal on this
+ * computer, *out, with only a header (generation gen, flags), and open it
+ * in j to journal the removal of the journal file on the volume like any
+ * step.  Recovery cut off after that runs again with only that step to
+ * check (the removal would make the earlier records look foreign, and takes
+ * the drive's copy away) and frees the file's clusters if the removal was
+ * done.  The file is written under another name and renamed into place:
+ * an existing journal stays until the new one is complete, and a planted
+ * link is replaced, never followed.  -1: not done (said). */
+static int restart_journal(journal_t *j, vol_t *v, const char *dir, const ident_t *id,
+			   uint32_t gen, uint32_t flags, char *out, size_t outsz)
 {
 	memset(j, 0, sizeof *j);
+	j->fd = -1;
 	j->dfd = -1;
-	char d[1024];
-	const char *name;
-	int dfd = journal_dir_of(dir, path, d, sizeof d, &name);
-	j->fd = dfd < 0 ? -1 : openat(dfd, name, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
-	if (dfd >= 0)
-		close(dfd);
-	if (j->fd < 0)
-		return -1;
-	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || full_sync(j->fd) < 0) {
-		journal_end(j, false);
+	path_for(id, dir, out, outsz);
+	char d[1024], tmp[300];
+	snprintf(d, sizeof d, "%s", out);
+	char *slash = strrchr(d, '/'); /* path_for: always DIR/NAME */
+	*slash = 0;
+	const char *name = slash + 1;
+	snprintf(tmp, sizeof tmp, "%s.new", name);
+	int dfd = mkdirs(d) < 0 ? -1 : open_journal_dir(d, dir);
+	if (dfd < 0) {
+		if (dfd == -2)
+			warnmsg("not using journal directory " UNSAFE_DIR_MSG, d);
+		else
+			warnmsg("cannot open journal directory %s: %s\n", d, strerror(errno));
 		return -1;
 	}
+	uint8_t h[J_HDR_SIZE];
+	encode_header(h, id, gen, flags);
+	unlinkat(dfd, tmp, 0);
+	int fd = openat(dfd, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd >= 0)
+		fix_owner_fd(fd);
+	if (fd < 0 || write_all(fd, h, sizeof h, 0) < 0 || full_sync(fd) < 0 ||
+	    renameat(dfd, tmp, dfd, name) < 0) {
+		int e = errno;
+		if (fd >= 0)
+			close(fd);
+		unlinkat(dfd, tmp, 0);
+		close(dfd);
+		warnmsg("cannot write journal %s: %s\n", out, strerror(e));
+		return -1;
+	}
+	fsync(dfd);
+	close(dfd);
+	j->fd = fd;
 	j->gen = gen;
 	j->v = v;
 	return 0;
@@ -1148,11 +1175,18 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	 *    again from the same journal (freeing only takes clusters no file
 	 *    owns); its removal is journaled (restart_journal), then the volume
 	 *    is marked clean */
+	char jpath[1024] = "";
 	bool fail = vol_flush(&v) < 0 || disk_sync(d) < 0;
 	if (!fail) {
 		journal_t jr;
-		if (!on_disk && restart_journal(&jr, &v, dir, path, (uint32_t)gen) == 0)
+		if (restart_journal(&jr, &v, dir, &id, (uint32_t)gen, jflags & JH_FLAG_KEEP_DIRTY,
+				    jpath, sizeof jpath) == 0) {
 			v.j = &jr;
+			if (strcmp(path, jpath)) /* superseded: never to be found again */
+				remove_journal(dir, path);
+		} else {
+			jpath[0] = 0;
+		}
 		fail = journal_file_remove(&v) < 0;
 		if (v.j) {
 			v.j = NULL;
@@ -1167,7 +1201,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		goto out;
 	}
 	vol_close(&v);
-	remove_journal(dir, path);
+	remove_journal(dir, jpath[0] ? jpath : path);
 	if (nrec == 0 && !freed && !resynced)
 		msg("Recovered: no step was pending%s.\n",
 		    keep_dirty ? "" : "; the volume is marked clean again");

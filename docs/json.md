@@ -291,7 +291,9 @@ y lo cuenta con un evento `recover` antes de `done`.
 archivo existente, `--overwrite`) y `dry_run`.
 
 **`progress`** con `phase` `copy`: `bytes_copied`, `bytes_total`, `elapsed` y
-`stopping`. Parada: salida `3`; el archivo no se añade y lo demás queda intacto.
+`stopping`. Parada: salida `3`; el archivo no se copia (si iba a sustituir a uno
+existente, ese queda como estaba), aunque la carpeta de destino, o la raíz, puede
+haber crecido un clúster.
 
 ### `recover`
 

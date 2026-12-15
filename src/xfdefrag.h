@@ -474,7 +474,7 @@ typedef struct journal {
 
 #define JOURNAL_FILE_NAME "XFDEFRAG.JNL" /* in the root folder, hidden + system */
 
-int journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
+void journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
 int journal_begin(journal_t *j, vol_t *v, const char *dir);
 int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
 		const extent_t *old, uint32_t nold);
