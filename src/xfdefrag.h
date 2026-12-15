@@ -86,7 +86,9 @@ extern bool g_quiet;
 extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progress is
 				      * abandoned (or finished if already committing) */
 extern volatile int g_ui_live; /* the live map is on screen */
-extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 */
+extern volatile sig_atomic_t g_writing; /* the volume may be mid-change: an abort
+					  * (Ctrl-C x3) leaves it for 'recover' */
+extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 while writing */
 
 void msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -188,8 +190,10 @@ int plat_fsync_file(int fd);             /* durable fsync for the journal */
 void plat_old_state_dir(char *out, size_t n); /* journal dir of earlier versions */
 bool plat_utf8_default(void);
 const char *plat_list_hint(void);       /* NULL if none */
-/* If 'path' is on a mounted FAT/exFAT volume: its device node and mount point. */
-bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz);
+/* If 'path' is on a mounted FAT/exFAT volume: its device node, mount point and
+ * the folder of the volume mounted there ("/" unless a folder is bind-mounted). */
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
+		    char *root, size_t rootsz);
 /* Filesystem type name ("apfs", "ntfs", ...) of the volume holding 'path'. */
 bool plat_fstype_of(const char *path, char *out, size_t n);
 /* File names equal, ignoring case (and, on macOS, Unicode composition: é vs e + ́)? */
@@ -454,8 +458,9 @@ void journal_detach_disk(journal_t *j);
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
-/* returns 0 = nothing to do, 1 = recovered, -1 = error, -2 = not confirmed
- * because stdin is not a terminal (a usage error: exit 2) */
+/* returns 0 = nothing to do, 1 = recovered, -1 = error ('recover' may succeed
+ * later), -2 = not confirmed because stdin is not a terminal (a usage error:
+ * exit 2), -3 = 'recover' cannot do it: the volume needs fsck (said already) */
 int journal_recover(disk_t *d, const char *dir, bool interactive);
 
 /* ------------------------------------------------------------------ */

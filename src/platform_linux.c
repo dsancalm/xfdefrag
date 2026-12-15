@@ -419,7 +419,7 @@ static void unescape_octal(char *s)
 
 typedef struct minfo {
 	unsigned maj, min;  /* the file system's device number */
-	bool whole;         /* its root is mounted, not one of its folders */
+	char root[PATH_MAX]; /* the folder of the file system mounted there ("/": all of it) */
 	char dir[PATH_MAX], type[64], src[PATH_MAX];
 } minfo_t;
 
@@ -462,9 +462,10 @@ static bool mount_of(const char *path, minfo_t *m)
 		if (strncmp(real, fld[4], dl) || (dl > 1 && real[dl] && real[dl] != '/'))
 			continue;
 		unescape_octal(src);
+		unescape_octal(fld[3]);
 		m->maj = ma;
 		m->min = mi;
-		m->whole = !strcmp(fld[3], "/");
+		snprintf(m->root, sizeof m->root, "%s", fld[3]);
 		snprintf(m->dir, sizeof m->dir, "%s", fld[4]);
 		snprintf(m->type, sizeof m->type, "%s", type);
 		snprintf(m->src, sizeof m->src, "%s", src);
@@ -475,25 +476,32 @@ static bool mount_of(const char *path, minfo_t *m)
 	return found;
 }
 
-/* A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g:
- * ask udev what the device holds, or else look at it. */
-static bool fuseblk_is_fat(const minfo_t *m)
+/* What udev says the device holds (ID_FS_TYPE), if it knows. */
+static bool udev_fstype(const minfo_t *m, char *out, size_t n)
 {
 	char p[64], line[256];
 	snprintf(p, sizeof p, "/run/udev/data/b%u:%u", m->maj, m->min);
 	FILE *f = fopen(p, "r");
-	if (f) {
-		bool known = false, fat = false;
-		while (fgets(line, sizeof line, f))
-			if (!strncmp(line, "E:ID_FS_TYPE=", 13)) {
-				line[strcspn(line, "\n")] = 0;
-				known = true;
-				fat = !strcmp(line + 13, "vfat") || !strcmp(line + 13, "exfat");
-			}
-		fclose(f);
-		if (known)
-			return fat;
-	}
+	if (!f)
+		return false;
+	bool known = false;
+	while (fgets(line, sizeof line, f))
+		if (!strncmp(line, "E:ID_FS_TYPE=", 13)) {
+			line[strcspn(line, "\n")] = 0;
+			known = true;
+			snprintf(out, n, "%s", line + 13);
+		}
+	fclose(f);
+	return known;
+}
+
+/* A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g:
+ * ask udev what the device holds, or else look at it. */
+static bool fuseblk_is_fat(const minfo_t *m)
+{
+	char t[256];
+	if (udev_fstype(m, t, sizeof t))
+		return !strcmp(t, "vfat") || !strcmp(t, "exfat");
 	int fd = open(m->src, O_RDONLY | O_CLOEXEC);
 	if (fd < 0)
 		return false;
@@ -505,16 +513,18 @@ static bool fuseblk_is_fat(const minfo_t *m)
 	return fat;
 }
 
-bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
+		    char *root, size_t rootsz)
 {
 	minfo_t m;
-	if (!mount_of(path, &m) || !m.whole || strncmp(m.src, "/dev/", 5))
+	if (!mount_of(path, &m) || strncmp(m.src, "/dev/", 5))
 		return false;
 	if (strcmp(m.type, "vfat") && strcmp(m.type, "exfat") && strcmp(m.type, "msdos") &&
 	    (strcmp(m.type, "fuseblk") || !fuseblk_is_fat(&m)))
 		return false;
 	snprintf(dev, devsz, "%s", m.src);
 	snprintf(mnt, mntsz, "%s", m.dir);
+	snprintf(root, rootsz, "%s", m.root);
 	return true;
 }
 
@@ -522,7 +532,9 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 {
 	minfo_t m;
 	if (mount_of(path, &m)) {
-		snprintf(out, n, "%s", m.type);
+		char t[256]; /* "fuseblk" says nothing: ntfs-3g, exfat-fuse, ... */
+		bool fuse = !strcmp(m.type, "fuseblk") && udev_fstype(&m, t, sizeof t) && t[0];
+		snprintf(out, n, "%s", fuse ? t : m.type);
 		return true;
 	}
 	/* a device number no mount has (btrfs subvolumes): compare with each

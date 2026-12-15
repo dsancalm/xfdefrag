@@ -764,6 +764,7 @@ static int recover_now(vol_t *v, journal_t *j, const char *jdir)
 		errmsg("automatic recovery failed; " NEEDS_RECOVER, v->d->spec);
 		return MV_FATAL;
 	}
+	g_writing = 0;
 	return MV_ERR;
 }
 
@@ -771,8 +772,10 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 {
 	if (journal_begin(j, v, jdir) < 0)
 		return MV_ERR;
+	g_writing = 1;
 	if (journal_file_invalidate(v) < 0) {
 		/* the volume was not marked dirty yet: nothing to recover */
+		g_writing = 0;
 		v->j = NULL;
 		journal_end(j, true);
 		return MV_ERR;
@@ -799,6 +802,8 @@ int journal_finish(vol_t *v, journal_t *j)
 	}
 	v->j = NULL;
 	journal_end(j, rc == MV_OK);
+	if (rc == MV_OK)
+		g_writing = 0;
 	return rc;
 }
 
@@ -941,6 +946,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		return MV_OK;
 	}
 
+	if (g_stop) { /* before the volume is touched */
+		msg("Stopped; nothing was changed.\n");
+		close(sfd);
+		return MV_STOPPED;
+	}
 	journal_t j;
 	/* a file copied to the journal's own name: keep the journal on the host only,
 	 * so the root never holds two entries of that name */

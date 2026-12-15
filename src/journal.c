@@ -959,7 +959,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		       "       Run xfdefrag on that computer, or repair the volume\n"
 		       "       (" REPAIR_HINT ").\n");
 		free(jb);
-		return -1;
+		return -3;
 	}
 	if (on_disk)
 		msg("Using the recovery journal stored on the drive.\n");
@@ -1066,6 +1066,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			       "       cannot be applied safely. Repair the volume\n"
 			       "       (" REPAIR_HINT "). Journal: %s\n",
 			       on_disk ? "the copy stored on the drive (" JOURNAL_FILE_NAME ")" : path);
+			rc = -3;
 			goto out;
 		}
 		if (any_after && !all_after) {
@@ -1084,6 +1085,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		errcode("inconsistent");
 		errmsg("the volume could not be read after rolling back the last step.\n"
 		       "       Repair it (" REPAIR_HINT ").\n");
+		rc = -3;
 		goto out;
 	}
 	/* FAT mirrors may be one write behind the active FAT: compared first,

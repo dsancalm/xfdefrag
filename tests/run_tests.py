@@ -1347,7 +1347,13 @@ def case_json(ctx, fs, size_mb, spc, seed):
         assert rc == 3 and ev1(ev, "result")["stopped"], (how, rc, ev[-3:])
         p2 = dict(ev1(ev, "plan"), dry_run=True)
         assert p2 == plan, (how, p2, plan)
-        assert ev1(ev, "recheck")["consistent"], ev[-3:]
+        # stopped before the first write (the usual case here): nothing was
+        # touched, so there is nothing to re-check
+        rck = [e for e in ev if e["event"] == "recheck"]
+        assert all(e["consistent"] for e in rck), ev[-3:]
+        if not rck:
+            assert ev1(ev, "result")["steps"] == 0, ev[-3:]
+            assert open(c.path, "rb").read() == pristine, "%s: a stop before writing wrote" % how
         verify(ctx, c, fs, man, "%s stopped (%s)" % (label, how))
         os.remove(c.path)
 

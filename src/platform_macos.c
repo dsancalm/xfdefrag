@@ -369,7 +369,8 @@ void plat_old_state_dir(char *out, size_t n)
 		snprintf(out, n, "/var/db/xfdefrag");
 }
 
-bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
+		    char *root, size_t rootsz)
 {
 	struct statfs sf;
 	if (statfs(path, &sf) != 0)
@@ -380,6 +381,7 @@ bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t
 		return false;
 	snprintf(dev, devsz, "%s", sf.f_mntfromname);
 	snprintf(mnt, mntsz, "%s", sf.f_mntonname);
+	snprintf(root, rootsz, "/");
 	return true;
 }
 
