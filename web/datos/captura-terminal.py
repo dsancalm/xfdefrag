@@ -8,8 +8,12 @@ Runs the real binary in an 80x60 pseudo-terminal (TERM=xterm-256color),
 replays the output with pyte (pip install pyte) and prints frame FRAME: the
 map rows, the legend and the two status lines.  Block characters become
 <span>s with a class per colour, because the page's monospace font has no
-block glyphs.  Without FRAME it lists the frames.  The capture on the page is
-frame 5 of an image built with `mkimg.py pendrive.img exfat 256 64 7 0.6`.
+block glyphs.  Without FRAME it lists the frames, which depend on timing, so
+the same number gives a different frame on each run (and each run changes
+the image: build it again first).  The capture on the page was picked by hand
+from a run of 1.0.0 on an image built with
+`mkimg.py pendrive.img exfat 256 64 7 0.6`; 1.1.0 draws the live map with the
+same code.
 """
 import fcntl
 import html

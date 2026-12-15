@@ -3,7 +3,7 @@
     "mkimg.py pendrive.img exfat 256 64 7 0.6",
     "xfdefrag defrag -y --no-map pendrive.img"
   ],
-  "version": "xfdefrag 1.0.0",
+  "version": "xfdefrag 1.1.0",
   "summary": [
     "Defragmented 115 items, copied 172 MiB in 1275 steps (1 s).",
     "Marked 140 files as contiguous.",
