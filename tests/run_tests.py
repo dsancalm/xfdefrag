@@ -418,6 +418,7 @@ class Ctx:
         e["XFDEFRAG_STATE_DIR"] = self.state
         e.pop("XFDEFRAG_CRASH_AFTER", None)
         e.pop("XFDEFRAG_CRASH_TORN", None)
+        e.pop("XFDEFRAG_CORRUPT_READBACK", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
@@ -1029,6 +1030,40 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     return "%d crash points survived" % tried
 
 
+def case_copy_verify(ctx, fs, size_mb, spc, seed):
+    """'copy' reads the data back before the new entry points at it.  On a
+    drive that does not keep what was written (simulated by
+    XFDEFRAG_CORRUPT_READBACK) it must fail and leave the volume as it was,
+    never report the file as copied; --no-verify skips the read-back."""
+    label = "copyverify-%s-%dM" % (fs, size_mb)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.3)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    before = dict(img.contents)
+    srcp = os.path.join(ctx.tmp, label + ".src")
+    with open(srcp, "wb") as f:
+        f.write(os.urandom(1024 * 1024 + 77))
+    h = hashlib.sha256(open(srcp, "rb").read()).hexdigest()
+    dst = "/verified copy.bin"
+    r = ctx.xfdefrag("copy", srcp, img.path + ":" + dst, check=False,
+                     XFDEFRAG_CORRUPT_READBACK=1)
+    if r.returncode != 1 or "verification failed" not in r.stdout or "Done" in r.stdout:
+        raise AssertionError("%s: bad data read back was not caught (exit %d):\n%s"
+                             % (label, r.returncode, r.stdout))
+    ok, out = img.fsck(fs)
+    if not ok:
+        raise AssertionError("%s: fsck failed after the refused copy:\n%s" % (label, out))
+    if image_contents(img.path) != before:
+        raise AssertionError("%s: the refused copy changed the files on the volume" % label)
+    # with --no-verify nothing is read back, so the simulated fault never fires
+    ctx.xfdefrag("copy", "--no-verify", srcp, img.path + ":" + dst, XFDEFRAG_CORRUPT_READBACK=1)
+    got = image_contents(img.path)
+    assert got.pop(dst, None) == h and got == before, label + ": --no-verify copy is wrong"
+    os.remove(img.path)
+    return "read-back caught the bad data; --no-verify skipped it"
+
+
 def case_journal_home(ctx, fs, size_mb, spc, seed):
     """With no journal directory chosen, the journal goes to ~/.xfdefrag, and
     one left where earlier versions kept it is still found by recover."""
@@ -1352,6 +1387,8 @@ def main():
     add("copy", case_copy, ("exfat", 64, 8, 6))
     add("copy", case_copy, ("fat32", 96, 1, 7))
     add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
+    add("copy", case_copy_verify, ("exfat", 48, 4, 23))
+    add("copy", case_copy_verify, ("fat32", 64, 1, 24), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))

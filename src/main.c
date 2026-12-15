@@ -418,13 +418,6 @@ static int cmd_defrag(const opts_t *o)
 
 	journal_t j;
 	if (write) {
-		if (journal_begin(&j, &v, o->jdir) < 0)
-			goto out_vol;
-		if (journal_file_invalidate(&v) < 0 || vol_set_dirty(&v, true) < 0 ||
-		    disk_sync(&d) < 0) {
-			journal_end(&j, true);
-			goto out_vol;
-		}
 		/* a copy of the journal on the volume itself, placed so that the
 		 * largest file to defragment still fits in one free run */
 		uint32_t keep = 0;
@@ -434,13 +427,10 @@ static int cmd_defrag(const opts_t *o)
 			    (!o->nfiles || (n->flags & NF_SELECTED)))
 				keep = n->nclusters;
 		}
-		if (journal_file_setup(&v, keep) < 0) {
-			errcode("journal");
-			errmsg("could not set up the recovery journal on the volume; run "
-			       "'xfdefrag recover %s'\n", o->dev);
-			v.j = NULL;
-			journal_end(&j, false);
-			rc = EXIT_RECOVER;
+		int jr = journal_start(&v, &j, o->jdir, true, keep);
+		if (jr != MV_OK) {
+			if (jr == MV_FATAL)
+				rc = EXIT_RECOVER;
 			goto out_vol;
 		}
 	}
@@ -459,7 +449,7 @@ static int cmd_defrag(const opts_t *o)
 	int r = defrag_run(&v, &dfo, &st);
 	ui_live_end();
 
-	if (r == -9) {
+	if (r == MV_FATAL) {
 		errcode("io");
 		errmsg("stopped because of a write error. The volume needs 'xfdefrag recover %s'.\n",
 		       o->dev);
@@ -468,19 +458,9 @@ static int cmd_defrag(const opts_t *o)
 		rc = EXIT_RECOVER;
 		goto out_vol;
 	}
-	if (write) {
-		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
-		    vol_flush(&v) < 0 || disk_sync(&d) < 0 ||
-		    vol_mark_clean(&v, v.was_dirty) < 0 || disk_sync(&d) < 0) {
-			errcode("io");
-			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
-			v.j = NULL;
-			journal_end(&j, false);
-			rc = EXIT_RECOVER;
-			goto out_vol;
-		}
-		v.j = NULL;
-		journal_end(&j, true);
+	if (write && journal_finish(&v, &j) != MV_OK) {
+		rc = EXIT_RECOVER;
+		goto out_vol;
 	}
 
 	char a[32];
@@ -489,7 +469,7 @@ static int cmd_defrag(const opts_t *o)
 	    o->dry_run ? "Would defragment" : "Defragmented", st.files_fixed,
 	    st.files_fixed == 1 ? "" : "s", o->dry_run ? "would copy" : "copied",
 	    human_size(st.bytes_copied, a), st.moves, st.moves == 1 ? "" : "s", el,
-	    r == 1 ? " - stopped early" : "");
+	    r == MV_STOPPED ? " - stopped early" : "");
 	if (st.files_packed)
 		msg("Moved %u file%s to consolidate free space.\n", st.files_packed,
 		    st.files_packed == 1 ? "" : "s");
@@ -501,7 +481,7 @@ static int cmd_defrag(const opts_t *o)
 	if (g_json) {
 		json_begin("result");
 		json_bool("dry_run", o->dry_run);
-		json_bool("stopped", r == 1);
+		json_bool("stopped", r == MV_STOPPED);
 		json_u64("defragmented", st.files_fixed);
 		json_u64("failed", st.files_failed);
 		json_u64("bytes_copied", st.bytes_copied);
@@ -511,7 +491,7 @@ static int cmd_defrag(const opts_t *o)
 		json_num("elapsed", el);
 		json_end();
 	}
-	rc = r == 0 ? EXIT_OK : r == 1 ? EXIT_STOPPED : EXIT_ERR;
+	rc = r == MV_OK ? EXIT_OK : r == MV_STOPPED ? EXIT_STOPPED : EXIT_ERR;
 
 	if (write) {
 		/* Re-read everything from disk and check it again. */
@@ -585,13 +565,15 @@ static int cmd_copy(const opts_t *o)
 	vol_t v;
 	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
 		goto out;
+	v.verify = !o->no_verify;
+	v.keep_chains = o->keep_chains;
 	install_signals(o->dev);
 	int r = copy_into(&v, o->src, o->dst, o->dry_run, o->overwrite, o->jdir);
-	if (r == 0)
+	if (r == MV_OK)
 		rc = EXIT_OK;
-	else if (r == -2)
+	else if (r == MV_STOPPED)
 		rc = EXIT_STOPPED; /* nothing was changed, as with defrag */
-	else if (r == -9)
+	else if (r == MV_FATAL)
 		rc = EXIT_RECOVER;
 	bool was_dirty = v.was_dirty;
 	vol_close(&v);

@@ -16,8 +16,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CHUNK ((size_t)8 << 20)
-
 /* Run one journaled commit and wait for it to reach the media. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
 		     const extent_t *old, uint32_t nold)
@@ -84,24 +82,19 @@ static bool valid_name(const uint16_t *u, size_t n)
 	return true;
 }
 
-/* Child of 'dir' whose name equals u[0..n) case-insensitively. */
+/* Child of 'dir' whose name equals u[0..n) case-insensitively (as
+ * vol_find_path matches names). */
 static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
 {
 	char u8[2048];
-	if (!v->upcase) /* FAT: no upcase table; ignore case beyond ASCII too */
-		utf16_to_utf8(u, n, u8, sizeof u8);
+	size_t l = utf16_to_utf8(u, n, u8, sizeof u8);
 	for (uint32_t i = 1; i < v->nnodes; i++) {
 		const node_t *c = &v->nodes[i];
 		if (c->parent != dir || !c->name ||
 		    (c->type != N_FILE && c->type != N_DIR &&
 		     !(c->type == N_SYS && is_journal_file(c->parent, c->name, false))))
 			continue;
-		if (!v->upcase) {
-			if (plat_names_equal(c->name, strlen(c->name), u8))
-				return i;
-			continue;
-		}
-		if (upcase_names_equal(v, c->name, u, n))
+		if (vol_names_equal(v, c->name, u8, l, u, n))
 			return i;
 	}
 	return OWNER_NONE;
@@ -184,16 +177,17 @@ typedef struct newent {
 	size_t len;
 } newent_t;
 
+/* nofat: mark the data contiguous (NoFatChain); its FAT chain is written anyway */
 static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uint32_t first,
-			uint64_t size, time_t mtime)
+			uint64_t size, time_t mtime, bool nofat)
 {
 	size_t nname = (n + 14) / 15, count = 2 + nname;
 	uint8_t *f = ne->set;
 	memset(f, 0, 32 * count);
 	uint8_t tm_now, tm_m;
-	int8_t tz;
+	int8_t tz, tz_m;
 	uint32_t now = dos_stamp(time(NULL), &tm_now, &tz);
-	uint32_t mod = dos_stamp(mtime, &tm_m, NULL);
+	uint32_t mod = dos_stamp(mtime, &tm_m, &tz_m);
 	f[0] = 0x85;
 	f[1] = (uint8_t)(count - 1);
 	wr16(f + 4, 0x20); /* archive */
@@ -202,10 +196,11 @@ static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uin
 	wr32(f + 16, now);
 	f[20] = tm_now;
 	f[21] = tm_m;
-	f[22] = f[23] = f[24] = (uint8_t)(0x80 | (tz & 0x7F));
+	f[22] = f[24] = (uint8_t)(0x80 | (tz & 0x7F));
+	f[23] = (uint8_t)(0x80 | (tz_m & 0x7F)); /* the offset in force at mtime */
 	uint8_t *s = f + 32;
 	s[0] = 0xC0;
-	s[1] = (uint8_t)(0x01 | (first ? 0x02 : 0));
+	s[1] = (uint8_t)(0x01 | (first && nofat ? 0x02 : 0));
 	s[3] = (uint8_t)n;
 	wr16(s + 4, exfat_name_hash(v, u, n));
 	wr64(s + 8, size);
@@ -284,8 +279,10 @@ static void patch_replace(vol_t *v, uint8_t *e, size_t len, void *ctx)
 		wr64(s + 24, r->size);
 		if (!r->size_only) {
 			uint8_t t10;
-			wr32(e + 12, dos_stamp(r->mtime, &t10, NULL));
+			int8_t tz;
+			wr32(e + 12, dos_stamp(r->mtime, &t10, &tz));
 			e[21] = t10;
+			e[23] = (uint8_t)(0x80 | (tz & 0x7F));
 		}
 		wr16(e + 2, exfat_set_checksum(e, len));
 	} else {
@@ -334,15 +331,46 @@ static int find_slots(vol_t *v, uint32_t dir, uint32_t count, uint64_t *out, uin
 	return 1; /* no room */
 }
 
-static uint32_t free_near(const vol_t *v, uint32_t after)
+static bool in_run(uint32_t c, run_t r)
+{
+	return c >= r.start && c - r.start < r.len;
+}
+
+/* The first free cluster after 'after' (wrapping around), outside 'keep'. */
+static uint32_t free_near(const vol_t *v, uint32_t after, run_t keep)
 {
 	for (uint32_t c = after + 1; c < v->ncl + 2; c++)
-		if (!cl_busy(v, c))
+		if (!cl_busy(v, c) && !in_run(c, keep))
 			return c;
 	for (uint32_t c = 2; c <= after && c < v->ncl + 2; c++)
-		if (!cl_busy(v, c))
+		if (!cl_busy(v, c) && !in_run(c, keep))
 			return c;
 	return 0;
+}
+
+/* Start of the smallest free run of at least n clusters, not counting the
+ * clusters in 'keep' (0 if there is none). */
+static uint32_t best_fit(const vol_t *v, uint32_t n, run_t keep)
+{
+	run_t *fr;
+	uint32_t nfr = free_runs(v, &fr, NULL), best = 0, blen = 0;
+	for (uint32_t i = 0; i < nfr; i++) {
+		uint32_t a = fr[i].start, b = a + fr[i].len;
+		uint32_t part[2][2] = { { a, b }, { b, b } };
+		if (keep.len) { /* the parts before and after 'keep' */
+			part[0][1] = b < keep.start ? b : keep.start;
+			part[1][0] = a > keep.start + keep.len ? a : keep.start + keep.len;
+		}
+		for (int p = 0; p < 2; p++) {
+			uint32_t l = part[p][1] > part[p][0] ? part[p][1] - part[p][0] : 0;
+			if (l && l >= n && (!best || l < blen)) {
+				best = part[p][0];
+				blen = l;
+			}
+		}
+	}
+	free(fr);
+	return best;
 }
 
 static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
@@ -355,8 +383,9 @@ static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 	return rc;
 }
 
-/* Add one zeroed cluster to a directory, as a single atomic commit. */
-static int grow_dir(vol_t *v, uint32_t dir)
+/* Add one zeroed cluster to a directory, as a single atomic commit.  The
+ * clusters in 'keep' (set aside for the file being copied) are not used. */
+static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 {
 	node_t *d = &v->nodes[dir];
 	commit_t c;
@@ -370,7 +399,7 @@ static int grow_dir(vol_t *v, uint32_t dir)
 
 	if (v->fs != FS_EXFAT || d->type == N_ROOT) {
 		/* FAT chain: link a new cluster after the last one */
-		uint32_t nc = free_near(v, last);
+		uint32_t nc = free_near(v, last, keep);
 		if (!nc) {
 			errcode("no_space");
 			errmsg("no free cluster to grow the directory\n");
@@ -395,25 +424,21 @@ static int grow_dir(vol_t *v, uint32_t dir)
 	 * is updated in one commit. */
 	uint32_t n = d->nclusters, first, nold = 0;
 	extent_t *old = NULL;
-	if (d->next == 1 && cl_valid(v, last + 1) && !cl_busy(v, last + 1)) {
+	/* --keep-chains: never set NoFatChain, but keep it where it already is */
+	bool nofat = !v->keep_chains || (d->flags & NF_NOFATCHAIN);
+	if (d->next == 1 && cl_valid(v, last + 1) && !cl_busy(v, last + 1) &&
+	    !in_run(last + 1, keep)) {
 		first = d->ext[0].pstart;
 		if (zero_clusters(v, last + 1, 1) < 0)
 			return -1;
 		vol_alloc(v, last + 1);
 	} else {
-		run_t *fr;
-		uint32_t nfr = free_runs(v, &fr, NULL), best = UINT32_MAX;
-		for (uint32_t i = 0; i < nfr; i++)
-			if (fr[i].len >= n + 1 && (best == UINT32_MAX || fr[i].len < fr[best].len))
-				best = i;
-		if (best == UINT32_MAX) {
-			free(fr);
+		first = best_fit(v, n + 1, keep);
+		if (!first) {
 			errcode("no_space");
 			errmsg("not enough contiguous free space to grow the directory\n");
 			return -1;
 		}
-		first = fr[best].start;
-		free(fr);
 		uint8_t *data;
 		uint64_t len;
 		if (node_read_data(v, dir, &data, &len) < 0)
@@ -430,7 +455,7 @@ static int grow_dir(vol_t *v, uint32_t dir)
 	}
 	for (uint32_t i = 0; i <= n; i++)
 		fat_set(v, first + i, i < n ? first + i + 1 : fat_eoc(v));
-	repl_t r = { first, (uint64_t)(n + 1) * v->cs, 0, true, true };
+	repl_t r = { first, (uint64_t)(n + 1) * v->cs, 0, true, nofat };
 	if (dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0 ||
 	    do_commit(v, &c, first, n + 1, old, nold) < 0) {
 		free(old);
@@ -448,7 +473,8 @@ static int grow_dir(vol_t *v, uint32_t dir)
 	node_append(d, first, n + 1);
 	for (uint32_t i = 0; i <= n; i++)
 		v->owner[first + i - 2] = dir;
-	d->flags |= NF_NOFATCHAIN;
+	if (nofat)
+		d->flags |= NF_NOFATCHAIN;
 	d->size = d->valid = (uint64_t)(n + 1) * v->cs;
 	return 0;
 }
@@ -464,15 +490,10 @@ static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
 	*first = 0;
 	if (!ncl)
 		return 0;
-	run_t *fr;
-	uint32_t largest, nfr = free_runs(v, &fr, &largest), best = UINT32_MAX;
-	for (uint32_t i = 0; i < nfr; i++)
-		if (fr[i].len >= ncl && (best == UINT32_MAX || fr[i].len < fr[best].len))
-			best = i;
-	if (best != UINT32_MAX)
-		*first = fr[best].start;
-	free(fr);
-	if (best == UINT32_MAX) {
+	*first = best_fit(v, ncl, (run_t){ 0, 0 });
+	if (!*first) {
+		uint32_t largest;
+		free_runs(v, NULL, &largest);
 		errcode("no_space");
 		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
 		       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
@@ -660,7 +681,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		}
 		/* a failure here may have left the step half done (on disk and
 		 * in memory): stop, and let recovery finish it */
-		if (grow_dir(v, 0) < 0)
+		if (grow_dir(v, 0, (run_t){ 0, 0 }) < 0)
 			return -1;
 	}
 	free(ddata);
@@ -679,7 +700,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	}
 	newent_t ne;
 	if (v->fs == FS_EXFAT) {
-		build_exfat(v, &ne, u, n, first, cap, time(NULL));
+		build_exfat(v, &ne, u, n, first, cap, time(NULL), true);
 		wr16(ne.set + 4, 0x26); /* archive, system, hidden */
 		wr16(ne.set + 2, exfat_set_checksum(ne.set, ne.len));
 	} else {
@@ -716,6 +737,55 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	return 0;
 }
 
+/* Something failed or was stopped after the volume may have been marked
+ * dirty: keep the journal, and let recovery undo what was done and mark the
+ * volume clean again.  MV_ERR, or MV_FATAL if that failed too. */
+static int recover_now(vol_t *v, journal_t *j, const char *jdir)
+{
+	v->j = NULL;
+	journal_end(j, false);
+	if (journal_recover(v->d, jdir, false) < 0) {
+		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
+		return MV_FATAL;
+	}
+	return MV_ERR;
+}
+
+int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep)
+{
+	if (journal_begin(j, v, jdir) < 0)
+		return MV_ERR;
+	if (journal_file_invalidate(v) < 0) {
+		/* the volume was not marked dirty yet: nothing to recover */
+		v->j = NULL;
+		journal_end(j, true);
+		return MV_ERR;
+	}
+	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0)
+		return recover_now(v, j, jdir);
+	if (on_volume && journal_file_setup(v, keep) < 0) {
+		errcode("journal");
+		errmsg("could not set up the recovery journal on the volume\n");
+		return recover_now(v, j, jdir);
+	}
+	return MV_OK;
+}
+
+int journal_finish(vol_t *v, journal_t *j)
+{
+	int rc = MV_OK;
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
+	    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
+	    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
+		errcode("io");
+		errmsg("could not finish writing; run 'xfdefrag recover %s'\n", v->d->spec);
+		rc = MV_FATAL;
+	}
+	v->j = NULL;
+	journal_end(j, rc == MV_OK);
+	return rc;
+}
+
 /* ------------------------------------------------------------------ */
 /* copy                                                               */
 /* ------------------------------------------------------------------ */
@@ -747,7 +817,6 @@ static void copy_progress(uint64_t done, uint64_t size, double elapsed)
 	json_end();
 }
 
-/* Returns 0, -1 on error, or -2 if stopped (g_stop) before anything changed. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir)
 {
@@ -757,20 +826,27 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		errcode(errno == ENOENT || errno == ENOTDIR ? "no_such_file"
 			: errno == EACCES || errno == EPERM ? "permission" : "io");
 		errmsg("%s: %s\n", src, strerror(errno));
-		return -1;
+		return MV_ERR;
 	}
 	struct stat st;
-	if (fstat(sfd, &st) < 0 || !S_ISREG(st.st_mode)) {
+	if (fstat(sfd, &st) < 0) {
+		errcode("io");
+		errmsg("%s: %s\n", src, strerror(errno));
+		close(sfd);
+		return MV_ERR;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		errcode("no_such_file");
 		errmsg("%s: not a regular file\n", src);
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 	uint64_t size = (uint64_t)st.st_size;
 	if (v->fs != FS_EXFAT && size > 0xFFFFFFFFull) {
 		errcode("too_large");
 		errmsg("%s is larger than 4 GiB, the limit for FAT; use exFAT\n", src);
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 
 	/* destination: parent folder and name */
@@ -789,7 +865,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		errcode("invalid_name");
 		errmsg("'%s' is not a valid file name on FAT/exFAT\n", name);
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 	uint32_t dir;
 	if (vol_find_path(v, parent[0] ? parent : "/", &dir) < 0 ||
@@ -797,67 +873,56 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		errcode("no_such_file");
 		errmsg("folder '%s' does not exist on the volume\n", parent[0] ? parent : "/");
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 	uint32_t existing = find_child(v, dir, u, n);
 	if (existing != OWNER_NONE) {
 		if (v->nodes[existing].type == N_DIR) {
+			errcode("exists");
 			errmsg("%s is a folder on the volume\n", dst_path);
 			close(sfd);
-			return -1;
+			return MV_ERR;
 		}
 		if (v->nodes[existing].type == N_SYS) {
+			errcode("exists");
 			errmsg("%s is xfdefrag's recovery journal; choose another name\n", dst_path);
 			close(sfd);
-			return -1;
+			return MV_ERR;
 		}
 		if (!overwrite) {
 			errcode("exists");
 			errmsg("%s already exists on the volume (use --overwrite to replace it)\n",
 			       dst_path);
 			close(sfd);
-			return -1;
+			return MV_ERR;
 		}
 	}
 
 	uint32_t ncl = (uint32_t)((size + v->cs - 1) / v->cs), first = 0;
 	if (pick_space(v, ncl, size, &first) < 0) {
 		close(sfd);
-		return -1;
+		return MV_ERR;
 	}
 	if (dry_run) {
 		copy_event(src, dst_path, size, first, ncl, existing != OWNER_NONE, true);
 		msg("Would copy %s (%s) to %s as one piece at clusters %u-%u.\n", src,
 		    human_size(size, a), dst_path, first, ncl ? first + ncl - 1 : 0);
 		close(sfd);
-		return 0;
+		return MV_OK;
 	}
 
 	journal_t j;
-	if (journal_begin(&j, v, jdir) < 0) {
-		v->j = NULL;
-		journal_end(&j, false);
-		close(sfd);
-		return -1;
-	}
 	/* a file copied to the journal's own name: keep the journal on the host only,
 	 * so the root never holds two entries of that name */
 	bool own_name = dir == 0 && is_journal_file(0, name, false);
-	if (journal_file_invalidate(v) < 0 || vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0 ||
-	    (!own_name && journal_file_setup(v, ncl) < 0)) {
-		/* keep the journal: recovery marks the volume clean again */
-		v->j = NULL;
-		journal_end(&j, false);
+	int jr = journal_start(v, &j, jdir, !own_name, ncl);
+	if (jr != MV_OK) {
 		close(sfd);
-		if (journal_recover(v->d, jdir, false) < 0) {
-			errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
-			return -9;
-		}
-		return -1;
+		return jr;
 	}
 	int rc = -1;
 	bool stopped = false;
@@ -902,6 +967,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 				lossy = false;
 				if (k > 999999) {
 					free(cur);
+					errcode("exists");
 					errmsg("cannot generate a unique short name\n");
 					goto out;
 				}
@@ -909,18 +975,22 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			free(cur);
 			count = (lfn ? (uint32_t)((n + 12) / 13) : 0) + 1;
 		}
+		/* growing the folder must not take the space the file will need */
+		run_t keep = { ncl ? best_fit(v, ncl, (run_t){ 0, 0 }) : 0, 0 };
+		if (keep.start)
+			keep.len = ncl;
 		uint64_t dlen;
 		int fs;
 		while ((fs = find_slots(v, dir, count, &slot, &ddata, &dlen)) == 1) {
 			free(ddata);
 			ddata = NULL;
-			if (grow_dir(v, dir) < 0)
+			if (grow_dir(v, dir, keep) < 0)
 				goto out;
 		}
 		if (fs < 0 || pick_space(v, ncl, size, &first) < 0)
 			goto out;
 		if (v->fs == FS_EXFAT) {
-			build_exfat(v, &ne, u, n, first, size, st.st_mtime);
+			build_exfat(v, &ne, u, n, first, size, st.st_mtime, !v->keep_chains);
 		} else {
 			build_fat(v, &ne, u, n, sfn, lfn, first, (uint32_t)size, st.st_mtime);
 		}
@@ -930,7 +1000,8 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		if (pick_space(v, ncl, size, &first) < 0)
 			goto out;
 		node_t *e = &v->nodes[existing];
-		repl_t r = { first, size, st.st_mtime, false, v->fs == FS_EXFAT && ncl > 0 };
+		repl_t r = { first, size, st.st_mtime, false,
+			     v->fs == FS_EXFAT && ncl > 0 && !v->keep_chains };
 		if (dir_patch(v, e->parent, e->entry_off, 32u * (v->fs == FS_EXFAT ? e->nentries : 1),
 			      patch_replace, &r, &c) < 0)
 			goto out;
@@ -945,11 +1016,11 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	if (journal_log(&j, &c, first, ncl, ex ? ex->ext : NULL, ex ? ex->next : 0) < 0)
 		goto out;
 	{
-		size_t chunk = CHUNK < v->cs ? v->cs : CHUNK / v->cs * v->cs;
+		size_t chunk = io_chunk(v);
 		uint8_t *buf = xmalloc_aligned(chunk);
 		uint64_t done = 0;
-		uint64_t *hashes = NULL;
-		uint32_t nh = 0;
+		vchunk_t *vc = NULL;
+		uint32_t nvc = 0;
 		bool tty = !g_json && isatty(STDERR_FILENO) && !g_quiet;
 		double t0 = now_seconds(), last = 0;
 		while (done < size) {
@@ -959,7 +1030,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			}
 			if (g_stop) {
 				free(buf);
-				free(hashes);
+				free(vc);
 				msg("\nStopped; nothing was changed.\n");
 				stopped = true;
 				goto out;
@@ -974,7 +1045,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 					errcode("io");
 					errmsg("reading %s failed\n", src);
 					free(buf);
-					free(hashes);
+					free(vc);
 					goto out;
 				}
 				got += (size_t)r;
@@ -983,12 +1054,12 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			memset(buf + got, 0, wl - got);
 			if (disk_write(v->d, cl_off(v, first) + done, buf, wl) < 0) {
 				free(buf);
-				free(hashes);
+				free(vc);
 				goto out;
 			}
 			if (v->verify) {
-				hashes = xrealloc(hashes, (nh + 1) * sizeof *hashes);
-				hashes[nh++] = hash64(buf, wl, 0);
+				vc = xrealloc(vc, (nvc + 1) * sizeof *vc);
+				vc[nvc++] = (vchunk_t){ cl_off(v, first) + done, wl, hash64(buf, wl, 0) };
 			}
 			done += got;
 			if (tty)
@@ -997,46 +1068,34 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		}
 		if (tty && size)
 			fputc('\n', stderr);
+		free(buf);
 		if (g_json)
 			copy_progress(done, size, now_seconds() - t0);
 		for (uint32_t k = 0; k < ncl; k++) {
 			vol_alloc(v, first + k);
 			fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
 		}
-		if (vol_flush(v) < 0 || disk_sync(v->d) < 0) {
-			free(buf);
-			free(hashes);
+		int vr = vol_flush(v) < 0 || disk_sync(v->d) < 0 ? MV_ERR
+			 : v->verify ? verify_chunks(v, vc, nvc) : MV_OK; /* read back */
+		free(vc);
+		if (vr == MV_STOPPED) {
+			msg("\nStopped; nothing was changed.\n");
+			stopped = true;
+		}
+		if (vr != MV_OK)
 			goto out;
-		}
-		/* read back */
-		for (uint32_t k = 0; k < nh; k++) {
-			uint64_t off = (uint64_t)k * chunk;
-			size_t wl = size - off < chunk ? (size_t)((size - off + v->cs - 1) / v->cs * v->cs)
-						      : chunk;
-			disk_drop_cache(v->d, cl_off(v, first) + off, wl);
-			if (disk_read(v->d, cl_off(v, first) + off, buf, wl) < 0 ||
-			    hash64(buf, wl, 0) != hashes[k]) {
-				errcode("io");
-				errmsg("verification failed: data read back differs. The drive may be "
-				       "failing; the file was not added.\n");
-				free(buf);
-				free(hashes);
-				goto out;
-			}
-		}
-		free(buf);
-		free(hashes);
 	}
 
 	/* 3. commit: the entry now points at the data */
 	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
+		errcode("io");
 		errmsg("failed while committing; run 'xfdefrag recover %s'\n", v->d->spec);
 		v->j = NULL;
 		journal_end(&j, false);
 		commit_free(&c);
 		free(ddata);
 		close(sfd);
-		return -9;
+		return MV_FATAL;
 	}
 	if (existing != OWNER_NONE) {
 		node_t *e = &v->nodes[existing];
@@ -1052,26 +1111,12 @@ out:
 	/* on failure the newly allocated clusters (if any) are released again
 	 * by recovery; on success old clusters are freed here */
 	if (rc == 0) {
-		if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
-		    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
-		    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
-			errcode("io");
-			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", v->d->spec);
-			v->j = NULL;
-			journal_end(&j, false);
-			return -9;
-		}
-		v->j = NULL;
-		journal_end(&j, true);
+		if (journal_finish(v, &j) != MV_OK)
+			return MV_FATAL;
 		msg("Done: %s is in one piece.\n", dst_path);
-		return 0;
+		return MV_OK;
 	}
 	/* undo in-memory allocations and finish cleanly via recovery */
-	v->j = NULL;
-	journal_end(&j, false);
-	if (journal_recover(v->d, jdir, false) < 0) {
-		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
-		return -9;
-	}
-	return stopped ? -2 : -1;
+	rc = recover_now(v, &j, jdir);
+	return rc == MV_ERR && stopped ? MV_STOPPED : rc;
 }

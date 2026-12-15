@@ -245,7 +245,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 
 | Opción                | Descripción                                                          |
 |-----------------------|----------------------------------------------------------------------|
-| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir)                       |
+| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir); los archivos fragmentados que haya que apartar para hacer sitio también se desfragmentan |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
 | `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
@@ -319,9 +319,10 @@ Antes del paso 4 los datos originales siguen intactos y referenciados; después,
 Una interrupción en cualquier momento deja todos los archivos íntegros.
 
 Sobre esa operación, el planificador coloca cada archivo fragmentado en el hueco más barato que
-contenga solo clústeres libres o del propio archivo. Si no existe, empaqueta otros archivos más
-abajo (consolidación) y, como último recurso, reubica archivos contiguos enteros sin
-fragmentarlos nunca.
+contenga solo clústeres libres o del propio archivo. Si no existe, saca de la zona más barata
+los clústeres de otros archivos: los trozos de archivos fragmentados, uno a uno, y los archivos
+contiguos, siempre enteros, sin fragmentarlos nunca. Con `-c`, al final agrupa más abajo los
+archivos contiguos para juntar el espacio libre (consolidación).
 
 ### Recuperación tras una interrupción
 
@@ -353,8 +354,9 @@ El diario se guarda en dos sitios:
   encontrando allí su diario y lo borra al terminar (salvo que se elija otro directorio con
   `--journal-dir` o `XFDEFRAG_STATE_DIR`: entonces solo se busca en ese).
 
-- **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (entre
-  256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más
+- **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (al menos
+  256 KiB; hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como mucho, en
+  volúmenes de clústeres grandes). Se crea al empezar, en el hueco libre más
   cercano al final del volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si
   la unidad se desconecta a mitad y la conectas a otro ordenador, `xfdefrag recover` usa esta
   copia. No se crea en FAT12 (volúmenes de pocos MiB), ni si no hay espacio libre suficiente,

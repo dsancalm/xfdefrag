@@ -151,6 +151,7 @@ typedef struct disk {
 	long long crash_after;  /* testing: simulate power loss after N writes */
 	long long nwrites;
 	bool crash_torn;        /* testing: tear the crashing write */
+	bool corrupt_readback;  /* testing: data read back differs from what was written */
 	uint8_t *bounce;
 	size_t bounce_sz;
 } disk_t;
@@ -371,8 +372,11 @@ char *node_path(const vol_t *v, uint32_t ni);
 int node_dir_disk_off(const vol_t *v, uint32_t dir, uint64_t off, uint64_t *out);
 int node_read_data(vol_t *v, uint32_t ni, uint8_t **buf, uint64_t *len);
 int vol_find_path(vol_t *v, const char *path, uint32_t *out);
-/* exFAT: does 'name' equal u[0..n) under the volume's up-case table (loaded)? */
-bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n);
+/* Is a node's 'name' the name s[0..slen) (UTF-8), ignoring case like the file
+ * system does?  u[0..un) is the same name in UTF-16, or un = 0: on exFAT with
+ * the up-case table loaded, what that table calls equal matches too. */
+bool vol_names_equal(const vol_t *v, const char *name, const char *s, size_t slen,
+		     const uint16_t *u, size_t un);
 
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what);
 int vol_claim(vol_t *v, uint32_t ni);
@@ -411,6 +415,7 @@ uint8_t sfn_checksum(const uint8_t *name); /* of an 8.3 name, for its long-name 
 
 typedef struct journal {
 	int fd;
+	int dfd;              /* its directory: the file is created and deleted through it */
 	char path[1024];
 	uint32_t seq;
 	uint32_t since_reset;
@@ -462,7 +467,29 @@ typedef struct dfstats {
 	uint32_t files_packed;
 } dfstats_t;
 
+/* Results of the engine (move_range, defrag_run, copy_into, journal_start).
+ * MV_STOPPED: stopped (g_stop) between steps; MV_NOSPACE: placement only;
+ * MV_FATAL: a step may be half done: the volume needs 'xfdefrag recover'. */
+enum { MV_OK = 0, MV_STOPPED = 1, MV_ERR = -1, MV_NOSPACE = -2, MV_FATAL = -9 };
+
+/* Data is copied and read back in pieces of at most CHUNK bytes (whole clusters). */
+#define CHUNK ((size_t)8 << 20)
+static inline size_t io_chunk(const vol_t *v)
+{
+	return CHUNK < v->cs ? v->cs : CHUNK / v->cs * v->cs;
+}
+
+/* A piece of copied data and the hash of what was written there. */
+typedef struct vchunk {
+	uint64_t off;
+	size_t len;
+	uint64_t h;
+} vchunk_t;
+/* Read the pieces back and compare.  MV_OK, MV_STOPPED or MV_ERR. */
+int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t n);
+
 int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst);
+/* MV_OK, MV_STOPPED, MV_ERR or MV_FATAL. */
 int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st);
 bool node_needs_flag(const vol_t *v, const node_t *n);
 
@@ -520,8 +547,18 @@ int journal_file_invalidate(vol_t *v);
 bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one. */
 int journal_file_remove(vol_t *v);
-/* Copy a file onto the volume in one piece.  0 done, -2 stopped (nothing
- * changed), -9 the volume needs 'xfdefrag recover', -1 other errors. */
+/* Start a journaled run: the journal on this computer, the volume marked
+ * dirty, then (if on_volume) the journal file on the volume ('keep': see
+ * journal_file_setup).  MV_OK; MV_ERR: it failed and the volume is as before
+ * (recovered if it may have been marked dirty); MV_FATAL: it needs 'xfdefrag
+ * recover' (said already). */
+int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep);
+/* End a journaled run whose steps are all complete: the journal file
+ * removed, the volume marked clean, the journal on this computer deleted.
+ * MV_OK or MV_FATAL (said already). */
+int journal_finish(vol_t *v, journal_t *j);
+/* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (nothing
+ * changed), MV_FATAL (the volume needs 'xfdefrag recover') or MV_ERR. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 

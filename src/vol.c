@@ -495,7 +495,8 @@ static bool name_eq(const char *a, size_t alen, const char *b)
 	return i == alen && b[i] == 0;
 }
 
-bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n)
+/* exFAT: does 'name' equal u[0..n) under the volume's up-case table (loaded)? */
+static bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n)
 {
 	uint16_t w[600];
 	if (utf8_to_utf16(name, w, 600) != n)
@@ -504,6 +505,12 @@ bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, siz
 		if (v->upcase[w[k]] != v->upcase[u[k]])
 			return false;
 	return true;
+}
+
+bool vol_names_equal(const vol_t *v, const char *name, const char *s, size_t slen,
+		     const uint16_t *u, size_t un)
+{
+	return name_eq(s, slen, name) || (un && v->upcase && upcase_names_equal(v, name, u, un));
 }
 
 int vol_find_path(vol_t *v, const char *path, uint32_t *out)
@@ -534,7 +541,7 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 		for (uint32_t i = 1; i < v->nnodes; i++) {
 			const node_t *n = &v->nodes[i];
 			if (n->parent == cur && n->name && (n->type == N_DIR || n->type == N_FILE) &&
-			    (name_eq(p, l, n->name) || (un && upcase_names_equal(v, n->name, u, un)))) {
+			    vol_names_equal(v, n->name, p, l, u, un)) {
 				found = i;
 				break;
 			}

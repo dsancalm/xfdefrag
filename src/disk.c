@@ -68,6 +68,12 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		warnmsg("XFDEFRAG_CRASH_AFTER is set: this run will stop after %lld writes "
 			"(testing only)\n", d->crash_after);
 	}
+	const char *cr = getenv("XFDEFRAG_CORRUPT_READBACK"); /* testing only */
+	if (cr && *cr) {
+		d->corrupt_readback = true;
+		warnmsg("XFDEFRAG_CORRUPT_READBACK is set: data read back to verify it will "
+			"differ (testing only)\n");
+	}
 
 	plat_resolve(d);
 	struct stat st;
@@ -294,6 +300,16 @@ int disk_sync(disk_t *d)
 /* Make sure a subsequent read really comes from the media (verification). */
 void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len)
 {
+	if (d->corrupt_readback && len && !d->dry_run) {
+		/* Simulated failing drive: it did not keep what was written.
+		 * Only data read back for verification gets here. */
+		uint64_t a0 = (d->base + off) / d->blksz * d->blksz;
+		uint8_t *b = bounce(d, d->blksz);
+		if (full_pread(d->fd, b, d->blksz, a0) == 0) {
+			b[(d->base + off) - a0] ^= 0xFF;
+			full_pwrite(d->fd, b, d->blksz, a0);
+		}
+	}
 	plat_drop_cache(d, off, len);
 }
 

@@ -322,9 +322,9 @@ archivo existente, `--overwrite`) y `dry_run`.
 | `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |
 | `io`                 | Error de lectura o escritura, o la verificación de lo copiado falló  |
 | `journal`            | No se puede crear o escribir el diario de recuperación, o el del disco está incompleto |
-| `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe |
+| `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
-| `exists`             | `copy`: el destino ya existe (usar `--overwrite`)                    |
+| `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |
 | `no_space`           | `copy`: no hay espacio libre contiguo suficiente                     |
 | `too_large`          | `copy`: más de 4 GiB en FAT                                          |
 | `invalid_name`       | `copy`: nombre no válido en FAT/exFAT                                |
