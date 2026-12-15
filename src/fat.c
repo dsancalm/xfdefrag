@@ -337,6 +337,8 @@ int fat_load(vol_t *v, const uint8_t *b)
 		v->was_dirty = true;
 	if (has_ext && (ext[1] & BOOT_STATE_DIRTY))
 		v->was_dirty = true;
+	if (v->fs == FS_FAT12 && !has_ext)
+		v->dirty_unknown = true;
 	if ((v->fs == FS_FAT16 && !(f1 & 0x4000)) || (v->fs == FS_FAT32 && !(f1 & 0x04000000)))
 		warnmsg("the volume reports disk I/O errors from a previous mount\n");
 

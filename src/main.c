@@ -293,8 +293,10 @@ static void journal_hint(vol_t *v, const opts_t *o)
 	char jp[1024];
 	journal_path(v, o->jdir, jp, sizeof jp);
 	/* this computer's journal, or the copy on the volume (a run cut short
-	 * on another computer) while the volume is still marked dirty */
-	if (access(jp, F_OK) == 0 || (v->was_dirty && journal_file_present(v))) {
+	 * on another computer), while the volume is still marked dirty (or
+	 * cannot tell): recover discards a journal on a clean volume */
+	bool dirty = v->was_dirty || v->dirty_unknown;
+	if (dirty && (access(jp, F_OK) == 0 || journal_file_present(v))) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
@@ -657,7 +659,7 @@ static int cmd_copy(const opts_t *o)
 	if (r == MV_OK)
 		rc = EXIT_OK;
 	else if (r == MV_STOPPED)
-		rc = EXIT_STOPPED; /* nothing was changed, as with defrag */
+		rc = EXIT_STOPPED; /* the file was not copied */
 	else if (r == MV_FATAL)
 		rc = EXIT_RECOVER;
 	else if (r == MV_UNRECOVERABLE)

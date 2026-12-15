@@ -969,7 +969,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		close(sfd);
 		return jr;
 	}
-	int rc = -1;
+	int rc = MV_ERR;
 	bool stopped = false;
 	commit_t c;
 	memset(&c, 0, sizeof c);
@@ -1147,14 +1147,14 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			for (uint32_t k = 0; k < e->ext[i].len; k++)
 				vol_release(v, e->ext[i].pstart + k);
 	}
-	rc = 0;
+	rc = MV_OK;
 out:
 	commit_free(&c);
 	free(ddata);
 	close(sfd);
 	/* on failure the newly allocated clusters (if any) are released again
 	 * by recovery; on success old clusters are freed here */
-	if (rc == 0) {
+	if (rc == MV_OK) {
 		if (journal_finish(v, &j) != MV_OK)
 			return MV_FATAL;
 		msg("Done: %s is in one piece.\n", dst_path);

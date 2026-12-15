@@ -173,20 +173,6 @@ static int open_journal_dir(const char *d, const char *dir)
 	return fd;
 }
 
-/* The default directory passes open_journal_dir's test (or no test is needed). */
-static bool default_dir_safe(const char *d)
-{
-	uid_t u;
-	gid_t g;
-	if (!sudo_ids(&u, &g))
-		return true;
-	int fd = open_journal_dir(d, NULL);
-	if (fd < 0)
-		return false;
-	close(fd);
-	return true;
-}
-
 #define UNSAFE_DIR_MSG "%s:\n" \
 	"       it is a symbolic link, belongs to another user or others can write to\n" \
 	"       it. Fix it, or choose one with --journal-dir.\n"
@@ -201,14 +187,22 @@ static void find_journal(const ident_t *id, const char *dir, char *out, size_t o
 		return;
 	char d[900], old[1024];
 	default_dir(d, sizeof d);
-	struct stat st;
-	bool safe = default_dir_safe(d);
-	if (safe) {
-		if (access(out, F_OK) == 0)
-			return;
-	} else if (lstat(d, &st) == 0) {
-		warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
+	/* it must pass open_journal_dir's test (only made under sudo) */
+	bool safe = true;
+	uid_t u;
+	gid_t g;
+	if (sudo_ids(&u, &g)) {
+		int fd = open_journal_dir(d, NULL);
+		safe = fd >= 0;
+		if (fd >= 0)
+			close(fd);
+		else if (fd == -2)
+			warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
+		else if (errno != ENOENT)
+			warnmsg("cannot open journal directory %s: %s\n", d, strerror(errno));
 	}
+	if (safe && access(out, F_OK) == 0)
+		return;
 	plat_old_state_dir(d, sizeof d);
 	int fd = open_journal_dir(d, dir); /* the same test as the default one */
 	if (fd >= 0) {
@@ -1173,8 +1167,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	bool keep_dirty = jflags & JH_FLAG_KEEP_DIRTY;
 	/* 3. the journal file goes last: cut off before that, recovery runs
 	 *    again from the same journal (freeing only takes clusters no file
-	 *    owns); its removal is journaled (restart_journal), then the volume
-	 *    is marked clean */
+	 *    owns); its removal is journaled (restart_journal; without that
+	 *    journal it is only invalidated, leaving the root folder as it is),
+	 *    then the volume is marked clean */
 	char jpath[1024] = "";
 	bool fail = vol_flush(&v) < 0 || disk_sync(d) < 0;
 	if (!fail) {
@@ -1187,7 +1182,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		} else {
 			jpath[0] = 0;
 		}
-		fail = journal_file_remove(&v) < 0;
+		fail = (v.j ? journal_file_remove(&v) : journal_file_invalidate(&v)) < 0;
 		if (v.j) {
 			v.j = NULL;
 			journal_end(&jr, false);

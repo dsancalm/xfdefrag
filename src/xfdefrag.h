@@ -328,6 +328,7 @@ typedef struct vol {
 
 	/* dirty-flag handling */
 	bool was_dirty;
+	bool dirty_unknown;  /* FAT12 without a state byte: cannot tell */
 
 	/* the tree */
 	node_t *nodes;
@@ -610,9 +611,10 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
  * removed, the volume marked clean, the journal on this computer deleted.
  * MV_OK or MV_FATAL (said already). */
 int journal_finish(vol_t *v, journal_t *j);
-/* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (nothing
- * changed), MV_FATAL (the volume needs 'xfdefrag recover'), MV_UNRECOVERABLE
- * (it needs fsck) or MV_ERR. */
+/* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (the file
+ * was not copied; a folder may have grown by one cluster), MV_FATAL (the
+ * volume needs 'xfdefrag recover'), MV_UNRECOVERABLE (it needs fsck) or
+ * MV_ERR. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 
