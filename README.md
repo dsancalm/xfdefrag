@@ -30,8 +30,8 @@ Which one? [1-1, q to quit]
   si conectas la unidad a otro ordenador.
 - **Verificación**: los datos copiados se vuelven a leer y comparar, y al terminar se relee todo
   el volumen para comprobar que es coherente.
-- **Desfragmentación selectiva**: los archivos o carpetas que indiques (`-f`), y los
-  fragmentados que haya que apartar para hacer sitio.
+- **Desfragmentación selectiva**: los archivos o carpetas que indiques (`-f`); para hacerles
+  sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan).
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **Consolidación del espacio libre** opcional (`-c`).
@@ -248,10 +248,10 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 
 | Opción                | Descripción                                                          |
 |-----------------------|----------------------------------------------------------------------|
-| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir); los archivos fragmentados que haya que apartar para hacer sitio también se desfragmentan |
+| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir); para hacerle sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan) |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
-| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
+| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
 | `-q`, `--quiet`       | Solo errores y avisos                                                |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |

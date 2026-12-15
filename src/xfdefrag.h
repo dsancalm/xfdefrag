@@ -592,7 +592,8 @@ void json_file(vol_t *v, uint32_t ni);
 extern bool g_json;
 extern int g_fd; /* --fd N, or -1 */
 
-int json_start(void); /* ignore SIGPIPE, read "stop" from stdin; -1 if it cannot */
+/* read "stop" from stdin in a thread; -1 if it cannot (main() ignores SIGPIPE) */
+int json_start(void);
 void json_begin(const char *event);
 void json_str(const char *key, const char *val);
 void json_u64(const char *key, uint64_t val);

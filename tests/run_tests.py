@@ -1254,6 +1254,31 @@ def case_fsinfo(ctx):
     return "FSInfo read and write errors: exit 0, one warning, no error event, clean"
 
 
+def case_closed_fds(ctx):
+    """Started with stdout or stderr closed, xfdefrag must not let the device
+    take fd 1 or 2: its own output (written at offset 0) would destroy the
+    boot sector, and FAT12/16 have no backup of it."""
+    if not shutil.which("mkfs.vfat"):
+        return Skip("needs mkfs.vfat (dosfstools)")
+    img = os.path.join(ctx.tmp, "closedfd.img")
+    with open(img, "wb") as f:
+        f.truncate(64 << 20)
+    run(["mkfs.vfat", "-F", "32", "-n", "CLOSEDFD", img])
+    with open(img, "rb") as f:
+        boot = f.read(512)
+    # the second run prints an error, so something does go to stderr
+    for args, close in ((["defrag", "-y", "--json", img], "1>&-"),
+                        (["defrag", "-y", img, "-f", "no such file.img"], "2>&-")):
+        subprocess.run(["sh", "-c", '"$@" </dev/null ' + close, "sh", XFDEFRAG] + args,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env=ctx.env(), timeout=TIMEOUT)
+        with open(img, "rb") as f:
+            assert f.read(512) == boot, "%s %s wrote over the boot sector" % (
+                " ".join(args), close)
+    os.remove(img)
+    return "stdout and stderr closed: boot sector untouched"
+
+
 def case_upcase(ctx):
     """A damaged exFAT up-case table gets one answer from every command,
     before anything is written: "inconsistent", the image untouched.
@@ -1972,7 +1997,7 @@ def main():
         on exFAT; the 4Kn-sector crash, mbr4k and journal_home; every
         torn-write crash of --quick, and the clean-cut FAT32 crash (only
         clean cuts leave a multi-block write that never started).  The
-        4Kn-sector crash, mbr4k, fsinfo and the recover cases run on Linux
+        4Kn-sector crash, mbr4k, fsinfo, fds and the recover cases run on Linux
         only: on macOS they are reported as SKIP (no sector size option;
         they call mkfs.vfat/mkfs.exfat and fsck.vfat/fsck.exfat, which the
         macOS job does not install)."""
@@ -2012,6 +2037,7 @@ def main():
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
     add("fsinfo", case_fsinfo, ())
+    add("fds", case_closed_fds, ())
     add("upcase", case_upcase, ())
     add("names", case_nfd, ())
     add("recover", case_recover_fsck, ())

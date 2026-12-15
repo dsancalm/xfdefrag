@@ -5,6 +5,7 @@
 #include "xfdefrag.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <sys/stat.h>
@@ -57,12 +58,11 @@ static void usage(FILE *f)
 "  xfdefrag defrag disk4s1 -f \"/Disk Images/a.img\"\n"
 "\n"
 "Options:\n"
-"  -f, --file PATH     this file or folder (repeatable); fragmented files in the\n"
-"                      way are defragmented too\n"
+"  -f, --file PATH     this file or folder (repeatable); other files in the way\n"
+"                      may be moved (fragmented ones are defragmented too)\n"
 "  -n, --dry-run       show what would be done; change nothing\n"
 "  -y, --yes           do not ask for confirmation\n"
 "  -c, --consolidate   also pack files together so free space is in one piece\n"
-"                      (with -f, also moves other files)\n"
 "  -v, --verbose       more detail (-vv for even more)\n"
 "  -q, --quiet         only errors and warnings\n"
 "      --map           with check: also draw the cluster map\n"
@@ -294,9 +294,11 @@ static void journal_hint(vol_t *v, const opts_t *o)
 	journal_path(v, o->jdir, jp, sizeof jp);
 	/* this computer's journal, or the copy on the volume (a run cut short
 	 * on another computer), while the volume is still marked dirty (or
-	 * cannot tell): recover discards a journal on a clean volume */
+	 * cannot tell): recover discards a journal on a clean volume.  Mounted,
+	 * it is always marked dirty: only the copy on the volume tells then. */
 	bool dirty = v->was_dirty || v->dirty_unknown;
-	if (dirty && (access(jp, F_OK) == 0 || journal_file_present(v))) {
+	bool here = !v->d->mountpoint[0] && access(jp, F_OK) == 0;
+	if (dirty && (here || journal_file_present(v))) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
@@ -1207,6 +1209,11 @@ static int main_cmd(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+	/* a closed 0-2 would make the device the lowest free fd: then our own
+	 * output would land on it (offset 0, the boot sector) */
+	for (int fd = 0; fd < 3; fd++)
+		if (fcntl(fd, F_GETFD) < 0 && errno == EBADF && open("/dev/null", O_RDWR) < 0)
+			return EXIT_ERR;
 	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
 	int rc = main_cmd(argc, argv);
 	if (g_json) { /* always the last line */

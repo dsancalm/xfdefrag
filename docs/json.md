@@ -210,7 +210,9 @@ no, `3` si alguno es del sistema; si no, `0`.
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
 `map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
-una escritura a mitad, no hay `result`: un `error` y salida `4`. Si se para antes
+la escritura que confirma un paso o el cierre, no hay `result`: un `error` y salida
+`4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
+salida `1`. Si se para antes
 de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
 `3`.
 
@@ -291,9 +293,10 @@ que se pidió; en `copy`, siempre `0`).
 
 Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
-y lo cuenta con un evento `recover` antes de `done`. Si falla una escritura a
-mitad, el cierre o la reparación automática, no hay `recover`: un `error` y salida
-`4` (o `1` si solo fsck puede repararlo).
+y lo cuenta con un evento `recover` antes de `done`. Si falla la confirmación
+(commit), el cierre o la reparación automática, no hay `recover`: un `error` y
+salida `4` (o `1` si solo fsck puede repararlo). Si falla la copia de los datos, se
+deshace (evento `recover`) y la salida es `1`.
 
 **`copy`**: `source` (archivo de origen), `dest` (ruta en el volumen), `size`,
 `first_cluster` y `clusters` (dónde queda, en una pieza), `replace` (sustituye un
@@ -351,7 +354,7 @@ haber crecido un clúster.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente: el volumen está marcado como sucio (o es FAT12 sin byte de estado, que no lo dice) y hay un diario de este ordenador o el que se guarda en la unidad (corte en otro ordenador). Con el volumen limpio no cuenta ninguno: `recover` lo descarta. `defrag -y` la repara sola al empezar (evento `recover`). `check` y `defrag -n` avisan (`defrag -n` en un volumen sucio desmontado y sin `--force` falla después con `dirty`) |
+| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente: el volumen está marcado como sucio (o es FAT12 sin byte de estado, que no lo dice) y hay un diario de este ordenador o el que se guarda en la unidad (corte en otro ordenador); con el volumen montado (siempre marcado como sucio) solo cuenta el de la unidad. Con el volumen limpio no cuenta ninguno: `recover` lo descarta. `defrag -y` la repara sola al empezar (evento `recover`). `check` y `defrag -n` avisan (`defrag -n` en un volumen sucio desmontado y sin `--force` falla después con `dirty`) |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
