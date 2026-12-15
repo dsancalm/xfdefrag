@@ -29,7 +29,9 @@ import platform
 import pty
 import random
 import re
+import select
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -729,10 +731,11 @@ def case_cli(ctx, fs, size_mb, spc, seed):
 
 def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
     """The live map of 'defrag' is redrawn by going back up one row for each
-    line it printed, so its progress line must not be wider than the terminal:
-    a line that wraps takes two rows and every redraw would start one row lower,
-    leaving copies of the map on the screen.  Runs defrag in a narrow
-    pseudo-terminal and checks every progress line it drew."""
+    line it printed, so every line of it must fit in the terminal: a line that
+    wraps takes two rows and every redraw would start one row lower, leaving
+    copies of the map on the screen.  Runs defrag in a narrow pseudo-terminal
+    and checks each frame: as many lines as the next redraw goes up, and none
+    wider than the terminal."""
     label = "livemap-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
@@ -749,7 +752,12 @@ def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
         finally:
             os._exit(127)
     out = b""
+    deadline = time.time() + 1800
     while True:
+        if not select.select([fd], [], [], max(0, deadline - time.time()))[0]:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            raise AssertionError("%s: defrag did not finish in 30 minutes" % label)
         try:
             d = os.read(fd, 65536)
         except OSError:  # Linux: EIO once xfdefrag has exited
@@ -759,19 +767,25 @@ def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
         out += d
     os.close(fd)
     _, st = os.waitpid(pid, 0)
-    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode("utf-8", "replace"))
+    raw = out.decode("utf-8", "replace")
     if not os.WIFEXITED(st) or os.WEXITSTATUS(st) != 0:
-        raise AssertionError("%s: defrag failed (%r):\n%s" % (label, st, text[-2000:]))
-    progress = [l for l in re.split(r"[\r\n]", text) if l.startswith("  Copied ")]
-    if not progress:
-        raise AssertionError("%s: no live map was drawn:\n%s" % (label, text[-2000:]))
-    wide = [l for l in progress if len(l) > cols]
-    if wide:
-        raise AssertionError("%s: progress line wider than the %d-column terminal: %r"
-                             % (label, cols, wide[0]))
+        raise AssertionError("%s: defrag failed (%r):\n%s" % (label, st, raw[-2000:]))
+    ups = list(re.finditer(r"\x1b\[(\d+)A", raw))
+    if len(ups) < 2:
+        raise AssertionError("%s: the live map was not redrawn:\n%s" % (label, raw[-2000:]))
+    for a, b in zip(ups, ups[1:]):
+        rows = raw[a.end():b.start()].split("\n")[:-1]
+        if len(rows) != int(b.group(1)):
+            raise AssertionError("%s: a frame of %d lines, then the redraw goes up %s rows"
+                                 % (label, len(rows), b.group(1)))
+        for r in rows:
+            vis = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", r)
+            if max(len(p) for p in vis.split("\r")) > cols:
+                raise AssertionError("%s: live map line wider than the %d-column terminal: %r"
+                                     % (label, cols, vis))
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
-    return "%d progress lines, all within %d columns" % (len(progress), cols)
+    return "%d frames, all within %d columns" % (len(ups) - 1, cols)
 
 
 def case_copy(ctx, fs, size_mb, spc, seed):

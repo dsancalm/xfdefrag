@@ -233,13 +233,22 @@ static void put_cell(FILE *f, int cls, int *last, bool color, bool utf8)
 		fputc(ascii[cls], f);
 }
 
-static void legend(FILE *f, bool color, bool utf8)
+/* On as many rows as it takes to stay within the map's width w (the live
+ * map goes back up one row per line it printed); returns the rows. */
+static int legend(FILE *f, bool color, bool utf8, int w)
 {
 	static const char *names[] = { "free", "in use", "fragmented", "unmovable", "reading",
 				       "writing" };
-	int last = -1;
+	int last = -1, x = 0, rows = 1;
 	fputs("  ", f);
 	for (int i = 0; i < 6; i++) {
+		int n = 2 + (int)strlen(names[i]); /* block, space, name */
+		if (x > 0 && x + n > w) {
+			fputs("\n  ", f);
+			x = 0;
+			rows++;
+		}
+		x += n + 2;
 		put_cell(f, i, &last, color, utf8);
 		if (color)
 			fputs("\033[0m", f);
@@ -247,6 +256,7 @@ static void legend(FILE *f, bool color, bool utf8)
 		fprintf(f, " %s  ", names[i]);
 	}
 	fputs("\n", f);
+	return rows;
 }
 
 static void geometry(const vol_t *v, int cols, int maxrows, int *w, int *h, uint32_t *per)
@@ -341,7 +351,7 @@ void map_print(vol_t *v, FILE *f, int width, int rows)
 			fputs("\033[0m", f);
 		fputc('\n', f);
 	}
-	legend(f, color, utf8);
+	legend(f, color, utf8, w);
 }
 
 /* ------------------------------------------------------------------ */
@@ -430,8 +440,7 @@ static void draw(bool force)
 		fputs("\033[K\n", f);
 		lines++;
 	}
-	legend(f, L.color, L.utf8);
-	lines++;
+	lines += legend(f, L.color, L.utf8, L.w);
 	if (g_stop && !L.finished)
 		fprintf(f, "\r  %.*s\033[K\n", L.w,
 			"Stopping; nothing is left half-moved... (Ctrl-C twice more aborts at once)");
