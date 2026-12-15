@@ -10,6 +10,8 @@ PREFIX  ?= /usr/local
 CC      ?= cc
 CFLAGS  ?= -O2 -g
 LDLIBS  ?=
+# Extra flags for 'make universal' (the workflows add -Werror).
+UNIVERSAL_EXTRA ?=
 # Flags the code needs.  Kept apart from CFLAGS so that "make CFLAGS=..."
 # (as 'make universal' does) cannot drop them: a variable given on the
 # command line overrides every assignment to it in this file, += included.
@@ -37,7 +39,7 @@ src/%.o: src/%.c src/xfdefrag.h
 	$(CC) $(TD_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 universal: clean
-	$(MAKE) CFLAGS="-O2 -arch arm64 -arch x86_64" xfdefrag
+	$(MAKE) CFLAGS="-O2 $(UNIVERSAL_EXTRA) -arch arm64 -arch x86_64" xfdefrag
 
 test: xfdefrag
 	python3 tests/run_tests.py

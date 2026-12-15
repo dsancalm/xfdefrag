@@ -112,7 +112,6 @@ jobs:
       # The tests in ci.yml run a glibc build; run the defrag cases on the
       # binary that is published too.
       - name: Test the binary
-        if: matrix.arch == 'x86_64'
         run: |
           sudo apt-get update
           sudo apt-get install -y dosfstools exfatprogs
@@ -136,10 +135,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
-      # What 'make universal' builds, plus -Werror.
       - name: Build (arm64 + x86_64)
         run: |
-          make clean && make CFLAGS="-O2 -Werror -arch arm64 -arch x86_64"
+          make universal UNIVERSAL_EXTRA=-Werror
           codesign --force --sign - xfdefrag
       - name: Check the binary
         run: |

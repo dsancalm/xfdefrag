@@ -56,7 +56,7 @@ jobs:
       # the site's own absolute URLs only exist once it is deployed.
       # On main a link that is down for a while must not hold back the deploy.
       - name: Check the links
-        uses: lycheeverse/lychee-action@v2
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8    # v2.9.0
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         with:
           fail: true

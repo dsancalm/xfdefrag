@@ -41,10 +41,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build (warnings are errors)
         run: make CFLAGS="-O2 -g -Werror"
-      # Not 'make universal', which builds without -Werror.
       - name: Universal binary (arm64 + x86_64)
         run: |
-          make clean && make CFLAGS="-O2 -Werror -arch arm64 -arch x86_64"
+          make universal UNIVERSAL_EXTRA=-Werror
           lipo -archs xfdefrag
           make clean
           make

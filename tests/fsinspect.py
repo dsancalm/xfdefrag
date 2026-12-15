@@ -124,6 +124,7 @@ class FS:
         self.ncl = (tot - first) // spc
         self.kind = "fat12" if self.ncl < 4085 else "fat16" if self.ncl < 65525 else "fat32"
         self.ss, self.cs = ss, ss * spc
+        self.rsvd, self.nf, self.fatsz = rsvd, nf, fatsz
         self.heap = first * ss
         self.fat = self.read(rsvd * ss, fatsz * ss)
         self.root_off = (rsvd + nf * fatsz) * ss

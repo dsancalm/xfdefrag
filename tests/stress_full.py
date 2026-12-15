@@ -64,6 +64,7 @@ def main():
             continue
         tested += 1
         before = T.image_contents(p)
+        fs_ok = True
         for rnd_no in (1, 2):
             start = pieces(p)
             t0 = time.time()
@@ -81,9 +82,10 @@ def main():
                   % (fs, rnd_no, r.returncode, el, frag0, frag1, ok, same, len(split),
                      summary[0] if summary else ""))
             if r.returncode != 0 or not ok or not same or split:
-                ok_all = False
+                ok_all = fs_ok = False
                 print(r.stdout[-2000:], r.stderr[-2000:])
-        os.remove(p)
+        if fs_ok:
+            os.remove(p)
     if ok_all:
         shutil.rmtree(work)
     else:

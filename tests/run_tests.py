@@ -416,6 +416,10 @@ def norm(m):
 # tests
 # ---------------------------------------------------------------------------
 
+class Skip(str):
+    """Returned by a case that could not test anything here."""
+
+
 class Ctx:
     def __init__(self, args):
         self.args = args
@@ -424,6 +428,7 @@ class Ctx:
         os.makedirs(self.state)
         self.failures = []
         self.passed = 0
+        self.skipped = 0
         self.refused = 0   # OS-corrupted volumes xfdefrag correctly refused
         self.repaired = 0
         self.misread = 0   # checks that had to skip paths macOS misreads
@@ -574,10 +579,8 @@ def fat_copies_equal(path):
     insp = fsinspect.FS(path)
     if insp.kind == "exfat":
         return True
-    b = insp.read(0, 512)
-    rsvd, nf = struct.unpack_from("<HB", b, 14)
-    fatsz = (struct.unpack_from("<H", b, 22)[0] or struct.unpack_from("<I", b, 36)[0]) * insp.ss
-    fats = [insp.read((rsvd * insp.ss) + k * fatsz, fatsz) for k in range(nf)]
+    fatsz = insp.fatsz * insp.ss
+    fats = [insp.read((insp.rsvd * insp.ss) + k * fatsz, fatsz) for k in range(insp.nf)]
     return all(f == fats[0] for f in fats)
 
 
@@ -587,7 +590,7 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     another computer: only the copy kept on the volume is available.
     'ss': sector size (Linux only), e.g. 4096 as on 4Kn drives."""
     if ss and IS_MAC:
-        return "sector size option is Linux only (skipped)"
+        return Skip("sector size option is Linux only")
     label = "crash-%s-%dM-seed%d%s%s%s" % (fs, size_mb, seed, "-torn" if torn else "",
                                            "-elsewhere" if elsewhere else "",
                                            "-ss%d" % ss if ss else "")
@@ -675,7 +678,7 @@ def case_select(ctx, fs, size_mb, spc, seed):
                   key=lambda f: -f[2])
     if not frag:
         os.remove(img.path)
-        return "nothing fragmented (skipped)"
+        return Skip("nothing fragmented")
     target = frag[0][0]
     whole = {f[0] for f in files if len(fsinspect.extents(f[3])) <= 1}
     if IS_MAC:
@@ -712,7 +715,7 @@ def case_args(ctx, fs, size_mb, spc, seed):
                   key=lambda f: -f[2])
     if not frag:
         os.remove(img.path)
-        return "nothing fragmented (skipped)"
+        return Skip("nothing fragmented")
     target = frag[0][0]           # "/folder 0/Disk Image 12.img"
     rel = target.lstrip("/")      # as typed, without the leading slash
     elsewhere = tempfile.mkdtemp(dir=ctx.tmp)
@@ -935,7 +938,7 @@ def case_copy_grow(ctx, size_mb, spc):
     bmc = struct.unpack_from("<I", root, bm + 20)[0]
     bit = before[-1] + 1 - 2
     if insp.read(insp.heap + (bmc - 2) * insp.cs + bit // 8, 1)[0] >> (bit % 8) & 1:
-        return "the OS put the folder before a used cluster (skipped)"
+        return Skip("the OS put the folder before a used cluster")
     src = os.path.join(ctx.tmp, label + ".src")
     open(src, "wb").close()
     # empty files with short names take 3 entries each: fill the folder
@@ -996,15 +999,12 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     # user's repair tool by marking it clean at the end. exFAT: VolumeDirty
     # in VolumeFlags; FAT16/32: the "clean shutdown" bit of FAT[1], in every
     # copy of the FAT.
-    with open(img.path, "rb") as f:
-        b = f.read(512)
     if fs == "exfat":
         flag = [(106, 0x02, True)]
     else:
-        ss, rsvd, nf = struct.unpack_from("<H", b, 11)[0], struct.unpack_from("<H", b, 14)[0], b[16]
-        fatsz = struct.unpack_from("<H", b, 22)[0] or struct.unpack_from("<I", b, 36)[0]
+        insp = fsinspect.FS(img.path)
         at, bit = (7, 0x08) if fs == "fat32" else (3, 0x80)
-        flag = [((rsvd + k * fatsz) * ss + at, bit, False) for k in range(nf)]
+        flag = [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
 
     def set_dirty(on):
         """Set or clear the dirty state; return whether it was dirty."""
@@ -1032,7 +1032,7 @@ def case_mbr4k(ctx):
     on the device and in an image file of it (whose block size is unknown).
     An image with a 512-byte table is not read with 4096-byte LBAs."""
     if not shutil.which("mkfs.vfat"):
-        return "needs mkfs.vfat (dosfstools; skipped)"
+        return Skip("needs mkfs.vfat (dosfstools)")
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
     with open(fsimg, "wb") as f:
         f.truncate(32 << 20)
@@ -1312,11 +1312,10 @@ def case_json(ctx, fs, size_mb, spc, seed):
     # 'xfdefrag recover DEV && mount DEV' does not mount it
     if fs != "exfat":
         c = copy_of("corrupt")
-        ss, _, rsvd, nf = struct.unpack_from("<HBHB", pristine, 11)
-        fatsz = struct.unpack_from("<H", pristine, 22)[0] or struct.unpack_from("<I", pristine, 36)[0]
+        insp = fsinspect.FS(c.path)
         with open(c.path, "r+b") as f:
-            f.seek(rsvd * ss)
-            f.write(bytes(nf * fatsz * ss))
+            f.seek(insp.rsvd * insp.ss)
+            f.write(bytes(insp.nf * insp.fatsz * insp.ss))
         rc, ev, _ = xjson(ctx, "recover", c.path)
         assert rc == 1 and "inconsistent" in codes(ev), ev
         os.remove(c.path)
@@ -1500,7 +1499,9 @@ def main():
         copy_verify on FAT32 and/or exFAT; guards and json on exFAT; the
         4Kn-sector crash, mbr4k and journal_home; every torn-write crash of
         --quick, and the clean-cut FAT32 crash (only clean cuts leave a
-        multi-block write that never started)."""
+        multi-block write that never started).  The 4Kn-sector crash and
+        mbr4k run on Linux only: on macOS they are reported as SKIP (no
+        sector size option; the macOS job installs no mkfs.vfat)."""
         if short or not args.short:
             cases.append((kind, fn, a))
 
@@ -1555,15 +1556,19 @@ def main():
         t0 = time.time()
         try:
             info = fn(ctx, *a)
-            ctx.passed += 1
-            print("PASS  %-46s %5.1fs  %s" % (name, time.time() - t0, info), flush=True)
+            if isinstance(info, Skip):
+                ctx.skipped += 1
+                print("SKIP  %-46s %5.1fs  %s" % (name, time.time() - t0, info), flush=True)
+            else:
+                ctx.passed += 1
+                print("PASS  %-46s %5.1fs  %s" % (name, time.time() - t0, info), flush=True)
         except Exception as e:  # noqa: BLE001
             if not isinstance(e, AssertionError):
                 import traceback
                 e = RuntimeError(traceback.format_exc())
             ctx.failures.append((name, e))
             print("FAIL  %-46s %5.1fs\n%s" % (name, time.time() - t0, e), flush=True)
-    if ctx.passed + len(ctx.failures) == 0:
+    if ctx.passed + ctx.skipped + len(ctx.failures) == 0:
         shutil.rmtree(ctx.tmp, ignore_errors=True)
         sys.exit("no test case matches --only %r" % args.only)
     for name, e in ctx.failures:
@@ -1576,7 +1581,7 @@ def main():
         print("\nIn %d check(s) macOS misread some paths of a FAT12/16 volume (a macOS bug, "
               "see macos_misread in this file); those paths were checked by reading the image only."
               % ctx.misread)
-    print("\n%d passed, %d failed" % (ctx.passed, len(ctx.failures)))
+    print("\n%d passed, %d skipped, %d failed" % (ctx.passed, ctx.skipped, len(ctx.failures)))
     if not ctx.failures:
         shutil.rmtree(ctx.tmp, ignore_errors=True)
     else:
