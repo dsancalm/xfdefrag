@@ -51,8 +51,9 @@ La salida de error también hay que leerla sin pausa (o mandarla a un archivo):
 con `--json` todos los textos van ahí, y si su tubería se llena xfdefrag se queda
 esperando.
 
-Si quien lee la salida estándar desaparece (la tubería se cierra), xfdefrag para
-igual que con `stop` en lugar de morir por `SIGPIPE`.
+Si no se puede escribir en la salida estándar (quien la lee desaparece o hay
+cualquier otro error de escritura), xfdefrag para igual que con `stop` en lugar de
+morir por `SIGPIPE`; no habrá `done`.
 
 ## `--fd N`: un descriptor ya abierto
 
@@ -85,7 +86,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `0`    | Correcto                                                            |
 | `1`    | Error (ver los eventos `error`)                                     |
 | `2`    | Uso incorrecto (argumentos)                                         |
-| `3`    | Parado (`stop`, Ctrl-C o salida cerrada); los archivos están intactos |
+| `3`    | Parado (`stop`, Ctrl-C o no se puede escribir la salida); los archivos están intactos |
 | `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
 
 ## Eventos
@@ -325,6 +326,7 @@ archivo existente, `--overwrite`) y `dry_run`.
 | `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |
 | `io`                 | Error de lectura o escritura, o la verificación de lo copiado falló  |
 | `journal`            | No se puede crear o escribir el diario de recuperación, o el del disco está incompleto |
+| `source_permission`  | `copy`: no hay permiso para leer el archivo de origen                |
 | `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
 | `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |

@@ -62,7 +62,7 @@ static void usage(FILE *f)
 "  -y, --yes           do not ask for confirmation\n"
 "  -c, --consolidate   also pack files together so free space is in one piece\n"
 "  -v, --verbose       more detail (-vv for even more)\n"
-"  -q, --quiet         only errors\n"
+"  -q, --quiet         only errors and warnings\n"
 "      --map           with check: also draw the cluster map\n"
 "      --no-map        no live map while defragmenting\n"
 "      --keep-chains   exFAT: don't set the contiguous flag (NoFatChain)\n"

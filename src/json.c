@@ -132,8 +132,8 @@ void json_end(void)
 			continue;
 		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
 			struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
-			poll(&p, 1, -1);
-			continue;
+			if (poll(&p, 1, -1) >= 0 || errno == EINTR)
+				continue;
 		}
 		if (r <= 0) {
 			if (r == 0 || errno != EPIPE) /* EPIPE: whoever would read this is gone */
@@ -171,6 +171,11 @@ static void *stdin_watch(void *arg)
 		ssize_t r = read(STDIN_FILENO, &c, 1);
 		if (r < 0 && errno == EINTR)
 			continue;
+		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			struct pollfd p = { .fd = STDIN_FILENO, .events = POLLIN };
+			poll(&p, 1, -1);
+			continue;
+		}
 		if (r <= 0)
 			break; /* closed: the GUI is gone */
 		if (c != '\n') {

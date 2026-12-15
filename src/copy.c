@@ -845,7 +845,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	int sfd = open(src, O_RDONLY);
 	if (sfd < 0) {
 		errcode(errno == ENOENT || errno == ENOTDIR ? "no_such_file"
-			: errno == EACCES || errno == EPERM ? "permission" : "io");
+			: errno == EACCES || errno == EPERM ? "source_permission" : "io");
 		errmsg("%s: %s\n", src, strerror(errno));
 		return MV_ERR;
 	}

@@ -252,7 +252,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `-y`, `--yes`         | No pide confirmación                                                 |
 | `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
-| `-q`, `--quiet`       | Solo errores                                                         |
+| `-q`, `--quiet`       | Solo errores y avisos                                                |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |
 | `--no-map`            | Sin mapa en vivo durante la desfragmentación                         |
 | `--keep-chains`       | exFAT: no activa el indicador de contiguo (*NoFatChain*)             |

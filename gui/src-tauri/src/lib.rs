@@ -119,7 +119,9 @@ fn file_size(path: String) -> Result<u64, String> {
         .map(|m| m.len())
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
-            _ => "no_such_file".to_string(),
+            std::io::ErrorKind::NotFound => "no_such_file".to_string(),
+            _ if e.raw_os_error() == Some(libc::ENOTDIR) => "no_such_file".to_string(),
+            _ => e.to_string(),
         })
 }
 
