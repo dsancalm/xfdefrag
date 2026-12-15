@@ -364,6 +364,8 @@ int vol_set_dirty(vol_t *v, bool dirty);
  * (--force): it then stays dirty for the user's repair tool. */
 int vol_mark_clean(vol_t *v, bool was_dirty);
 #define REPAIR_HINT "macOS: Disk Utility > First Aid; Linux: fsck"
+/* after "<what failed>; ", with errcode("io"); the command then exits with 4 */
+#define NEEDS_RECOVER "the volume needs 'xfdefrag recover %s'.\n"
 #define DIRTY_KEPT                                                                   \
 	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
 	"repair it (" REPAIR_HINT ").\n"

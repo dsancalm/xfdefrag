@@ -465,8 +465,7 @@ static int cmd_defrag(const opts_t *o)
 
 	if (r == MV_FATAL) {
 		errcode("io");
-		errmsg("stopped because of a write error. The volume needs 'xfdefrag recover %s'.\n",
-		       o->dev);
+		errmsg("stopped because of a write error; " NEEDS_RECOVER, o->dev);
 		v.j = NULL;
 		journal_end(&j, false);
 		rc = EXIT_RECOVER;

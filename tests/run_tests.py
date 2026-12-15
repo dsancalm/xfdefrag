@@ -569,6 +569,18 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     return "%d fragmented before, %d after" % (len(before), len(frag))
 
 
+def fat_copies_equal(path):
+    """False only for a FAT image whose FAT copies on disk differ."""
+    insp = fsinspect.FS(path)
+    if insp.kind == "exfat":
+        return True
+    b = insp.read(0, 512)
+    rsvd, nf = struct.unpack_from("<HB", b, 14)
+    fatsz = (struct.unpack_from("<H", b, 22)[0] or struct.unpack_from("<I", b, 36)[0]) * insp.ss
+    fats = [insp.read((rsvd * insp.ss) + k * fatsz, fatsz) for k in range(nf)]
+    return all(f == fats[0] for f in fats)
+
+
 def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     """Interrupt a defrag after N device writes, recover, verify.  With
     'elsewhere' the recovery runs without this computer's journal, as on
@@ -612,9 +624,15 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
         if elsewhere:
             shutil.rmtree(ctx.state)
             os.makedirs(ctx.state)
+        same = fat_copies_equal(img.path)
         rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        # the resync report (JSON 'resynced') means copies that had diverged,
+        # not the FAT sectors recovery itself changed
+        if same and "re-synchronised" in rr.stdout:
+            raise AssertionError("%s: recover after %d writes reported a FAT resync, but the "
+                                 "copies were identical:\n%s" % (label, n, rr.stdout))
         if elsewhere and "No interrupted" in rr.stdout:
             # cut off before the journal file existed: only the dirty flag
             # had been set, which fsck clears.  If the cut came after the
@@ -888,6 +906,52 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         assert got.get(k) == v, "pre-existing %s changed" % k
     os.remove(img.path)
     return "%d files copied" % len(expect)
+
+
+def case_copy_grow(ctx, size_mb, spc):
+    """A full exFAT sub-folder right before the free area grows in place when
+    a file is copied into it: the space set aside for the file is the end of
+    that free run, so it must not push the folder elsewhere (a whole rewrite,
+    or no room at all when that run is the only one big enough)."""
+    label = "copygrow-exfat-%dM-spc%d" % (size_mb, spc)
+    path = os.path.join(ctx.tmp, label + ".img")
+    with open(path, "wb") as f:
+        f.truncate(size_mb << 20)
+    img = Image(path)
+    img.mkfs("exfat", "GROW", spc)
+    mnt = img.mount()
+    try:
+        os.mkdir(os.path.join(mnt, "D"))
+    finally:
+        img.unmount()
+
+    def folder():
+        return next(f[3] for f in fsinspect.FS(path).files() if f[0] == "/D")
+
+    before = folder()
+    insp = fsinspect.FS(path)
+    root = insp.data(insp.chain(insp.root))
+    bm = next(i for i in range(0, len(root), 32) if root[i] == 0x81)
+    bmc = struct.unpack_from("<I", root, bm + 20)[0]
+    bit = before[-1] + 1 - 2
+    if insp.read(insp.heap + (bmc - 2) * insp.cs + bit // 8, 1)[0] >> (bit % 8) & 1:
+        return "the OS put the folder before a used cluster (skipped)"
+    src = os.path.join(ctx.tmp, label + ".src")
+    open(src, "wb").close()
+    # empty files with short names take 3 entries each: fill the folder
+    for i in range(len(before) * insp.cs // 32 // 3):
+        ctx.xfdefrag("copy", src, "%s:/D/e%02d" % (path, i))
+    with open(src, "wb") as f:
+        f.write(os.urandom(16 * insp.cs))
+    ctx.xfdefrag("copy", src, path + ":/D/big.bin")
+    after = folder()
+    assert after == list(range(before[0], before[0] + len(before) + 1)), \
+        "folder moved or split: %s -> %s" % (fsinspect.extents(before), fsinspect.extents(after))
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    os.remove(src)
+    os.remove(path)
+    return "folder grew in place at cluster %d" % before[0]
 
 
 def case_guards(ctx, fs, size_mb, spc, seed):
@@ -1459,6 +1523,7 @@ def main():
     add("copy", case_copy, ("fat32", 96, 1, 7))
     add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
     add("copy", case_copy_verify, ("exfat", 48, 4, 23))
+    add("copy", case_copy_grow, (32, 8), short=False)
     add("copy", case_copy_verify, ("fat32", 64, 1, 24), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)

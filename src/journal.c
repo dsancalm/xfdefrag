@@ -1086,6 +1086,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		       "       Repair it (" REPAIR_HINT ").\n");
 		goto out;
 	}
+	/* FAT mirrors may be one write behind the active FAT: compared first,
+	 * while the FAT in memory still equals the active copy on disk */
+	uint32_t resynced = resync_mirrors(&v);
 	uint32_t freed = 0;
 	for (int i = 0; i < nrec; i++) {
 		free_cluster_range(&v, recs[i].new_start, recs[i].new_len, &freed);
@@ -1093,20 +1096,14 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free_cluster_range(&v, recs[i].old[k].pstart, recs[i].old[k].len, &freed);
 	}
 
-	/* 3. FAT mirrors may be one write behind the active FAT */
-	uint32_t resynced = resync_mirrors(&v);
 	bool keep_dirty = jflags & JH_FLAG_KEEP_DIRTY;
-	/* 4. the journal file goes last: cut off before that, recovery runs
+	/* 3. the journal file goes last: cut off before that, recovery runs
 	 *    again from the same journal (freeing only takes clusters no file
 	 *    owns), then the volume is marked clean */
 	bool fail = vol_flush(&v) < 0 || disk_sync(d) < 0 || journal_file_remove(&v) < 0;
-	if (!fail) {
-		/* the mirror sectors the removal changed are reported too, as
-		 * they were when it came first */
-		resynced += resync_mirrors(&v);
+	if (!fail)
 		fail = vol_flush(&v) < 0 || disk_sync(d) < 0 || vol_mark_clean(&v, keep_dirty) < 0 ||
 		       disk_sync(d) < 0;
-	}
 	if (fail) {
 		vol_close(&v);
 		goto out;

@@ -373,6 +373,19 @@ static uint32_t best_fit(const vol_t *v, uint32_t n, run_t keep)
 	return best;
 }
 
+/* The clusters set aside for a file of ncl clusters while a folder grows
+ * ({0,0} if none fits): the end of the run best_fit gives the file, so the
+ * folder can still grow in place into the start of that run. */
+static run_t file_reserve(const vol_t *v, uint32_t ncl)
+{
+	uint32_t e = ncl ? best_fit(v, ncl, (run_t){ 0, 0 }) : 0;
+	if (!e)
+		return (run_t){ 0, 0 };
+	while (cl_valid(v, e) && !cl_busy(v, e))
+		e++;
+	return (run_t){ e - ncl, ncl };
+}
+
 static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 {
 	uint8_t *z = xcalloc(1, v->cs);
@@ -666,7 +679,9 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	}
 
 	/* the directory entry's slot first: growing the root folder takes a
-	 * cluster, which must not come out of the space chosen below */
+	 * cluster, which must not come out of the space chosen below, nor out
+	 * of the 'keep' clusters set aside for the largest file */
+	run_t kr = file_reserve(v, keep);
 	uint32_t count = v->fs == FS_EXFAT ? 3 : 1;
 	uint64_t slot, dlen;
 	uint8_t *ddata = NULL;
@@ -681,7 +696,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		}
 		/* a failure here may have left the step half done (on disk and
 		 * in memory): stop, and let recovery finish it */
-		if (grow_dir(v, 0, (run_t){ 0, 0 }) < 0)
+		if (grow_dir(v, 0, kr) < 0)
 			return -1;
 	}
 	free(ddata);
@@ -745,7 +760,8 @@ static int recover_now(vol_t *v, journal_t *j, const char *jdir)
 	v->j = NULL;
 	journal_end(j, false);
 	if (journal_recover(v->d, jdir, false) < 0) {
-		errmsg("run 'xfdefrag recover %s'\n", v->d->spec);
+		errcode("io");
+		errmsg("automatic recovery failed; " NEEDS_RECOVER, v->d->spec);
 		return MV_FATAL;
 	}
 	return MV_ERR;
@@ -778,7 +794,7 @@ int journal_finish(vol_t *v, journal_t *j)
 	    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
 	    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
 		errcode("io");
-		errmsg("could not finish writing; run 'xfdefrag recover %s'\n", v->d->spec);
+		errmsg("could not finish writing; " NEEDS_RECOVER, v->d->spec);
 		rc = MV_FATAL;
 	}
 	v->j = NULL;
@@ -986,9 +1002,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			count = (lfn ? (uint32_t)((n + 12) / 13) : 0) + 1;
 		}
 		/* growing the folder must not take the space the file will need */
-		run_t keep = { ncl ? best_fit(v, ncl, (run_t){ 0, 0 }) : 0, 0 };
-		if (keep.start)
-			keep.len = ncl;
+		run_t keep = file_reserve(v, ncl);
 		uint64_t dlen;
 		int fs;
 		while ((fs = find_slots(v, dir, count, &slot, &ddata, &dlen)) == 1) {
@@ -1099,7 +1113,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	/* 3. commit: the entry now points at the data */
 	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
 		errcode("io");
-		errmsg("failed while committing; run 'xfdefrag recover %s'\n", v->d->spec);
+		errmsg("failed while committing; " NEEDS_RECOVER, v->d->spec);
 		v->j = NULL;
 		journal_end(&j, false);
 		commit_free(&c);
