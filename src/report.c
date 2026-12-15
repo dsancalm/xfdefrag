@@ -439,15 +439,24 @@ static void draw(bool force)
 		fprintf(f, "\r  %.*s\033[K\n", L.w, L.status);
 	lines++;
 	if (L.st) {
-		char a[32], b[32];
+		char a[32], b[32], rs[48] = "", line[192];
 		double el = t - L.t0;
 		double rate = el > 0.5 ? (double)L.st->bytes_copied / el : 0;
-		fprintf(f, "\r  Copied %s", human_size(L.st->bytes_copied, a));
 		if (rate > 0)
-			fprintf(f, " at %s/s", human_size((uint64_t)rate, b));
-		fprintf(f, ", %u file%s done, elapsed %d:%02d%s\033[K\n", L.st->files_fixed,
-			L.st->files_fixed == 1 ? "" : "s", (int)el / 60, (int)el % 60,
-			L.finished ? "" : "   (Ctrl-C stops safely)");
+			snprintf(rs, sizeof rs, " at %s/s", human_size((uint64_t)rate, b));
+		/* No wider than the map, like the lines above: a line that wraps
+		 * takes two rows and the next redraw, which goes up one row per
+		 * line, would start too low.  The rate goes first (copied and
+		 * elapsed tell it), then the Ctrl-C hint, then the line is cut. */
+		for (int i = 0; i < 3; i++) {
+			int n = snprintf(line, sizeof line, "Copied %s%s, %u file%s done, elapsed %d:%02d%s",
+					 human_size(L.st->bytes_copied, a), i ? "" : rs, L.st->files_fixed,
+					 L.st->files_fixed == 1 ? "" : "s", (int)el / 60, (int)el % 60,
+					 L.finished || i == 2 ? "" : "   (Ctrl-C stops safely)");
+			if (n <= L.w)
+				break;
+		}
+		fprintf(f, "\r  %.*s\033[K\n", L.w, line);
 		lines++;
 	}
 	fflush(f);
