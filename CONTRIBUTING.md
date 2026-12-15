@@ -95,6 +95,7 @@ verifican que `xfdefrag recover` deja el volumen sano.
 ```sh
 make test                                 # batería completa
 python3 tests/run_tests.py --quick        # versión reducida, para iterar
+python3 tests/run_tests.py --short        # la mitad de --quick, lo que más depende del SO
 python3 tests/run_tests.py --only crash   # solo casos cuyo nombre contiene "crash"
 python3 tests/run_tests.py --seeds 8      # más semillas aleatorias
 python3 tests/run_tests.py --keep         # conserva las imágenes que fallan
@@ -116,9 +117,10 @@ comparan a través de macOS y lo dicen en la salida; su contenido se sigue compr
 la imagen directamente.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
-`-Werror` y ejecuta `--quick` en Linux y en macOS en cada PR (`.github/workflows/ci.yml`), así
-que verás si se rompe el sistema que no tienes. Si tocas el motor, el
-diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa y `stress_full.py`.
+`-Werror` y ejecuta en cada PR `--quick` en Linux y `--short` en macOS, donde `--quick` tarda
+unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
+tienes. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
+y `stress_full.py`.
 
 **Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
 

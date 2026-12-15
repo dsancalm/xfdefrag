@@ -18,6 +18,7 @@ Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
 
     python3 tests/run_tests.py            # full suite
     python3 tests/run_tests.py --quick    # a smaller set
+    python3 tests/run_tests.py --short    # about half of --quick (macOS CI)
     python3 tests/run_tests.py --keep     # keep failing images
 """
 import argparse
@@ -1294,6 +1295,8 @@ def case_json(ctx, fs, size_mb, spc, seed):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--short", action="store_true",
+                    help="about half of --quick: what matters most on a slow runner (macOS CI)")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--seeds", type=int, default=0)
@@ -1304,48 +1307,61 @@ def main():
         sys.exit("on Linux the tests need root (losetup/mount)")
     ctx = Ctx(args)
 
-    seeds = list(range(1, (args.seeds or (2 if args.quick else 4)) + 1))
+    if args.short:
+        args.quick = True
+    seeds = list(range(1, (args.seeds or (1 if args.short else 2 if args.quick else 4)) + 1))
     cases = []
+
+    def add(kind, fn, a, short=True):
+        """'short=False': left out with --short.  What --short keeps is what
+        the OS can change: one defrag per file system and cluster size, the
+        macOS-only mounted-volume forms (cli), Unicode names, the journal
+        paths, and every torn-write crash (a clean cut is a lighter case of
+        the same crash point).  The rest is the same code on every OS and
+        is run in full on Linux."""
+        if short or not args.short:
+            cases.append((kind, fn, a))
+
     for s in seeds:
-        cases.append(("defrag", case_defrag, ("exfat", 64, 1, s)))      # 512 B clusters
-        cases.append(("defrag", case_defrag, ("exfat", 96, 8, s)))      # 4 KiB clusters
-        cases.append(("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",))))
-        cases.append(("defrag", case_defrag, ("fat32", 96, 1, s)))
-        cases.append(("defrag", case_defrag, ("fat16", 48, 4, s)))
+        add("defrag", case_defrag, ("exfat", 64, 1, s))      # 512 B clusters
+        add("defrag", case_defrag, ("exfat", 96, 8, s))      # 4 KiB clusters
+        add("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",)))
+        add("defrag", case_defrag, ("fat32", 96, 1, s))
+        add("defrag", case_defrag, ("fat16", 48, 4, s))
         # < 4085 clusters. Left out on macOS for seed 2: there macOS itself
         # leaves that image with an orphan long-name entry and lost clusters,
         # so the test fails without xfdefrag doing anything wrong.
         if not (IS_MAC and s == 2):
-            cases.append(("defrag", case_defrag, ("fat12", 6, 4, s)))
-    cases.append(("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",))))
-    cases.append(("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",))))
-    cases.append(("args", case_args, ("exfat", 64, 8, 51)))
-    cases.append(("args", case_args, ("fat32", 96, 1, 52)))
-    cases.append(("cli", case_cli, ("exfat", 64, 8, 41)))
-    cases.append(("cli", case_cli, ("fat32", 96, 1, 42)))
-    cases.append(("livemap", case_livemap, ("fat32", 96, 1, 43)))
-    cases.append(("select", case_select, ("exfat", 64, 8, 31)))
-    cases.append(("select", case_select, ("fat32", 96, 1, 32)))
-    cases.append(("copy", case_copy, ("exfat", 64, 1, 5)))
-    cases.append(("copy", case_copy, ("exfat", 64, 8, 6)))
-    cases.append(("copy", case_copy, ("fat32", 96, 1, 7)))
-    cases.append(("copy", case_copy, ("fat16", 32, 1, 8)))
-    cases.append(("guards", case_guards, ("exfat", 64, 8, 61)))
-    cases.append(("guards", case_guards, ("fat32", 96, 1, 62)))
-    cases.append(("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096)))
-    cases.append(("mbr4k", case_mbr4k, ()))
-    cases.append(("crash", case_journal_home, ("fat32", 64, 1, 17)))
-    cases.append(("json", case_json, ("exfat", 64, 8, 71)))
-    cases.append(("json", case_json, ("fat32", 96, 1, 72)))
+            add("defrag", case_defrag, ("fat12", 6, 4, s))
+    add("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",)), short=False)
+    add("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",)), short=False)
+    add("args", case_args, ("exfat", 64, 8, 51), short=False)
+    add("args", case_args, ("fat32", 96, 1, 52))           # a Unicode file name
+    add("cli", case_cli, ("exfat", 64, 8, 41))
+    add("cli", case_cli, ("fat32", 96, 1, 42))
+    add("livemap", case_livemap, ("fat32", 96, 1, 43), short=False)
+    add("select", case_select, ("exfat", 64, 8, 31))
+    add("select", case_select, ("fat32", 96, 1, 32), short=False)
+    add("copy", case_copy, ("exfat", 64, 1, 5), short=False)
+    add("copy", case_copy, ("exfat", 64, 8, 6))
+    add("copy", case_copy, ("fat32", 96, 1, 7))
+    add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
+    add("guards", case_guards, ("exfat", 64, 8, 61))
+    add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
+    add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
+    add("mbr4k", case_mbr4k, ())
+    add("crash", case_journal_home, ("fat32", 64, 1, 17))
+    add("json", case_json, ("exfat", 64, 8, 71))
+    add("json", case_json, ("fat32", 96, 1, 72), short=False)
     for torn in (False, True):
-        cases.append(("crash", case_copy_crash, ("exfat", 48, 4, 21, torn)))
-        cases.append(("crash", case_copy_crash, ("fat32", 64, 1, 22, torn)))
-        cases.append(("crash", case_crash, ("exfat", 32, 4, 11, torn)))
-        cases.append(("crash", case_crash, ("fat32", 64, 1, 12, torn)))
-        cases.append(("crash", case_crash, ("exfat", 32, 4, 14, torn, True)))
-        cases.append(("crash", case_crash, ("fat32", 64, 1, 15, torn, True)))
+        add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
+        add("crash", case_copy_crash, ("fat32", 64, 1, 22, torn), short=torn)
+        add("crash", case_crash, ("exfat", 32, 4, 11, torn), short=torn)
+        add("crash", case_crash, ("fat32", 64, 1, 12, torn), short=torn)
+        add("crash", case_crash, ("exfat", 32, 4, 14, torn, True), short=torn)
+        add("crash", case_crash, ("fat32", 64, 1, 15, torn, True), short=torn)
         if not args.quick:
-            cases.append(("crash", case_crash, ("fat16", 32, 4, 13, torn)))
+            add("crash", case_crash, ("fat16", 32, 4, 13, torn))
 
     for kind, fn, a in cases:
         name = "%s %s" % (kind, " ".join(str(x) for x in a))

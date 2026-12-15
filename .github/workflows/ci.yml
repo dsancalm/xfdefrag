@@ -34,7 +34,7 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-latest
-    timeout-minutes: 90    # the tests take 40-60 min (median ~46) on macOS runners
+    timeout-minutes: 60    # --short takes about half of --quick's 40-60 min (median ~46) here
     steps:
       - uses: actions/checkout@v4
       - name: Build (warnings are errors)
@@ -46,4 +46,4 @@ jobs:
           make clean
           make
       - name: Tests (hdiutil disk images, no root needed)
-        run: python3 tests/run_tests.py --quick
+        run: python3 tests/run_tests.py --short
