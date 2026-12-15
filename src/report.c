@@ -233,13 +233,22 @@ static void put_cell(FILE *f, int cls, int *last, bool color, bool utf8)
 		fputc(ascii[cls], f);
 }
 
-static void legend(FILE *f, bool color, bool utf8)
+/* On as many rows as it takes to stay within the map's width w (the live
+ * map goes back up one row per line it printed); returns the rows. */
+static int legend(FILE *f, bool color, bool utf8, int w)
 {
 	static const char *names[] = { "free", "in use", "fragmented", "unmovable", "reading",
 				       "writing" };
-	int last = -1;
+	int last = -1, x = 0, rows = 1;
 	fputs("  ", f);
 	for (int i = 0; i < 6; i++) {
+		int n = 2 + (int)strlen(names[i]); /* block, space, name */
+		if (x > 0 && x + n > w) {
+			fputs("\n  ", f);
+			x = 0;
+			rows++;
+		}
+		x += n + 2;
 		put_cell(f, i, &last, color, utf8);
 		if (color)
 			fputs("\033[0m", f);
@@ -247,6 +256,7 @@ static void legend(FILE *f, bool color, bool utf8)
 		fprintf(f, " %s  ", names[i]);
 	}
 	fputs("\n", f);
+	return rows;
 }
 
 static void geometry(const vol_t *v, int cols, int maxrows, int *w, int *h, uint32_t *per)
@@ -341,7 +351,7 @@ void map_print(vol_t *v, FILE *f, int width, int rows)
 			fputs("\033[0m", f);
 		fputc('\n', f);
 	}
-	legend(f, color, utf8);
+	legend(f, color, utf8, w);
 }
 
 /* ------------------------------------------------------------------ */
@@ -430,8 +440,7 @@ static void draw(bool force)
 		fputs("\033[K\n", f);
 		lines++;
 	}
-	legend(f, L.color, L.utf8);
-	lines++;
+	lines += legend(f, L.color, L.utf8, L.w);
 	if (g_stop && !L.finished)
 		fprintf(f, "\r  %.*s\033[K\n", L.w,
 			"Stopping; nothing is left half-moved... (Ctrl-C twice more aborts at once)");
@@ -439,15 +448,24 @@ static void draw(bool force)
 		fprintf(f, "\r  %.*s\033[K\n", L.w, L.status);
 	lines++;
 	if (L.st) {
-		char a[32], b[32];
+		char a[32], b[32], rs[48] = "", line[192];
 		double el = t - L.t0;
 		double rate = el > 0.5 ? (double)L.st->bytes_copied / el : 0;
-		fprintf(f, "\r  Copied %s", human_size(L.st->bytes_copied, a));
 		if (rate > 0)
-			fprintf(f, " at %s/s", human_size((uint64_t)rate, b));
-		fprintf(f, ", %u file%s done, elapsed %d:%02d%s\033[K\n", L.st->files_fixed,
-			L.st->files_fixed == 1 ? "" : "s", (int)el / 60, (int)el % 60,
-			L.finished ? "" : "   (Ctrl-C stops safely)");
+			snprintf(rs, sizeof rs, " at %s/s", human_size((uint64_t)rate, b));
+		/* No wider than the map, like the lines above: a line that wraps
+		 * takes two rows and the next redraw, which goes up one row per
+		 * line, would start too low.  The rate goes first (copied and
+		 * elapsed tell it), then the Ctrl-C hint, then the line is cut. */
+		for (int i = 0; i < 3; i++) {
+			int n = snprintf(line, sizeof line, "Copied %s%s, %u file%s done, elapsed %d:%02d%s",
+					 human_size(L.st->bytes_copied, a), i ? "" : rs, L.st->files_fixed,
+					 L.st->files_fixed == 1 ? "" : "s", (int)el / 60, (int)el % 60,
+					 L.finished || i == 2 ? "" : "   (Ctrl-C stops safely)");
+			if (n <= L.w)
+				break;
+		}
+		fprintf(f, "\r  %.*s\033[K\n", L.w, line);
 		lines++;
 	}
 	fflush(f);

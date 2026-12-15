@@ -21,17 +21,22 @@ Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
     python3 tests/run_tests.py --keep     # keep failing images
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import platform
+import pty
 import random
 import re
+import select
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -724,6 +729,65 @@ def case_cli(ctx, fs, size_mb, spc, seed):
     return "-f -n, implicit defrag and check on a mounted, dirty volume"
 
 
+def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
+    """The live map of 'defrag' is redrawn by going back up one row for each
+    line it printed, so every line of it must fit in the terminal: a line that
+    wraps takes two rows and every redraw would start one row lower, leaving
+    copies of the map on the screen.  Runs defrag in a narrow pseudo-terminal
+    and checks each frame: as many lines as the next redraw goes up, and none
+    wider than the terminal."""
+    label = "livemap-%s-%dM-seed%d" % (fs, size_mb, seed)
+    try:
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
+    except OSCorrupted as e:
+        return refuses_corrupt(ctx, e)
+    env = ctx.env(TERM="xterm")
+    env.pop("NO_COLOR", None)  # the live map is only drawn in colour
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            # size the terminal before xfdefrag starts, so it reads 'cols'
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0))
+            os.execve(XFDEFRAG, [XFDEFRAG, "defrag", "-y", img.path], env)
+        finally:
+            os._exit(127)
+    out = b""
+    deadline = time.time() + 1800
+    while True:
+        if not select.select([fd], [], [], max(0, deadline - time.time()))[0]:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            raise AssertionError("%s: defrag did not finish in 30 minutes" % label)
+        try:
+            d = os.read(fd, 65536)
+        except OSError:  # Linux: EIO once xfdefrag has exited
+            break
+        if not d:
+            break
+        out += d
+    os.close(fd)
+    _, st = os.waitpid(pid, 0)
+    raw = out.decode("utf-8", "replace")
+    if not os.WIFEXITED(st) or os.WEXITSTATUS(st) != 0:
+        raise AssertionError("%s: defrag failed (%r):\n%s" % (label, st, raw[-2000:]))
+    ups = list(re.finditer(r"\x1b\[(\d+)A", raw))
+    if len(ups) < 2:
+        raise AssertionError("%s: the live map was not redrawn:\n%s" % (label, raw[-2000:]))
+    for a, b in zip(ups, ups[1:]):
+        rows = raw[a.end():b.start()].split("\n")[:-1]
+        if len(rows) != int(b.group(1)):
+            raise AssertionError("%s: a frame of %d lines, then the redraw goes up %s rows"
+                                 % (label, len(rows), b.group(1)))
+        for r in rows:
+            vis = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", r)
+            if max(len(p) for p in vis.split("\r")) > cols:
+                raise AssertionError("%s: live map line wider than the %d-column terminal: %r"
+                                     % (label, cols, vis))
+    verify(ctx, img, fs, man, label)
+    os.remove(img.path)
+    return "%d frames, all within %d columns" % (len(ups) - 1, cols)
+
+
 def case_copy(ctx, fs, size_mb, spc, seed):
     """xfdefrag copy: names, short-name aliases, folder growth, overwrite."""
     label = "copy-%s-%dM-spc%d" % (fs, size_mb, spc)
@@ -1259,6 +1323,7 @@ def main():
     cases.append(("args", case_args, ("fat32", 96, 1, 52)))
     cases.append(("cli", case_cli, ("exfat", 64, 8, 41)))
     cases.append(("cli", case_cli, ("fat32", 96, 1, 42)))
+    cases.append(("livemap", case_livemap, ("fat32", 96, 1, 43)))
     cases.append(("select", case_select, ("exfat", 64, 8, 31)))
     cases.append(("select", case_select, ("fat32", 96, 1, 32)))
     cases.append(("copy", case_copy, ("exfat", 64, 1, 5)))
