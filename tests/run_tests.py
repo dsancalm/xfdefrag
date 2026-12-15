@@ -587,6 +587,28 @@ def fat_copies_equal(path):
     return all(f == fats[0] for f in fats)
 
 
+def dirty_flags(path):
+    """(offset, bit, set_means_dirty) of every place the volume's dirty state
+    is kept.  exFAT: VolumeDirty in VolumeFlags; FAT16/32: the "clean
+    shutdown" bit of FAT[1], in every copy of the FAT."""
+    insp = fsinspect.FS(path)
+    if insp.kind == "exfat":
+        return [(106, 0x02, True)]
+    assert insp.kind != "fat12", "FAT12 keeps its dirty state in the boot sector"
+    at, bit = (7, 0x08) if insp.kind == "fat32" else (3, 0x80)
+    return [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
+
+
+def is_dirty(path, every=False):
+    """Whether the image is marked dirty (with 'every': in every FAT copy)."""
+    states = []
+    with open(path, "rb") as f:
+        for off, bit, set_means_dirty in dirty_flags(path):
+            f.seek(off)
+            states.append(bool(f.read(1)[0] & bit) == set_means_dirty)
+    return all(states) if every else any(states)
+
+
 def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     """Interrupt a defrag after N device writes, recover, verify.  With
     'elsewhere' the recovery runs without this computer's journal, as on
@@ -655,6 +677,9 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
                         shutil.rmtree(p)
             finally:
                 img.unmount()
+        elif is_dirty(img.path):
+            raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
+                                 % (label, n, rr.stdout))
         verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
         # finishing the job afterwards must work too
         ctx.xfdefrag("defrag", img.path, "-y", "--no-map")
@@ -664,6 +689,8 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
         n = a + random.Random(seed + n).randint(0, a // 3)
     os.remove(pristine)
     os.remove(img.path)
+    if not tried:
+        return Skip("defrag made no writes")
     return "%d crash points survived" % tried
 
 
@@ -999,27 +1026,17 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
     assert open(img.path, "rb").read() == before, "a mounted image was modified"
     # marked dirty: --force works on it, but must not hide that from the
-    # user's repair tool by marking it clean at the end. exFAT: VolumeDirty
-    # in VolumeFlags; FAT16/32: the "clean shutdown" bit of FAT[1], in every
-    # copy of the FAT.
-    if fs == "exfat":
-        flag = [(106, 0x02, True)]
-    else:
-        insp = fsinspect.FS(img.path)
-        at, bit = (7, 0x08) if fs == "fat32" else (3, 0x80)
-        flag = [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
-
+    # user's repair tool by marking it clean at the end.
     def set_dirty(on):
         """Set or clear the dirty state; return whether every copy was dirty."""
-        states = []
+        was = is_dirty(img.path, every=True)
         with open(img.path, "r+b") as f:
-            for off, bit, set_means_dirty in flag:
+            for off, bit, set_means_dirty in dirty_flags(img.path):
                 f.seek(off)
                 a = f.read(1)[0]
-                states.append(bool(a & bit) == set_means_dirty)
                 f.seek(off)
                 f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
-        return all(states)
+        return was
     set_dirty(True)
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
     assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
@@ -1333,7 +1350,7 @@ def case_recover_rerun(ctx, fs):
                     assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s, " \
                         "elsewhere=%s) failed:\n%s" % (n, m, torn, elsewhere, r2.stdout)
                     # fsck.exfat does not report a volume left marked dirty
-                    assert "marked dirty" not in r2.stdout, "recover after %d/%d (torn=%s, " \
+                    assert not is_dirty(img), "recover after %d/%d (torn=%s, " \
                         "elsewhere=%s) left it dirty:\n%s" % (n, m, torn, elsewhere, r2.stdout)
                     f = run(fsck, check=False)
                     assert f.returncode == 0, "fsck after %d/%d (torn=%s, elsewhere=%s):\n%s" \
@@ -1347,6 +1364,7 @@ def case_recover_rerun(ctx, fs):
         os.remove(p)
     shutil.rmtree(sd, ignore_errors=True)
     shutil.rmtree(sd_cut, ignore_errors=True)
+    assert tried > 0, "no crash point was reached"
     return "%d cut recoveries run again" % tried
 
 
@@ -1380,6 +1398,9 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
         rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
             raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        if is_dirty(img.path):
+            raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
+                                 % (label, n, rr.stdout))
         ok, out = img.fsck(fs)
         if not ok:
             raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
@@ -1395,6 +1416,7 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     assert got.pop(dst) == h and got == before
     os.remove(pristine)
     os.remove(img.path)
+    assert tried > 0, "no crash point was reached"
     return "%d crash points survived" % tried
 
 
@@ -1758,15 +1780,21 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
             e = json.loads(line)
             if not sent and e["event"] == "progress" and e["steps"] >= 1 \
                     and e["phase"] != "done":
-                p.stdin.write(b"stop\n")
-                p.stdin.flush()
-                sent = True
+                try:
+                    p.stdin.write(b"stop\n")
+                    p.stdin.flush()
+                    sent = True
+                except BrokenPipeError:  # it had already exited
+                    pass
         rc = p.wait(timeout=TIMEOUT)
-    p.stdin.close()
+    with contextlib.suppress(BrokenPipeError):  # "stop" still buffered for an exited run
+        p.stdin.close()
     ev = parse_events(out, rc)
-    if rc == 0 and not sent:  # progress events come every 0.25 s at most
+    # progress events come every 0.25 s at most: the stop can come after the
+    # last step, or never ("Nothing to do" has no result event)
+    if rc == 0 and not any(e["stopped"] for e in ev if e["event"] == "result"):
         os.remove(img.path)
-        return Skip("the run ended before a progress event showed a step written")
+        return Skip("the run ended before a stop after a step written reached it")
     res = ev1(ev, "result")
     assert rc == 3 and res["stopped"] and res["steps"] >= 1, (rc, ev[-3:])
     assert ev1(ev, "recheck")["consistent"], ev[-3:]
