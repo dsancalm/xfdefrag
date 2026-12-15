@@ -140,8 +140,8 @@
       </thead>
       <tbody>
         <tr><th scope="row">How you use it</th><td data-label="App">A window with the map and buttons</td><td data-label="Terminal">Commands, or a menu when run without arguments</td></tr>
-        <tr><th scope="row">macOS</th><td data-label="App">.dmg for Apple Silicon and Intel</td><td data-label="Terminal">.tar.gz for Apple Silicon and Intel, macOS 10.13 or later</td></tr>
-        <tr><th scope="row">Linux</th><td data-label="App">AppImage for x86_64 and 64-bit ARM</td><td data-label="Terminal">.tar.gz for x86_64 and 64-bit ARM, on any distribution</td></tr>
+        <tr><th scope="row">macOS</th><td data-label="App">.dmg for Apple Silicon and Intel, macOS 11 or later</td><td data-label="Terminal">.tar.gz for Apple Silicon and Intel, macOS 10.13 or later</td></tr>
+        <tr><th scope="row">Linux</th><td data-label="App">AppImage for x86_64 and 64-bit ARM, with glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td><td data-label="Terminal">.tar.gz for x86_64 and 64-bit ARM, on any distribution</td></tr>
         <tr><th scope="row">Permissions</th><td data-label="App">Asks for the administrator password</td><td data-label="Terminal">Linux: <code>sudo</code> or the <code>disk</code> group. macOS: asks for the password</td></tr>
         <tr><th scope="row">Language</th><td data-label="App">English or Spanish, following the system</td><td data-label="Terminal">English</td></tr>
         <tr><th scope="row">Automation</th><td data-label="App">No</td><td data-label="Terminal">Yes, including <code>--json</code> output</td></tr>
@@ -356,7 +356,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
         <h3>Opening the app the first time</h3>
         <ul>
           <li><strong>macOS.</strong> The app is not signed with an Apple certificate, so macOS will not open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</li>
-          <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE 2: on Ubuntu 24.04 that is the <code>libfuse2t64</code> package, on earlier versions <code>libfuse2</code>. Without FUSE, run it with <code>--appimage-extract-and-run</code>.</li>
+          <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it does not start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</li>
           <li><strong>Terminal on macOS.</strong> If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code>sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
