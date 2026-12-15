@@ -60,7 +60,8 @@ jobs:
           publish=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             publish=false
-          elif [ "$GITHUB_REF_TYPE" = branch ]; then    # Run workflow, or a push to main
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE" = branch ]; then
+            # Run workflow, or a push to main
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
               exit 1
@@ -239,12 +240,20 @@ jobs:
           path: ${{ matrix.file }}
           if-no-files-found: error
 
+  # The CI tests, on the commit about to be published (pull requests run
+  # them in the CI workflow already).
+  tests:
+    name: Tests
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Publish
     if: needs.version.outputs.publish == 'true'
-    needs: [version, linux, macos, gui]
+    needs: [version, linux, macos, gui, tests]
     runs-on: ubuntu-latest
-    concurrency: release    # two clicks on Run workflow publish one at a time
+    concurrency: release    # one publish at a time
     permissions:
       contents: write
     steps:
@@ -262,6 +271,12 @@ jobs:
           test ${#files[@]} -eq 6
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ] &&
+             gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # published meanwhile by Run workflow or another push
+            echo "::notice::v$VERSION was published by another run; nothing to do"
+            exit 0
+          fi
           if [ "$GITHUB_REF_TYPE" = branch ]; then
             tag=v$VERSION; how=(--target "$GITHUB_SHA")    # creates the tag
           else
