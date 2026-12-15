@@ -1245,6 +1245,7 @@ def case_fsinfo(ctx):
              and "XFDEFRAG_FAIL_WRITE_AT" not in e["message"]]
     assert rc == 0 and codes(ev) == [], ev
     assert len(warns) == 1 and "FSInfo" in warns[0], warns
+    assert not is_dirty(img), "a failed FSInfo write left the volume dirty"
     rc, ev, _ = xjson(ctx, "check", img)
     assert rc == 0 and codes(ev) == [] and codes(ev, "warning") == [], ev  # not dirty
     rc, ev, _ = xjson(ctx, "check", img, env=ctx.env(XFDEFRAG_FAIL_READ_AT=0))
@@ -1429,6 +1430,18 @@ def case_recover_rerun(ctx, fs):
     h = hashlib.sha256(open(src, "rb").read()).hexdigest()
     sd, sd_cut = os.path.join(ctx.tmp, "rerun-state"), os.path.join(ctx.tmp, "rerun-state.cut")
     fsck = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-n", img]
+
+    def settled(r, what):
+        """After the recover 'r' that ran to the end: a clean volume (no lost
+        clusters), with /NEW.BIN absent or complete."""
+        where = "%s, cut points %d/%d (torn=%s, elsewhere=%s)" % (what, n, m, torn, elsewhere)
+        # fsck.exfat does not report a volume left marked dirty
+        assert not is_dirty(img), "%s left it dirty:\n%s" % (where, r.stdout)
+        f = run(fsck, check=False)
+        assert f.returncode == 0, "fsck after %s:\n%s" % (where, f.stdout)
+        got = image_contents(img)
+        assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, (where, got)
+
     tried = 0
     for torn in (False, True):
         kw = {"XFDEFRAG_STATE_DIR": sd}
@@ -1458,20 +1471,14 @@ def case_recover_rerun(ctx, fs):
                         shutil.copytree(sd_cut, sd)
                     rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
                     if rr.returncode == 0:
+                        settled(rr, "uncut recover")
                         break
                     assert rr.returncode == 99, "recover cut at %d/%d (elsewhere=%s) exited " \
                         "%d:\n%s" % (n, m, elsewhere, rr.returncode, rr.stdout)
                     r2 = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
                     assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s, " \
                         "elsewhere=%s) failed:\n%s" % (n, m, torn, elsewhere, r2.stdout)
-                    # fsck.exfat does not report a volume left marked dirty
-                    assert not is_dirty(img), "recover after %d/%d (torn=%s, " \
-                        "elsewhere=%s) left it dirty:\n%s" % (n, m, torn, elsewhere, r2.stdout)
-                    f = run(fsck, check=False)
-                    assert f.returncode == 0, "fsck after %d/%d (torn=%s, elsewhere=%s):\n%s" \
-                        % (n, m, torn, elsewhere, f.stdout)
-                    got = image_contents(img)
-                    assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, got
+                    settled(r2, "recover after a recover cut")
                     tried += 1
                     m += 1
             n += 1
@@ -1905,6 +1912,8 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 0 and "interrupted_run" in codes(ev, "warning"), ev[:3]
     rc, ev, _ = xjson(ctx, "recover", img.path)
     assert rc == 0 and ev1(ev, "recover")["found"], ev
+    # fsck.exfat does not report a volume left marked dirty
+    assert not is_dirty(img.path), "recover from the volume's journal left it dirty"
     rc, ev, _ = xjson(ctx, "check", img.path)
     assert "interrupted_run" not in codes(ev, "warning"), ev[:3]
     assert {e["path"] for e in ev if e["event"] == "folder"} == \
@@ -1933,9 +1942,9 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
     p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", img.path],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=ctx.env(XFDEFRAG_STATE_DIR=jdir))
-    out, sent = b"", False
+    out, sent, at = b"", False, 0
     with watchdog(p, "defrag (stop after a step)"):
-        for line in p.stdout:
+        for i, line in enumerate(p.stdout):
             out += line
             e = json.loads(line)
             if not sent and e["event"] == "progress" and e["steps"] >= 1 \
@@ -1943,7 +1952,7 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
                 try:
                     p.stdin.write(b"stop\n")
                     p.stdin.flush()
-                    sent = True
+                    sent, at = True, i
                 except BrokenPipeError:  # it had already exited
                     pass
         rc = p.wait(timeout=TIMEOUT)
@@ -1951,8 +1960,13 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
         p.stdin.close()
     ev = parse_events(out, rc)
     # progress events come every 0.25 s at most: the stop can come after the
-    # last step, or never ("Nothing to do" has no result event)
+    # last step, or never ("Nothing to do" has no result event).  Once sent,
+    # at most one more step event may come before the stdin thread reads it.
     if rc == 0 and not any(e["stopped"] for e in ev if e["event"] == "result"):
+        later = [e for e in ev[at + 1:] if e["event"] == "progress"] if sent else []
+        assert not any(e["stopping"] for e in later), "stopping, yet the run exited 0"
+        n = sum(e["phase"] != "done" for e in later)
+        assert n <= 1, "stop ignored: %d step events after the send, none stopping" % n
         os.remove(img.path)
         return Skip("the run ended before a stop after a step written reached it")
     res = ev1(ev, "result")
