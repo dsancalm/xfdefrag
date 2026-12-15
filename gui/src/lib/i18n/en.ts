@@ -230,7 +230,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.inconsistent': 'The structure of the volume has errors. Repair it with the system (fsck or First Aid).',
 	'err.io': 'Read or write error on the drive. It may be damaged or badly connected.',
 	'err.journal': 'The recovery journal could not be written.',
-	'err.no_such_file': 'The file or folder no longer exists.',
+	'err.no_such_file': 'The file or folder does not exist, or is not a regular file.',
 	'err.source_permission': 'The file to copy cannot be read: there is no permission.',
 	'err.fd_mismatch': 'The drive the system opened is not the one chosen.',
 	'err.exists': 'There is already a file or folder with that name there. If it is a file, tick “Replace it if it exists” to replace it.',

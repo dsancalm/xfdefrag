@@ -144,6 +144,7 @@ export const stopCli = () => invoke<void>('stop_cli', { id: runId });
 export const releaseDrive = (device: string, remount: boolean) =>
 	invoke<boolean>('release_drive', { device, remount });
 export const fileSize = (path: string) => invoke<number>('file_size', { path });
+export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
 export const quit = (remount: boolean) => invoke<void>('quit', { remount });
 
 /** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a

@@ -150,7 +150,7 @@ class App {
 	}
 
 	get isDevice() {
-		return !!this.drive && !this.drive.image && this.os === 'linux' && this.drive.device.startsWith('/dev/');
+		return !!this.drive && !this.drive.image && this.os === 'linux';
 	}
 
 	/** The drive's fs as precisely as known (check gives FAT12/16/32). */
@@ -242,7 +242,8 @@ class App {
 		} catch {
 			/* the CLI says what is wrong */
 		}
-		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image: !path.startsWith('/dev/') });
+		const image = !(await api.isDevice(path));
+		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image });
 	}
 
 	choose(d: Drive) {
@@ -268,8 +269,9 @@ class App {
 	// ---- 2 · analysis ---------------------------------------------------
 
 	/** The volume is marked dirty: the repair screen, left unmounted for
-	 * fsck. On macOS only a run that unmounts it (defrag -y, copy -y) sees
-	 * that, so plan and work end here too, not only analysis. */
+	 * fsck. On macOS a mounted volume shows it only to a run that unmounts
+	 * it (defrag -y, copy -y), so work ends here too; plan checks it in case
+	 * the unmounted volume became dirty after the check. */
 	private async toDirty() {
 		await this.release(false);
 		this.recoverKind = 'dirty';
@@ -439,6 +441,15 @@ class App {
 			await this.toDirty();
 			return;
 		}
+		if (this.died(c)) {
+			// The CLI died (killed, crashed), also after a changed plan (a move
+			// may have been cut off): read the volume again, still held, which
+			// shows the repair screen if a move was left half-done.
+			this.finishing = false;
+			await this.analyze();
+			if (this.screen === 'analysis') this.failFrom(c, true);
+			return;
+		}
 
 		let after: Analysis | null = null;
 		if (c.exit === 0 || c.exit === 3) {
@@ -456,13 +467,6 @@ class App {
 		if (mismatch && !wrote) {
 			this.fail({ code: 'plan_changed', message: '' }, '', true);
 			this.screen = 'analysis';
-			return;
-		}
-		if (this.died(c)) {
-			// The CLI died (killed, crashed): read the volume again, which
-			// shows the repair screen if a move was left half-done.
-			await this.analyze();
-			if (this.screen === 'analysis') this.failFrom(c, true);
 			return;
 		}
 		if (c.exit !== 0 && c.exit !== 3) {

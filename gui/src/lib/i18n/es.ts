@@ -241,7 +241,7 @@ export const es = {
 	'err.inconsistent': 'La estructura del volumen tiene errores. Repárala con el sistema (fsck o Primeros auxilios).',
 	'err.io': 'Error de lectura o escritura en la unidad. Puede estar dañada o mal conectada.',
 	'err.journal': 'No se pudo escribir el diario de recuperación.',
-	'err.no_such_file': 'El archivo o la carpeta ya no existe.',
+	'err.no_such_file': 'El archivo o la carpeta no existe, o no es un archivo normal.',
 	'err.source_permission': 'No se puede leer el archivo que se va a copiar: no hay permiso.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
 	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',

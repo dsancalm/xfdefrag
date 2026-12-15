@@ -125,6 +125,15 @@ fn file_size(path: String) -> Result<u64, String> {
         })
 }
 
+/// Whether the CLI takes `path` as a device, not an image file: a block or
+/// character device, as disk.c decides it.
+#[tauri::command]
+fn is_device(path: String) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::metadata(path)
+        .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
+}
+
 /// Closes the app once the window has stopped the work (or there was none).
 #[tauri::command]
 fn quit(app: tauri::AppHandle, remount: bool) {
@@ -151,6 +160,7 @@ pub fn run() {
             stop_cli,
             release_drive,
             file_size,
+            is_device,
             quit
         ])
         .on_window_event(|win, ev| {
