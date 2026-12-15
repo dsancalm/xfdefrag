@@ -807,7 +807,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			if (ext[1] & 1)
 				dirty = true;
 		}
-		if (fs != FS_FAT12) {
+		if (active >= nf) {
+			dirty = true; /* damaged: keep the journal, never discard it */
+		} else if (fs != FS_FAT12) {
 			uint8_t *fsec = xmalloc_aligned(ss);
 			if (disk_read(d, (uint64_t)rsvd * ss + (uint64_t)active * fatsz * ss, fsec, ss) == 0) {
 				uint32_t f1 = fs == FS_FAT32 ? rd32(fsec + 4) & 0x0FFFFFFF : rd16(fsec + 2);
@@ -874,8 +876,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		errcode("journal");
 		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
 		       "       large for it) and the one on the computer that ran it is not here.\n"
-		       "       Run xfdefrag on that computer, or repair the volume with Disk Utility\n"
-		       "       First Aid (macOS) or fsck (Linux).\n");
+		       "       Run xfdefrag on that computer, or repair the volume\n"
+		       "       (" REPAIR_HINT ").\n");
 		free(jb);
 		return -1;
 	}
@@ -980,8 +982,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		if (foreign) {
 			errcode("inconsistent");
 			errmsg("the volume was changed after the interrupted run, so the journal\n"
-			       "       cannot be applied safely. Repair the volume with Disk Utility\n"
-			       "       First Aid (macOS) or fsck (Linux). Journal: %s\n",
+			       "       cannot be applied safely. Repair the volume\n"
+			       "       (" REPAIR_HINT "). Journal: %s\n",
 			       on_disk ? "the copy stored on the drive (" JOURNAL_FILE_NAME ")" : path);
 			goto out;
 		}
@@ -1000,7 +1002,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	if (vol_open(&v, d, true) < 0) {
 		errcode("inconsistent");
 		errmsg("the volume could not be read after rolling back the last step.\n"
-		       "       Run Disk Utility First Aid (macOS) or fsck (Linux).\n");
+		       "       Repair it (" REPAIR_HINT ").\n");
 		goto out;
 	}
 	uint32_t freed = 0;

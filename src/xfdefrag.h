@@ -148,7 +148,6 @@ typedef struct disk {
 	uint64_t base;          /* byte offset of the filesystem */
 	uint64_t size;          /* size of the device/file in bytes */
 	uint32_t blksz;         /* device logical block size (I/O alignment) */
-	uint64_t bytes_read, bytes_written;
 	long long crash_after;  /* testing: simulate power loss after N writes */
 	long long nwrites;
 	bool crash_torn;        /* testing: tear the crashing write */
@@ -191,7 +190,7 @@ bool plat_names_equal(const char *a, size_t alen, const char *b);
 /* Volume listing (platform_*.c) */
 typedef struct volinfo {
 	char dev[128];      /* /dev/disk4s1, /dev/sdb1 */
-	char fstype[16];    /* exfat, msdos/vfat, "" */
+	char fstype[16];    /* "exFAT" or "FAT" (docs/json.md: list) */
 	char label[128];
 	char mount[512];
 	uint64_t size;
@@ -355,9 +354,10 @@ int vol_set_dirty(vol_t *v, bool dirty);
 /* End of a run: mark the volume clean, unless it was dirty before the run
  * (--force): it then stays dirty for the user's repair tool. */
 int vol_mark_clean(vol_t *v, bool was_dirty);
+#define REPAIR_HINT "macOS: Disk Utility > First Aid; Linux: fsck"
 #define DIRTY_KEPT                                                                   \
 	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
-	"repair it (macOS: Disk Utility > First Aid; Linux: fsck).\n"
+	"repair it (" REPAIR_HINT ").\n"
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
@@ -371,6 +371,8 @@ char *node_path(const vol_t *v, uint32_t ni);
 int node_dir_disk_off(const vol_t *v, uint32_t dir, uint64_t off, uint64_t *out);
 int node_read_data(vol_t *v, uint32_t ni, uint8_t **buf, uint64_t *len);
 int vol_find_path(vol_t *v, const char *path, uint32_t *out);
+/* exFAT: does 'name' equal u[0..n) under the volume's up-case table (loaded)? */
+bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n);
 
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what);
 int vol_claim(vol_t *v, uint32_t ni);
@@ -381,6 +383,12 @@ int commit_write(vol_t *v, const commit_t *c);
 void commit_free(commit_t *c);
 int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
 		    const uint8_t *after);
+/* Prepare a commit rewriting bytes [off, off+len) of directory 'dir'.
+ * fn() modifies the bytes in place; one span per run of changed sectors
+ * that are adjacent on disk. */
+typedef void (*patch_fn)(vol_t *v, uint8_t *bytes, size_t len, void *ctx);
+int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
+	      commit_t *c);
 
 /* exfat.c */
 int exfat_load(vol_t *v, const uint8_t *boot);
@@ -395,6 +403,7 @@ int fat_load(vol_t *v, const uint8_t *boot);
 int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c);
 int fat_set_dirty(vol_t *v, bool dirty);
 int fat_update_fsinfo(vol_t *v);
+uint8_t sfn_checksum(const uint8_t *name); /* of an 8.3 name, for its long-name entries */
 
 /* ------------------------------------------------------------------ */
 /* journal.c                                                          */

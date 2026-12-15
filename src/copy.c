@@ -18,53 +18,6 @@
 
 #define CHUNK ((size_t)8 << 20)
 
-/* ------------------------------------------------------------------ */
-/* Directory sector patching                                          */
-/* ------------------------------------------------------------------ */
-
-typedef void (*patch_fn)(vol_t *v, uint8_t *bytes, size_t len, void *ctx);
-
-/* Prepare a commit rewriting bytes [off, off+len) of directory 'dir'.
- * fn() modifies the bytes in place; one span per run of changed sectors
- * that are adjacent on disk. */
-static int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
-		     commit_t *c)
-{
-	uint32_t ss = v->ss;
-	uint64_t s0 = off / ss, s1 = (off + len - 1) / ss;
-	uint32_t nsec = (uint32_t)(s1 - s0 + 1);
-	if (nsec > MAX_SPANS)
-		return -1;
-	uint64_t offs[MAX_SPANS];
-	uint8_t *buf = xmalloc((size_t)nsec * ss), *nb = xmalloc((size_t)nsec * ss);
-	int rc = -1;
-	for (uint32_t k = 0; k < nsec; k++)
-		if (node_dir_disk_off(v, dir, (s0 + k) * ss, &offs[k]) < 0 ||
-		    disk_read(v->d, offs[k], buf + (size_t)k * ss, ss) < 0)
-			goto out;
-	memcpy(nb, buf, (size_t)nsec * ss);
-	fn(v, nb + (off - s0 * ss), len, ctx);
-	for (uint32_t k = 0; k < nsec;) {
-		if (!memcmp(buf + (size_t)k * ss, nb + (size_t)k * ss, ss)) {
-			k++;
-			continue;
-		}
-		uint32_t e = k + 1;
-		while (e < nsec && offs[e] == offs[k] + (uint64_t)(e - k) * ss &&
-		       memcmp(buf + (size_t)e * ss, nb + (size_t)e * ss, ss))
-			e++;
-		if (commit_add_span(c, offs[k], (e - k) * ss, buf + (size_t)k * ss,
-				    nb + (size_t)k * ss) < 0)
-			goto out;
-		k = e;
-	}
-	rc = 0;
-out:
-	free(buf);
-	free(nb);
-	return rc;
-}
-
 /* Run one journaled commit and wait for it to reach the media. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
 		     const extent_t *old, uint32_t nold)
@@ -131,17 +84,9 @@ static bool valid_name(const uint16_t *u, size_t n)
 	return true;
 }
 
-static uint16_t up(const vol_t *v, uint16_t c)
-{
-	if (v->upcase)
-		return v->upcase[c];
-	return c >= 'a' && c <= 'z' ? (uint16_t)(c - 32) : c;
-}
-
 /* Child of 'dir' whose name equals u[0..n) case-insensitively. */
 static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size_t n)
 {
-	uint16_t w[600];
 	char u8[2048];
 	if (!v->upcase) /* FAT: no upcase table; ignore case beyond ASCII too */
 		utf16_to_utf8(u, n, u8, sizeof u8);
@@ -156,24 +101,10 @@ static uint32_t find_child(const vol_t *v, uint32_t dir, const uint16_t *u, size
 				return i;
 			continue;
 		}
-		size_t m = utf8_to_utf16(c->name, w, 600);
-		if (m != n)
-			continue;
-		size_t k = 0;
-		while (k < n && up(v, w[k]) == up(v, u[k]))
-			k++;
-		if (k == n)
+		if (upcase_names_equal(v, c->name, u, n))
 			return i;
 	}
 	return OWNER_NONE;
-}
-
-static uint8_t sfn_checksum(const uint8_t *name)
-{
-	uint8_t s = 0;
-	for (int i = 0; i < 11; i++)
-		s = (uint8_t)(((s & 1) << 7) + (s >> 1) + name[i]);
-	return s;
 }
 
 static bool sfn_char(uint16_t c)

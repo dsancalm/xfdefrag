@@ -65,6 +65,8 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	if (ca && *ca) {
 		d->crash_after = atoll(ca);
 		d->crash_torn = getenv("XFDEFRAG_CRASH_TORN") != NULL;
+		warnmsg("XFDEFRAG_CRASH_AFTER is set: this run will stop after %lld writes "
+			"(testing only)\n", d->crash_after);
 	}
 
 	plat_resolve(d);
@@ -214,7 +216,6 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 		errno = EIO;
 		return -1;
 	}
-	d->bytes_read += len;
 	if (abs % d->blksz == 0 && len % d->blksz == 0) {
 		if (full_pread(d->fd, buf, len, abs) == 0)
 			return 0;
@@ -248,7 +249,6 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		errno = EIO;
 		return -1;
 	}
-	d->bytes_written += len;
 
 	if (d->crash_after >= 0 && ++d->nwrites > d->crash_after) {
 		/* Simulated power loss for crash-recovery testing. */
@@ -356,6 +356,12 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
 			p[n].fs = probe_at(d, p[n].off);
+			if (p[n].fs == FS_UNKNOWN && d->blksz == 512 &&
+			    (p[n].fs = probe_at(d, (uint64_t)lba * 4096)) != FS_UNKNOWN) {
+				/* an image file of a 4Kn drive (its block size is not known) */
+				p[n].off = (uint64_t)lba * 4096;
+				p[n].size = (uint64_t)cnt * 4096;
+			}
 			p[n].esp = e[4] == 0xEF;
 			n++;
 		}

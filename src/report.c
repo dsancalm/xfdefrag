@@ -33,8 +33,8 @@ void report_volume(vol_t *v)
 		    human_size((uint64_t)big * v->cs, a));
 	if (v->nlost)
 		msg("Note:        %u cluster%s marked in use but not part of any file (lost "
-		    "clusters);\n             they are left alone. First Aid / fsck can reclaim "
-		    "them.\n", v->nlost, v->nlost == 1 ? " is" : "s are");
+		    "clusters);\n             they are left alone. A repair can reclaim them\n"
+		    "             (" REPAIR_HINT ").\n", v->nlost, v->nlost == 1 ? " is" : "s are");
 	if (v->nbad)
 		msg("Note:        %u bad cluster%s\n", v->nbad, v->nbad == 1 ? "" : "s");
 	if (g_json) {

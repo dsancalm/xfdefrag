@@ -495,8 +495,22 @@ static bool name_eq(const char *a, size_t alen, const char *b)
 	return i == alen && b[i] == 0;
 }
 
+bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n)
+{
+	uint16_t w[600];
+	if (utf8_to_utf16(name, w, 600) != n)
+		return false;
+	for (size_t k = 0; k < n; k++)
+		if (v->upcase[w[k]] != v->upcase[u[k]])
+			return false;
+	return true;
+}
+
 int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 {
+	/* exFAT: also what the volume's up-case table calls equal (as copy's
+	 * check for an existing name does); name_eq stays for macOS's paths */
+	bool upcase = v->fs == FS_EXFAT && exfat_load_upcase(v) == 0;
 	uint32_t cur = 0;
 	const char *p = path;
 	while (*p) {
@@ -506,11 +520,21 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 			break;
 		const char *e = strchr(p, '/');
 		size_t l = e ? (size_t)(e - p) : strlen(p);
+		uint16_t u[600];
+		size_t un = 0;
+		if (upcase) {
+			char seg[2048];
+			if (l < sizeof seg) {
+				memcpy(seg, p, l);
+				seg[l] = 0;
+				un = utf8_to_utf16(seg, u, 600);
+			}
+		}
 		uint32_t found = OWNER_NONE;
 		for (uint32_t i = 1; i < v->nnodes; i++) {
 			const node_t *n = &v->nodes[i];
 			if (n->parent == cur && n->name && (n->type == N_DIR || n->type == N_FILE) &&
-			    name_eq(p, l, n->name)) {
+			    (name_eq(p, l, n->name) || (un && upcase_names_equal(v, n->name, u, un)))) {
 				found = i;
 				break;
 			}
@@ -661,7 +685,7 @@ static int vol_load(vol_t *v, disk_t *d, bool force)
 	if (v->was_dirty && !force) {
 		errcode("dirty");
 		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
-		       "       Repair it first (macOS: Disk Utility > First Aid; Linux: fsck),\n"
+		       "       Repair it first (" REPAIR_HINT "),\n"
 		       "       or use --force if you are sure it is consistent.\n");
 		goto fail;
 	}
@@ -696,8 +720,10 @@ void vol_close(vol_t *v)
 int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
 		    const uint8_t *after)
 {
-	if (c->n >= MAX_SPANS)
+	if (c->n >= MAX_SPANS) {
+		errmsg("internal: too many changes in one step\n");
 		return -1;
+	}
 	span_t *s = &c->s[c->n++];
 	s->off = off;
 	s->len = len;
@@ -706,6 +732,44 @@ int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *befo
 	memcpy(s->before, before, len);
 	memcpy(s->after, after, len);
 	return 0;
+}
+
+int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
+	      commit_t *c)
+{
+	uint32_t ss = v->ss;
+	uint64_t s0 = off / ss, s1 = (off + len - 1) / ss;
+	uint32_t nsec = (uint32_t)(s1 - s0 + 1);
+	if (nsec > MAX_SPANS)
+		return -1;
+	uint64_t offs[MAX_SPANS];
+	uint8_t *buf = xmalloc((size_t)nsec * ss), *nb = xmalloc((size_t)nsec * ss);
+	int rc = -1;
+	for (uint32_t k = 0; k < nsec; k++)
+		if (node_dir_disk_off(v, dir, (s0 + k) * ss, &offs[k]) < 0 ||
+		    disk_read(v->d, offs[k], buf + (size_t)k * ss, ss) < 0)
+			goto out;
+	memcpy(nb, buf, (size_t)nsec * ss);
+	fn(v, nb + (off - s0 * ss), len, ctx);
+	for (uint32_t k = 0; k < nsec;) {
+		if (!memcmp(buf + (size_t)k * ss, nb + (size_t)k * ss, ss)) {
+			k++;
+			continue;
+		}
+		uint32_t e = k + 1;
+		while (e < nsec && offs[e] == offs[k] + (uint64_t)(e - k) * ss &&
+		       memcmp(buf + (size_t)e * ss, nb + (size_t)e * ss, ss))
+			e++;
+		if (commit_add_span(c, offs[k], (e - k) * ss, buf + (size_t)k * ss,
+				    nb + (size_t)k * ss) < 0)
+			goto out;
+		k = e;
+	}
+	rc = 0;
+out:
+	free(buf);
+	free(nb);
+	return rc;
 }
 
 void commit_free(commit_t *c)

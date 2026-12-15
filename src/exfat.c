@@ -147,9 +147,15 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				off += 32ull * (1 + sc);
 				continue;
 			}
+			if (t & 0x40) { /* a secondary entry belongs in a set: corruption */
+				errmsg("%s: directory entry 0x%02X outside an entry set at offset "
+				       "%llu; repair the volume first\n", dpath, t,
+				       (unsigned long long)off);
+				goto out;
+			}
 			errcode("unsupported");
-			errmsg("%s: unknown %s directory entry type 0x%02X; refusing to modify "
-			       "this volume\n", dpath, (t & 0x40) ? "secondary" : "critical", t);
+			errmsg("%s: unknown critical directory entry type 0x%02X; refusing to modify "
+			       "this volume\n", dpath, t);
 			goto out;
 		}
 
@@ -435,61 +441,42 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	return 0;
 }
 
+struct first_fix {
+	uint32_t cur, first;
+	bool nofatchain;
+	bool changed; /* the set on disk is not the one we read */
+};
+
+static void patch_first(vol_t *v, uint8_t *set, size_t len, void *ctx)
+{
+	struct first_fix *f = ctx;
+	(void)v;
+	if (set[0] != EX_FILE || set[32] != EX_STREAM ||
+	    exfat_set_checksum(set, len) != rd16(set + 2) || rd32(set + 52) != f->cur) {
+		f->changed = true;
+		return;
+	}
+	wr32(set + 32 + 20, f->first);
+	if (f->nofatchain)
+		set[33] |= EX_FLAG_NOFATCHAIN;
+	else
+		set[33] &= (uint8_t)~EX_FLAG_NOFATCHAIN;
+	wr16(set + 2, exfat_set_checksum(set, len));
+}
+
 int exfat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)
 {
 	const node_t *n = &v->nodes[ni];
-	uint32_t ss = v->ss;
-	uint64_t setlen = 32ull * n->nentries;
-	uint64_t s0 = n->entry_off / ss, s1 = (n->entry_off + setlen - 1) / ss;
-	uint32_t nsec = (uint32_t)(s1 - s0 + 1);
-	uint64_t offs[8];
-	if (nsec > 8)
+	struct first_fix f = { n->next ? n->ext[0].pstart : 0, first, nofatchain, false };
+	if (dir_patch(v, n->parent, n->entry_off, 32u * n->nentries, patch_first, &f, c) < 0)
 		return -1;
-	uint8_t *buf = xmalloc((size_t)nsec * ss), *nb = xmalloc((size_t)nsec * ss);
-	int rc = -1;
-	for (uint32_t k = 0; k < nsec; k++) {
-		if (node_dir_disk_off(v, n->parent, (s0 + k) * ss, &offs[k]) < 0 ||
-		    disk_read(v->d, offs[k], buf + (size_t)k * ss, ss) < 0)
-			goto out;
-	}
-	uint8_t *set = buf + (n->entry_off - s0 * ss);
-	uint32_t cur = n->next ? n->ext[0].pstart : 0;
-	if (set[0] != EX_FILE || set[32] != EX_STREAM ||
-	    exfat_set_checksum(set, (size_t)setlen) != rd16(set + 2) || rd32(set + 52) != cur) {
+	if (f.changed) {
 		char *p = node_path(v, ni);
 		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
 		free(p);
-		goto out;
+		return -1;
 	}
-	memcpy(nb, buf, (size_t)nsec * ss);
-	uint8_t *ns = nb + (n->entry_off - s0 * ss);
-	wr32(ns + 32 + 20, first);
-	if (nofatchain)
-		ns[33] |= EX_FLAG_NOFATCHAIN;
-	else
-		ns[33] &= (uint8_t)~EX_FLAG_NOFATCHAIN;
-	wr16(ns + 2, exfat_set_checksum(ns, (size_t)setlen));
-
-	/* one span per group of changed sectors that are adjacent on disk */
-	for (uint32_t k = 0; k < nsec;) {
-		if (!memcmp(buf + (size_t)k * ss, nb + (size_t)k * ss, ss)) {
-			k++;
-			continue;
-		}
-		uint32_t e = k + 1;
-		while (e < nsec && offs[e] == offs[k] + (uint64_t)(e - k) * ss &&
-		       memcmp(buf + (size_t)e * ss, nb + (size_t)e * ss, ss))
-			e++;
-		if (commit_add_span(c, offs[k], (e - k) * ss, buf + (size_t)k * ss,
-				    nb + (size_t)k * ss) < 0)
-			goto out;
-		k = e;
-	}
-	rc = 0;
-out:
-	free(buf);
-	free(nb);
-	return rc;
+	return 0;
 }
 
 int exfat_set_dirty(vol_t *v, bool dirty)
@@ -525,8 +512,11 @@ int exfat_load_upcase(vol_t *v)
 	}
 	uint8_t *data;
 	uint64_t len;
-	if (node_read_data(v, ui, &data, &len) < 0)
+	if (node_read_data(v, ui, &data, &len) < 0) {
+		free(v->upcase); /* not half loaded: the next call fails too */
+		v->upcase = NULL;
 		return -1;
+	}
 	if (len > v->nodes[ui].size)
 		len = v->nodes[ui].size;
 	uint32_t ch = 0;

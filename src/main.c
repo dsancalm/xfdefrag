@@ -560,7 +560,7 @@ static int cmd_recover(const opts_t *o)
 			}
 			if (v.was_dirty)
 				msg("No interrupted xfdefrag run found. The volume is marked dirty: "
-				    "repair it with Disk Utility First Aid or fsck.\n");
+				    "repair it (" REPAIR_HINT ").\n");
 			else
 				msg("No interrupted xfdefrag run found; the volume is clean.\n");
 			vol_close(&v);

@@ -948,9 +948,10 @@ def case_guards(ctx, fs, size_mb, spc, seed):
 
 
 def case_mbr4k(ctx):
-    """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors."""
-    if IS_MAC:
-        return "needs losetup -b (Linux only, skipped)"
+    """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors, both
+    on the device and in an image file of it (whose block size is unknown)."""
+    if not shutil.which("mkfs.vfat"):
+        return "needs mkfs.vfat (dosfstools; skipped)"
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
     with open(fsimg, "wb") as f:
         f.truncate(32 << 20)
@@ -964,15 +965,20 @@ def case_mbr4k(ctx):
     with open(disk, "wb") as f:
         f.write(mbr)
         f.write(open(fsimg, "rb").read())
-    dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
-    try:
-        r = ctx.xfdefrag("check", dev)
-    finally:
-        run(["losetup", "-d", dev], check=False)
+    r = ctx.xfdefrag("check", disk)
     assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+    done = "image file"
+    if not IS_MAC:  # losetup -b: Linux only
+        dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
+        try:
+            r = ctx.xfdefrag("check", dev)
+        finally:
+            run(["losetup", "-d", dev], check=False)
+        assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+        done += " and device"
     os.remove(fsimg)
     os.remove(disk)
-    return "partition found at LBA 256 x 4096"
+    return "partition found at LBA 256 x 4096 (%s)" % done
 
 
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):

@@ -26,7 +26,7 @@ static const uint16_t cp437_high[128] = {
 	0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
 
-static uint8_t sfn_checksum(const uint8_t *name)
+uint8_t sfn_checksum(const uint8_t *name)
 {
 	uint8_t s = 0;
 	for (int i = 0; i < 11; i++)
@@ -62,6 +62,24 @@ static void sfn_to_utf8(const uint8_t *e, char *out, size_t outsz)
 	utf16_to_utf8(u, n, out, outsz);
 }
 
+/* Volume label (11 OEM bytes, boot sector or root folder entry) as UTF-8;
+ * "NO NAME" means none. */
+static void label_to_utf8(const uint8_t *b, char *out, size_t outsz)
+{
+	uint16_t u[11];
+	size_t n = 0;
+	while (n < 11 && b[n])
+		n++;
+	while (n > 0 && b[n - 1] == ' ')
+		n--;
+	if (n == 7 && !memcmp(b, "NO NAME", 7))
+		n = 0;
+	for (size_t i = 0; i < n; i++)
+		u[i] = b[i] < 0x80 ? b[i] : cp437_high[b[i] - 0x80];
+	utf16_to_utf8(u, n, out, outsz);
+	sanitize_display(out);
+}
+
 static void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
 {
 	if (*n == *cap) {
@@ -86,6 +104,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 	int lfn_count = 0;
 	uint8_t lfn_cks = 0;
 	lfn_next = -1;
+	bool label_seen = false;
 
 	for (uint64_t off = 0; off + 32 <= len; off += 32) {
 		const uint8_t *e = data + off;
@@ -120,14 +139,11 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			continue;
 		}
 		if (attr & ATTR_LABEL) {
-			if (is_root && !v->label[0]) {
-				char tmp[16];
-				memcpy(tmp, e, 11);
-				tmp[11] = 0;
-				for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
-					tmp[i] = 0;
-				snprintf(v->label, sizeof v->label, "%s", tmp);
-				sanitize_display(v->label);
+			/* the root folder's label entry wins over the boot sector's
+			 * copy, as for libblkid (LABEL) and Windows */
+			if (is_root && !label_seen) {
+				label_to_utf8(e, v->label, sizeof v->label);
+				label_seen = true;
 			}
 			lfn_next = -1;
 			continue;
@@ -273,19 +289,17 @@ int fat_load(vol_t *v, const uint8_t *b)
 			return -1;
 		}
 	}
+	/* one commit holds a span per FAT copy written (commit_add_span) */
+	if (v->fat_mirror && nfats > MAX_SPANS && (v->d->writable || v->d->dry_run)) {
+		errcode("unsupported");
+		errmsg("volumes with more than %d FAT copies are not supported\n", MAX_SPANS);
+		return -1;
+	}
 	bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
 	if (has_ext)
 		v->serial = rd32(ext + 3);
-	if (ext[2] == 0x29) {
-		char tmp[12];
-		memcpy(tmp, ext + 7, 11);
-		tmp[11] = 0;
-		for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
-			tmp[i] = 0;
-		if (strcmp(tmp, "NO NAME"))
-			snprintf(v->label, sizeof v->label, "%s", tmp);
-		sanitize_display(v->label);
-	}
+	if (ext[2] == 0x29)
+		label_to_utf8(ext + 7, v->label, sizeof v->label);
 
 	uint64_t need = v->fs == FS_FAT32 ? ((uint64_t)v->ncl + 2) * 4
 		      : v->fs == FS_FAT16 ? ((uint64_t)v->ncl + 2) * 2
@@ -391,11 +405,12 @@ int fat_update_fsinfo(vol_t *v)
 	if (v->fs != FS_FAT32 || !v->fsinfo_sec)
 		return 0;
 	uint8_t *b = xmalloc_aligned(v->ss);
-	int rc = 0;
-	if (disk_read(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) == 0 &&
-	    rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272) {
+	int rc = -1;
+	if (disk_read(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) == 0) {
+		rc = 0;
 		uint32_t nfree = vol_free_count(v);
-		if (rd32(b + 488) != nfree) {
+		if (rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272 &&
+		    rd32(b + 488) != nfree) {
 			wr32(b + 488, nfree);
 			rc = disk_write(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss);
 		}
