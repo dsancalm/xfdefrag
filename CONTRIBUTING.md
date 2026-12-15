@@ -211,7 +211,11 @@ notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc
 como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workflow lo ejecutan
 también, pero sin publicar nada.
 
-Si una ejecución falla, corrige el problema en `main` y vuelve a lanzarla con *Run workflow*.
+Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
+una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*, con los
+workflows (y sus límites de tiempo) de ese *commit*. Si hay que corregir algo, también en los
+workflows, corrígelo en `main` y lánzala con *Run workflow*, que publica lo que haya en `main` en
+ese momento.
 
 ## Licencia
 
