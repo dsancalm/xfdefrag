@@ -215,6 +215,23 @@ static void note_mounted(disk_t *d)
 	endmntent(f);
 }
 
+/* Is this entry noted by note_mounted (device as realpath, directory) still mounted? */
+static bool mounted_at(const char *dev, const char *dir)
+{
+	FILE *f = setmntent("/proc/self/mounts", "r");
+	if (!f)
+		return false;
+	struct mntent *me;
+	bool found = false;
+	while (!found && (me = getmntent(f))) {
+		char r2[PATH_MAX];
+		found = !strcmp(me->mnt_dir, dir) && realpath(me->mnt_fsname, r2) &&
+			!strcmp(r2, dev);
+	}
+	endmntent(f);
+	return found;
+}
+
 /* Unmount every volume of the device, the way macOS does with diskutil.
  * As root this uses umount(2); as a normal user it asks udisks (the
  * desktop's automounter), which allows it for removable drives. */
@@ -270,7 +287,7 @@ int plat_unmount(disk_t *d)
 		/* mount again only what did go, as on macOS */
 		int n = 0;
 		for (int k = 0; k < d->nwas_mounted; k++)
-			if (!mountpoint_of(d->was_mounted[k], NULL, 0)) {
+			if (!mounted_at(d->was_mounted[k], d->mnt_info[k].dir)) {
 				if (n != k) {
 					memcpy(d->was_mounted[n], d->was_mounted[k],
 					       sizeof d->was_mounted[0]);
@@ -564,8 +581,17 @@ bool plat_fstype_of(const char *path, char *out, size_t n)
 	minfo_t m;
 	if (mount_of(path, &m)) {
 		char t[256]; /* "fuseblk" says nothing: ntfs-3g, exfat-fuse, ... */
-		bool fuse = !strcmp(m.type, "fuseblk") && udev_fstype(&m, t, sizeof t) && t[0];
-		snprintf(out, n, "%s", fuse ? t : m.type);
+		const char *type = m.type;
+		if (!strcmp(m.type, "fuseblk")) { /* as fuseblk_is_fat decides */
+			int fs;
+			if (udev_fstype(&m, t, sizeof t) && t[0])
+				type = t;
+			else if ((fs = probe_fs(m.src)) != FS_UNKNOWN)
+				type = fs == FS_EXFAT ? "exfat" : "vfat";
+			else
+				return false; /* cannot tell */
+		}
+		snprintf(out, n, "%s", type);
 		return true;
 	}
 	/* a device number no mount has (btrfs subvolumes): ask the file system

@@ -954,9 +954,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 	}
 
 	if (g_stop) { /* before the volume is touched */
-		msg(g_changed ? "Stopped; nothing more was changed (the interrupted run was "
-				"repaired).\n"
-			      : "Stopped; nothing was changed.\n");
+		msg(NOTHING_MORE_CHANGED("Stopped"));
 		close(sfd);
 		return MV_STOPPED;
 	}

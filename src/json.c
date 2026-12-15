@@ -8,14 +8,13 @@
  * or stdin being closed, works like the first Ctrl-C (stop without leaving
  * anything half-moved).  If stdout cannot be written any more (its reader went
  * away, or any other write error), the run stops the same way instead of being
- * killed by SIGPIPE halfway through a step.
+ * killed by SIGPIPE halfway through a step (main() ignores SIGPIPE).
  */
 #include "xfdefrag.h"
 
 #include <errno.h>
 #include <poll.h>
 #include <pthread.h>
-#include <signal.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -196,7 +195,6 @@ static void *stdin_watch(void *arg)
 int json_start(void)
 {
 	g_json = true;
-	signal(SIGPIPE, SIG_IGN);
 	pthread_t t;
 	if (pthread_create(&t, NULL, stdin_watch, NULL) != 0)
 		return -1;

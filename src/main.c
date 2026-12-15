@@ -132,7 +132,6 @@ static void install_signals(const disk_t *d, const char *dev)
 	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
 	sigaction(SIGHUP, &sa, NULL);
-	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
 }
 
 /* ------------------------------------------------------------------ */
@@ -488,18 +487,14 @@ static int cmd_defrag(const opts_t *o)
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
 		if (!ask_yes_no("Defragment now?", false) && !g_stop) { /* Ctrl-C there stops */
-			msg(g_changed ? "Cancelled; nothing more was changed (the interrupted run "
-					"was repaired).\n"
-				      : "Cancelled; nothing was changed.\n");
+			msg(NOTHING_MORE_CHANGED("Cancelled"));
 			rc = EXIT_OK;
 			goto out_vol;
 		}
 	}
 
 	if (write && g_stop) { /* before the volume is touched, or at the question */
-		msg(g_changed ? "Stopped; nothing more was changed (the interrupted run was "
-				"repaired).\n"
-			      : "Stopped; nothing was changed.\n");
+		msg(NOTHING_MORE_CHANGED("Stopped"));
 		dfstats_t none;
 		memset(&none, 0, sizeof none);
 		result_event(false, true, &none, 0);
@@ -584,8 +579,9 @@ static int cmd_defrag(const opts_t *o)
 			bad = true;
 			goto out_disk;
 		}
-		if (o->nfiles && select_files(&v, o) < 0) { /* vol_open rebuilt the nodes */
-			recheck_event(true, 0);
+		if (o->nfiles && select_files(&v, o) < 0) { /* open_fs rebuilt the nodes */
+			recheck_event(false, 0);
+			rc = EXIT_ERR;
 			goto out_vol;
 		}
 		msg("Re-checked the volume: consistent.");
@@ -735,6 +731,8 @@ static int interactive(opts_t *o)
 	if (n == 0) {
 		printf("No removable FAT or exFAT volume found. Connect the drive and run xfdefrag "
 		       "again,\nor run 'xfdefrag --help' for command-line use.\n");
+		if (geteuid() != 0 && plat_list_hint())
+			printf("(%s)\n", plat_list_hint());
 		free(vi);
 		return EXIT_OK;
 	}
@@ -1187,6 +1185,7 @@ static int main_cmd(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
 	int rc = main_cmd(argc, argv);
 	if (g_json) { /* always the last line */
 		json_begin("done");

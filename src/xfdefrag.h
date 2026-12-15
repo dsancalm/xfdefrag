@@ -395,6 +395,10 @@ int vol_mark_clean(vol_t *v, bool was_dirty);
 #define DIRTY_KEPT                                                                   \
 	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
 	"repair it (" REPAIR_HINT ").\n"
+/* a write command that stops or is cancelled before touching the volume */
+#define NOTHING_MORE_CHANGED(verb)                                                  \
+	(g_changed ? verb "; nothing more was changed (the interrupted run was repaired).\n" \
+		   : verb "; nothing was changed.\n")
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
