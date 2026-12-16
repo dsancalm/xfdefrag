@@ -248,6 +248,13 @@ enum fstype { FS_UNKNOWN = 0, FS_FAT12, FS_FAT16, FS_FAT32, FS_EXFAT };
 #define ATTR_ARCHIVE 0x20
 #define ATTR_LFN     0x0F /* FAT long-name entry (with the 0x3F mask) */
 
+/* The largest folder each format allows, in bytes.  FAT: 65,536 * 32 bytes
+ * (Microsoft, "FAT: General Overview of On-Disk Format" v1.02, "Other Notes
+ * Relating to FAT Directories").  exFAT: 256MB (Microsoft, exFAT File System
+ * Specification, 7.6.7 "DataLength Field" and 9.5 "Directory Size Limits"). */
+#define FAT_DIR_MAX   ((uint64_t)65536 * 32)
+#define EXFAT_DIR_MAX ((uint64_t)256 << 20)
+
 /* byte offsets of the 13 name characters in a FAT long-name entry (fat.c) */
 extern const int lfn_pos[13];
 
@@ -515,6 +522,7 @@ typedef struct journal {
 	uint64_t doff;        /* filesystem offset of that file's data, 0 = none */
 	uint32_t dcap, dused;
 	bool doverflow;       /* a record did not fit: the copy is incomplete */
+	bool had_disk;        /* the header here says the run keeps that copy */
 } journal_t;
 
 #define JOURNAL_FILE_NAME "XFDEFRAG.JNL" /* in the root folder, hidden + system */
@@ -531,6 +539,9 @@ bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
+/* Say in the header of the journal on this computer whether the run keeps
+ * the copy on the volume (see journal_recover).  0 or -1 (said). */
+int journal_note_disk(journal_t *j, bool on);
 /* Does the data at 'off' start with the journal magic (ours, not a user's
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
@@ -588,6 +599,10 @@ typedef struct vchunk {
 } vchunk_t;
 /* Read the pieces back and compare.  MV_OK, MV_STOPPED or MV_ERR. */
 int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t n);
+/* Add the piece of len bytes written from buf at off to *vc (*n pieces,
+ * room for *cap). */
+void vchunk_add(vchunk_t **vc, uint32_t *n, uint32_t *cap, uint64_t off, const void *buf,
+		size_t len);
 
 int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst);
 /* MV_OK, MV_STOPPED, MV_ERR or MV_FATAL. */
@@ -640,16 +655,18 @@ void json_message(const char *event, const char *code, const char *fmt, va_list 
 
 /* copy.c */
 /* Create (or reuse) the hidden journal file on the volume and attach it to
- * v->j.  'keep' clusters of contiguous free space must stay available.
- * Returns 0 also when there is no room: the run then has only the host
- * journal. */
+ * v->j.  'keep' free clusters must stay available in one run (when no free
+ * run is that large, the largest one is left untouched).  Returns 0 also
+ * when there is no room: the run then has only the host journal; MV_ERR, or
+ * MV_FATAL if a commit write failed (see do_commit in copy.c). */
 int journal_file_setup(vol_t *v, uint32_t keep);
 /* Wipe the header of a journal file an earlier run left on the volume (it
  * was repaired by other tools since).  Call before marking the volume dirty. */
 int journal_file_invalidate(vol_t *v);
 /* Is there a journal file from a run on the volume? */
 bool journal_file_present(const vol_t *v);
-/* Delete the journal file from the volume, if there is one. */
+/* Delete the journal file from the volume, if there is one.  0, MV_ERR, or
+ * MV_FATAL if the commit write failed (see do_commit in copy.c). */
 int journal_file_remove(vol_t *v);
 /* Start a journaled run: the journal on this computer, the volume marked
  * dirty, then (if on_volume) the journal file on the volume ('keep': see

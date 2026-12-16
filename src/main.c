@@ -542,7 +542,8 @@ static int cmd_defrag(const opts_t *o)
 	journal_t j;
 	if (write) {
 		/* a copy of the journal on the volume itself, placed so that the
-		 * largest file to defragment still fits in one free run */
+		 * largest file to defragment still fits in one free run (when no
+		 * free run is that large, the largest one is left untouched) */
 		uint32_t keep = 0;
 		for (uint32_t i = 1; i < v.nnodes; i++) {
 			const node_t *n = &v.nodes[i];

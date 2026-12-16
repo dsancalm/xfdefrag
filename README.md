@@ -372,6 +372,10 @@ El diario se guarda en dos sitios:
   ni si ya hay en la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo
   queda el diario del ordenador.
 
+  Si una ejecución con esta copia se recuperó en otro ordenador y el volumen volvió a quedar
+  interrumpido después, el diario que quedó en el primer ordenador es antiguo: `recover` no lo
+  aplica y pide reparar el volumen (o recuperarlo en el ordenador de la última ejecución).
+
 ### Códigos de salida
 
 | Código | Significado                                                       |

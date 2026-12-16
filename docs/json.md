@@ -211,8 +211,8 @@ no, `3` si alguno es del sistema; si no, `0`.
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
 `map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
-la escritura que confirma un paso o el cierre, no hay `result`: un `error` y salida
-`4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
+la escritura que confirma un paso (también la que crea el diario en el volumen) o
+el cierre, no hay `result`: un `error` y salida `4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
 salida `1`. Si no se puede preparar el diario (después de `plan`), no hay `map` ni
 `result`: un `error` (`journal`/`io`), quizá un `recover` que deshace la marca de
 sucio, y salida `1`; si esa reparación falla, salida `4` (o `1` si solo fsck puede
@@ -297,8 +297,9 @@ que se pidió; en `copy`, siempre `0`).
 
 Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
-y lo cuenta con un evento `recover` antes de `done`. Si falla la confirmación
-(commit), el cierre o la reparación automática, no hay `recover`: un `error` y
+y lo cuenta con un evento `recover` antes de `done`. Si falla una confirmación
+(commit: la del archivo, la que hace crecer la carpeta o la que crea el diario en
+el volumen), el cierre o la reparación automática, no hay `recover`: un `error` y
 salida `4` (o `1` si solo fsck puede repararlo). Si falla la copia de los datos, se
 deshace (evento `recover`) y la salida es `1`.
 

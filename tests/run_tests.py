@@ -1878,6 +1878,82 @@ def case_recover_fat1(ctx, fs):
     return "journal kept when FAT[1] cannot be read (cut at %d)" % n
 
 
+def case_recover_stale(ctx):
+    """Run 1 is cut off with a copy of its journal on the drive, and recovered
+    on another computer (another state dir) from that copy; this computer's
+    journal of run 1 stays behind.  Run 2, there, keeps its journal on that
+    computer only (a copy to the journal's own name) and is cut off too.
+    Back here, the volume is dirty and has no journal copy: applying run 1's
+    old journal would mark run 2's half-done step clean, so 'recover' must
+    refuse it (exit 1, nothing written) and leave the job to run 2's own
+    journal, which must still recover the volume to a clean state."""
+    if not shutil.which("mkfs.vfat"):
+        return Skip("needs mkfs.vfat (dosfstools)")
+    img = os.path.join(ctx.tmp, "stale.img")
+    pristine, cut = img + ".orig", img + ".cut"
+    with open(img, "wb") as f:
+        f.truncate(64 << 20)
+    run(["mkfs.vfat", "-F", "32", "-s", "1", img])
+    src, small = os.path.join(ctx.tmp, "stale.src"), os.path.join(ctx.tmp, "stale.small")
+    with open(src, "wb") as f:
+        f.write(os.urandom(300000))
+    with open(small, "wb") as f:
+        f.write(b"x" * 100)
+    here, there = os.path.join(ctx.tmp, "stale-here"), os.path.join(ctx.tmp, "stale-there")
+
+    def fresh(d):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+
+    # 20 files: the last one's entry is in another root sector than the
+    # journal file's, so recovering run 1 elsewhere (which deletes that
+    # file) leaves run 1's last step looking untouched, not foreign
+    fresh(here)
+    for i in range(1, 21):
+        ctx.xfdefrag("copy", "-y", small, "%s:/F%02d.BIN" % (img, i), XFDEFRAG_STATE_DIR=here)
+    shutil.copyfile(img, pristine)
+    for n in range(1, 200):
+        shutil.copyfile(pristine, img)
+        fresh(here)
+        fresh(there)
+        r = ctx.xfdefrag("copy", "-y", "--overwrite", src, img + ":/F20.BIN", check=False,
+                         XFDEFRAG_STATE_DIR=here, XFDEFRAG_CRASH_AFTER=n)
+        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+        rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
+        if rr.returncode == 0 and "stored on the drive" in rr.stdout and \
+                "(2 pending steps)" in rr.stdout:
+            break
+    else:
+        raise AssertionError("no cut point left run 1's last step in the drive's journal")
+    assert not is_dirty(img), "recover elsewhere left it dirty:\n" + rr.stdout
+    shutil.copyfile(img, cut)
+    for m in range(1, 50):
+        shutil.copyfile(cut, img)
+        fresh(there)
+        r = ctx.xfdefrag("copy", "-y", src, img + ":/XFDEFRAG.JNL", check=False,
+                         XFDEFRAG_STATE_DIR=there, XFDEFRAG_CRASH_AFTER=m)
+        assert r.returncode == 99, "run 2 cut at %d exited %d:\n%s" % (m, r.returncode, r.stdout)
+        if m >= 5 and is_dirty(img):  # past the dirty mark: its data is being written
+            break
+    else:
+        raise AssertionError("no cut point of run 2 left the volume dirty")
+    before = open(img, "rb").read()
+    r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=here)
+    assert r.returncode == 1 and "Recovered" not in r.stdout, r.stdout
+    assert "recovered elsewhere" in r.stdout, r.stdout
+    assert open(img, "rb").read() == before, "the refused journal changed the volume"
+    r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
+    assert r.returncode == 0 and "Recovered" in r.stdout, r.stdout
+    assert not is_dirty(img), "run 2's recover left it dirty:\n" + r.stdout
+    f = run(["fsck.vfat", "-n", img], check=False)
+    assert f.returncode == 0, f.stdout
+    for p in (img, pristine, cut, src, small):
+        os.remove(p)
+    for d in (here, there):
+        shutil.rmtree(d, ignore_errors=True)
+    return "old journal refused (run 1 cut at %d, run 2 at %d)" % (n, m)
+
+
 def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
     """Interrupt 'xfdefrag copy' at many points; the new file must be either
     absent or complete, and nothing else may change."""
@@ -2412,6 +2488,7 @@ def main():
     add("recover-rerun", case_recover_rerun, ("exfat",))
     add("recover-fat1", case_recover_fat1, ("fat16",))
     add("recover-fat1", case_recover_fat1, ("fat32",))
+    add("recover-stale", case_recover_stale, ())
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)

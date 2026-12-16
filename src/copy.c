@@ -17,20 +17,25 @@
 #include <unistd.h>
 
 /* Run one journaled commit and wait for it to reach the media.  The data
- * written for it (vc: nvc pieces, if any) is read back before the commit. */
+ * written for it (vc: nvc pieces, if any) is read back before the commit.
+ * MV_OK, MV_STOPPED (while reading back), MV_ERR, or MV_FATAL if the commit
+ * write itself failed: whether it reached the disk is unknown, so, as in
+ * defrag (move_range), nothing more is written and the volume is left to
+ * 'xfdefrag recover' (commit_failed) instead of recovered right away. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
 		     const extent_t *old, uint32_t nold, const vchunk_t *vc, uint32_t nvc)
 {
-	int rc = -1;
+	int rc = MV_ERR;
 	if (v->j && journal_log(v->j, c, new_start, new_len, old, nold) < 0)
 		goto out;
 	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
 		goto out;
-	if (nvc && verify_chunks(v, vc, nvc) != MV_OK)
+	if (nvc && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
 		goto out;
+	rc = MV_FATAL;
 	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
 		goto out;
-	rc = 0;
+	rc = MV_OK;
 out:
 	commit_free(c);
 	return rc;
@@ -389,7 +394,8 @@ static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 
 /* Link one zeroed cluster after the last one of directory 'dir', as a single
  * atomic commit.  An exFAT sub-directory's size lives in its own entry: it is
- * updated in the same commit, which also clears NoFatChain. */
+ * updated in the same commit, which also clears NoFatChain.  MV_OK, MV_ERR
+ * or MV_FATAL (do_commit). */
 static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 {
 	node_t *d = &v->nodes[dir];
@@ -416,8 +422,9 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 		commit_free(&c);
 		return -1;
 	}
-	if (do_commit(v, &c, nc, 1, NULL, 0, NULL, 0) < 0)
-		return -1;
+	int cr = do_commit(v, &c, nc, 1, NULL, 0, NULL, 0);
+	if (cr != MV_OK)
+		return cr;
 	fat_set(v, last, nc);
 	d = &v->nodes[dir];
 	d->flags &= (uint8_t)~NF_NOFATCHAIN;
@@ -427,9 +434,17 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 	return 0;
 }
 
+/* Would one more cluster make directory d larger than its format allows? */
+static bool dir_at_max(const vol_t *v, const node_t *d)
+{
+	return (uint64_t)(d->nclusters + 1) * v->cs > (v->fs == FS_EXFAT ? EXFAT_DIR_MAX : FAT_DIR_MAX);
+}
+
 /* Add one zeroed cluster to a directory, as a single atomic commit.  The
  * clusters in 'keep' (set aside for the file being copied) are not used,
- * except to grow an exFAT folder in place while the file fits elsewhere. */
+ * except to grow an exFAT folder in place while the file fits elsewhere.
+ * MV_OK, MV_STOPPED (while a moved folder was read back), MV_ERR or
+ * MV_FATAL (do_commit). */
 static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 {
 	node_t *d = &v->nodes[dir];
@@ -438,6 +453,11 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	if (d->flags & NF_FIXEDROOT) {
 		errcode("no_space");
 		errmsg("the root directory of this FAT12/16 volume is full\n");
+		return -1;
+	}
+	if (dir_at_max(v, d)) {
+		errcode("no_space");
+		errmsg("the folder is full (it has the largest size the file system allows)\n");
 		return -1;
 	}
 	uint32_t last = node_cluster_at(d, d->nclusters - 1);
@@ -449,7 +469,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	 * grown contiguously (in place or by relocating it) and the entry
 	 * is updated in one commit.  With no room for that, it takes a
 	 * cluster anywhere instead. */
-	uint32_t n = d->nclusters, first, nold = 0, nvc = 0;
+	uint32_t n = d->nclusters, first, nold = 0, nvc = 0, vcap = 0;
 	extent_t *old = NULL;
 	vchunk_t *vc = NULL;
 	/* --keep-chains: never set NoFatChain, but keep it where it already is */
@@ -478,8 +498,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 			size_t chunk = io_chunk(v);
 			for (uint64_t o = 0; o < len; o += chunk) {
 				size_t l = len - o < chunk ? (size_t)(len - o) : chunk;
-				vc = xrealloc(vc, (nvc + 1) * sizeof *vc);
-				vc[nvc++] = (vchunk_t){ cl_off(v, first) + o, l, hash64(data + o, l, 0) };
+				vchunk_add(&vc, &nvc, &vcap, cl_off(v, first) + o, data + o, l);
 			}
 		}
 		free(data);
@@ -506,9 +525,9 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	}
 	int cr = do_commit(v, &c, first, n + 1, old, nold, vc, nvc);
 	free(vc);
-	if (cr < 0) {
+	if (cr != MV_OK) {
 		free(old);
-		return -1;
+		return cr;
 	}
 	if (link) {
 		fat_set(v, last, last + 1);
@@ -610,10 +629,11 @@ int journal_file_remove(vol_t *v)
 		off -= 32u * (n->nentries - 1u);
 	commit_t c;
 	memset(&c, 0, sizeof c);
+	int r = MV_ERR;
 	if (dir_patch(v, n->parent, off, len, patch_delete, NULL, &c) < 0 ||
-	    do_commit(v, &c, 0, 0, n->ext, n->next, NULL, 0) < 0) {
+	    (r = do_commit(v, &c, 0, 0, n->ext, n->next, NULL, 0)) != MV_OK) {
 		commit_free(&c);
-		return -1;
+		return r;
 	}
 	if (v->j)
 		journal_detach_disk(v->j);
@@ -730,10 +750,11 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		node_t *n = &v->nodes[ni];
 		if (n->next == 1 && n->size >= JOURNAL_FILE_MIN && n->size <= JOURNAL_FILE_MAX &&
 		    journal_leaves_room(v, n, keep))
-			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0
-				       ? -1 : 0;
-		if (journal_file_remove(v) < 0)
-			return -1;
+			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0 ||
+				       journal_note_disk(j, true) < 0 ? -1 : 0;
+		int r = journal_file_remove(v);
+		if (r < 0)
+			return r;
 	}
 	uint16_t u[16];
 	size_t n = utf8_to_utf16(JOURNAL_FILE_NAME, u, 16);
@@ -753,12 +774,14 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	uint64_t slot;
 	int fsr;
 	while ((fsr = find_slots(v, 0, count, &slot)) == 1) {
-		if (v->nodes[0].flags & NF_FIXEDROOT)
+		if ((v->nodes[0].flags & NF_FIXEDROOT) || dir_at_max(v, &v->nodes[0]))
 			return host_journal_only("the root folder is full");
 		/* a failure here may have left the step half done (on disk and
-		 * in memory): stop, and let recovery finish it */
-		if (grow_dir(v, 0, kr) < 0)
-			return -1;
+		 * in memory): stop, and let recovery finish it (the root grows
+		 * by a FAT link only: nothing is read back, no MV_STOPPED) */
+		int gr = grow_dir(v, 0, kr);
+		if (gr != MV_OK)
+			return gr == MV_FATAL ? MV_FATAL : MV_ERR;
 	}
 	if (fsr < 0)
 		return -1;
@@ -788,14 +811,15 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	 * recovery frees the clusters again. */
 	commit_t c;
 	memset(&c, 0, sizeof c);
+	int cr = MV_ERR;
 	if (journal_attach_disk(j, v, cl_off(v, first), (uint32_t)cap) < 0 ||
 	    dir_patch(v, 0, slot, ne.len, patch_copy, &ne, &c) < 0 ||
-	    do_commit(v, &c, first, ncl, NULL, 0, NULL, 0) < 0) {
+	    (cr = do_commit(v, &c, first, ncl, NULL, 0, NULL, 0)) != MV_OK) {
 		journal_detach_disk(j);
 		commit_free(&c);
 		for (uint32_t k = 0; k < ncl; k++)
 			vol_release(v, first + k);
-		return -1;
+		return cr;
 	}
 	ni = node_new(v, 0, N_SYS, JOURNAL_FILE_NAME);
 	node_t *jn = &v->nodes[ni];
@@ -807,7 +831,8 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	node_append(jn, first, ncl);
 	for (uint32_t k = 0; k < ncl; k++)
 		v->owner[first + k - 2] = ni;
-	return 0;
+	/* only now that the file exists (see journal_recover) */
+	return journal_note_disk(j, true);
 }
 
 /* Something failed or was stopped after the volume may have been marked
@@ -828,6 +853,17 @@ static int recover_now(vol_t *v, journal_t *j, const char *jdir)
 	}
 	g_writing = 0;
 	return MV_ERR;
+}
+
+/* A commit write failed (do_commit): keep the journal and leave the volume
+ * to 'xfdefrag recover', as defrag does (main.c).  MV_FATAL. */
+static int commit_failed(vol_t *v, journal_t *j)
+{
+	errcode("io");
+	errmsg("failed while committing; " NEEDS_RECOVER, v->d->spec);
+	v->j = NULL;
+	journal_end(j, false);
+	return MV_FATAL;
 }
 
 int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep)
@@ -853,7 +889,10 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 		}
 		return recover_now(v, j, jdir);
 	}
-	if (on_volume && journal_file_setup(v, keep) < 0) {
+	int r = on_volume ? journal_file_setup(v, keep) : MV_OK;
+	if (r == MV_FATAL)
+		return commit_failed(v, j);
+	if (r < 0) {
 		errcode("journal");
 		errmsg("could not set up the recovery journal on the volume\n");
 		return recover_now(v, j, jdir);
@@ -864,7 +903,10 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
 int journal_finish(vol_t *v, journal_t *j)
 {
 	int rc = MV_OK;
-	if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_file_remove(v) < 0 ||
+	/* the journal here stops claiming a copy on the drive before that copy
+	 * goes: cut off after its removal, recovery must still accept it */
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_note_disk(j, false) < 0 ||
+	    journal_file_remove(v) < 0 ||
 	    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
 	    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
 		errcode("io");
@@ -1089,11 +1131,14 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		run_t keep = file_reserve(v, ncl);
 		int fs;
 		while ((fs = find_slots(v, dir, count, &slot)) == 1) {
-			if (grow_dir(v, dir, keep) < 0) {
-				if (g_stop) { /* while a moved folder was read back */
-					msg("\nStopped; the file was not copied.\n");
-					stopped = true;
-				}
+			int gr = grow_dir(v, dir, keep);
+			if (gr == MV_STOPPED) {
+				msg("\nStopped; the file was not copied.\n");
+				stopped = true;
+			}
+			if (gr != MV_OK) {
+				if (gr == MV_FATAL)
+					rc = MV_FATAL;
 				goto out;
 			}
 			keep = file_reserve(v, ncl);
@@ -1131,7 +1176,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		uint8_t *buf = xmalloc_aligned(chunk);
 		uint64_t done = 0;
 		vchunk_t *vc = NULL;
-		uint32_t nvc = 0;
+		uint32_t nvc = 0, vcap = 0;
 		bool tty = !g_json && isatty(STDERR_FILENO) && !g_quiet;
 		double t0 = now_seconds(), last = 0;
 		while (done < size) {
@@ -1169,10 +1214,8 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 				free(vc);
 				goto out;
 			}
-			if (v->verify) {
-				vc = xrealloc(vc, (nvc + 1) * sizeof *vc);
-				vc[nvc++] = (vchunk_t){ cl_off(v, first) + done, wl, hash64(buf, wl, 0) };
-			}
+			if (v->verify)
+				vchunk_add(&vc, &nvc, &vcap, cl_off(v, first) + done, buf, wl);
 			done += got;
 			if (tty)
 				fprintf(stderr, "\r  %3d%%  %s", (int)(done * 100 / size),
@@ -1200,13 +1243,8 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 
 	/* 3. commit: the entry now points at the data */
 	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
-		errcode("io");
-		errmsg("failed while committing; " NEEDS_RECOVER, v->d->spec);
-		v->j = NULL;
-		journal_end(&j, false);
-		commit_free(&c);
-		close(sfd);
-		return MV_FATAL;
+		rc = MV_FATAL;
+		goto out;
 	}
 	if (existing != OWNER_NONE) {
 		node_t *e = &v->nodes[existing];
@@ -1226,6 +1264,8 @@ out:
 		msg("Done: %s is in one piece.\n", dst_path);
 		return MV_OK;
 	}
+	if (rc == MV_FATAL)
+		return commit_failed(v, &j);
 	/* undo in-memory allocations and finish cleanly via recovery */
 	rc = recover_now(v, &j, jdir);
 	return rc == MV_ERR && stopped ? MV_STOPPED : rc;

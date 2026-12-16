@@ -147,16 +147,8 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 				free(vc);
 				return MV_ERR;
 			}
-			if (v->verify) {
-				if (nvc == cap) {
-					cap = cap ? cap * 2 : 16;
-					vc = xrealloc(vc, (size_t)cap * sizeof *vc);
-				}
-				vc[nvc].off = cl_off(v, dc);
-				vc[nvc].len = bytes;
-				vc[nvc].h = hash64(iobuf, bytes, 0);
-				nvc++;
-			}
+			if (v->verify)
+				vchunk_add(&vc, &nvc, &cap, cl_off(v, dc), iobuf, bytes);
 			if (v->stats)
 				v->stats->bytes_copied += bytes;
 			sc += k;
@@ -167,6 +159,16 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 	*vcp = vc;
 	*nvcp = nvc;
 	return MV_OK;
+}
+
+void vchunk_add(vchunk_t **vc, uint32_t *n, uint32_t *cap, uint64_t off, const void *buf,
+		size_t len)
+{
+	if (*n == *cap) {
+		*cap = *cap ? *cap * 2 : 16;
+		*vc = xrealloc(*vc, (size_t)*cap * sizeof **vc);
+	}
+	(*vc)[(*n)++] = (vchunk_t){ off, len, hash64(buf, len, 0) };
 }
 
 int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t nvc)

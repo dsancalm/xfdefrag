@@ -262,12 +262,13 @@ static int full_sync(int fd)
 	return plat_fsync_file(fd);
 }
 
-/* Make a new name in the journal directory survive a crash.  A directory
- * whose filesystem does not support syncing it (EINVAL, ENOTSUP) is
- * accepted as before: the file itself was synced. */
+/* Make a new name in the journal directory survive a crash, as durably as
+ * the file itself (full_sync).  A directory whose filesystem does not
+ * support syncing it (EINVAL, ENOTSUP) is accepted as before: the file
+ * itself was synced. */
 static int sync_dir(int dfd)
 {
-	if (fsync(dfd) < 0 && errno != EINVAL && errno != ENOTSUP)
+	if (plat_fsync_file(dfd) < 0 && errno != EINVAL && errno != ENOTSUP)
 		return -1;
 	return 0;
 }
@@ -290,6 +291,8 @@ static int write_all(int fd, const void *buf, size_t len, off_t off)
 
 #define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
 #define JH_FLAG_KEEP_DIRTY 0x02 /* the volume was dirty before the run (--force) */
+#define JH_FLAG_HAD_DISK   0x04 /* journal on this computer: the run keeps the copy on the
+				 * volume (set once it exists, cleared before its removal) */
 
 /* Header: magic, version, volume identity, generation, flags, CRC.  Only
  * records carrying the header's generation belong to it, so leftovers of
@@ -472,6 +475,29 @@ static int write_disk_header(journal_t *j)
 	return 0;
 }
 
+/* The flags of the header of the journal on this computer. */
+static uint32_t host_flags(const journal_t *j)
+{
+	return (j->v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0) | (j->had_disk ? JH_FLAG_HAD_DISK : 0);
+}
+
+int journal_note_disk(journal_t *j, bool on)
+{
+	if (j->had_disk == on)
+		return 0;
+	j->had_disk = on;
+	ident_t id;
+	ident_of(j->v, &id);
+	uint8_t h[J_HDR_SIZE];
+	encode_header(h, &id, j->gen, host_flags(j));
+	if (write_all(j->fd, h, sizeof h, 0) < 0 || full_sync(j->fd) < 0) {
+		errcode("journal");
+		errmsg("cannot write journal %s: %s\n", j->path, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
 {
 	if (cap < JOURNAL_FILE_MIN)
@@ -532,7 +558,7 @@ int journal_checkpoint(journal_t *j)
 	ident_t id;
 	ident_of(j->v, &id);
 	uint8_t h[J_HDR_SIZE];
-	encode_header(h, &id, j->gen, j->v->was_dirty ? JH_FLAG_KEEP_DIRTY : 0);
+	encode_header(h, &id, j->gen, host_flags(j));
 	if (ftruncate(j->fd, J_HDR_SIZE) < 0 || write_all(j->fd, h, sizeof h, 0) < 0 ||
 	    full_sync(j->fd) < 0) {
 		errcode("journal");
@@ -1029,6 +1055,23 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
 			free(db);
 			db = NULL;
+		}
+		/* The run that wrote the journal here kept a copy on the drive
+		 * until it finished, and that copy is gone: the run was recovered
+		 * elsewhere, and the volume (dirty) was written again since, by a
+		 * run that only the other computer can recover.  Applying the old
+		 * journal would mark that run's half-done step clean.  A run that
+		 * had no copy on the drive (FAT12, root folder full, no space)
+		 * cannot be told apart this way. */
+		if (!db && jb && (jflags & JH_FLAG_HAD_DISK)) {
+			errcode("inconsistent");
+			errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+			       "       and the volume was changed since, so the journal cannot be applied\n"
+			       "       safely. Repair the volume (" REPAIR_HINT "). Journal: %s\n",
+			       path);
+			free(jb);
+			free(b);
+			return JR_NEEDS_FSCK;
 		}
 		/* Both copies of the same run carry the same generation: then the
 		 * host copy is used (it is never incomplete).  A different one on
