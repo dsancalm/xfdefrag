@@ -457,6 +457,28 @@ static bool mbr_fat_type(uint8_t t)
 	       t == 0x0E || t == 0xEF;
 }
 
+/* Convert an inclusive LBA range to bytes without wrapping. Partition tables
+ * are untrusted: an overflowing LBA must never alias an unrelated offset in
+ * the device. When its size is known, keep the whole range inside it too. */
+static bool lba_range(const disk_t *d, uint64_t first, uint64_t last, uint32_t lb,
+		      uint64_t *off, uint64_t *size)
+{
+	if (!lb || last < first || first > UINT64_MAX / lb)
+		return false;
+	uint64_t sectors = last - first;
+	if (sectors == UINT64_MAX || ++sectors > UINT64_MAX / lb)
+		return false;
+	uint64_t start = first * lb, bytes = sectors * lb;
+	if (bytes > UINT64_MAX - start ||
+	    (d->size && (start > d->size || bytes > d->size - start)))
+		return false;
+	if (off)
+		*off = start;
+	if (size)
+		*size = bytes;
+	return true;
+}
+
 /* *ioerr: a failed read of the table itself; each entry's own read error
  * is in its 'err'.  *ext: an MBR extended partition was skipped. */
 static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *ext)
@@ -535,14 +557,29 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *e
 		uint32_t lb = lbs[t];
 		if (read_abs(d, lb, s, 4096, ioerr) < 0 || memcmp(s, "EFI PART", 8) != 0)
 			continue;
+		uint32_t hsz = rd32(s + 12);
+		uint64_t current = rd64(s + 24), first_usable = rd64(s + 40), last_usable = rd64(s + 48);
 		uint64_t elba = rd64(s + 72);
 		uint32_t ecnt = rd32(s + 80), esz = rd32(s + 84);
-		if (esz < 128 || esz > 4096 || ecnt > 1024)
+		if (hsz < 92 || hsz > lb || current != 1 ||
+		    !lba_range(d, first_usable, last_usable, lb, NULL, NULL) ||
+		    esz < 128 || esz > 4096 || (esz & 7) || !ecnt || ecnt > 1024)
 			continue;
 		uint64_t bytes = (uint64_t)ecnt * esz;
 		uint64_t abytes = (bytes + 4095) / 4096 * 4096;
+		uint64_t table_off;
+		/* The primary partition array must not be in the protective MBR or
+		 * GPT header. Check its byte offset before multiplying: a corrupt LBA
+		 * can wrap back into the image. Like Linux, its place relative to
+		 * the usable range is not checked. */
+		if (elba > UINT64_MAX / lb)
+			continue;
+		table_off = elba * lb;
+		if (elba <= 1 || abytes > UINT64_MAX - table_off ||
+		    (d->size && (table_off > d->size || abytes > d->size - table_off)))
+			continue;
 		uint8_t *tab = xmalloc_aligned((size_t)abytes);
-		if (read_abs(d, elba * lb, tab, (size_t)abytes, ioerr) == 0) {
+		if (read_abs(d, table_off, tab, (size_t)abytes, ioerr) == 0) {
 			for (uint32_t i = 0; i < ecnt && n < max; i++) {
 				const uint8_t *e = tab + (uint64_t)i * esz;
 				bool used = false;
@@ -550,12 +587,14 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *e
 					used |= e[k] != 0;
 				if (!used)
 					continue;
-				uint64_t first = rd64(e + 32), last = rd64(e + 40);
-				if (last < first)
+				uint64_t first = rd64(e + 32), last = rd64(e + 40), off, size;
+				/* Like Linux, an entry outside the usable range is
+				 * kept as long as it is inside the device. */
+				if (!lba_range(d, first, last, lb, &off, &size))
 					continue;
 				p[n].no = (int)i + 1;
-				p[n].off = first * lb;
-				p[n].size = (last - first + 1) * lb;
+				p[n].off = off;
+				p[n].size = size;
 				p[n].err = 0;
 				p[n].fs = probe_at(d, p[n].off, NULL, &p[n].err);
 				p[n].esp = !memcmp(e, esp_guid, 16);

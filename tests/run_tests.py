@@ -40,6 +40,7 @@ import tempfile
 import termios
 import threading
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 XFDEFRAG = os.path.join(os.path.dirname(HERE), "xfdefrag")
@@ -1721,6 +1722,119 @@ def case_mbr4k(ctx):
         "4Kn table kept with a 512-byte coincidence; a tie settled by type" % done
 
 
+def case_gpt(ctx):
+    """Valid 512- and 4Kn GPTs work, but overflowing table and partition
+    LBAs must not wrap around and make an unrelated FAT volume selectable."""
+    def put_fat12(image, offset, ss, sectors, label):
+        fatsz = 9 if ss == 512 else 1
+        boot = bytearray(ss)
+        boot[:3] = b"\xeb\x3c\x90"
+        boot[3:11] = b"MSDOS5.0"
+        struct.pack_into("<H", boot, 11, ss)
+        boot[13] = 1
+        struct.pack_into("<H", boot, 14, 1)
+        boot[16] = 2
+        struct.pack_into("<H", boot, 17, 224)
+        struct.pack_into("<H", boot, 19, sectors)
+        boot[21] = 0xF0
+        struct.pack_into("<H", boot, 22, fatsz)
+        struct.pack_into("<H", boot, 24, 18)
+        struct.pack_into("<H", boot, 26, 2)
+        boot[38] = 0x29
+        struct.pack_into("<I", boot, 39, 0x12345678)
+        boot[43:54] = label.encode("ascii").ljust(11)
+        boot[54:62] = b"FAT12   "
+        boot[510:512] = b"\x55\xaa"
+        image[offset:offset + ss] = boot
+        for copy in range(2):
+            fat = offset + (1 + copy * fatsz) * ss
+            image[fat:fat + 3] = b"\xf0\xff\xff"
+
+    def make_gpt(path, lb, start_lba, part_sectors, label,
+                 entry_first=None, entry_last=None, table_lba=2,
+                 first_usable=None):
+        total_sectors = 8192 if lb == 512 else 1024
+        count, entry_size = 128, 128
+        entries = bytearray(count * entry_size)
+        first = start_lba if entry_first is None else entry_first
+        last = first + part_sectors - 1 if entry_last is None else entry_last
+        entries[:16] = bytes.fromhex("a2a0d0ebe5b9334487c068b6b72699c7")
+        entries[16:32] = bytes(range(1, 17))
+        struct.pack_into("<QQ", entries, 32, first, last)
+        table_lbas = (len(entries) + lb - 1) // lb
+        if first_usable is None:
+            first_usable = 2 + table_lbas
+        last_usable = total_sectors - 2 - table_lbas
+        image = bytearray(total_sectors * lb)
+
+        # Protective MBR; its sector count is in 512-byte units, even on 4Kn.
+        image[446 + 4] = 0xEE
+        struct.pack_into("<II", image, 446 + 8, 1, len(image) // 512 - 1)
+        image[510:512] = b"\x55\xaa"
+
+        # Keep the actual entry array at LBA 2 even when testing a wrapped
+        # table pointer in the primary header.
+        array = bytes(entries)
+        image[2 * lb:2 * lb + len(array)] = array
+        backup_array_lba = total_sectors - 1 - table_lbas
+        backup_array_off = backup_array_lba * lb
+        image[backup_array_off:backup_array_off + len(array)] = array
+        array_crc = zlib.crc32(array) & 0xFFFFFFFF
+
+        def put_header(off, current, backup, array_lba):
+            header = bytearray(lb)
+            header[:8] = b"EFI PART"
+            struct.pack_into("<II", header, 8, 0x00010000, 92)
+            struct.pack_into("<QQQQ", header, 24, current, backup,
+                             first_usable, last_usable)
+            header[56:72] = bytes(range(17, 33))
+            struct.pack_into("<QII", header, 72, array_lba, count, entry_size)
+            struct.pack_into("<I", header, 88, array_crc)
+            struct.pack_into("<I", header, 16, zlib.crc32(header[:92]) & 0xFFFFFFFF)
+            image[off:off + lb] = header
+
+        put_header(lb, 1, total_sectors - 1, table_lba)
+        put_header((total_sectors - 1) * lb, total_sectors - 1, 1, backup_array_lba)
+        put_fat12(image, start_lba * lb, lb, part_sectors, label)
+        with open(path, "wb") as f:
+            f.write(image)
+
+    for lb, start, count, label in ((512, 2048, 2847, "GPT512"),
+                                    (4096, 16, 320, "GPT4K")):
+        path = os.path.join(ctx.tmp, label + ".img")
+        make_gpt(path, lb, start, count, label)
+        r = ctx.xfdefrag("check", path)
+        assert "FAT12" in r.stdout and '"%s"' % label in r.stdout, r.stdout
+        os.remove(path)
+
+    # Linux (is_pte_valid in block/partitions/efi.c) keeps an entry outside
+    # the usable range, and does not check where the array lies against it:
+    # a partition Linux shows must stay selectable here too.
+    # first_usable 1 overlaps the header itself, 20 the array; at 4000 the
+    # partition starts before it
+    for first_usable in (1, 20, 4000):
+        path = os.path.join(ctx.tmp, "gpt-usable-%d.img" % first_usable)
+        make_gpt(path, 512, 2048, 2847, "USABLE", first_usable=first_usable)
+        r = ctx.xfdefrag("check", path)
+        assert "FAT12" in r.stdout and '"USABLE"' in r.stdout, r.stdout
+        os.remove(path)
+
+    alias_lba = (1 << 55) + 2048  # x 512 wraps to the FAT volume at 1 MiB
+    bad = (("partition-start", alias_lba, alias_lba + 2847 - 1, 2),
+           # a sane start whose sector count x 512 wraps to 2847 sectors
+           ("partition-size", 2048, 2048 + (1 << 55) + 2847 - 1, 2),
+           ("table-pointer", 2048, 2048 + 2847 - 1, (1 << 55) + 2))
+    for name, first, last, table_lba in bad:
+        path = os.path.join(ctx.tmp, "gpt-%s.img" % name)
+        make_gpt(path, 512, 2048, 2847, "ALIAS", first, last, table_lba)
+        r = ctx.xfdefrag("check", path, check=False)
+        assert r.returncode != 0 and \
+            "does not contain a FAT or exFAT filesystem" in r.stdout, r.stdout
+        os.remove(path)
+    return "512-byte and 4Kn GPTs selected, also outside the usable range; " \
+        "wrapped table and partition LBAs refused"
+
+
 def case_fsinfo(ctx):
     """The FAT32 FSInfo free count is advisory: a read or write error on its
     sector is one warning, not an error, and the run still succeeds and
@@ -2695,6 +2809,7 @@ def main():
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
+    add("gpt", case_gpt, ())
     add("fsinfo", case_fsinfo, ())
     add("fds", case_closed_fds, ())
     add("upcase", case_upcase, ())
