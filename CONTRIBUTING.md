@@ -1,9 +1,9 @@
 # Guía de contribución
 
-¡Gracias por querer mejorar `xfdefrag`! Este documento explica cómo preparar el entorno, qué
+¡Gracias por querer mejorar XFDefrag! Este documento explica cómo preparar el entorno, qué
 se espera del código y cómo enviar cambios.
 
-`xfdefrag` escribe directamente sobre discos de otras personas. Por eso la prioridad absoluta
+XFDefrag escribe directamente sobre discos de otras personas. Por eso la prioridad absoluta
 es **no perder nunca datos**: cualquier cambio en la forma de mover clústeres, escribir la FAT o
 el diario debe venir acompañado de pruebas.
 
@@ -24,7 +24,7 @@ el diario debe venir acompañado de pruebas.
 Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
 
 - Sistema operativo y versión (p. ej. `macOS 14.5 arm64`, `Ubuntu 24.04 x86_64`).
-- Versión de `xfdefrag` (`xfdefrag --version`) o el *commit* que compilaste.
+- Versión de XFDefrag (`xfdefrag --version`) o el *commit* que compilaste.
 - Sistema de archivos (exFAT, FAT32, FAT16, FAT12), tamaño del volumen y tamaño de clúster.
 - El comando exacto y la salida completa, a ser posible con `-vv`.
 - Si el volumen quedó dañado: la salida de `fsck` (`fsck.exfat`/`fsck.vfat` en Linux, *Primeros

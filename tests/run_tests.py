@@ -442,6 +442,7 @@ class Ctx:
         e.pop("XFDEFRAG_CORRUPT_READBACK", None)
         e.pop("XFDEFRAG_FAIL_READ_AT", None)
         e.pop("XFDEFRAG_FAIL_WRITE_AT", None)
+        e.pop("XFDEFRAG_MEDIA", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
@@ -2357,6 +2358,22 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert all(f["pieces"] > 1 for f in files), files[:3]
     ncells = -(-m["clusters"] // m["per"])
     assert len(m["cells"]) == ncells and set(m["cells"]) <= set("0123"), m["per"]
+
+    # "this drive has no moving parts" (docs/json.md: info) only when sure: an
+    # image, also attached as a device (loop, hdiutil), is a file on some other
+    # drive, so telling its user that fragmentation costs no speed would be a guess
+    assert info["media"] == "unknown", info
+    dev = img.attach()
+    try:
+        rc, ev, _ = xjson(ctx, "check", dev)
+        assert rc == 0 and ev1(ev, "info")["media"] == "unknown", ev
+    finally:
+        img.detach()
+    for media, note in (("solid", True), ("hdd", False), ("unknown", False)):
+        r = ctx.xfdefrag("check", img.path, XFDEFRAG_MEDIA=media)
+        assert ("no moving parts" in r.stdout) == note, (media, r.stdout)
+        rc, ev, _ = xjson(ctx, "check", img.path, env=ctx.env(XFDEFRAG_MEDIA=media))
+        assert ev1(ev, "info")["media"] == media, ev
 
     # mistakes the GUI must be told about by code, with the volume untouched
     rc, ev, _ = xjson(ctx, "defrag", img.path)

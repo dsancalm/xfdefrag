@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "xfdefrag",
-  "version": "1.2.0-rc.1",
+  "productName": "XFDefrag",
+  "version": "1.2.0-rc.2",
   "identifier": "io.github.dsancalm.xfdefrag",
   "build": {
     "frontendDist": "../build",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "xfdefrag",
+        "title": "XFDefrag",
         "width": 1040,
         "height": 680,
         "minWidth": 880,

@@ -16,10 +16,11 @@ export const en: Record<keyof typeof es, string> = {
 		'Connect a USB stick or an SD card and press Refresh. For an internal disk, turn on “Also show non-removable disks”.',
 	'drives.noUdisks.title': 'Drives cannot be looked up',
 	'drives.noUdisks.body':
-		'The app uses udisks2 to find drives and to ask for permission to open them, and it is not available on this system. Use the terminal version of xfdefrag (the .tar.gz file on the downloads page) or open a disk image.',
+		'The app uses udisks2 to find drives and to ask for permission to open them, and it is not available on this system. Use the terminal version of XFDefrag (the .tar.gz file on the downloads page) or open a disk image.',
+	'drives.github': 'View the source on GitHub',
 	'drives.loading': 'Looking for drives…',
 	'drives.error': 'The drive list could not be read',
-	'about.title': 'What xfdefrag does',
+	'about.title': 'What XFDefrag does',
 	'about.p1':
 		'It joins the fragmented files of FAT and exFAT drives into one piece each. It matters most for large files that must be contiguous, such as .iso or .img images and virtual disks.',
 	'about.before': 'Before: files in pieces',
@@ -27,7 +28,7 @@ export const en: Record<keyof typeof es, string> = {
 	'about.p2':
 		'Every move is written to a journal first. If the power goes out or you unplug the drive, the files stay whole and it can be repaired afterwards.',
 	'about.backup': 'Make a backup first.',
-	'about.backupRest': 'xfdefrag never leaves a file half-moved, but drives fail.',
+	'about.backupRest': 'XFDefrag never leaves a file half-moved, but drives fail.',
 
 	'top.drives': 'Drives',
 	'top.analysis': 'Analysis',
@@ -69,6 +70,9 @@ export const en: Record<keyof typeof es, string> = {
 	'analysis.lead0': 'Every file is in a single block.',
 	'analysis.folders': 'Also {n} folders in pieces.',
 	'analysis.folders1': 'Also 1 folder in pieces.',
+	'analysis.solidTitle': 'This drive has no moving parts',
+	'analysis.solidBody':
+		'It is an SSD, an NVMe drive or an SD card, so fragmentation does not slow it down. Defragmenting it only helps when a file must be in one piece, such as a disk image for an emulator or a device that needs it.',
 	'analysis.top': 'Most fragmented',
 	'analysis.pieces': '{n} pieces',
 	'analysis.seeAll': 'Show all {n}',
@@ -85,7 +89,7 @@ export const en: Record<keyof typeof es, string> = {
 	'error.details': 'Details',
 
 	'plan.computing': 'Working out the plan',
-	'plan.computingLead': 'xfdefrag simulates the work without writing anything to the drive.',
+	'plan.computingLead': 'XFDefrag simulates the work without writing anything to the drive.',
 	'plan.title': 'Review the plan',
 	'plan.lead': 'Worked out without writing anything to the drive.',
 	'plan.files': 'Files that move',
@@ -95,8 +99,8 @@ export const en: Record<keyof typeof es, string> = {
 	'plan.mark': 'Also {n} contiguous files get marked as such (exFAT): they do not need to move.',
 	'plan.failed': '{n} files do not fit in one piece: there is no free space that large.',
 	'plan.failed1': '1 file does not fit in one piece: there is no free space that large.',
-	'plan.unmount': 'The drive stays unmounted while xfdefrag works and is mounted again when it finishes.',
-	'plan.imageNote': 'Nothing else should use the image while xfdefrag works.',
+	'plan.unmount': 'The drive stays unmounted while XFDefrag works and is mounted again when it finishes.',
+	'plan.imageNote': 'Nothing else should use the image while XFDefrag works.',
 	'plan.verify': 'Each file is copied and checked before it changes place.',
 	'plan.stop': 'You can stop it at any time: it undoes the move in progress and the files stay whole.',
 	'plan.unplug': 'Do not unplug the drive',
@@ -125,7 +129,7 @@ export const en: Record<keyof typeof es, string> = {
 	'phase.copy': 'Copying',
 	'progress.unplugTitle': 'Do not unplug the drive until it finishes',
 	'progress.unplugBody':
-		'If you close the window, xfdefrag asks first and stops without leaving any file half-done.',
+		'If you close the window, XFDefrag asks first and stops without leaving any file half-done.',
 	'progress.stop': 'Stop',
 	'progress.stopping': 'Stopping…',
 	'progress.stopHelp': 'It stops right away: it undoes the move in progress and the files stay whole.',
@@ -138,11 +142,11 @@ export const en: Record<keyof typeof es, string> = {
 	'result.lead': 'Finished in {a}.',
 	'result.mounted': 'The drive is mounted again.',
 	'result.notMounted': 'The drive could not be mounted again: mount it from the file manager.',
-	'result.kept': 'The drive was left unmounted because xfdefrag found a problem with it: analyze it again to see what it needs.',
+	'result.kept': 'The drive was left unmounted because XFDefrag found a problem with it: analyze it again to see what it needs.',
 	'result.stoppedTitle': 'Stopped before finishing',
 	'result.stoppedLead': 'You stopped it at {a}. The files are whole.',
 	'result.planChanged':
-		'The drive changed after the plan was worked out, so xfdefrag stopped as soon as it noticed. What it had already moved stays moved, and the files are whole.',
+		'The drive changed after the plan was worked out, so XFDefrag stopped as soon as it noticed. What it had already moved stays moved, and the files are whole.',
 	'result.canResume': 'You can carry on whenever you like.',
 	'result.before': 'Before',
 	'result.now': 'Now',
@@ -162,14 +166,14 @@ export const en: Record<keyof typeof es, string> = {
 	'result.size': 'Size',
 
 	'recover.badge': 'Interrupted operation',
-	'recover.headline': 'xfdefrag’s last operation on this drive did not finish',
+	'recover.headline': 'XFDefrag’s last operation on this drive did not finish',
 	'recover.p1':
 		'A defragmentation or a copy was cut short: a power cut, the drive unplugged or the program force-closed.',
 	'recover.p2strong': 'Your files are whole.',
 	'recover.p2': 'Each one is still in its old place or already complete in the new one; none was left half-done.',
 	'recover.what': 'What the repair does',
 	'recover.s1': 'Undoes the last change if it was half-written',
-	'recover.s1b': 'It uses the journal xfdefrag keeps on this computer and on the drive itself.',
+	'recover.s1b': 'It uses the journal XFDefrag keeps on this computer and on the drive itself.',
 	'recover.s2': 'Frees the reserved space that no file uses any more',
 	'recover.s3': 'Marks the volume as clean',
 	'recover.s3b': 'Then you can analyze it and defragment it again.',
@@ -182,7 +186,7 @@ export const en: Record<keyof typeof es, string> = {
 	'dirty.badge': 'Marked as dirty',
 	'dirty.headline': 'The drive was not closed properly last time',
 	'dirty.p1':
-		'It is marked as “dirty”: it was unplugged without ejecting it, or the computer shut down with it mounted. There is no xfdefrag operation to undo.',
+		'It is marked as “dirty”: it was unplugged without ejecting it, or the computer shut down with it mounted. There is no XFDefrag operation to undo.',
 	'dirty.p2strong': 'Before defragmenting it, repair it with the system.',
 	'dirty.p2': 'That fixes any errors in the structure of the volume.',
 	'dirty.how': 'How to repair it',
@@ -192,9 +196,9 @@ export const en: Record<keyof typeof es, string> = {
 	'dirty.mac': 'On macOS',
 	'dirty.macHow': 'Disk Utility, choose the drive and press First Aid.',
 	'dirty.title': 'Repair it with the system',
-	'dirty.lead': 'xfdefrag does not work on a dirty drive. Once it is repaired, analyze it again.',
+	'dirty.lead': 'XFDefrag does not work on a dirty drive. Once it is repaired, analyze it again.',
 	'fsck.p1':
-		'xfdefrag cannot finish the repair itself: the volume changed after the operation stopped or cannot be read, or the journal it needs is incomplete.',
+		'XFDefrag cannot finish the repair itself: the volume changed after the operation stopped or cannot be read, or the journal it needs is incomplete.',
 
 	'copy.title': 'Copy a file in one piece',
 	'copy.lead': 'The file ends up contiguous on the drive, with no fragments.',
@@ -216,7 +220,7 @@ export const en: Record<keyof typeof es, string> = {
 
 	'close.title': 'Stop and close?',
 	'close.body':
-		'xfdefrag undoes the move in progress, leaves the drive in order and closes. The files stay whole.',
+		'XFDefrag undoes the move in progress, leaves the drive in order and closes. The files stay whole.',
 	'close.keep': 'Keep going',
 	'close.stop': 'Stop and close',
 	'close.waiting': 'Stopping…',
@@ -224,19 +228,19 @@ export const en: Record<keyof typeof es, string> = {
 	'err.not_found': 'The drive is no longer connected.',
 	'err.not_device': 'What was chosen is neither a drive nor a disk image.',
 	'err.image_on_fat':
-		'This image is on a mounted FAT or exFAT drive, and xfdefrag would take it for a file on that drive and work on the drive instead. Copy the image to another drive and open it from there.',
+		'This image is on a mounted FAT or exFAT drive, and XFDefrag would take it for a file on that drive and work on the drive instead. Copy the image to another drive and open it from there.',
 	'err.not_fat': 'It has no FAT or exFAT file system.',
-	'err.unsupported': 'It is a FAT or exFAT variant xfdefrag does not support.',
+	'err.unsupported': 'It is a FAT or exFAT variant XFDefrag does not support.',
 	'err.several_partitions': 'It has several FAT or exFAT partitions, or some that cannot be read: choose a partition, not the whole disk.',
 	'err.mounted': 'The drive is mounted and must be unmounted first.',
 	'err.unmount_failed': 'It could not be unmounted: a program is using the drive. Close it and try again.',
-	'err.permission': 'xfdefrag was not allowed to open {a} (the password request was cancelled or refused, or there is no access).',
+	'err.permission': 'XFDefrag was not allowed to open {a} (the password request was cancelled or refused, or there is no access).',
 	'err.busy': 'Another program is using the drive. Close it and try again.',
 	'err.dirty': 'The drive is marked as dirty: repair it with the system first.',
 	'err.inconsistent': 'The structure of the volume has errors. Repair it with the system (fsck or First Aid).',
 	'err.io': 'Read or write error on the drive. It may be damaged or badly connected.',
 	'err.journal':
-		'The recovery journal could not be written, or the copy kept on the drive is incomplete: then run xfdefrag on the computer that started the job, or repair the drive with the system.',
+		'The recovery journal could not be written, or the copy kept on the drive is incomplete: then run XFDefrag on the computer that started the job, or repair the drive with the system.',
 	'err.no_such_file': 'The file or folder does not exist, or is not a regular file.',
 	'err.source_on_dest':
 		'This file is already on {a}. To put it in one piece, defragment the drive instead of copying it.',
@@ -247,14 +251,14 @@ export const en: Record<keyof typeof es, string> = {
 	'err.no_space': 'There is no free space that large, or the destination folder cannot hold more entries.',
 	'err.too_large': 'FAT does not allow files of 4 GiB or more.',
 	'err.invalid_name': 'The file name is not valid on FAT or exFAT.',
-	'err.usage': 'xfdefrag did not understand the command. This is a bug in the app: report it with the details.',
+	'err.usage': 'XFDefrag did not understand the command. This is a bug in the app: report it with the details.',
 	'err.no_udisks': 'udisks2 is not available on this system.',
-	'err.cli_missing': 'The xfdefrag program is missing from the app. Download it again.',
-	'err.cli_failed': 'The xfdefrag program could not be started.',
+	'err.cli_missing': 'The XFDefrag program is missing from the app. Download it again.',
+	'err.cli_failed': 'The XFDefrag program could not be started.',
 	'err.open_failed': 'The drive could not be opened.',
 	'err.busy_app': 'A job is already running.',
 	'err.plan_changed':
-		'The drive changed after the plan was worked out, so xfdefrag stopped before starting. Analyze it again.',
-	'err.crashed': 'xfdefrag closed unexpectedly.',
+		'The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again.',
+	'err.crashed': 'XFDefrag closed unexpectedly.',
 	'err.error': 'Unexpected error.'
 };

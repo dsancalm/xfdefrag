@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Info from '@lucide/svelte/icons/info';
+	import * as Alert from '$lib/components/ui/alert';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import Frame from '$lib/components/Frame.svelte';
@@ -60,6 +62,14 @@
 				{/if}
 				{#if frag?.folders}{' '}{tn(frag.folders, 'analysis.folders1', 'analysis.folders')}{/if}
 			</p>
+
+			{#if a.info.media === 'solid'}
+				<Alert.Root class="mt-4">
+					<Info />
+					<Alert.Title>{t('analysis.solidTitle')}</Alert.Title>
+					<Alert.Description>{t('analysis.solidBody')}</Alert.Description>
+				</Alert.Root>
+			{/if}
 
 			{#if list.length}
 				<h2 class="mt-6 mb-2 text-sm font-semibold">{t('analysis.top')}</h2>

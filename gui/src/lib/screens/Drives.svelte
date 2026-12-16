@@ -9,14 +9,15 @@
 	import { Switch } from '$lib/components/ui/switch';
 	import ClusterMap from '$lib/components/ClusterMap.svelte';
 	import SdCard from '$lib/components/SdCard.svelte';
+	import GithubMark from '$lib/components/GithubMark.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app } from '$lib/app.svelte';
 	import { t, bytes } from '$lib/i18n/index.svelte';
-	import type { Drive } from '$lib/api';
+	import { openRepo, type Drive } from '$lib/api';
 
 	const isSd = (d: Drive) => /mmcblk|sdcard|sd[-_ ]?card/i.test(d.device + ' ' + d.label);
 
-	// The two small maps of "what xfdefrag does": an illustration, the same
+	// The two small maps of "what XFDefrag does": an illustration, the same
 	// on every computer (32 × 4 cells, fixed seed), not data of a drive.
 	function illustration() {
 		let s = 11;
@@ -100,7 +101,10 @@
 		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
 			<Info class="size-3.5" />
 			{#if app.os === 'linux' || app.os === 'macos'}{t('drives.password')}{/if}
-			<span class="ml-auto text-xs">xfdefrag {app.version}</span>
+			<span class="ml-auto text-xs">XFDefrag {app.version}</span>
+			<Button variant="ghost" size="icon" class="-my-2 -mr-2.5 size-8" title={t('drives.github')} aria-label={t('drives.github')} onclick={() => openRepo()}>
+				<GithubMark />
+			</Button>
 		</p>
 	</main>
 

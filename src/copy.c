@@ -1036,7 +1036,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		}
 		if (v->nodes[existing].type == N_SYS) {
 			errcode("exists");
-			errmsg("%s is xfdefrag's recovery journal; choose another name\n", dst_path);
+			errmsg("%s is XFDefrag's recovery journal; choose another name\n", dst_path);
 			close(sfd);
 			return MV_ERR;
 		}

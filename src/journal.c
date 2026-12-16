@@ -1153,7 +1153,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		errcode("journal");
 		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
 		       "       large for it) and the one on the computer that ran it is not here.\n"
-		       "       Run xfdefrag on that computer, or repair the volume\n"
+		       "       Run XFDefrag on that computer, or repair the volume\n"
 		       "       (" REPAIR_HINT ").\n");
 		free(jb);
 		return JR_NEEDS_FSCK;
@@ -1176,7 +1176,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		return JR_NONE;
 	}
 
-	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
+	msg("An interrupted XFDefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
 		bool tty = !g_json && isatty(STDIN_FILENO); /* as ask_yes_no */

@@ -1,6 +1,6 @@
-# xfdefrag, la app gráfica
+# XFDefrag, la app gráfica
 
-Ventana para usar xfdefrag sin terminal, en Linux y macOS. Está hecha con
+Ventana para usar XFDefrag sin terminal, en Linux y macOS. Está hecha con
 Tauri 2 (Rust) y Svelte 5, con componentes de shadcn-svelte y un tema propio.
 
 La app no desfragmenta nada por sí misma: lleva dentro el programa de

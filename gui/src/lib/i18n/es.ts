@@ -16,10 +16,11 @@ export const es = {
 		'Conecta un pendrive o una tarjeta SD y pulsa Actualizar. Si es un disco interno, activa «Mostrar también discos no extraíbles».',
 	'drives.noUdisks.title': 'No se pueden buscar unidades',
 	'drives.noUdisks.body':
-		'La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no está disponible en este sistema. Usa la versión de terminal de xfdefrag (el archivo .tar.gz de la página de descargas) o abre una imagen de disco.',
+		'La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no está disponible en este sistema. Usa la versión de terminal de XFDefrag (el archivo .tar.gz de la página de descargas) o abre una imagen de disco.',
+	'drives.github': 'Ver el código en GitHub',
 	'drives.loading': 'Buscando unidades…',
 	'drives.error': 'No se pudo leer la lista de unidades',
-	'about.title': 'Qué hace xfdefrag',
+	'about.title': 'Qué hace XFDefrag',
 	'about.p1':
 		'Junta en una sola pieza los archivos troceados de unidades FAT y exFAT. Importa sobre todo con archivos grandes que deben estar contiguos, como imágenes .iso o .img y discos virtuales.',
 	'about.before': 'Antes: archivos en piezas',
@@ -27,7 +28,7 @@ export const es = {
 	'about.p2':
 		'Cada movimiento se apunta antes en un diario. Si se corta la luz o desconectas la unidad, los archivos quedan enteros y se puede reparar después.',
 	'about.backup': 'Haz una copia de seguridad antes.',
-	'about.backupRest': 'xfdefrag nunca deja un archivo a medio mover, pero los discos fallan.',
+	'about.backupRest': 'XFDefrag nunca deja un archivo a medio mover, pero los discos fallan.',
 
 	// Barra superior
 	'top.drives': 'Unidades',
@@ -73,6 +74,9 @@ export const es = {
 	'analysis.lead0': 'Cada archivo está en un solo bloque.',
 	'analysis.folders': 'Además, {n} carpetas en piezas.',
 	'analysis.folders1': 'Además, 1 carpeta en piezas.',
+	'analysis.solidTitle': 'Esta unidad no tiene piezas móviles',
+	'analysis.solidBody':
+		'Es un SSD, un NVMe o una tarjeta SD, así que la fragmentación no la hace más lenta. Desfragmentarla solo sirve si necesitas que algún archivo quede en una sola pieza, como una imagen de disco para un emulador o un aparato que lo exija.',
 	'analysis.top': 'Los más troceados',
 	'analysis.pieces': '{n} piezas',
 	'analysis.seeAll': 'Ver los {n}',
@@ -90,7 +94,7 @@ export const es = {
 
 	// Pantalla 3: plan
 	'plan.computing': 'Calculando el plan',
-	'plan.computingLead': 'xfdefrag simula el trabajo sin escribir nada en la unidad.',
+	'plan.computingLead': 'XFDefrag simula el trabajo sin escribir nada en la unidad.',
 	'plan.title': 'Revisa el plan',
 	'plan.lead': 'Calculado sin escribir nada en la unidad.',
 	'plan.files': 'Archivos que se mueven',
@@ -100,8 +104,8 @@ export const es = {
 	'plan.mark': 'Además se marcan {n} archivos contiguos (exFAT): no hace falta moverlos.',
 	'plan.failed': '{n} archivos no caben en una pieza: no hay un hueco libre tan grande.',
 	'plan.failed1': '1 archivo no cabe en una pieza: no hay un hueco libre tan grande.',
-	'plan.unmount': 'La unidad queda desmontada mientras xfdefrag trabaja y se vuelve a montar al terminar.',
-	'plan.imageNote': 'Nadie debe usar la imagen mientras xfdefrag trabaja.',
+	'plan.unmount': 'La unidad queda desmontada mientras XFDefrag trabaja y se vuelve a montar al terminar.',
+	'plan.imageNote': 'Nadie debe usar la imagen mientras XFDefrag trabaja.',
 	'plan.verify': 'Cada archivo se copia y se comprueba antes de cambiarlo de sitio.',
 	'plan.stop': 'Puedes detenerlo cuando quieras: deshace el movimiento en curso y los archivos quedan enteros.',
 	'plan.unplug': 'No desconectes la unidad',
@@ -131,7 +135,7 @@ export const es = {
 	'phase.copy': 'Copiando',
 	'progress.unplugTitle': 'No desconectes la unidad hasta que termine',
 	'progress.unplugBody':
-		'Si cierras la ventana, xfdefrag te pide confirmación y se detiene sin dejar ningún archivo a medias.',
+		'Si cierras la ventana, XFDefrag te pide confirmación y se detiene sin dejar ningún archivo a medias.',
 	'progress.stop': 'Detener',
 	'progress.stopping': 'Deteniendo…',
 	'progress.stopHelp': 'Se detiene enseguida: deshace el movimiento en curso y los archivos quedan enteros.',
@@ -145,11 +149,11 @@ export const es = {
 	'result.lead': 'Terminado en {a}.',
 	'result.mounted': 'La unidad vuelve a estar montada.',
 	'result.notMounted': 'No se pudo volver a montar la unidad: móntala desde el gestor de archivos.',
-	'result.kept': 'La unidad se dejó sin montar porque xfdefrag encontró un problema en ella: vuelve a analizarla para ver qué necesita.',
+	'result.kept': 'La unidad se dejó sin montar porque XFDefrag encontró un problema en ella: vuelve a analizarla para ver qué necesita.',
 	'result.stoppedTitle': 'Detenido antes de terminar',
 	'result.stoppedLead': 'Lo detuviste a los {a}. Los archivos están enteros.',
 	'result.planChanged':
-		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.',
+		'La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.',
 	'result.canResume': 'Puedes seguir cuando quieras.',
 	'result.before': 'Antes',
 	'result.now': 'Ahora',
@@ -170,14 +174,14 @@ export const es = {
 
 	// Pantalla 6: recuperar
 	'recover.badge': 'Operación interrumpida',
-	'recover.headline': 'La última operación de xfdefrag en esta unidad no terminó',
+	'recover.headline': 'La última operación de XFDefrag en esta unidad no terminó',
 	'recover.p1':
 		'Una desfragmentación o una copia se cortó antes de acabar: un corte de luz, la unidad desconectada o el programa cerrado a la fuerza.',
 	'recover.p2strong': 'Tus archivos están enteros.',
 	'recover.p2': 'Cada uno sigue en su sitio antiguo o ya está completo en el nuevo; ninguno quedó a medias.',
 	'recover.what': 'Qué hace la reparación',
 	'recover.s1': 'Deshace el último cambio si quedó a medio escribir',
-	'recover.s1b': 'Usa el diario que xfdefrag guarda en este ordenador y en la propia unidad.',
+	'recover.s1b': 'Usa el diario que XFDefrag guarda en este ordenador y en la propia unidad.',
 	'recover.s2': 'Libera el espacio reservado que ya no usa ningún archivo',
 	'recover.s3': 'Deja el volumen marcado como limpio',
 	'recover.s3b': 'Después puedes analizarlo y desfragmentarlo otra vez.',
@@ -190,7 +194,7 @@ export const es = {
 	'dirty.badge': 'Marcada como sucia',
 	'dirty.headline': 'La unidad no se cerró bien la última vez',
 	'dirty.p1':
-		'Está marcada como «sucia»: se desconectó sin expulsarla o el equipo se apagó con ella montada. No hay ninguna operación de xfdefrag que deshacer.',
+		'Está marcada como «sucia»: se desconectó sin expulsarla o el equipo se apagó con ella montada. No hay ninguna operación de XFDefrag que deshacer.',
 	'dirty.p2strong': 'Antes de desfragmentarla, repárala con el sistema.',
 	'dirty.p2': 'Corrige los errores que haya en la estructura del volumen.',
 	'dirty.how': 'Cómo repararla',
@@ -200,9 +204,9 @@ export const es = {
 	'dirty.mac': 'En macOS',
 	'dirty.macHow': 'Utilidad de Discos, elige la unidad y pulsa Primeros auxilios.',
 	'dirty.title': 'Repárala con el sistema',
-	'dirty.lead': 'xfdefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla.',
+	'dirty.lead': 'XFDefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla.',
 	'fsck.p1':
-		'xfdefrag no puede terminar la reparación: el volumen cambió después de que se cortara la operación o no se puede leer, o el diario que necesita está incompleto.',
+		'XFDefrag no puede terminar la reparación: el volumen cambió después de que se cortara la operación o no se puede leer, o el diario que necesita está incompleto.',
 
 	// Pantalla 7: copia
 	'copy.title': 'Copiar un archivo en una pieza',
@@ -226,7 +230,7 @@ export const es = {
 	// Cerrar con trabajo en curso
 	'close.title': '¿Detener y cerrar?',
 	'close.body':
-		'xfdefrag deshace el movimiento en curso, deja la unidad en orden y se cierra. Los archivos quedan enteros.',
+		'XFDefrag deshace el movimiento en curso, deja la unidad en orden y se cierra. Los archivos quedan enteros.',
 	'close.keep': 'Seguir',
 	'close.stop': 'Detener y cerrar',
 	'close.waiting': 'Deteniendo…',
@@ -235,19 +239,19 @@ export const es = {
 	'err.not_found': 'La unidad ya no está conectada.',
 	'err.not_device': 'Lo elegido no es una unidad ni una imagen de disco.',
 	'err.image_on_fat':
-		'Esta imagen está en una unidad FAT o exFAT montada, y xfdefrag la tomaría por un archivo de esa unidad y trabajaría sobre la unidad. Copia la imagen a otra unidad y ábrela desde allí.',
+		'Esta imagen está en una unidad FAT o exFAT montada, y XFDefrag la tomaría por un archivo de esa unidad y trabajaría sobre la unidad. Copia la imagen a otra unidad y ábrela desde allí.',
 	'err.not_fat': 'No tiene un sistema de archivos FAT ni exFAT.',
-	'err.unsupported': 'Es un FAT o exFAT que xfdefrag no admite.',
+	'err.unsupported': 'Es un FAT o exFAT que XFDefrag no admite.',
 	'err.several_partitions': 'Tiene varias particiones FAT o exFAT, o alguna que no se puede leer: elige una partición, no el disco entero.',
 	'err.mounted': 'La unidad está montada y hay que desmontarla primero.',
 	'err.unmount_failed': 'No se pudo desmontar: algún programa está usando la unidad. Ciérralo y prueba otra vez.',
-	'err.permission': 'xfdefrag no tuvo permiso para abrir {a} (se canceló o se rechazó la contraseña, o no hay acceso).',
+	'err.permission': 'XFDefrag no tuvo permiso para abrir {a} (se canceló o se rechazó la contraseña, o no hay acceso).',
 	'err.busy': 'Otro programa está usando la unidad. Ciérralo y prueba otra vez.',
 	'err.dirty': 'La unidad está marcada como sucia: repárala con el sistema primero.',
 	'err.inconsistent': 'La estructura del volumen tiene errores. Repárala con el sistema (fsck o Primeros auxilios).',
 	'err.io': 'Error de lectura o escritura en la unidad. Puede estar dañada o mal conectada.',
 	'err.journal':
-		'No se pudo escribir el diario de recuperación, o el que se guarda en la unidad está incompleto: en ese caso ejecuta xfdefrag en el ordenador que empezó el trabajo, o repara la unidad con el sistema.',
+		'No se pudo escribir el diario de recuperación, o el que se guarda en la unidad está incompleto: en ese caso ejecuta XFDefrag en el ordenador que empezó el trabajo, o repara la unidad con el sistema.',
 	'err.no_such_file': 'El archivo o la carpeta no existe, o no es un archivo normal.',
 	'err.source_on_dest':
 		'Este archivo ya está en {a}. Para dejarlo en una pieza, desfragmenta la unidad en vez de copiarlo.',
@@ -258,14 +262,14 @@ export const es = {
 	'err.no_space': 'No hay un hueco libre tan grande, o la carpeta de destino no admite más entradas.',
 	'err.too_large': 'FAT no admite archivos de 4 GiB o más.',
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
-	'err.usage': 'xfdefrag no entendió la orden. Es un fallo de la app: avisa con los detalles.',
+	'err.usage': 'XFDefrag no entendió la orden. Es un fallo de la app: avisa con los detalles.',
 	'err.no_udisks': 'udisks2 no está disponible en este sistema.',
-	'err.cli_missing': 'Falta el programa xfdefrag dentro de la app. Vuelve a descargarla.',
-	'err.cli_failed': 'No se pudo iniciar el programa xfdefrag.',
+	'err.cli_missing': 'Falta el programa XFDefrag dentro de la app. Vuelve a descargarla.',
+	'err.cli_failed': 'No se pudo iniciar el programa XFDefrag.',
 	'err.open_failed': 'No se pudo abrir la unidad.',
 	'err.busy_app': 'Ya hay un trabajo en marcha.',
 	'err.plan_changed':
-		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo antes de empezar. Vuelve a analizarla.',
-	'err.crashed': 'xfdefrag se cerró de forma inesperada.',
+		'La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo antes de empezar. Vuelve a analizarla.',
+	'err.crashed': 'XFDefrag se cerró de forma inesperada.',
 	'err.error': 'Error inesperado.'
 } as const;

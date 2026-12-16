@@ -471,6 +471,46 @@ static bool cfbool(CFTypeRef b)
 	return b && CFGetTypeID(b) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)b);
 }
 
+/* A string from the first dictionary 'dict' found on the device or above it,
+ * e.g. "Device Characteristics" / "Medium Type" (IOStorageDeviceCharacteristics.h). */
+static void characteristic(io_object_t media, CFStringRef dict, CFStringRef key, char *out,
+			   size_t n)
+{
+	CFTypeRef c = IORegistryEntrySearchCFProperty(media, kIOServicePlane, dict, kCFAllocatorDefault,
+						      kIORegistryIterateRecursively |
+							      kIORegistryIterateParents);
+	out[0] = 0;
+	if (c && CFGetTypeID(c) == CFDictionaryGetTypeID())
+		cfstr(CFDictionaryGetValue((CFDictionaryRef)c, key), out, n);
+	if (c)
+		CFRelease(c);
+}
+
+/* The drive's "Medium Type" (Solid State / Rotational), and its interconnect:
+ * an SD slot is flash, a "Virtual Interface" or a "File" is a disk image. */
+int plat_media(const disk_t *d)
+{
+	if (!d->is_dev || !d->bsd[0])
+		return MEDIA_UNKNOWN;
+	io_object_t media = IOServiceGetMatchingService(MACH_PORT_NULL,
+							IOBSDNameMatching(MACH_PORT_NULL, 0, d->bsd));
+	if (!media)
+		return MEDIA_UNKNOWN;
+	char link[64], where[64], type[64];
+	characteristic(media, CFSTR("Protocol Characteristics"), CFSTR("Physical Interconnect"), link,
+		       sizeof link);
+	characteristic(media, CFSTR("Protocol Characteristics"),
+		       CFSTR("Physical Interconnect Location"), where, sizeof where);
+	characteristic(media, CFSTR("Device Characteristics"), CFSTR("Medium Type"), type,
+		       sizeof type);
+	IOObjectRelease(media);
+	if (!strcmp(link, "Virtual Interface") || !strcmp(where, "File"))
+		return MEDIA_UNKNOWN;
+	if (!strcmp(link, "Secure Digital") || !strcmp(type, "Solid State"))
+		return MEDIA_SOLID;
+	return !strcmp(type, "Rotational") ? MEDIA_HDD : MEDIA_UNKNOWN;
+}
+
 int list_volumes(volinfo_t **out, bool all)
 {
 	volinfo_t *arr = NULL;
