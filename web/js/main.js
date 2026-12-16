@@ -32,12 +32,21 @@
     if (themeButton) themeButton.setAttribute('aria-label', themeButton.dataset[dark ? 'labelLight' : 'labelDark']);
   }
 
+  var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   if (themeButton) {
     themeButton.addEventListener('click', function () {
       var dark = !root.classList.contains('dark');
-      root.classList.toggle('dark', dark);
-      store('xfdefrag-tema', dark ? 'oscuro' : 'claro');
-      syncTheme();
+      var apply = function () {
+        root.classList.toggle('dark', dark);
+        store('xfdefrag-tema', dark ? 'oscuro' : 'claro');
+        syncTheme();
+      };
+      // The other theme cross-fades in, header and all, where the browser has
+      // view transitions; elsewhere the change is immediate, as before.
+      if (document.startViewTransition && !reducedMotion.matches) {
+        try { document.startViewTransition(apply); return; } catch (e) { /* fall through */ }
+      }
+      apply();
     });
   }
   var onSystemTheme = function (e) {

@@ -8,6 +8,8 @@
 //   - no console errors, CSP violations or failed requests, also from file://;
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
 //   - the download button offers the right file for each system;
+//   - on a phone (320 and 390 px) the page fits across, every control is 44 px
+//     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them;
 //   - the 404 page loads its styles from /xfdefrag/.
 // Then saves screenshots (desktop and phone, light, dark and reduced motion)
@@ -131,6 +133,46 @@ async function downloads(browser, base) {
   }
 }
 
+// A phone is not a narrow desktop: the page has to fit across, every control
+// outside running text to be 44 px tall (a thumb, not a cursor), and a command
+// to read inside its block instead of scrolling off the edge.
+const CONTROLS = {
+  '.nav a': 'section link', '.tool': 'header control', '.foot ul a': 'footer link',
+  '.files a': 'download link', '.get-links a': 'secondary download', '.sums a': 'checksum link',
+  '.copy': 'copy button',
+};
+
+async function fit(browser, base) {
+  for (const [lang, url] of [['es', base], ['en', base + 'en/']]) {
+    for (const width of [320, 390]) {
+      const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: 'networkidle' });
+      await page.evaluate(() => document.fonts.ready);
+      const got = await page.evaluate((CONTROLS) => {
+        const small = [];
+        for (const sel of Object.keys(CONTROLS)) {
+          document.querySelectorAll(sel).forEach((el) => {
+            if (!el.offsetParent) return;
+            const box = el.getBoundingClientRect();
+            if (box.height < 43.5) small.push(`${CONTROLS[sel]} ${Math.round(box.height)}px`);
+          });
+        }
+        return {
+          wide: document.documentElement.scrollWidth - innerWidth,
+          small: [...new Set(small)],
+          code: Array.from(document.querySelectorAll('.code pre')).filter((p) => p.scrollWidth > p.clientWidth).length,
+        };
+      }, CONTROLS);
+      if (got.wide > 0) fail(`${lang} at ${width}px: the page is ${got.wide}px wider than the screen`);
+      else if (got.small.length) fail(`${lang} at ${width}px: controls under 44px: ${got.small.join(', ')}`);
+      else if (got.code) fail(`${lang} at ${width}px: ${got.code} block(s) of commands scroll sideways`);
+      else ok(`${lang} at ${width}px: fits, controls 44px tall, commands wrap`);
+      await context.close();
+    }
+  }
+}
+
 async function main() {
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/xfdefrag/`;
@@ -175,6 +217,7 @@ async function main() {
   }
 
   await downloads(browser, base);
+  await fit(browser, base);
 
   // Without JavaScript.
   for (const [lang, url] of pages) {
