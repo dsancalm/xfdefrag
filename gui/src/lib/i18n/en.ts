@@ -193,6 +193,8 @@ export const en: Record<keyof typeof es, string> = {
 	'dirty.macHow': 'Disk Utility, choose the drive and press First Aid.',
 	'dirty.title': 'Repair it with the system',
 	'dirty.lead': 'xfdefrag does not work on a dirty drive. Once it is repaired, analyze it again.',
+	'fsck.p1':
+		'xfdefrag cannot finish the repair itself: the volume changed after the operation stopped or cannot be read, or the journal it needs is incomplete.',
 
 	'copy.title': 'Copy a file in one piece',
 	'copy.lead': 'The file ends up contiguous on the drive, with no fragments.',
@@ -221,6 +223,8 @@ export const en: Record<keyof typeof es, string> = {
 
 	'err.not_found': 'The drive is no longer connected.',
 	'err.not_device': 'What was chosen is neither a drive nor a disk image.',
+	'err.image_on_fat':
+		'This image is on a mounted FAT or exFAT drive, and xfdefrag would take it for a file on that drive and work on the drive instead. Copy the image to another drive and open it from there.',
 	'err.not_fat': 'It has no FAT or exFAT file system.',
 	'err.unsupported': 'It is a FAT or exFAT variant xfdefrag does not support.',
 	'err.several_partitions': 'It has several FAT or exFAT partitions, or some that cannot be read: choose a partition, not the whole disk.',

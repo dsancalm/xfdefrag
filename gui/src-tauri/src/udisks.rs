@@ -29,6 +29,23 @@ pub fn is_device(dev: &str) -> bool {
     std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
 }
 
+/// Whether `path` is on a mounted FAT or exFAT volume (under one of its mount
+/// points, on the same device: not on a volume mounted inside it); false if
+/// udisks2 cannot tell.
+pub fn on_fat_volume(path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(real), Ok(m)) = (std::fs::canonicalize(path), std::fs::metadata(path)) else {
+        return false;
+    };
+    let Ok(objs) = connect().and_then(|c| objects(&c)) else { return false };
+    objs.values().any(|ifaces| {
+        ifaces.get(BLOCK).is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
+            && mount_points(ifaces.get(FS)).iter().any(|mp| {
+                real.starts_with(mp) && std::fs::metadata(mp).is_ok_and(|d| d.dev() == m.dev())
+            })
+    })
+}
+
 fn connect() -> Result<Connection, String> {
     Connection::system().map_err(|_| "no_udisks".to_string())
 }

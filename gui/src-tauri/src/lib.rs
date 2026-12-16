@@ -109,22 +109,26 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
 }
 
 /// Size of a file the user picked to copy onto the drive. Opened (not
-/// blocking on a FIFO), so a file that cannot be read is told apart now.
+/// blocking on a FIFO), so a file that cannot be read is told apart now;
+/// only a regular file, as src/copy.c requires.
 #[tauri::command]
 fn file_size(path: String) -> Result<u64, String> {
     use std::os::unix::fs::OpenOptionsExt;
-    std::fs::OpenOptions::new()
+    let m = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(&path)
         .and_then(|f| f.metadata())
-        .map(|m| m.len())
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
             std::io::ErrorKind::NotFound => "no_such_file".to_string(),
             _ if e.raw_os_error() == Some(libc::ENOTDIR) => "no_such_file".to_string(),
             _ => e.to_string(),
-        })
+        })?;
+    if !m.is_file() {
+        return Err("no_such_file".into());
+    }
+    Ok(m.len())
 }
 
 /// Whether the app treats `path` as a device, not an image file: on Linux a
@@ -142,6 +146,34 @@ fn is_device(path: String) -> bool {
         std::fs::metadata(path)
             .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
     }
+}
+
+/// Whether `path` is a file on a mounted FAT or exFAT volume, which the CLI
+/// takes for that file on the drive, not for an image (on_mounted_volume in
+/// src/main.c): on Linux as udisks2 sees the mounts, on macOS as
+/// plat_volume_of in src/platform_macos.c decides it.
+#[tauri::command]
+async fn on_fat_volume(path: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            udisks::on_fat_volume(&path)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            use std::ffi::{CStr, CString};
+            let Ok(p) = CString::new(path) else { return false };
+            let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
+                return false;
+            }
+            let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
+            let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
+            matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk")
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Closes the app once the window has stopped the work (or there was none).
@@ -172,6 +204,7 @@ pub fn run() {
             release_drive,
             file_size,
             is_device,
+            on_fat_volume,
             quit
         ])
         .on_window_event(|win, ev| {

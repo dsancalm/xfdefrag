@@ -165,9 +165,7 @@ pub fn run(
     let err_thread = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = err.read_to_end(&mut buf);
-        let s = String::from_utf8_lossy(&buf).into_owned();
-        let lines: Vec<&str> = s.lines().collect();
-        lines[lines.len().saturating_sub(40)..].join("\n")
+        tail(&String::from_utf8_lossy(&buf))
     });
 
     let out = BufReader::new(child.stdout.take().unwrap());
@@ -194,6 +192,15 @@ pub fn run(
     let _ = keep;
     let stderr = err_thread.join().unwrap_or_default();
     Ok(RunEnd { exit, stderr, done: saw_done })
+}
+
+/// How many of the CLI's last stderr lines are kept (for the log, "Details").
+const STDERR_TAIL: usize = 40;
+
+/// The last STDERR_TAIL lines of `s`.
+fn tail(s: &str) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    lines[lines.len().saturating_sub(STDERR_TAIL)..].join("\n")
 }
 
 /// Warnings and errors after which the volume must not be mounted by the app.
@@ -238,9 +245,7 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
         .map_err(|e| format!("cli_failed: {e}"))?;
     if !out.status.success() {
         // A broken or mismatched CLI, or one that crashed: not "no drives".
-        let err = String::from_utf8_lossy(&out.stderr);
-        let lines: Vec<&str> = err.lines().collect();
-        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+        let tail = tail(&String::from_utf8_lossy(&out.stderr));
         let tail = if tail.is_empty() { out.status.to_string() } else { tail };
         // It started: killed by a signal, or the code of its last "error".
         let code = if out.status.code().is_none() {

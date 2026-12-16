@@ -8,7 +8,9 @@
 	import { app } from '$lib/app.svelte';
 	import { t } from '$lib/i18n/index.svelte';
 
-	const dirty = $derived(app.recoverKind === 'dirty');
+	// dirty, or a repair only the system's repair can finish (fsck)
+	const dirty = $derived(app.recoverKind !== 'interrupted');
+	const fsck = $derived(app.recoverKind === 'fsck');
 	const dev = $derived(app.drive?.device ?? '');
 	const exfat = $derived(app.fs === 'exFAT');
 	const step = 'grid grid-cols-[28px_1fr] gap-3 border-t py-2.5';
@@ -23,10 +25,10 @@
 
 	<section class="max-w-[620px] overflow-y-auto px-12 py-10">
 		<span class="inline-flex items-center gap-2 rounded-full bg-warning py-1 pr-2.5 pl-2 text-[13px] font-medium text-warning-foreground">
-			<TriangleAlert class="size-3.5" />{dirty ? t('dirty.badge') : t('recover.badge')}
+			<TriangleAlert class="size-3.5" />{dirty && !fsck ? t('dirty.badge') : t('recover.badge')}
 		</span>
-		<h1 class="mt-3.5 text-2xl leading-8 font-semibold">{dirty ? t('dirty.headline') : t('recover.headline')}</h1>
-		<p class="mt-3 text-base leading-6 text-muted-foreground">{dirty ? t('dirty.p1') : t('recover.p1')}</p>
+		<h1 class="mt-3.5 text-2xl leading-8 font-semibold">{dirty && !fsck ? t('dirty.headline') : t('recover.headline')}</h1>
+		<p class="mt-3 text-base leading-6 text-muted-foreground">{fsck ? t('fsck.p1') : dirty ? t('dirty.p1') : t('recover.p1')}</p>
 		<p class="mt-3 text-base leading-6 text-muted-foreground">
 			<b class="font-semibold text-foreground">{dirty ? t('dirty.p2strong') : t('recover.p2strong')}</b>
 			{dirty ? t('dirty.p2') : t('recover.p2')}
@@ -58,7 +60,7 @@
 	</section>
 
 	<Side>
-		{#if app.problem && !dirty}
+		{#if app.problem && (!dirty || fsck)}
 			<ErrorAlert title={t('recover.failed')} problem={app.problem} details={app.details} />
 		{:else}
 			<h2 class="text-xl leading-7 font-semibold">{dirty ? t('dirty.title') : t('recover.title')}</h2>

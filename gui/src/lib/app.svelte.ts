@@ -141,8 +141,8 @@ class App {
 	// 5 · result
 	work = $state<WorkResult | null>(null);
 
-	// 6 · recover
-	recoverKind = $state<'interrupted' | 'dirty'>('interrupted');
+	// 6 · recover; 'fsck': a repair only the system's repair can finish
+	recoverKind = $state<'interrupted' | 'dirty' | 'fsck'>('interrupted');
 
 	// 7 · copy
 	copySource = $state<CopySource | null>(null);
@@ -317,6 +317,12 @@ class App {
 		this.released = 'ok';
 		this.work = null;
 		this.busy = true;
+		if (this.drive!.image && (await api.onFatVolume(this.drive!.device))) {
+			// The CLI would take it for a file on that drive and work on the drive.
+			this.busy = false;
+			this.fail({ code: 'image_on_fat', message: '' });
+			return;
+		}
 		// busy until the drive is let go, so that no Retry or Back runs
 		// while it is being mounted again
 		const c = await this.check();
@@ -547,9 +553,17 @@ class App {
 			return;
 		}
 		this.busy = false;
+		if (this.closing) return;
 		const r = c.events.find((e) => e.event === 'recover');
 		if (c.exit !== 0) {
 			this.failFrom(c);
+			const code = c.errors[c.errors.length - 1]?.code;
+			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
+				// recover cannot do it (a retry fails the same way): let go of
+				// it for the system's repair.
+				await this.release(false);
+				this.recoverKind = 'fsck';
+			}
 			return;
 		}
 		if (r && r.dirty) {

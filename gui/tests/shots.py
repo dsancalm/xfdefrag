@@ -277,9 +277,9 @@ def main():
         expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
         s.click_text(tx("Reparar ahora", "Repair now"))
         s.wait_text(tx("Los más troceados", "Most fragmented"), 120)
-        expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
+        expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again on Back
         s.click_text("CAMARA2")
         s.wait_text(tx("Repárala con el sistema", "Repair it with the system"))
         shot(s, args.out, "06b-recuperar-sucia" + suffix)

@@ -201,6 +201,8 @@ export const es = {
 	'dirty.macHow': 'Utilidad de Discos, elige la unidad y pulsa Primeros auxilios.',
 	'dirty.title': 'Repárala con el sistema',
 	'dirty.lead': 'xfdefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla.',
+	'fsck.p1':
+		'xfdefrag no puede terminar la reparación: el volumen cambió después de que se cortara la operación o no se puede leer, o el diario que necesita está incompleto.',
 
 	// Pantalla 7: copia
 	'copy.title': 'Copiar un archivo en una pieza',
@@ -232,6 +234,8 @@ export const es = {
 	// Errores (códigos de docs/json.md y de la app)
 	'err.not_found': 'La unidad ya no está conectada.',
 	'err.not_device': 'Lo elegido no es una unidad ni una imagen de disco.',
+	'err.image_on_fat':
+		'Esta imagen está en una unidad FAT o exFAT montada, y xfdefrag la tomaría por un archivo de esa unidad y trabajaría sobre la unidad. Copia la imagen a otra unidad y ábrela desde allí.',
 	'err.not_fat': 'No tiene un sistema de archivos FAT ni exFAT.',
 	'err.unsupported': 'Es un FAT o exFAT que xfdefrag no admite.',
 	'err.several_partitions': 'Tiene varias particiones FAT o exFAT, o alguna que no se puede leer: elige una partición, no el disco entero.',

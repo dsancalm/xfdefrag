@@ -37,7 +37,9 @@
 			/>
 			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 			{#snippet actions()}
-				<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
+				{#if app.problem?.code !== 'image_on_fat'}
+					<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
+				{/if}
 			{/snippet}
 		</Side>
 	{:else if !a}
