@@ -66,7 +66,8 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
   saltárselo. En macOS lo decide el propio programa de terminal, con la regla
   de «Montaje» del README principal: solo deja sin montar lo que está
-  pendiente de `xfdefrag recover` o falla la comprobación final.
+  pendiente de `xfdefrag recover` o falla la comprobación final, y lo dice
+  con el aviso `left_unmounted`, que la ventana muestra.
 
 ## Pruebas de extremo a extremo
 

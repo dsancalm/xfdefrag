@@ -182,10 +182,15 @@ static bool repair_failed(int rr, int *rc, bool *recover, bool *bad)
  * with its error. */
 static void remount_unless_recover(const opts_t *o, disk_t *d, bool recover, bool bad)
 {
-	if ((recover || bad) && d->we_unmounted)
-		msg("The volume was left unmounted until %s.\n",
-		    recover ? "'xfdefrag recover' repairs it" : "it is repaired (see above)");
-	else if (!o->no_remount)
+	if ((recover || bad) && d->we_unmounted) {
+		const char *until = recover ? "'xfdefrag recover' repairs it" : "it is repaired (see above)";
+		if (g_json) { /* the GUI says why the drive is gone */
+			errcode("left_unmounted");
+			warnmsg("the volume was left unmounted until %s\n", until);
+		} else {
+			msg("The volume was left unmounted until %s.\n", until);
+		}
+	} else if (!o->no_remount)
 		disk_remount(d);
 }
 

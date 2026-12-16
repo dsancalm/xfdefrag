@@ -204,7 +204,8 @@ fn tail(s: &str) -> String {
 }
 
 /// Warnings and errors after which the volume must not be mounted by the app.
-const KEEP_UNMOUNTED: &[&str] = &["interrupted_run", "dirty", "inconsistent", "io", "journal"];
+const KEEP_UNMOUNTED: &[&str] =
+    &["interrupted_run", "dirty", "inconsistent", "io", "journal", "left_unmounted"];
 
 /// An event after which the volume must not be mounted by the app. `recover`
 /// that leaves the volume dirty (no journal, or the volume was dirty before

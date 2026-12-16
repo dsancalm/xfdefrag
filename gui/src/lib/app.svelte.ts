@@ -215,6 +215,12 @@ class App {
 		return c.exit < 0 || !c.done;
 	}
 
+	/** The CLI unmounted the drive itself (macOS) and left it unmounted on
+	 * purpose: it needs repair. */
+	private cliKept(c: Collected) {
+		return c.warnings.some((w) => w.code === 'left_unmounted');
+	}
+
 	private failFrom(c: Collected, duringWork = false) {
 		const e = c.errors[c.errors.length - 1];
 		if (e) this.fail(e, c.stderr, duringWork);
@@ -516,7 +522,8 @@ class App {
 		}
 		// On macOS the CLI mounts it again itself and warns if it could not.
 		let remount = await this.release(true);
-		if (remount !== 'kept' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
+		if (this.cliKept(c)) remount = 'kept';
+		else if (remount !== 'kept' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
 		this.released = remount;
 		this.finishing = false;
 
@@ -576,6 +583,7 @@ class App {
 		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
 		if (c.exit !== 0) {
 			this.failFrom(c);
+			if (this.cliKept(c)) this.released = 'kept';
 			const code = c.errors[c.errors.length - 1]?.code;
 			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
 				// recover cannot do it (a retry fails the same way): let go of
