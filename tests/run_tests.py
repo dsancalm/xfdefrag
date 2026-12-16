@@ -1751,7 +1751,8 @@ def case_gpt(ctx):
             image[fat:fat + 3] = b"\xf0\xff\xff"
 
     def make_gpt(path, lb, start_lba, part_sectors, label,
-                 entry_first=None, entry_last=None, table_lba=2):
+                 entry_first=None, entry_last=None, table_lba=2,
+                 first_usable=None):
         total_sectors = 8192 if lb == 512 else 1024
         count, entry_size = 128, 128
         entries = bytearray(count * entry_size)
@@ -1761,7 +1762,8 @@ def case_gpt(ctx):
         entries[16:32] = bytes(range(1, 17))
         struct.pack_into("<QQ", entries, 32, first, last)
         table_lbas = (len(entries) + lb - 1) // lb
-        first_usable = 2 + table_lbas
+        if first_usable is None:
+            first_usable = 2 + table_lbas
         last_usable = total_sectors - 2 - table_lbas
         image = bytearray(total_sectors * lb)
 
@@ -1805,9 +1807,20 @@ def case_gpt(ctx):
         assert "FAT12" in r.stdout and '"%s"' % label in r.stdout, r.stdout
         os.remove(path)
 
+    # Linux (is_pte_valid in block/partitions/efi.c) keeps an entry outside
+    # the usable range, and does not check where the array lies against it:
+    # a partition Linux shows must stay selectable here too.
+    for first_usable in (20, 4000):  # array overlaps it; partition before it
+        path = os.path.join(ctx.tmp, "gpt-usable-%d.img" % first_usable)
+        make_gpt(path, 512, 2048, 2847, "USABLE", first_usable=first_usable)
+        r = ctx.xfdefrag("check", path)
+        assert "FAT12" in r.stdout and '"USABLE"' in r.stdout, r.stdout
+        os.remove(path)
+
     alias_lba = (1 << 55) + 2048  # x 512 wraps to the FAT volume at 1 MiB
     bad = (("partition-start", alias_lba, alias_lba + 2847 - 1, 2),
-           ("partition-size", alias_lba, (1 << 64) - 1, 2),
+           # a sane start whose sector count x 512 wraps to 2847 sectors
+           ("partition-size", 2048, 2048 + (1 << 55) + 2847 - 1, 2),
            ("table-pointer", 2048, 2048 + 2847 - 1, (1 << 55) + 2))
     for name, first, last, table_lba in bad:
         path = os.path.join(ctx.tmp, "gpt-%s.img" % name)
@@ -1816,7 +1829,8 @@ def case_gpt(ctx):
         assert r.returncode != 0 and \
             "does not contain a FAT or exFAT filesystem" in r.stdout, r.stdout
         os.remove(path)
-    return "512-byte and 4Kn GPTs selected; wrapped table and partition LBAs refused"
+    return "512-byte and 4Kn GPTs selected, also outside the usable range; " \
+        "wrapped table and partition LBAs refused"
 
 
 def case_fsinfo(ctx):

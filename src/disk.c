@@ -568,15 +568,14 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *e
 		uint64_t bytes = (uint64_t)ecnt * esz;
 		uint64_t abytes = (bytes + 4095) / 4096 * 4096;
 		uint64_t table_off;
-		/* The primary partition array must not overlap the protective MBR,
-		 * GPT header, or usable partition range. Check its byte offset before
-		 * multiplying: a corrupt LBA can wrap back into the image. */
+		/* The primary partition array must not be in the protective MBR or
+		 * GPT header. Check its byte offset before multiplying: a corrupt LBA
+		 * can wrap back into the image. Like Linux, its place relative to
+		 * the usable range is not checked. */
 		if (elba > UINT64_MAX / lb)
 			continue;
 		table_off = elba * lb;
-		uint64_t table_lbas = (bytes + lb - 1) / lb;
-		if (elba <= 1 || table_lbas > UINT64_MAX - elba ||
-		    elba + table_lbas > first_usable || abytes > UINT64_MAX - table_off ||
+		if (elba <= 1 || abytes > UINT64_MAX - table_off ||
 		    (d->size && (table_off > d->size || abytes > d->size - table_off)))
 			continue;
 		uint8_t *tab = xmalloc_aligned((size_t)abytes);
@@ -589,8 +588,9 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *e
 				if (!used)
 					continue;
 				uint64_t first = rd64(e + 32), last = rd64(e + 40), off, size;
-				if (!lba_range(d, first, last, lb, &off, &size) ||
-				    first < first_usable || last > last_usable)
+				/* Like Linux, an entry outside the usable range is
+				 * kept as long as it is inside the device. */
+				if (!lba_range(d, first, last, lb, &off, &size))
 					continue;
 				p[n].no = (int)i + 1;
 				p[n].off = off;
