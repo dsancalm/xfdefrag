@@ -1083,7 +1083,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	msg("An interrupted xfdefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
-		bool tty = isatty(STDIN_FILENO);
+		bool tty = !g_json && isatty(STDIN_FILENO); /* as ask_yes_no */
 		if (!tty) {
 			errcode("usage");
 			errmsg("not running interactively; run 'xfdefrag recover' or add --yes\n");

@@ -29,8 +29,9 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
 - Los mensajes (`message`) están en inglés. Para mostrar un texto traducido, el
   programa usa `code`.
 - `--json` exige un comando (sin comando, xfdefrag sería interactivo). `defrag`
-  y `copy` que vayan a escribir exigen `-y` (o `-n`): no se puede preguntar
-  porque la entrada estándar se usa para parar.
+  que vaya a escribir exige `-y` (o `-n`): no se puede preguntar porque la
+  entrada estándar se usa para parar. `copy` no pregunta; sin `-y` solo falla
+  (error `usage`) si antes tiene que reparar una ejecución interrumpida.
 - `--no-map` no tiene efecto con `--json`: siempre hay eventos `progress`.
 - `-q` calla los textos informativos de la salida de error, no los eventos.
 

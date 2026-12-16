@@ -114,9 +114,12 @@ static void on_signal(int sig)
 	}
 }
 
-static void install_signals(const disk_t *d, const char *dev)
+/* Called before the volume is opened (a Ctrl-C while it is unmounted or at
+ * the macOS password dialog then stops instead of killing xfdefrag), and
+ * again once it is open, to know whether it was unmounted. */
+static void install_signals(bool unmounted, const char *dev)
 {
-	const char *um = d->we_unmounted
+	const char *um = unmounted
 				 ? "The drive was left unmounted; mount it again or reconnect it.\n"
 				 : "";
 	snprintf(abort_msg[0], sizeof abort_msg[0], "\nAborted; nothing was changed.\n%s", um);
@@ -456,10 +459,11 @@ static int cmd_defrag(const opts_t *o)
 	disk_t d;
 	int rc = EXIT_ERR;
 	bool write = !o->dry_run, recover = false, bad = false;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out_disk;
@@ -648,9 +652,10 @@ out_disk:
 static int cmd_recover(const opts_t *o)
 {
 	disk_t d;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, DISK_RW, true) < 0)
 		return EXIT_ERR;
-	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	int r = repair(o, &d, false);
 	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
 	if (r == JR_NONE) {
@@ -682,10 +687,11 @@ static int cmd_copy(const opts_t *o)
 	disk_t d;
 	int rc = EXIT_ERR;
 	bool write = !o->dry_run, recover = false, bad = false;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
 		return EXIT_ERR;
 	d.dry_run = o->dry_run;
-	install_signals(&d, o->dev); /* a stop from here on still mounts the volume again */
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out;
 	vol_t v;
@@ -1109,9 +1115,9 @@ static int main_cmd(int argc, char **argv)
 		}
 	const char **args = pos + argi;
 	int nargs = npos - argi;
-	/* --json reads "stop" from stdin, so it cannot ask for confirmation */
-	if (g_json && !o.yes && !o.dry_run &&
-	    (!strcmp(o.cmd, "defrag") || !strcmp(o.cmd, "run") || !strcmp(o.cmd, "copy"))) {
+	/* --json reads "stop" from stdin, so it cannot ask for confirmation
+	 * (copy does not ask; only an interrupted run to repair first would) */
+	if (g_json && !o.yes && !o.dry_run && (!strcmp(o.cmd, "defrag") || !strcmp(o.cmd, "run"))) {
 		errcode("usage");
 		errmsg("--json needs --yes (or --dry-run) to change the volume\n");
 		return EXIT_USAGE;
@@ -1135,7 +1141,16 @@ static int main_cmd(int argc, char **argv)
 		}
 		static char dev[1024], rel[PATH_MAX];
 		const char *colon = strstr(args[1], ":/");
-		if (on_mounted_volume(args[1], true, dev, sizeof dev, rel, sizeof rel)) {
+		/* DEVICE:/PATH first: "disk4s1:/x" or "a.img:/x" is not a path that
+		 * does not exist yet in the current folder */
+		struct stat st;
+		char pre[1024];
+		bool dev_form = colon && (size_t)(colon - args[1]) < sizeof pre;
+		if (dev_form) {
+			snprintf(pre, sizeof pre, "%.*s", (int)(colon - args[1]), args[1]);
+			dev_form = device_like(pre) && !(stat(pre, &st) == 0 && S_ISDIR(st.st_mode));
+		}
+		if (!dev_form && on_mounted_volume(args[1], true, dev, sizeof dev, rel, sizeof rel)) {
 			o.dst = rel;
 		} else if (colon) {
 			snprintf(dev, sizeof dev, "%.*s", (int)(colon - args[1]), args[1]);
@@ -1147,6 +1162,15 @@ static int main_cmd(int argc, char **argv)
 			errmsg("destination must be a path on a mounted FAT/exFAT drive "
 			       "(macOS: /Volumes/MYDRIVE/...,\n       Linux: /media/USER/MYDRIVE/...) "
 			       "or look like DEVICE:/path/on/volume\n");
+			return EXIT_USAGE;
+		}
+		/* the drive is unmounted before the source is read */
+		char sdev[1024], srel[PATH_MAX];
+		if (on_mounted_volume(args[0], false, sdev, sizeof sdev, srel, sizeof srel) &&
+		    (same_device(sdev, dev) || plat_partition_of(sdev, dev))) {
+			errcode("usage");
+			errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to put it "
+			       "in one piece\n", args[0]);
 			return EXIT_USAGE;
 		}
 		o.dev = dev;
@@ -1192,8 +1216,14 @@ static int main_cmd(int argc, char **argv)
 		snprintf(dev, sizeof dev, "%s", args[i]);
 	}
 	for (int i = 0; i < nuser; i++) {
-		if (!on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX) ||
-		    (dev_given && !same_device(dev, tdev))) {
+		bool on = on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX);
+		if (on && dev_given && plat_partition_of(tdev, dev)) { /* as the positional form */
+			errcode("usage");
+			errmsg("%s is on %s, a partition of %s; give that partition or the path inside "
+			       "the volume\n", o.files[i], tdev, dev);
+			return EXIT_USAGE;
+		}
+		if (!on || (dev_given && !same_device(dev, tdev))) {
 			if (!dev_given && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
 			    not_fat_hint(o.files[i]))
 				return EXIT_USAGE;

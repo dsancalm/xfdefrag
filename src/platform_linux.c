@@ -584,6 +584,12 @@ bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t
 	return true;
 }
 
+bool plat_partition_of(const char *part, const char *disk)
+{
+	char rp[PATH_MAX], rd[PATH_MAX];
+	return realpath(part, rp) && realpath(disk, rd) && partition_name_of(rp, rd);
+}
+
 bool plat_fstype_of(const char *path, char *out, size_t n)
 {
 	minfo_t m;

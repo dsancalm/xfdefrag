@@ -389,6 +389,15 @@ bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t
 	return true;
 }
 
+bool plat_partition_of(const char *part, const char *disk)
+{
+	char p[64], w[64];
+	if (!bsd_name(part, p, sizeof p) || !bsd_name(disk, w, sizeof w) || strchr(w + 4, 's'))
+		return false;
+	size_t wl = strlen(w);
+	return !strncmp(p, w, wl) && p[wl] == 's'; /* disk4s1 of disk4 */
+}
+
 bool plat_fstype_of(const char *path, char *out, size_t n)
 {
 	struct statfs sf;
