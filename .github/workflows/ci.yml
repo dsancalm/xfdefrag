@@ -20,7 +20,7 @@ jobs:
       matrix:
         cc: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install filesystem tools
         run: |
           sudo apt-get update
@@ -38,7 +38,7 @@ jobs:
     # yet, so pull requests get the same limit until it has.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build (warnings are errors)
         run: make CFLAGS="-O2 -g -Werror"
       - name: Universal binary (arm64 + x86_64)
