@@ -202,6 +202,15 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 	return 0;
 }
 
+/* open_volume failed after a stop (Ctrl-C, SIGTERM, "stop" with --json): the
+ * stop kills the unmount helper and authopen, and can cut 'hdiutil info'
+ * short, so it is reported as the stop. */
+static int stopped_at_open(void)
+{
+	msg(NOTHING_MORE_CHANGED("Stopped"));
+	return EXIT_STOPPED;
+}
+
 /* Mark the given paths and everything below them.  Children lists are
  * built once, so this is linear in the number of nodes (it used to scan
  * every node for every folder: quadratic on large volumes), and the walk
@@ -461,7 +470,7 @@ static int cmd_defrag(const opts_t *o)
 	bool write = !o->dry_run, recover = false, bad = false;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return EXIT_ERR;
+		return g_stop ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 
@@ -655,7 +664,7 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, DISK_RW, true) < 0)
-		return EXIT_ERR;
+		return g_stop ? stopped_at_open() : EXIT_ERR;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	int r = repair(o, &d, false);
 	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
@@ -690,7 +699,7 @@ static int cmd_copy(const opts_t *o)
 	bool write = !o->dry_run, recover = false, bad = false;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return EXIT_ERR;
+		return g_stop ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
@@ -936,6 +945,15 @@ static bool same_device(const char *a, const char *b)
 	return !strcmp(a, b);
 }
 
+/* A host path on a partition of the whole disk given as DEVICE */
+static int on_partition(const char *path, const char *part, const char *disk)
+{
+	errcode("usage");
+	errmsg("%s is on %s, a partition of %s; give that partition or the path inside the "
+	       "volume\n", path, part, disk);
+	return EXIT_USAGE;
+}
+
 /* "-f -n FILE" is accepted and means "-n -f FILE".  Rather than undoing
  * getopt's work halfway (stepping optind back relies on internals that
  * differ between glibc and the BSD getopt of macOS), reorder the arguments
@@ -1165,9 +1183,10 @@ static int main_cmd(int argc, char **argv)
 			       "or look like DEVICE:/path/on/volume\n");
 			return EXIT_USAGE;
 		}
-		/* the drive is unmounted before the source is read */
-		char sdev[1024], srel[PATH_MAX];
-		if (on_mounted_volume(args[0], false, sdev, sizeof sdev, srel, sizeof srel) &&
+		/* the drive is unmounted before the source is read: every volume of
+		 * it, whatever its file system */
+		char sdev[1024];
+		if (plat_device_of(args[0], sdev, sizeof sdev) &&
 		    (same_device(sdev, dev) || plat_partition_of(sdev, dev))) {
 			errcode("usage");
 			errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to put it "
@@ -1187,13 +1206,18 @@ static int main_cmd(int argc, char **argv)
 	int nrel = 0, nuser = o.nfiles;
 	char tdev[1024];
 	bool dev_given = false; /* then -f paths not on it are inside the volume */
+	const char *dev_path = NULL; /* the path dev was taken from */
 	for (int i = 0; i < nargs; i++) {
 		if (on_mounted_volume(args[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
 			if (dev[0] && !same_device(dev, tdev)) {
+				if (plat_partition_of(tdev, dev))
+					return on_partition(args[i], tdev, dev);
 				errcode("usage");
 				errmsg("%s is not on %s\n", args[i], dev);
 				return EXIT_USAGE;
 			}
+			if (!dev[0])
+				dev_path = args[i];
 			snprintf(dev, sizeof dev, "%s", tdev);
 			if (strcmp(rels[nrel], "/"))
 				o.files[o.nfiles++] = rels[nrel++];
@@ -1210,6 +1234,8 @@ static int main_cmd(int argc, char **argv)
 		if (dev[0]) {
 			if (same_device(dev, args[i]))
 				continue; /* the drive of a path given before it */
+			if (dev_path && plat_partition_of(dev, args[i]))
+				return on_partition(dev_path, dev, args[i]);
 			errcode("usage");
 			errmsg("more than one device given (%s, %s)\n", dev, args[i]);
 			return EXIT_USAGE;
@@ -1218,12 +1244,8 @@ static int main_cmd(int argc, char **argv)
 	}
 	for (int i = 0; i < nuser; i++) {
 		bool on = on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX);
-		if (on && dev_given && plat_partition_of(tdev, dev)) { /* as the positional form */
-			errcode("usage");
-			errmsg("%s is on %s, a partition of %s; give that partition or the path inside "
-			       "the volume\n", o.files[i], tdev, dev);
-			return EXIT_USAGE;
-		}
+		if (on && dev_given && plat_partition_of(tdev, dev)) /* as the positional form */
+			return on_partition(o.files[i], tdev, dev);
 		if (!on || (dev_given && !same_device(dev, tdev))) {
 			if (!dev_given && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
 			    not_fat_hint(o.files[i]))

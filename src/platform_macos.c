@@ -78,28 +78,44 @@ static bool same_file(CFTypeRef path, const struct stat *st)
 	       stat(p, &s2) == 0 && s2.st_dev == st->st_dev && s2.st_ino == st->st_ino;
 }
 
+/* 'hdiutil info' could not tell (it failed, or a Ctrl-C cut it short): for
+ * a write the image counts as mounted, so that the write is refused. */
+static int image_unknown(bool writable, char *mnt, size_t n)
+{
+	if (writable && mnt && n)
+		snprintf(mnt, n, "? (hdiutil info failed)");
+	return writable;
+}
+
 /* An image file attached with hdiutil (Finder does it on a double-click):
  * is one of its volumes mounted?  Asks 'hdiutil info -plist'. */
-static int image_mountpoint(const char *path, char *mnt, size_t n)
+static int image_mountpoint(const char *path, bool writable, char *mnt, size_t n)
 {
 	struct stat st;
 	if (stat(path, &st) < 0)
 		return 0;
 	FILE *f = popen("/usr/bin/hdiutil info -plist 2>/dev/null", "r");
 	if (!f)
-		return 0;
+		return image_unknown(writable, mnt, n);
 	CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
 	uint8_t buf[4096];
 	size_t k;
 	while ((k = fread(buf, 1, sizeof buf, f)) > 0)
 		CFDataAppendBytes(data, buf, (CFIndex)k);
-	pclose(f);
-	CFPropertyListRef pl = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable,
-							   NULL, NULL);
+	bool ok = !ferror(f);
+	if (pclose(f) != 0)
+		ok = false;
+	CFPropertyListRef pl = ok ? CFPropertyListCreateWithData(NULL, data,
+								 kCFPropertyListImmutable, NULL, NULL)
+				  : NULL;
 	CFRelease(data);
+	if (!pl || CFGetTypeID(pl) != CFDictionaryGetTypeID()) {
+		if (pl)
+			CFRelease(pl);
+		return image_unknown(writable, mnt, n);
+	}
 	int found = 0;
-	CFTypeRef imgs = pl && CFGetTypeID(pl) == CFDictionaryGetTypeID()
-				 ? CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images")) : NULL;
+	CFTypeRef imgs = CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images"));
 	CFIndex ni = imgs && CFGetTypeID(imgs) == CFArrayGetTypeID()
 			     ? CFArrayGetCount((CFArrayRef)imgs) : 0;
 	for (CFIndex i = 0; i < ni && !found; i++) {
@@ -123,8 +139,7 @@ static int image_mountpoint(const char *path, char *mnt, size_t n)
 			}
 		}
 	}
-	if (pl)
-		CFRelease(pl);
+	CFRelease(pl);
 	return found;
 }
 
@@ -133,7 +148,7 @@ int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 	if (mnt && n)
 		mnt[0] = 0;
 	if (!d->bsd[0])
-		return d->is_dev ? 0 : image_mountpoint(d->path, mnt, n);
+		return d->is_dev ? 0 : image_mountpoint(d->path, d->writable, mnt, n);
 	struct statfs *fs;
 	int cnt = getmntinfo(&fs, MNT_NOWAIT);
 	size_t bl = strlen(d->bsd);
@@ -191,8 +206,9 @@ int plat_unmount(disk_t *d)
 			       NULL };
 	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
 		errcode("unmount_failed");
-		errmsg("could not unmount %s. Close any files or apps using it and try again.\n",
-		       dev);
+		/* a stop (Ctrl-C) kills diskutil: then no advice */
+		errmsg("could not unmount %s.%s\n", dev,
+		       g_stop ? "" : " Close any files or apps using it and try again.");
 		/* mount again what did go ('unmountDisk' can fail halfway) */
 		char mnt[1024];
 		int k = 0;
@@ -371,6 +387,15 @@ void plat_old_state_dir(char *out, size_t n)
 		snprintf(out, n, "%s/Library/Application Support/xfdefrag", home);
 	else
 		snprintf(out, n, "/var/db/xfdefrag");
+}
+
+bool plat_device_of(const char *path, char *dev, size_t devsz)
+{
+	struct statfs sf;
+	if (statfs(path, &sf) != 0 || strncmp(sf.f_mntfromname, "/dev/disk", 9) != 0)
+		return false;
+	snprintf(dev, devsz, "%s", sf.f_mntfromname);
+	return true;
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,

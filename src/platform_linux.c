@@ -268,9 +268,10 @@ int plat_unmount(disk_t *d)
 		}
 		if (!ok) {
 			errcode("unmount_failed");
-			errmsg("could not unmount %s%s%s%s. Close any files or apps using it and "
-			       "try again.\n", dev, udisks ? "" : " (", udisks ? "" : strerror(errno),
-			       udisks ? "" : ")");
+			/* a stop (Ctrl-C) kills udisksctl: then no advice */
+			errmsg("could not unmount %s%s%s%s.%s\n", dev, udisks ? "" : " (",
+			       udisks ? "" : strerror(errno), udisks ? "" : ")",
+			       g_stop ? "" : " Close any files or apps using it and try again.");
 			d->nwas_mounted = k;
 			d->we_unmounted = k > 0;
 			return -1;
@@ -567,6 +568,15 @@ static bool fuseblk_is_fat(const minfo_t *m)
 	char t[256];
 	const char *x = fuseblk_type(m, t, sizeof t);
 	return x && (!strcmp(x, "vfat") || !strcmp(x, "exfat"));
+}
+
+bool plat_device_of(const char *path, char *dev, size_t devsz)
+{
+	minfo_t m;
+	if (!mount_of(path, &m) || strncmp(m.src, "/dev/", 5))
+		return false;
+	snprintf(dev, devsz, "%s", m.src);
+	return true;
 }
 
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,

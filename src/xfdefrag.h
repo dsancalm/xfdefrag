@@ -208,6 +208,8 @@ const char *plat_list_hint(void);       /* NULL if none */
  * the folder of the volume mounted there ("/" unless a folder is bind-mounted). */
 bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
 		    char *root, size_t rootsz);
+/* The device node of the mounted volume holding 'path', whatever its file system. */
+bool plat_device_of(const char *path, char *dev, size_t devsz);
 /* Is the device node 'part' a partition of the whole-disk node 'disk'? */
 bool plat_partition_of(const char *part, const char *disk);
 /* Filesystem type name ("apfs", "ntfs", ...) of the volume holding 'path'. */

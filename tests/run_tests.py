@@ -772,7 +772,10 @@ def case_args(ctx, fs, size_mb, spc, seed):
 def case_cli(ctx, fs, size_mb, spc, seed):
     """Command-line forms people actually type, on a mounted volume that has
     just been written to (so it is flagged dirty while mounted):
-    'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'."""
+    'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'.
+    Then the usage errors that must come before anything is unmounted: a copy
+    whose source is on the destination drive, and a path on a partition given
+    with the whole disk as DEVICE."""
     if not IS_MAC:
         return Skip("mounted-volume forms are macOS only (Linux needs an unmounted device)")
     label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
@@ -793,12 +796,43 @@ def case_cli(ctx, fs, size_mb, spc, seed):
         r = ctx.xfdefrag("check", big[0])
         last = [l for l in r.stdout.splitlines() if "ubuntu" in l][-1]
         assert last.split()[0] == "1", r.stdout
+        # the drive would be unmounted before the source is read
+        for dst in (os.path.join(mnt, "copy.iso"), img.dev + ":/copy.iso"):
+            r = ctx.xfdefrag("copy", big[1], dst, check=False)
+            assert r.returncode == 2 and "is on the destination drive" in r.stdout, (dst, r.stdout)
+            assert os.path.ismount(mnt), "%s: unmounted for a refused copy" % dst
     finally:
         img.unmount()
     img.contents = None  # the volume was written through the OS after the baseline
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
-    return "-f -n, implicit defrag and check on a mounted, dirty volume"
+    # a path on a partition, with the whole disk as DEVICE: one refusal
+    # whatever the order, and the partition stays mounted
+    part = Image(os.path.join(ctx.tmp, label + "-part.img"))
+    mbr = bytearray(1 << 20)
+    mbr[446 + 4] = 0x0C
+    mbr[446 + 8:446 + 16] = (2048).to_bytes(4, "little") + ((16 << 20) // 512).to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(part.path, "wb") as f:
+        f.write(mbr)
+        f.truncate(17 << 20)
+    disk = part.attach()
+    try:
+        run(["newfs_msdos", "-v", "PART", part.raw() + "s1"])
+        run(["diskutil", "mount", disk + "s1"], check=False)  # may be mounted already
+        pmnt = re.search(re.escape(disk + "s1") + r" on (.*?) \(", run(["mount"]).stdout).group(1)
+        inside = os.path.join(pmnt, "x.bin")
+        with open(inside, "wb") as f:
+            f.write(b"x")
+        for form in (["-f", inside, disk], [disk, inside], [inside, disk]):
+            r = ctx.xfdefrag(*form, "-n", check=False)
+            assert r.returncode == 2 and "a partition of" in r.stdout, (form, r.stdout)
+            assert os.path.ismount(pmnt), "%s: unmounted for a refused run" % form
+    finally:
+        part.detach()
+    os.remove(part.path)
+    return "-f -n, implicit defrag and check on a mounted, dirty volume; copy from it " \
+        "and a path on a partition of DEVICE refused"
 
 
 def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
@@ -897,6 +931,16 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         p = src("f%d" % len(expect), size)
         ctx.xfdefrag("copy", p, img.path + ":" + dst)
         expect[dst] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    # IMAGE:/PATH relative to the current folder, not taken for a host path
+    p = src("rel", cs + 3)
+    run([XFDEFRAG, "copy", p, os.path.basename(img.path) + ":/relative.bin"], env=ctx.env(),
+        cwd=os.path.dirname(img.path))
+    expect["/relative.bin"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+    # --json copies without --yes (it would ask only to repair an interrupted run)
+    p = src("json", 2 * cs)
+    rc, ev, _ = xjson(ctx, "copy", p, img.path + ":/json copy.bin")
+    assert rc == 0 and ev1(ev, "copy")["size"] == 2 * cs, (rc, ev[-3:])
+    expect["/json copy.bin"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
     # refusing to clobber, then overwriting
     p = src("over", 3 * 1024 * 1024 + 5)
     r = ctx.xfdefrag("copy", p, img.path + ":/readme.TXT.BAK", check=False)
