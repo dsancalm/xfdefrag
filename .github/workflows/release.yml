@@ -181,6 +181,8 @@ jobs:
       FILE: ${{ matrix.file }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # The app ships the CLI built above, not one of its own: on Linux, the
       # static one, which does not depend on the glibc of the AppImage.
       - uses: actions/download-artifact@v4

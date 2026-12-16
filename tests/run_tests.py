@@ -1009,6 +1009,7 @@ def case_copy(ctx, fs, size_mb, spc, seed):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed after copy:\n%s" % (label, out))
+    assert not is_dirty(img.path), "%s: copy left the volume marked dirty" % label
     insp = fsinspect.FS(img.path)
     files = {f[0]: f for f in insp.files()}
     for dst, h in expect.items():
@@ -1065,11 +1066,7 @@ def case_copy_grow(ctx, size_mb, spc):
 
     before = folder()
     insp = fsinspect.FS(path)
-    root = insp.data(insp.chain(insp.root))
-    bm = next(i for i in range(0, len(root), 32) if root[i] == 0x81)
-    bmc = struct.unpack_from("<I", root, bm + 20)[0]
-    bit = before[-1] + 1 - 2
-    if insp.read(insp.heap + (bmc - 2) * insp.cs + bit // 8, 1)[0] >> (bit % 8) & 1:
+    if exfat_used(path)[before[-1] + 1 - 2]:
         return Skip("the OS put the folder before a used cluster")
     src = os.path.join(ctx.tmp, label + ".src")
     open(src, "wb").close()
@@ -1084,6 +1081,7 @@ def case_copy_grow(ctx, size_mb, spc):
         "folder moved or split: %s -> %s" % (fsinspect.extents(before), fsinspect.extents(after))
     ok, out = img.fsck("exfat")
     assert ok, out
+    assert not is_dirty(path)
     os.remove(src)
     os.remove(path)
     return "folder grew in place at cluster %d" % before[0]
@@ -1143,6 +1141,7 @@ def case_copy_grow_exact(ctx, size_mb, spc):
     assert where("/D/f") == [gap], where("/D/f")
     ok, out = img.fsck("exfat")
     assert ok, out
+    assert not is_dirty(path)
     assert image_contents(path)["/D/f"] == hashlib.sha256(open(one, "rb").read()).hexdigest()
     for p in (one, empty, big, path):
         os.remove(p)
@@ -1181,15 +1180,20 @@ def exfat_root_set(path, name, edit):
         f.write(ent)
 
 
+def exfat_name_hash(name):
+    """An exFAT NameHash, over the up-cased name."""
+    h = 0
+    for c in name.upper().encode("utf-16-le"):
+        h = (((h & 1) << 15) | (h >> 1)) + c & 0xFFFF
+    return h
+
+
 def exfat_empty_set(name):
     """The 3-entry set of an empty file named 'name' (at most 15 characters)."""
     e = bytearray(96)
     e[0], e[1], e[4] = 0x85, 2, 0x20
     e[32], e[33], e[35] = 0xC0, 0x01, len(name)
-    h = 0  # NameHash, over the up-cased name
-    for c in name.upper().encode("utf-16-le"):
-        h = (((h & 1) << 15) | (h >> 1)) + c & 0xFFFF
-    struct.pack_into("<H", e, 36, h)
+    struct.pack_into("<H", e, 36, exfat_name_hash(name))
     e[64] = 0xC1
     e[66:66 + 2 * len(name)] = name.encode("utf-16-le")
     struct.pack_into("<H", e, 2, fsinspect.FS.checksum(e))
@@ -1288,6 +1292,7 @@ def case_copy_dir_crash(ctx, layout, torn):
             raise AssertionError("%s: half-written file visible after crash at %d" % (label, n))
     ok, out = img.fsck("exfat")
     assert ok, out
+    assert not is_dirty(path)
     got = image_contents(path)
     assert got.pop("/D/NEW.BIN") == h and got == before, label + ": wrong contents"
     d = entry_of(path, "/D")
@@ -1843,21 +1848,11 @@ def case_nfd(ctx):
         with open(src, "wb") as f:
             f.write(data)
         ctx.xfdefrag("copy", src, img.path + ":/" + tmp)
-        fs = fsinspect.FS(img.path)
-        cl = fs.chain(fs.root)
-        root = fs.data(cl)
-        i = next(i for i in range(0, len(root), 32) if root[i] == 0x85 and
-                 root[i + 66:i + 66 + 2 * len(tmp)].decode("utf-16-le") == tmp)
-        ent = bytearray(root[i:i + 32 * (root[i + 1] + 1)])
-        ent[66:66 + 2 * len(name)] = name.encode("utf-16-le")
-        h = 0  # NameHash, over the up-cased name
-        for c in name.upper().encode("utf-16-le"):
-            h = (((h & 1) << 15) | (h >> 1)) + c & 0xFFFF
-        struct.pack_into("<H", ent, 36, h)
-        struct.pack_into("<H", ent, 2, fsinspect.FS.checksum(ent))
-        with open(img.path, "r+b") as f:
-            f.seek(fs.heap + (cl[i // fs.cs] - 2) * fs.cs + i % fs.cs)
-            f.write(ent)
+
+        def rename(ent):
+            ent[66:66 + 2 * len(name)] = name.encode("utf-16-le")
+            struct.pack_into("<H", ent, 36, exfat_name_hash(name))
+        exfat_root_set(img.path, tmp, rename)
     assert image_contents(img.path) == want, image_contents(img.path)
     data = os.urandom(7000)
     with open(src, "wb") as f:
@@ -2188,6 +2183,7 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
             raise AssertionError("%s: half-written file visible after crash at %d" % (label, n))
         tried += 1
         n += 1  # copy makes few writes: try every single crash point
+    assert not is_dirty(img.path), "%s: the full copy left the volume marked dirty" % label
     got = image_contents(img.path)
     assert got.pop(dst) == h and got == before
     os.remove(pristine)
@@ -2220,12 +2216,14 @@ def case_copy_verify(ctx, fs, size_mb, spc, seed):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed after the refused copy:\n%s" % (label, out))
+    assert not is_dirty(img.path), "%s: the refused copy left the volume marked dirty" % label
     if image_contents(img.path) != before:
         raise AssertionError("%s: the refused copy changed the files on the volume" % label)
     # with --no-verify nothing is read back, so the simulated fault never fires
     ctx.xfdefrag("copy", "--no-verify", srcp, img.path + ":" + dst, XFDEFRAG_CORRUPT_READBACK=1)
     got = image_contents(img.path)
     assert got.pop(dst, None) == h and got == before, label + ": --no-verify copy is wrong"
+    assert not is_dirty(img.path), "%s: the --no-verify copy left the volume marked dirty" % label
     os.remove(img.path)
     return "read-back caught the bad data; --no-verify skipped it"
 
