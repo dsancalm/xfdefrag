@@ -36,6 +36,8 @@ from webdriver import Session  # noqa: E402
 
 
 CURRENT = {}
+# the title of the notice on the analysis of an SSD or SD card, by es
+NO_MOVING_PARTS = {True: "Esta unidad no tiene piezas móviles", False: "This drive has no moving parts"}
 
 
 class Env:
@@ -70,6 +72,14 @@ class Env:
             "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         })
         shutil.copytree(os.path.join(self.args.images, "journal"), self.env["XFDEFRAG_STATE_DIR"])
+        # the browser: an xdg-open that writes down the address it was given
+        bin_dir = os.path.join(self.tmp, "bin")
+        os.makedirs(bin_dir)
+        self.opened = os.path.join(self.tmp, "opened.log")
+        with open(os.path.join(bin_dir, "xdg-open"), "w") as f:
+            f.write('#!/bin/sh\necho "$@" >> %s\n' % self.opened)
+        os.chmod(os.path.join(bin_dir, "xdg-open"), 0o755)
+        self.env["PATH"] = bin_dir + os.pathsep + self.env["PATH"]
 
     def loop(self, name):
         img = os.path.join(self.tmp, name)
@@ -178,6 +188,13 @@ def main():
         s = e.app()
         s.wait_text("PENDRIVE")
         shot(s, args.out, "01-unidades" + suffix)
+        s.js("document.querySelector('button[aria-label=\"%s\"]').click()" % tx("Ver el código en GitHub", "View the source on GitHub"))
+        for _ in range(50):
+            if os.path.exists(e.opened):
+                break
+            time.sleep(0.1)
+        expect(os.path.exists(e.opened) and open(e.opened).read() == "https://github.com/dsancalm/xfdefrag\n",
+               "the GitHub button did not open the repository")
 
         # Cancelled password: 02b
         s.click_text(tx("Sin nombre", "No name"))
@@ -192,6 +209,7 @@ def main():
         s.click_text("PENDRIVE")
         s.wait_text(tx("Los más troceados", "Most fragmented"))
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
+        expect(NO_MOVING_PARTS[es] not in s.js("return document.body.innerText"), "no-moving-parts notice on a loop device")
         shot(s, args.out, "02-analisis" + suffix)
 
         # Plan with "gather the free space": 03
@@ -284,6 +302,17 @@ def main():
         s.wait_text(tx("Repárala con el sistema", "Repair it with the system"))
         shot(s, args.out, "06b-recuperar-sucia" + suffix)
         e.stop_app(s)
+
+        # ---- a drive without moving parts (the CLI is told so: testing only)
+        e.env["XFDEFRAG_MEDIA"] = "solid"
+        e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
+        s = e.app()
+        s.wait_text("SD_CAMARA")
+        s.click_text("SD_CAMARA")
+        s.wait_text(NO_MOVING_PARTS[es])
+        shot(s, args.out, "02c-analisis-sin-piezas-moviles" + suffix)
+        e.stop_app(s)
+        del e.env["XFDEFRAG_MEDIA"]
 
         # ---- no drives -----------------------------------------------------
         e.udisks([])

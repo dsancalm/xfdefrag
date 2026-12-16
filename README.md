@@ -1,4 +1,4 @@
-# xfdefrag
+# XFDefrag
 
 [![CI](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml/badge.svg)](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml)
 
@@ -11,14 +11,14 @@ quede en una sola pieza.
 
 ```
 $ xfdefrag
-xfdefrag 1.1.0 - defragment FAT and exFAT drives
+XFDefrag 1.1.0 - defragment FAT and exFAT drives
 
   1) disk4s1        exFAT  64.0 GB    PENDRIVE
 
 Which one? [1-1, q to quit]
 ```
 
-> **Haz una copia de seguridad antes de usarlo.** `xfdefrag` nunca deja un archivo a medio
+> **Haz una copia de seguridad antes de usarlo.** XFDefrag nunca deja un archivo a medio
 > mover, pero los discos fallan.
 
 ## Características
@@ -39,6 +39,10 @@ Which one? [1-1, q to quit]
 - **Copia contigua** (`copy`): copia un archivo al volumen garantizando que queda en una pieza.
 - **Mapa en vivo** del volumen mientras trabaja, y modo interactivo sin argumentos.
 - **Modo de prueba** (`-n`) que muestra lo que haría sin tocar nada.
+- **Aviso en SSD y tarjetas**: si sabe con seguridad que la unidad no tiene piezas móviles (SSD,
+  NVMe, tarjeta SD en un lector interno), recuerda que la fragmentación no la hace más lenta y que
+  desfragmentarla solo sirve si necesitas archivos en una pieza. En Linux, casi nada de lo que va
+  por USB se puede distinguir de un disco duro, y ahí no avisa.
 - Escrito en C11 sin dependencias externas.
 
 ## Instalación
@@ -57,14 +61,14 @@ con ventana y el programa de terminal, listos para usar.
 La app lleva dentro el programa de terminal; no hace falta instalarlo aparte. Cómo funciona y
 cómo se compila: [gui/README.md](gui/README.md).
 
-**macOS.** Abre el `.dmg` y arrastra `xfdefrag` a Aplicaciones. La app no está firmada con un
+**macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
 certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
-**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre `xfdefrag` y pulsa
+**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre XFDefrag y pulsa
 **Abrir igualmente**. Desde macOS 15 (Sequoia) ya no basta con Control-clic › Abrir. También
 puedes quitarle la marca de cuarentena desde la terminal:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/xfdefrag.app
+xattr -dr com.apple.quarantine /Applications/XFDefrag.app
 ```
 
 **Linux.** Hace falta una distribución con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12,
@@ -122,7 +126,7 @@ shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 
 ## How to build
 
-`xfdefrag` es un programa de terminal. Se compila desde el código fuente igual en Linux y en
+XFDefrag es un programa de terminal. Se compila desde el código fuente igual en Linux y en
 macOS; solo cambian las herramientas que necesitas tener instaladas.
 
 ### Linux
@@ -236,7 +240,7 @@ xfdefrag FILE... o DEVICE          equivale a 'xfdefrag defrag ...'
 
 Para localizar la unidad usa `xfdefrag list`, `diskutil list` (macOS) o `lsblk` (Linux).
 
-También puedes pasar archivos o carpetas tal y como aparecen en la unidad montada; `xfdefrag`
+También puedes pasar archivos o carpetas tal y como aparecen en la unidad montada; XFDefrag
 deduce el dispositivo solo (en macOS puedes arrastrarlos desde el Finder al Terminal):
 
 ```sh
@@ -295,7 +299,7 @@ xfdefrag defrag pendrive.img
 sudo xfdefrag recover /dev/sdb1
 ```
 
-**Montaje.** `xfdefrag` desmonta el volumen mientras trabaja y lo vuelve a montar al acabar. En
+**Montaje.** XFDefrag desmonta el volumen mientras trabaja y lo vuelve a montar al acabar. En
 macOS usa `diskutil`. En Linux, con `sudo` usa `umount`/`mount`, y lo monta en el mismo sitio y
 con las mismas opciones si lo montaba el controlador del núcleo; con un controlador FUSE
 (`exfat-fuse`) solo conserva `ro`/`rw`. Sin `sudo` se lo pide a udisks (el automontador del
@@ -311,7 +315,7 @@ desmontarlo.
 
 ## Cómo funciona
 
-`xfdefrag` lee el sistema de archivos directamente del dispositivo (desmontándolo antes de
+XFDefrag lee el sistema de archivos directamente del dispositivo (desmontándolo antes de
 escribir) y solo cambia la ubicación de los datos mediante una operación atómica, el
 *movimiento*:
 
@@ -384,7 +388,7 @@ El diario se guarda en dos sitios:
 | `1`    | Error                                                             |
 | `2`    | Uso incorrecto (argumentos)                                       |
 | `3`    | Detenido (`defrag`/`copy`: Ctrl-C, `stop` o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); archivos intactos |
-| `4`    | Hace falta `xfdefrag recover`; lo que xfdefrag desmontó queda desmontado |
+| `4`    | Hace falta `xfdefrag recover`; lo que XFDefrag desmontó queda desmontado |
 
 ## Estructura del proyecto
 
@@ -414,7 +418,7 @@ docs/
 ## Pruebas
 
 Las pruebas formatean imágenes con el `mkfs` del sistema, las fragmentan escribiendo a través del
-controlador del SO y, después de cada ejecución de `xfdefrag`, comprueban que `fsck` pasa, que
+controlador del SO y, después de cada ejecución de XFDefrag, comprueban que `fsck` pasa, que
 el SHA-256 de todos los archivos coincide y que un lector independiente (`fsinspect.py`) confirma
 que ya no hay fragmentación. También simulan cortes de corriente en mitad de una escritura.
 

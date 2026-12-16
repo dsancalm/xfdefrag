@@ -106,7 +106,7 @@ jobs:
           file xfdefrag
           file xfdefrag | grep -q 'statically linked'
           file xfdefrag | grep -q '${{ matrix.file }}'
-          test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
+          test "$(./xfdefrag --version)" = "XFDefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
       # The tests in ci.yml run a glibc build; run the defrag cases on the
@@ -144,8 +144,8 @@ jobs:
           lipo -archs xfdefrag
           lipo xfdefrag -verify_arch arm64 x86_64
           codesign --verify xfdefrag
-          test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
-          test "$(arch -x86_64 ./xfdefrag --version)" = "xfdefrag $VERSION"
+          test "$(./xfdefrag --version)" = "XFDefrag $VERSION"
+          test "$(arch -x86_64 ./xfdefrag --version)" = "XFDefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
       # ci.yml tests a native build; run the defrag cases on the published
@@ -218,13 +218,13 @@ jobs:
         working-directory: gui
         run: |
           pnpm tauri build --bundles appimage
-          mv src-tauri/target/release/bundle/appimage/xfdefrag_*.AppImage "$GITHUB_WORKSPACE/$FILE"
+          mv src-tauri/target/release/bundle/appimage/XFDefrag_*.AppImage "$GITHUB_WORKSPACE/$FILE"
       - name: Build the disk image (arm64 + x86_64, ad hoc signature)
         if: runner.os == 'macOS'
         working-directory: gui
         run: |
           pnpm tauri build --target universal-apple-darwin --bundles app,dmg
-          mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/xfdefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
+          mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/XFDefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
       - name: Check the AppImage
         if: runner.os == 'Linux'
         run: |
@@ -235,22 +235,22 @@ jobs:
           cd squashfs-root
           file usr/bin/xfdefrag-gui | grep -q '${{ matrix.elf }}'
           cmp usr/bin/xfdefrag "$XFDEFRAG_CLI"
-          test "$(usr/bin/xfdefrag --version)" = "xfdefrag $VERSION"
-          cat xfdefrag.desktop
-          grep -qx 'Exec=xfdefrag-gui' xfdefrag.desktop
+          test "$(usr/bin/xfdefrag --version)" = "XFDefrag $VERSION"
+          cat XFDefrag.desktop
+          grep -qx 'Exec=xfdefrag-gui' XFDefrag.desktop
           test -s "$(readlink -f .DirIcon)"
       - name: Check the disk image
         if: runner.os == 'macOS'
         run: |
           hdiutil attach -nobrowse -readonly -mountpoint dmg "$FILE"
-          app=dmg/xfdefrag.app
+          app=dmg/XFDefrag.app
           codesign --verify --deep --strict "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
           for bin in xfdefrag-gui xfdefrag; do
             lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
           done
-          test "$("$app/Contents/MacOS/xfdefrag" --version)" = "xfdefrag $VERSION"
-          test "$(arch -x86_64 "$app/Contents/MacOS/xfdefrag" --version)" = "xfdefrag $VERSION"
+          test "$("$app/Contents/MacOS/xfdefrag" --version)" = "XFDefrag $VERSION"
+          test "$(arch -x86_64 "$app/Contents/MacOS/xfdefrag" --version)" = "XFDefrag $VERSION"
           hdiutil detach dmg
       - uses: actions/upload-artifact@v4
         with:
@@ -302,5 +302,5 @@ jobs:
           fi
           case "$VERSION" in *-*) how+=(--prerelease) ;; esac
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${how[@]}" \
-            --title "xfdefrag $VERSION" --generate-notes \
+            --title "XFDefrag $VERSION" --generate-notes \
             "${files[@]}" SHA256SUMS

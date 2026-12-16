@@ -37,6 +37,12 @@ void report_volume(vol_t *v)
 		    "             (" REPAIR_HINT ").\n", v->nlost, v->nlost == 1 ? " is" : "s are");
 	if (v->nbad)
 		msg("Note:        %u bad cluster%s\n", v->nbad, v->nbad == 1 ? "" : "s");
+	int media = disk_media(v->d);
+	if (media == MEDIA_SOLID)
+		msg("Note:        this drive has no moving parts (SSD, NVMe, SD card...), so\n"
+		    "             fragmentation does not slow it down. Defragmenting it only\n"
+		    "             helps when a file must be in one piece, such as a disk image\n"
+		    "             for an emulator or a device that needs it.\n");
 	if (g_json) {
 		json_begin("info");
 		json_str("device", v->d->spec);
@@ -52,6 +58,7 @@ void report_volume(vol_t *v)
 		json_u64("largest_free", (uint64_t)big * v->cs);
 		json_u64("lost_clusters", v->nlost);
 		json_u64("bad_clusters", v->nbad);
+		json_str("media", media_name(media));
 		json_end();
 	}
 }
@@ -127,7 +134,7 @@ void report_fragmentation(vol_t *v, bool list_all, int max_list)
 		msg("Not flagged:   %u contiguous file%s without the exFAT \"contiguous\" flag\n"
 		    "               (some exFAT readers treat these as fragmented)\n", flag, flag == 1 ? "" : "s");
 	if (fixed_frag)
-		msg("Left in place: %u folder%s/system area%s in pieces (not moved by xfdefrag)\n",
+		msg("Left in place: %u folder%s/system area%s in pieces (not moved by XFDefrag)\n",
 		    fixed_frag, fixed_frag == 1 ? "" : "s", fixed_frag == 1 ? "" : "s");
 
 	if (g_json && !nf)

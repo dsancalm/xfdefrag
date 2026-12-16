@@ -177,6 +177,19 @@ int disk_remount(disk_t *d)
 	return plat_remount(d);
 }
 
+const char *media_name(int media)
+{
+	return media == MEDIA_HDD ? "hdd" : media == MEDIA_SOLID ? "solid" : "unknown";
+}
+
+int disk_media(const disk_t *d)
+{
+	const char *e = getenv("XFDEFRAG_MEDIA"); /* testing only: hdd, solid or unknown */
+	if (e && *e)
+		return !strcmp(e, "hdd") ? MEDIA_HDD : !strcmp(e, "solid") ? MEDIA_SOLID : MEDIA_UNKNOWN;
+	return plat_media(d);
+}
+
 /* ------------------------------------------------------------------ */
 /* I/O                                                                */
 /* ------------------------------------------------------------------ */

@@ -34,6 +34,8 @@ export interface Info {
 	largest_free: number;
 	lost_clusters: number;
 	bad_clusters: number;
+	/** 'solid' only when sure the drive has no moving parts (docs/json.md: info) */
+	media?: 'hdd' | 'solid' | 'unknown';
 }
 export interface Fragmentation {
 	files: number;
@@ -151,6 +153,7 @@ export const fileSize = (path: string, device: string | null = null) =>
 export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
 export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { path });
 export const quit = () => invoke<void>('quit');
+export const openRepo = () => invoke<void>('open_repo');
 
 /** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
  * code (permission, busy, no_udisks…) if the app could not even start it. */

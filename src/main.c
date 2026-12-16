@@ -30,7 +30,7 @@ typedef struct opts {
 static void usage(FILE *f)
 {
 	fprintf(f,
-"xfdefrag %s - defragment FAT and exFAT drives, partitions and images\n"
+"XFDefrag %s - defragment FAT and exFAT drives, partitions and images\n"
 "\n"
 "Usage:\n"
 "  xfdefrag                           interactive: pick a drive and defragment\n"
@@ -79,7 +79,7 @@ static void usage(FILE *f)
 "      --fd N          use open file descriptor N for DEVICE instead of opening it\n"
 "  -h, --help, -V, --version\n"
 "\n"
-"Make a backup first. xfdefrag never leaves a file half-moved, but drives fail.\n",
+"Make a backup first. XFDefrag never leaves a file half-moved, but drives fail.\n",
 		XFDEFRAG_VERSION);
 }
 
@@ -127,7 +127,7 @@ static void install_signals(bool unmounted, const char *dev)
 	snprintf(g_abort_msg, sizeof g_abort_msg,
 		 "\nAborted. Your files are intact. To tidy up the unfinished step, run:\n"
 		 "    xfdefrag recover %s\n"
-		 "(xfdefrag also does this by itself the next time it is used on this drive.)\n",
+		 "(XFDefrag also does this by itself the next time it is used on this drive.)\n",
 		 dev);
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);
@@ -328,13 +328,13 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 		errcode("inconsistent");
 		warnmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			"         and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
-			"         Run it on the computer that last ran xfdefrag on this volume, or\n"
+			"         Run it on the computer that last ran XFDefrag on this volume, or\n"
 			"         repair the volume (" REPAIR_HINT ").\n");
 		return false;
 	}
 	if (dirty && p == JP_PENDING) {
 		errcode("interrupted_run");
-		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
+		warnmsg("an interrupted XFDefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
 			o->dev);
 		return true;
@@ -692,10 +692,10 @@ static int cmd_recover(const opts_t *o)
 				json_end();
 			}
 			if (v.was_dirty)
-				msg("No interrupted xfdefrag run found. The volume is marked dirty: "
+				msg("No interrupted XFDefrag run found. The volume is marked dirty: "
 				    "repair it (" REPAIR_HINT ").\n");
 			else
-				msg("No interrupted xfdefrag run found; the volume is clean.\n");
+				msg("No interrupted XFDefrag run found; the volume is clean.\n");
 			vol_close(&v);
 		} else {
 			r = JR_ERR;
@@ -799,7 +799,7 @@ static int interactive(opts_t *o)
 {
 	volinfo_t *vi;
 	int n = list_volumes(&vi, false);
-	printf("xfdefrag %s - defragment FAT and exFAT drives\n\n", XFDEFRAG_VERSION);
+	printf("XFDefrag %s - defragment FAT and exFAT drives\n\n", XFDEFRAG_VERSION);
 	if (n == 0) {
 		printf("No removable FAT or exFAT volume found. Connect the drive and run xfdefrag "
 		       "again,\nor run 'xfdefrag --help' for command-line use.\n");
@@ -915,13 +915,13 @@ static bool not_fat_hint(const char *path)
 	bool fat = !strcmp(fst, "vfat") || !strcmp(fst, "msdos") || !strcmp(fst, "exfat");
 	errcode(fat ? "usage" : "not_fat"); /* on FAT, the fix is to give its DEVICE */
 	if (fat)
-		errmsg("%s is on a FAT/exFAT drive mounted in a way xfdefrag cannot use; give its "
+		errmsg("%s is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; give its "
 		       "DEVICE instead (see xfdefrag list)\n", path);
 	else if (S_ISREG(st.st_mode))
 		errmsg("%s is not a FAT/exFAT disk image, and the drive it is on is formatted "
-		       "\"%s\".\n       xfdefrag works only on FAT and exFAT drives.\n", path, fst);
+		       "\"%s\".\n       XFDefrag works only on FAT and exFAT drives.\n", path, fst);
 	else
-		errmsg("%s is on a drive formatted \"%s\"; xfdefrag works only on FAT and exFAT "
+		errmsg("%s is on a drive formatted \"%s\"; XFDefrag works only on FAT and exFAT "
 		       "drives.\n", path, fst);
 	return true;
 }
@@ -1122,7 +1122,7 @@ static int main_cmd(int argc, char **argv)
 			json_str("version", XFDEFRAG_VERSION);
 			json_end();
 		} else {
-			printf("xfdefrag %s\n", XFDEFRAG_VERSION);
+			printf("XFDefrag %s\n", XFDEFRAG_VERSION);
 		}
 		return EXIT_OK;
 	}

@@ -209,6 +209,16 @@ fn on_fat(path: &str) -> Result<bool, String> {
     }
 }
 
+/// Opens the project's page in the browser.  The address is fixed here, so
+/// the window gets no permission to open any other.
+#[tauri::command]
+fn open_repo(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url("https://github.com/dsancalm/xfdefrag", None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// Closes the app once the window has stopped the work (or there was none).
 /// What a run left needing repair stays unmounted (keep policy).
 #[tauri::command]
@@ -228,6 +238,7 @@ fn release_all(_st: &AppState) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             platform,
@@ -238,6 +249,7 @@ pub fn run() {
             file_size,
             is_device,
             on_fat_volume,
+            open_repo,
             quit
         ])
         .on_window_event(|win, ev| {

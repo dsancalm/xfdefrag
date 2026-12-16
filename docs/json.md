@@ -1,6 +1,6 @@
 # Salida para programas: `--json`
 
-Con `--json`, xfdefrag escribe en la salida estándar un objeto JSON por línea
+Con `--json`, XFDefrag escribe en la salida estándar un objeto JSON por línea
 ([JSON Lines](https://jsonlines.org/)) y nada más. Es la interfaz que usa la
 aplicación gráfica, y la que puede usar cualquier otro programa. Este documento
 es el contrato: nombres de eventos, campos, códigos de error y cómo parar.
@@ -28,7 +28,7 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
 - Las rutas de archivos y carpetas son rutas dentro del volumen (`/Fotos/a.jpg`).
 - Los mensajes (`message`) están en inglés. Para mostrar un texto traducido, el
   programa usa `code`.
-- `--json` exige un comando (sin comando, xfdefrag sería interactivo). `defrag`
+- `--json` exige un comando (sin comando, XFDefrag sería interactivo). `defrag`
   que vaya a escribir exige `-y` (o `-n`): no se puede preguntar porque la
   entrada estándar se usa para parar. `copy` no pregunta; sin `-y` solo falla
   (error `usage`) si antes tiene que reparar una ejecución interrumpida.
@@ -37,29 +37,29 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
 
 ## Parar
 
-Mientras xfdefrag corre con `--json`, lee la entrada estándar. La línea `stop`
+Mientras XFDefrag corre con `--json`, lee la entrada estándar. La línea `stop`
 (o que se cierre la entrada estándar) equivale al primer Ctrl-C: abandona el
 movimiento en curso (el archivo se queda donde estaba; si ya estaba escribiendo el
 cambio en la FAT o en la carpeta, lo termina) y para. Nada queda a medias, el
 volumen queda consistente y la salida es `3`.
 
 Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
-proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida. En `check`,
+proceso. Si es `/dev/null` o se cierra, XFDefrag para enseguida. En `check`,
 `map`, `list` y `recover` no tiene efecto (una reparación no se interrumpe); la
 reparación automática al empezar `defrag`/`copy` también termina antes de parar.
 `defrag -n` sí se para (`result` con `stopped: true` y totales incompletos).
 
 La salida de error también hay que leerla sin pausa (o mandarla a un archivo):
-con `--json` todos los textos van ahí, y si su tubería se llena xfdefrag se queda
+con `--json` todos los textos van ahí, y si su tubería se llena XFDefrag se queda
 esperando.
 
 Si no se puede escribir en la salida estándar (quien la lee desaparece o hay
-cualquier otro error de escritura), xfdefrag para igual que con `stop` en lugar de
+cualquier otro error de escritura), XFDefrag para igual que con `stop` en lugar de
 morir por `SIGPIPE`; no habrá `done`.
 
 ## `--fd N`: un descriptor ya abierto
 
-`--fd N` hace que xfdefrag use el descriptor `N`, heredado del proceso que lo
+`--fd N` hace que XFDefrag use el descriptor `N`, heredado del proceso que lo
 lanza, en lugar de abrir `DEVICE`. Es lo que necesita la aplicación en Linux, que
 obtiene el descriptor de udisks2 (`OpenDevice`) y no tiene permiso para abrir el
 dispositivo por sí misma. `DEVICE` se sigue indicando:
@@ -69,15 +69,15 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
 ```
 
 - El descriptor tiene que ser `DEVICE`: el mismo dispositivo (`st_rdev`) o, con
-  una imagen, el mismo archivo. Si no, error `fd_mismatch`. En macOS xfdefrag usa
+  una imagen, el mismo archivo. Si no, error `fd_mismatch`. En macOS XFDefrag usa
   el nodo sin caché (`/dev/rdiskN…`), así que el descriptor tendría que ser de ese.
 - Para escribir (`defrag`, `copy`, `recover`) tiene que estar abierto para
   lectura y escritura. Si no, error `fd_mismatch`.
 - `N` no puede ser 0, 1 ni 2 (son la entrada, la salida y la salida de error).
-- Con `--fd`, xfdefrag no desmonta ni vuelve a montar nada: si el volumen está
+- Con `--fd`, XFDefrag no desmonta ni vuelve a montar nada: si el volumen está
   montado y hay que escribir, error `mounted`. Desmontar y montar es cosa de
   quien lanza xfdefrag.
-- xfdefrag usa una copia del descriptor y marca el original para que no lo
+- XFDefrag usa una copia del descriptor y marca el original para que no lo
   hereden los procesos que lance.
 
 ## Códigos de salida
@@ -90,11 +90,11 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `1`    | Error (ver los eventos `error`)                                     |
 | `2`    | Uso incorrecto (argumentos)                                         |
 | `3`    | Parado (`defrag`/`copy`: `stop`, Ctrl-C o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); los archivos están intactos |
-| `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
+| `4`    | Hace falta `xfdefrag recover DEVICE`; lo que XFDefrag desmontó queda desmontado |
 
 Con `1` y un error `inconsistent` (tras escribir) o cuando solo fsck puede
 repararlo, y con `2` si no se confirmó la reparación previa, también queda
-desmontado lo que xfdefrag desmontó.
+desmontado lo que XFDefrag desmontó.
 
 ## Eventos
 
@@ -144,6 +144,7 @@ desmontado lo que xfdefrag desmontó.
 | `largest_free`  | Bytes del trozo libre más grande                     |
 | `lost_clusters` | Clústeres ocupados que no son de ningún archivo      |
 | `bad_clusters`  | Clústeres defectuosos                                |
+| `media`         | `solid` si se sabe seguro que la unidad no tiene piezas móviles (SSD, NVMe, tarjeta SD), `hdd` si es un disco duro, `unknown` si no se sabe (imágenes, y en Linux casi todo lo que va por USB) |
 
 **`fragmentation`** (sin `-f`), el resumen:
 
@@ -172,7 +173,7 @@ carpetas elegidos) y `listed` (cuántos `file` siguen, como mucho 500). Detrás,
 | `folder`    | booleano | Es una carpeta                                       |
 | `size`      | entero   | Bytes                                                |
 | `pieces`    | entero   | Trozos (1 = contiguo)                                |
-| `movable`   | booleano | xfdefrag puede moverlo                               |
+| `movable`   | booleano | XFDefrag puede moverlo                               |
 | `unflagged` | booleano | exFAT: contiguo pero sin *NoFatChain*                |
 
 **`folder`** (solo `check`/`analyze`/`status`), uno por carpeta del volumen,
@@ -195,7 +196,7 @@ Cifras de `cells`, de la primera celda (clúster 2) a la última:
 |-------|--------------------------------------------------------------|
 | `0`   | Libre                                                        |
 | `1`   | En uso                                                       |
-| `2`   | Contiene parte de un archivo o carpeta fragmentado que xfdefrag moverá |
+| `2`   | Contiene parte de un archivo o carpeta fragmentado que XFDefrag moverá |
 | `3`   | Áreas del sistema: carpeta raíz, diario, clústeres perdidos  |
 | `4`   | Leyéndose ahora (solo en `progress`)                         |
 | `5`   | Escribiéndose ahora (solo en `progress`)                     |
@@ -291,7 +292,7 @@ no cupo en una pieza. `path`, `needs` (bytes que necesita contiguos),
 `largest_free` (el mayor hueco libre que quedó) y `free_bytes` (libre en total:
 puede ser mucho más, pero en huecos menores).
 
-**`recheck`**, después de escribir: xfdefrag vuelve a leer el volumen y lo
+**`recheck`**, después de escribir: XFDefrag vuelve a leer el volumen y lo
 comprueba. `consistent` (booleano) y `fragmented` (lo que sigue fragmentado de lo
 que se pidió; en `copy`, siempre `0`).
 
@@ -304,7 +305,7 @@ Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Co
 `recheck` solo sale si la copia terminó bien. Si se para antes de tocar el
 volumen, solo hay `done` (salida `3`); con un Ctrl-C o `SIGTERM` mientras se abre
 el volumen (al desmontarlo o al pedir permiso), quizá tras un `error`. Si la
-copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
+copia se para o falla después de empezar a escribir, XFDefrag deshace lo empezado
 y lo cuenta con un evento `recover` antes de `done`. Si falla una confirmación
 (commit: la del archivo, la que hace crecer la carpeta o la que crea el diario en
 el volumen), el cierre o la reparación automática, no hay `recover`: un `error` y
@@ -346,7 +347,7 @@ permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 | `not_found`          | `DEVICE` no existe (una ruta `/dev/…`, una imagen que se indica como `DEVICE`). Un nombre que no existe y no parece un dispositivo se toma como ruta dentro del volumen y da `usage` |
 | `not_device`         | `DEVICE` no es un dispositivo ni una imagen                         |
 | `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es). Con una ruta de una unidad de otro formato, la salida es `2` |
-| `unsupported`        | Un FAT/exFAT sano que xfdefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
+| `unsupported`        | Un FAT/exFAT sano que XFDefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
 | `several_partitions` | Hay varias particiones FAT/exFAT, o alguna que no se puede leer: elegir una con `--partition N` |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
 | `unmount_failed`     | No se pudo desmontar (algo lo está usando, o falta permiso con udisks) |
@@ -377,14 +378,14 @@ permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
 | `remount_failed`    | No se pudo volver a montar el volumen                                  |
-| `left_unmounted`    | El volumen queda desmontado a propósito: necesita `recover`, o solo `fsck` puede repararlo (ver el error). Solo si lo desmontó xfdefrag |
+| `left_unmounted`    | El volumen queda desmontado a propósito: necesita `recover`, o solo `fsck` puede repararlo (ver el error). Solo si lo desmontó XFDefrag |
 | `warning`           | Otro aviso                                                             |
 
 ## Ejemplo
 
 ```
 $ xfdefrag defrag -y -c --json usb.img < tuberia-abierta
-{"v":1,"event":"info","device":"usb.img","fs":"exFAT","label":"USB","cluster_size":512,"clusters":28672,"total_bytes":14680064,"free_bytes":2782208,"files":1092,"folders":6,"free_pieces":3569,"largest_free":5120,"lost_clusters":0,"bad_clusters":0}
+{"v":1,"event":"info","device":"usb.img","fs":"exFAT","label":"USB","cluster_size":512,"clusters":28672,"total_bytes":14680064,"free_bytes":2782208,"files":1092,"folders":6,"free_pieces":3569,"largest_free":5120,"lost_clusters":0,"bad_clusters":0,"media":"unknown"}
 {"v":1,"event":"fragmentation","files":573,"folders":6,"bytes":10550165,"pieces":13021,"unflagged":235,"left_in_place":1,"listed":500}
 {"v":1,"event":"file","path":"/music/F1066.BIN","folder":false,"size":100148,"pieces":149,"movable":true,"unflagged":false}
 ...

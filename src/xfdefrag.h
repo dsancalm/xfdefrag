@@ -16,7 +16,7 @@
 #include <sys/types.h>
 
 #define XFDEFRAG_NAME    "xfdefrag"
-#define XFDEFRAG_VERSION "1.2.0-rc.1"
+#define XFDEFRAG_VERSION "1.2.0-rc.2"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */
@@ -193,6 +193,10 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len);
 int disk_sync(disk_t *d);
 void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len);
 int disk_remount(disk_t *d);
+/* Is the drive one with moving heads?  MEDIA_SOLID only when sure (docs/json.md: info). */
+enum { MEDIA_UNKNOWN, MEDIA_HDD, MEDIA_SOLID };
+int disk_media(const disk_t *d);
+const char *media_name(int media); /* "unknown", "hdd", "solid" */
 
 /* platform_macos.c / platform_linux.c */
 void plat_resolve(disk_t *d);            /* map user spec to the node to open */
@@ -220,6 +224,8 @@ bool plat_partition_of(const char *part, const char *disk);
 bool plat_fstype_of(const char *path, char *out, size_t n);
 /* File names equal, ignoring case (and, on macOS, Unicode composition: é vs e + ́)? */
 bool plat_names_equal(const char *a, size_t alen, const char *b);
+/* MEDIA_*: what the drive holding the device 'd' is made of; images are MEDIA_UNKNOWN. */
+int plat_media(const disk_t *d);
 
 /* Volume listing (platform_*.c) */
 typedef struct volinfo {
@@ -438,7 +444,7 @@ int vol_mark_clean(vol_t *v, bool was_dirty);
 /* after "<what failed>; ", with errcode("io"); the command then exits with 4 */
 #define NEEDS_RECOVER "the volume needs 'xfdefrag recover %s'.\n"
 #define DIRTY_KEPT                                                                   \
-	"the volume was marked dirty before xfdefrag started and stays marked dirty: " \
+	"the volume was marked dirty before XFDefrag started and stays marked dirty: " \
 	"repair it (" REPAIR_HINT ").\n"
 /* vol_open without force, on a volume marked dirty */
 #define DIRTY_REFUSED                                              \

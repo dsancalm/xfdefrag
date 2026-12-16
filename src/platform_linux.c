@@ -710,6 +710,34 @@ static bool read_line(const char *path, char *buf, size_t n)
 	return ok;
 }
 
+/* The kernel's queue/rotational of the whole disk.  0 is trusted; 1 is not
+ * over USB, where flash sticks and card readers usually report 1 too, so a
+ * USB drive that says 1 is MEDIA_UNKNOWN.  Loop devices are images. */
+int plat_media(const disk_t *d)
+{
+	struct stat st;
+	char p[PATH_MAX + 32], sys[PATH_MAX], buf[8];
+	if (!d->is_dev || fstat(d->fd, &st) < 0 || !S_ISBLK(st.st_mode))
+		return MEDIA_UNKNOWN;
+	snprintf(p, sizeof p, "/sys/dev/block/%u:%u", major(st.st_rdev), minor(st.st_rdev));
+	if (!realpath(p, sys))
+		return MEDIA_UNKNOWN;
+	snprintf(p, sizeof p, "%s/partition", sys);
+	if (access(p, F_OK) == 0)
+		*strrchr(sys, '/') = 0; /* the disk holding the partition */
+	const char *name = strrchr(sys, '/') + 1;
+	if (!strncmp(name, "loop", 4))
+		return MEDIA_UNKNOWN;
+	if (!strncmp(name, "mmcblk", 6) || !strncmp(name, "nvme", 4))
+		return MEDIA_SOLID; /* SD card / eMMC, NVMe */
+	snprintf(p, sizeof p, "%s/queue/rotational", sys);
+	if (!read_line(p, buf, sizeof buf))
+		return MEDIA_UNKNOWN;
+	if (buf[0] == '0')
+		return MEDIA_SOLID;
+	return buf[0] == '1' && !strstr(sys, "/usb") ? MEDIA_HDD : MEDIA_UNKNOWN;
+}
+
 /* EFI system partitions are FAT but never what the user means; udev
  * records the partition type GUID. */
 static bool is_esp(const char *name)
