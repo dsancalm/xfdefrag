@@ -87,7 +87,7 @@ extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progres
 				      * abandoned (or finished if already committing) */
 /* what the first Ctrl-C says (main.c), or the live map's status line */
 #define STOPPING_MSG \
-	"Stopping; nothing is left half-moved (press Ctrl-C twice more to abort at once)..."
+	"Stopping; nothing is left half-moved (Ctrl-C twice more aborts at once)..."
 extern volatile int g_ui_live; /* the live map is on screen */
 extern volatile sig_atomic_t g_writing; /* the volume may be mid-change: an abort
 					  * (Ctrl-C x3) leaves it for 'recover' */

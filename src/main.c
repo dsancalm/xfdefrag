@@ -201,8 +201,9 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 /* Mark the given paths and everything below them.  Children lists are
  * built once, so this is linear in the number of nodes (it used to scan
  * every node for every folder: quadratic on large volumes), and the walk
- * uses an explicit stack instead of recursion. */
-static int select_files(vol_t *v, const opts_t *o)
+ * uses an explicit stack instead of recursion.  A path that is not there
+ * is reported, or with missing, only stored in *missing for the caller. */
+static int select_files(vol_t *v, const opts_t *o, const char **missing)
 {
 	uint32_t nn = v->nnodes;
 	uint32_t *first = xmalloc(((size_t)nn + 1) * sizeof *first);
@@ -221,8 +222,12 @@ static int select_files(vol_t *v, const opts_t *o)
 	for (int k = 0; k < o->nfiles && rc == 0; k++) {
 		uint32_t ni;
 		if (vol_find_path(v, o->files[k], &ni) < 0) {
-			errcode("no_such_file");
-			errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			if (missing) {
+				*missing = o->files[k];
+			} else {
+				errcode("no_such_file");
+				errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			}
 			rc = -1;
 			break;
 		}
@@ -288,22 +293,26 @@ static void report_selected(vol_t *v)
 	}
 }
 
-static void journal_hint(vol_t *v, const opts_t *o)
+/* true when it warned that 'recover' is due */
+static bool journal_hint(vol_t *v, const opts_t *o)
 {
 	char jp[1024];
 	journal_path(v, o->jdir, jp, sizeof jp);
 	/* this computer's journal, or the copy on the volume (a run cut short
 	 * on another computer), while the volume is still marked dirty (or
 	 * cannot tell): recover discards a journal on a clean volume.  Mounted,
-	 * it is always marked dirty: only the copy on the volume tells then. */
+	 * it is always marked dirty, so a journal here left by a volume that
+	 * was repaired some other way warns too; recover then discards it. */
 	bool dirty = v->was_dirty || v->dirty_unknown;
-	bool here = !v->d->mountpoint[0] && access(jp, F_OK) == 0;
+	bool here = access(jp, F_OK) == 0;
 	if (dirty && (here || journal_file_present(v))) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
 			o->dev);
+		return true;
 	}
+	return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -324,6 +333,25 @@ static int open_fs(vol_t *v, disk_t *d, bool force)
 	return 0;
 }
 
+/* A dry run opens a dirty volume to tell first whether 'recover' is due,
+ * then refuses it unmounted without --force (mounted, "dirty" is normal). */
+static int open_dry(vol_t *v, disk_t *d, const opts_t *o)
+{
+	if (open_fs(v, d, true) < 0)
+		return -1;
+	bool pending = journal_hint(v, o);
+	if (v->was_dirty && !o->force && !d->mountpoint[0]) {
+		errcode("dirty");
+		if (pending)
+			errmsg("the volume is marked dirty; run 'xfdefrag recover %s' first\n", o->dev);
+		else
+			errmsg(DIRTY_REFUSED);
+		vol_close(v);
+		return -1;
+	}
+	return 0;
+}
+
 static int cmd_check(const opts_t *o, bool map_only)
 {
 	disk_t d;
@@ -337,16 +365,20 @@ static int cmd_check(const opts_t *o, bool map_only)
 		disk_close(&d);
 		return EXIT_ERR;
 	}
+	bool pending = journal_hint(&v, o);
 	if (v.was_dirty && !d.mountpoint[0]) { /* (always set while mounted) */
 		errcode("dirty");
-		warnmsg("the volume is marked dirty (not cleanly unmounted); repair it before "
-			"defragmenting\n");
+		if (pending)
+			warnmsg("the volume is marked dirty; run 'xfdefrag recover %s' before "
+				"defragmenting\n", o->dev);
+		else
+			warnmsg("the volume is marked dirty (not cleanly unmounted); repair it "
+				"before defragmenting\n");
 	}
-	journal_hint(&v, o);
 	report_volume(&v);
 	if (!map_only) {
 		if (o->nfiles) {
-			if (select_files(&v, o) < 0) {
+			if (select_files(&v, o, NULL) < 0) {
 				vol_close(&v);
 				disk_close(&d);
 				return EXIT_ERR;
@@ -437,22 +469,13 @@ static int cmd_defrag(const opts_t *o)
 		msg("Note: %s is mounted at %s; reading it live for the dry run.\n", o->dev,
 		    d.mountpoint);
 	vol_t v;
-	/* a dry run opens a dirty volume to tell first whether 'recover' is due */
-	if (open_fs(&v, &d, o->force || !write) < 0)
+	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
-	if (!write) {
-		journal_hint(&v, o);
-		if (v.was_dirty && !o->force && !live) {
-			errcode("dirty");
-			errmsg(DIRTY_REFUSED);
-			goto out_vol;
-		}
-	}
 	report_volume(&v);
 	if (o->nfiles) {
-		if (select_files(&v, o) < 0)
+		if (select_files(&v, o, NULL) < 0)
 			goto out_vol;
 		report_selected(&v);
 	} else {
@@ -591,11 +614,13 @@ static int cmd_defrag(const opts_t *o)
 		}
 		/* open_fs rebuilt the nodes; defragmenting renames and removes
 		 * nothing, so a selected path that is gone now means damage */
-		if (o->nfiles && select_files(&v, o) < 0) {
+		const char *gone = NULL;
+		if (o->nfiles && select_files(&v, o, &gone) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
 			errmsg("the volume failed its consistency check after defragmenting!\n"
-			       "       Repair it (" REPAIR_HINT ").\n");
+			       "       %s is no longer on it. Repair it (" REPAIR_HINT ").\n",
+			       gone);
 			rc = EXIT_ERR;
 			bad = true;
 			goto out_vol;
@@ -663,7 +688,7 @@ static int cmd_copy(const opts_t *o)
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out;
 	vol_t v;
-	if (open_fs(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
+	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
 		goto out;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
@@ -791,7 +816,8 @@ static int interactive(opts_t *o)
 static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, size_t devsz,
 			      char *rel, size_t relsz)
 {
-	char real[PATH_MAX], mnt[PATH_MAX], root[PATH_MAX];
+	char real[PATH_MAX], mnt[PATH_MAX], root[PATH_MAX], rp[PATH_MAX];
+	const char *probe = real; /* the nearest existing ancestor */
 	if (!strncmp(path, "/dev/", 5))
 		return false;
 	if (!realpath(path, real)) {
@@ -799,7 +825,7 @@ static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, s
 			return false;
 		/* the nearest folder that exists, then the missing rest as given
 		 * (copy_into then says which folder is missing) */
-		char parent[PATH_MAX], rp[PATH_MAX];
+		char parent[PATH_MAX];
 		snprintf(parent, sizeof parent, "%s", path);
 		const char *rest;
 		for (;;) {
@@ -820,15 +846,7 @@ static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, s
 		const char *sep = rp[rl - 1] == '/' ? "" : "/";
 		if ((size_t)snprintf(real, sizeof real, "%s%s%s", rp, sep, rest) >= sizeof real)
 			return false;
-	}
-	char probe[PATH_MAX];
-	snprintf(probe, sizeof probe, "%s", real);
-	struct stat st;
-	while (stat(probe, &st) != 0) { /* nearest existing ancestor */
-		char *slash = strrchr(probe, '/');
-		if (!slash || slash == probe)
-			return false;
-		*slash = 0;
+		probe = rp;
 	}
 	if (!plat_volume_of(probe, dev, devsz, mnt, sizeof mnt, root, sizeof root))
 		return false;
@@ -1142,6 +1160,7 @@ static int main_cmd(int argc, char **argv)
 	char (*rels)[PATH_MAX] = xcalloc((size_t)argc + 1, PATH_MAX);
 	int nrel = 0, nuser = o.nfiles;
 	char tdev[1024];
+	bool dev_given = false; /* then -f paths not on it are inside the volume */
 	for (int i = 0; i < nargs; i++) {
 		if (on_mounted_volume(args[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
 			if (dev[0] && !same_device(dev, tdev)) {
@@ -1161,6 +1180,7 @@ static int main_cmd(int argc, char **argv)
 		}
 		if (not_fat_hint(args[i]))
 			return EXIT_USAGE;
+		dev_given = true;
 		if (dev[0]) {
 			if (same_device(dev, args[i]))
 				continue; /* the drive of a path given before it */
@@ -1170,10 +1190,10 @@ static int main_cmd(int argc, char **argv)
 		}
 		snprintf(dev, sizeof dev, "%s", args[i]);
 	}
-	bool have_dev = dev[0] != 0; /* then -f paths are inside the volume */
 	for (int i = 0; i < nuser; i++) {
-		if (!on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
-			if (!have_dev && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
+		if (!on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX) ||
+		    (dev_given && !same_device(dev, tdev))) {
+			if (!dev_given && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
 			    not_fat_hint(o.files[i]))
 				return EXIT_USAGE;
 			continue; /* a path within the volume */
