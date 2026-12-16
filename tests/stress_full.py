@@ -73,6 +73,7 @@ def main():
             el = time.time() - t0
             end = pieces(p)
             ok, _ = img.fsck(fs)
+            ok = ok and not T.is_dirty(p)
             same = T.image_contents(p) == before
             split = [k for k, n in end.items() if n > 1 and start.get(k, 1) <= 1]
             frag0 = sum(1 for n in start.values() if n > 1)

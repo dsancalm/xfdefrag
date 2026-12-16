@@ -28,6 +28,8 @@ jobs:
         working-directory: gui
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Linux libraries for Tauri
         if: runner.os == 'Linux'
         run: |
@@ -53,7 +55,7 @@ jobs:
         run: pnpm check
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'
-        run: npx -y unslop-anything@4.0.0 detect src --platform web
+        run: npx --yes unslop-anything@4.0.0 detect src --platform web
       - name: Rust lints
         working-directory: gui/src-tauri
         run: |

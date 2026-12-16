@@ -541,6 +541,8 @@ def verify(ctx, img, fs, man, label, expect_clean=True):
             (fs == "exfat" or not f[1])]
     unflag = [f[0] for f in files if fs == "exfat" and len(fsinspect.extents(f[3])) == 1 and
               f[3] and not f[4]]
+    if expect_clean and insp.kind != "fat12":  # fsck.exfat -n passes a dirty volume
+        assert not is_dirty(img.path), "%s: left marked dirty" % label
     return frag, unflag
 
 
@@ -662,10 +664,12 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
             raise AssertionError("%s: recover after %d writes reported a FAT resync, but the "
                                  "copies were identical:\n%s" % (label, n, rr.stdout))
         if elsewhere and "No interrupted" in rr.stdout:
-            # cut off before the journal file existed: only the dirty flag
+            # cut off before the journal file existed, or after it was removed
+            # but before the volume was marked clean: only the dirty flag
             # had been set, which fsck clears.  If the cut came after the
             # journal file's clusters were reserved but before its entry was
             # written, fsck saves that chain as a file of its own: delete it.
+            assert "marked dirty" in rr.stdout, (label, n, rr.stdout)
             img.repair(fs)
             mnt = img.mount()
             try:
@@ -1736,7 +1740,9 @@ def case_recover_rerun(ctx, fs):
     second 'recover' succeeds and leaves a clean volume (no lost clusters)
     with the new file either absent or complete.  Also when the first
     'recover' ran elsewhere (an empty state dir: only the drive's copy of the
-    journal), since removing that copy must not leave nothing to run again."""
+    journal), since removing that copy must not leave nothing to run again.
+    An uncut 'recover' run elsewhere that finds no journal must report the
+    volume 'marked dirty', and 'fsck -y' must then leave it clean."""
     mkfs = "mkfs.exfat" if fs == "exfat" else "mkfs.vfat"
     if not shutil.which(mkfs):
         return Skip("needs " + mkfs)
