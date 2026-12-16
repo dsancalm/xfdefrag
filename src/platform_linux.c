@@ -284,10 +284,14 @@ int plat_unmount(disk_t *d)
 		}
 		if (!ok) {
 			errcode("unmount_failed");
-			/* a stop (Ctrl-C) kills udisksctl: then no advice */
+			/* a terminal Ctrl-C also kills udisksctl (same process group): then
+			 * no advice.  udisksctl's status cannot tell a busy drive from a
+			 * polkit refusal, so its advice covers both */
 			errmsg("could not unmount %s%s%s%s.%s\n", dev, udisks ? "" : " (",
 			       udisks ? "" : strerror(errno), udisks ? "" : ")",
-			       g_signalled ? "" : " Close any files or apps using it and try again.");
+			       g_signalled ? ""
+			       : udisks ? " Close any files or apps using it, or run xfdefrag with sudo."
+			       : " Close any files or apps using it and try again.");
 			/* udisks can finish the unmount of a killed udisksctl */
 			d->nwas_mounted = k + 1;
 			d->mnt_info[k].udisks = udisks != NULL;

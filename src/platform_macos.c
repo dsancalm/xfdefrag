@@ -204,7 +204,7 @@ int plat_unmount(disk_t *d)
 			       NULL };
 	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
 		errcode("unmount_failed");
-		/* a stop (Ctrl-C) kills diskutil: then no advice */
+		/* a terminal Ctrl-C also kills diskutil (same process group): then no advice */
 		errmsg("could not unmount %s.%s\n", dev,
 		       g_signalled ? "" : " Close any files or apps using it and try again.");
 		/* mount again what did go ('unmountDisk' can fail halfway) */

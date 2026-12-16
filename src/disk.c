@@ -139,7 +139,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		int e = errno;
 		errcode(e == EACCES || e == EPERM ? "permission" : e == EBUSY ? "busy" : "io");
 		errmsg("cannot open %s: %s\n", d->path, strerror(e));
-		if ((e == EACCES || e == EPERM) && d->is_dev && !g_signalled) /* Ctrl-C kills authopen */
+		if ((e == EACCES || e == EPERM) && d->is_dev && !g_signalled) /* a tty Ctrl-C kills authopen */
 			fprintf(stderr, "       %s\n", plat_access_hint());
 		if (e == EBUSY)
 			fprintf(stderr, "       The device is in use (mounted?).\n");

@@ -89,7 +89,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `0`    | Correcto                                                            |
 | `1`    | Error (ver los eventos `error`)                                     |
 | `2`    | Uso incorrecto (argumentos)                                         |
-| `3`    | Parado (`stop`, Ctrl-C o no se puede escribir la salida); los archivos están intactos |
+| `3`    | Parado (`defrag`/`copy`: `stop`, Ctrl-C o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); los archivos están intactos |
 | `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
 
 Con `1` y un error `inconsistent` (tras escribir) o cuando solo fsck puede
@@ -322,6 +322,9 @@ haber crecido un clúster.
 
 ### `recover`
 
+Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
+permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
+
 **`recover`**:
 
 | Campo               | Tipo     | Descripción                                        |
@@ -346,8 +349,8 @@ haber crecido un clúster.
 | `unsupported`        | Un FAT/exFAT sano que xfdefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
 | `several_partitions` | Hay varias particiones FAT/exFAT, o alguna que no se puede leer: elegir una con `--partition N` |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
-| `unmount_failed`     | No se pudo desmontar (algo lo está usando)                          |
-| `permission`         | Sin permiso para abrir el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
+| `unmount_failed`     | No se pudo desmontar (algo lo está usando, o falta permiso con udisks) |
+| `permission`         | Sin permiso para abrir o desmontar el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
 | `busy`               | El dispositivo está en uso                                           |
 | `dirty`              | El volumen está marcado como sucio: repararlo (o `--force`)          |
 | `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |

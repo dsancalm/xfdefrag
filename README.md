@@ -383,7 +383,7 @@ El diario se guarda en dos sitios:
 | `0`    | Correcto                                                          |
 | `1`    | Error                                                             |
 | `2`    | Uso incorrecto (argumentos)                                       |
-| `3`    | Detenido (Ctrl-C, `stop` o no se puede escribir la salida); archivos intactos |
+| `3`    | Detenido (`defrag`/`copy`: Ctrl-C, `stop` o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); archivos intactos |
 | `4`    | Hace falta `xfdefrag recover`; lo que xfdefrag desmontó queda desmontado |
 
 ## Estructura del proyecto

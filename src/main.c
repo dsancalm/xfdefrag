@@ -204,7 +204,9 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 /* open_volume failed after a signal (Ctrl-C, SIGTERM): a terminal's Ctrl-C
  * reaches the whole process group, so it kills the unmount helper and
  * authopen, and can cut 'hdiutil info' short; the failure is reported as the
- * stop.  "stop" with --json kills nothing: the open failed for a real reason. */
+ * stop.  A SIGTERM to xfdefrag alone kills no helper, so the failure may be
+ * real, but it is still reported as the stop.  "stop" with --json kills
+ * nothing: the open failed for a real reason. */
 static int stopped_at_open(void)
 {
 	msg(NOTHING_MORE_CHANGED("Stopped"));
