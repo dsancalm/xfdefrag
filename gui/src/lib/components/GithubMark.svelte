@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The GitHub mark, from GitHub's Octicons (mark-github-16, MIT licence).
+	// The GitHub mark, from GitHub's Octicons (mark-github-16; MIT, LICENSE-octicons.txt).
 	let { size = 16, class: cls = '' }: { size?: number; class?: string } = $props();
 </script>
 

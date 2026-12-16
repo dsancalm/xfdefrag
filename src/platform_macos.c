@@ -487,7 +487,7 @@ static void characteristic(io_object_t media, CFStringRef dict, CFStringRef key,
 }
 
 /* The drive's "Medium Type" (Solid State / Rotational), and its interconnect:
- * an SD slot is flash, a "Virtual Interface" is a disk image. */
+ * an SD slot is flash, a "Virtual Interface" or a "File" is a disk image. */
 int plat_media(const disk_t *d)
 {
 	if (!d->is_dev || !d->bsd[0])
@@ -496,13 +496,15 @@ int plat_media(const disk_t *d)
 							IOBSDNameMatching(MACH_PORT_NULL, 0, d->bsd));
 	if (!media)
 		return MEDIA_UNKNOWN;
-	char link[64], type[64];
+	char link[64], where[64], type[64];
 	characteristic(media, CFSTR("Protocol Characteristics"), CFSTR("Physical Interconnect"), link,
 		       sizeof link);
+	characteristic(media, CFSTR("Protocol Characteristics"),
+		       CFSTR("Physical Interconnect Location"), where, sizeof where);
 	characteristic(media, CFSTR("Device Characteristics"), CFSTR("Medium Type"), type,
 		       sizeof type);
 	IOObjectRelease(media);
-	if (!strcmp(link, "Virtual Interface"))
+	if (!strcmp(link, "Virtual Interface") || !strcmp(where, "File"))
 		return MEDIA_UNKNOWN;
 	if (!strcmp(link, "Secure Digital") || !strcmp(type, "Solid State"))
 		return MEDIA_SOLID;

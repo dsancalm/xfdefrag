@@ -76,7 +76,7 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
 - `N` no puede ser 0, 1 ni 2 (son la entrada, la salida y la salida de error).
 - Con `--fd`, XFDefrag no desmonta ni vuelve a montar nada: si el volumen está
   montado y hay que escribir, error `mounted`. Desmontar y montar es cosa de
-  quien lanza xfdefrag.
+  quien lanza XFDefrag.
 - XFDefrag usa una copia del descriptor y marca el original para que no lo
   hereden los procesos que lance.
 
@@ -144,7 +144,7 @@ desmontado lo que XFDefrag desmontó.
 | `largest_free`  | Bytes del trozo libre más grande                     |
 | `lost_clusters` | Clústeres ocupados que no son de ningún archivo      |
 | `bad_clusters`  | Clústeres defectuosos                                |
-| `media`         | `solid` si se sabe seguro que la unidad no tiene piezas móviles (SSD, NVMe, tarjeta SD), `hdd` si es un disco duro, `unknown` si no se sabe (imágenes, y en Linux casi todo lo que va por USB) |
+| `media`         | `solid` si se sabe seguro que la unidad no tiene piezas móviles (SSD, NVMe, tarjeta SD), `hdd` si el sistema la declara giratoria (disco duro), `unknown` si no se sabe (imágenes, unidades virtuales y en Linux casi todo lo que va por USB) |
 
 **`fragmentation`** (sin `-f`), el resumen:
 

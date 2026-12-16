@@ -710,9 +710,10 @@ static bool read_line(const char *path, char *buf, size_t n)
 	return ok;
 }
 
-/* The kernel's queue/rotational of the whole disk.  0 is trusted; 1 is not
- * over USB, where flash sticks and card readers usually report 1 too, so a
- * USB drive that says 1 is MEDIA_UNKNOWN.  Loop devices are images. */
+/* The kernel's queue/rotational of the whole disk, for real disks only (sd*,
+ * hd*): loop, device-mapper, md, nbd, virtio... pass on the flag of whatever
+ * is below them, which may be an image file on an SSD.  1 is not trusted over
+ * USB, where flash sticks and card readers usually report 1 too. */
 int plat_media(const disk_t *d)
 {
 	struct stat st;
@@ -726,10 +727,10 @@ int plat_media(const disk_t *d)
 	if (access(p, F_OK) == 0)
 		*strrchr(sys, '/') = 0; /* the disk holding the partition */
 	const char *name = strrchr(sys, '/') + 1;
-	if (!strncmp(name, "loop", 4))
-		return MEDIA_UNKNOWN;
 	if (!strncmp(name, "mmcblk", 6) || !strncmp(name, "nvme", 4))
 		return MEDIA_SOLID; /* SD card / eMMC, NVMe */
+	if (strncmp(name, "sd", 2) != 0 && strncmp(name, "hd", 2) != 0)
+		return MEDIA_UNKNOWN;
 	snprintf(p, sizeof p, "%s/queue/rotational", sys);
 	if (!read_line(p, buf, sizeof buf))
 		return MEDIA_UNKNOWN;
