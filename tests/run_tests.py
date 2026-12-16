@@ -1271,6 +1271,93 @@ def case_copy_too_big(ctx):
     return "no_space, image unchanged"
 
 
+def case_dir_damage(ctx, fs):
+    """Damaged folders are refused as soon as the damage shows, without
+    writing.  'loop': a folder holds an entry for itself.  It must be reported
+    the first time that folder turns up again ("/LOOP/LOOP", exFAT names its
+    parent), not once it has been read again for every cluster of the volume
+    (minutes or "out of memory" on a large card, with a path 256 folders
+    deep).  'big': a FAT32 folder whose chain runs on into a large file, or an
+    exFAT folder whose size is over 256 MiB, must stop at the largest folder
+    the format allows, not be read whole as folder entries."""
+    pristine = os.path.join(ctx.tmp, "dirdmg-%s.img" % fs)
+    with open(pristine, "wb") as f:
+        f.truncate((64 if fs == "fat32" else 512) << 20)  # sparse
+    Image(pristine).mkfs(fs, "DIRDMG", 1 if fs == "fat32" else None)
+    insp = fsinspect.FS(pristine)
+    cs, root = insp.cs, insp.chain(insp.root)
+    if fs == "fat32":
+        free = [c for c in range(2, insp.ncl + 2) if insp.fat_next(c) == 0]
+    else:
+        free = [i + 2 for i, u in enumerate(exfat_used(pristine)) if not u]
+    rdata = insp.data(root)
+    slot = next(i for i in range(0, len(rdata), 32) if rdata[i] == 0)
+    slot_off = insp.heap + (root[slot // cs] - 2) * cs + slot % cs
+
+    def at(f, c, data, off=0):
+        f.seek(insp.heap + (c - 2) * cs + off)
+        f.write(data)
+
+    def fat_link(f, c, val):  # every FAT copy
+        for k in range(insp.nf):
+            f.seek((insp.rsvd + k * insp.fatsz) * insp.ss + 4 * c)
+            f.write(struct.pack("<I", val))
+
+    def sfn(name, attr, first, size=0):
+        e = bytearray(name.ljust(11).encode() + bytes(21))
+        e[11] = attr
+        struct.pack_into("<H", e, 20, first >> 16)
+        struct.pack_into("<HI", e, 26, first & 0xFFFF, size)
+        return bytes(e)
+
+    def exfat_dir(name, first, size):
+        e = bytearray(exfat_empty_set(name))
+        e[4], e[33] = 0x10, 0x03  # a folder; allocated, NoFatChain
+        struct.pack_into("<Q", e, 40, size)
+        struct.pack_into("<IQ", e, 52, first, size)
+        struct.pack_into("<H", e, 2, fsinspect.FS.checksum(e))
+        return bytes(e)
+
+    want = {"loop": "/LOOP/LOOP: folder structure loops back on itself" if fs == "fat32"
+            else "/LOOP: folder structure loops back on itself",
+            "big": "/DIR: folder is larger than %s allows" % ("FAT" if fs == "fat32" else "exFAT")}
+    for kind in ("loop", "big"):
+        img = pristine + "." + kind
+        shutil.copyfile(pristine, img)
+        d = free[0]
+        with open(img, "r+b") as f:
+            if fs == "fat32" and kind == "loop":
+                fat_link(f, d, 0x0FFFFFFF)
+                f.seek(slot_off)
+                f.write(sfn("LOOP", 0x10, d))
+                at(f, d, sfn(".", 0x10, d) + sfn("..", 0x10, 0) + sfn("LOOP", 0x10, d))
+            elif fs == "fat32":
+                n = (2 << 20) // cs + 100  # a file larger than a FAT folder can be
+                big = free[1:1 + n]
+                for a, b in zip(big, big[1:] + [0x0FFFFFFF]):
+                    fat_link(f, a, b)
+                fat_link(f, d, big[0])  # the folder's chain runs on into it
+                f.seek(slot_off)
+                f.write(sfn("DIR", 0x10, d) + sfn("BIG", 0x20, big[0], n * cs))
+                at(f, d, sfn(".", 0x10, d) + sfn("..", 0x10, 0))
+            elif kind == "loop":
+                f.seek(slot_off)
+                f.write(exfat_dir("LOOP", d, cs))
+                at(f, d, exfat_dir("LOOP", d, cs))
+            else:
+                f.seek(slot_off)
+                f.write(exfat_dir("DIR", d, (256 << 20) + cs))
+        before = open(img, "rb").read()
+        rc, ev, err = xjson(ctx, "check", img)
+        msgs = [e["message"] for e in ev if e["event"] == "error"]
+        assert rc == 1 and codes(ev) == ["inconsistent"], (kind, rc, ev[-3:], err)
+        assert msgs[0].startswith(want[kind]), (kind, msgs)
+        assert open(img, "rb").read() == before, "%s: 'check' changed the image" % kind
+        os.remove(img)
+    os.remove(pristine)
+    return "a looped folder and an oversized one refused at once, images unchanged"
+
+
 def case_recover_wiped(ctx):
     """A journal file on the drive whose header was wiped (what recovery
     leaves when it cannot remove it: journal_file_invalidate) records no
@@ -2521,6 +2608,8 @@ def main():
             add("copy-dir", case_copy_dir_crash, (layout, torn), short=False)
     add("copy-nospace", case_copy_too_big, (), short=False)
     add("recover-wiped", case_recover_wiped, (), short=False)
+    add("dir-damage", case_dir_damage, ("fat32",), short=False)
+    add("dir-damage", case_dir_damage, ("exfat",), short=False)
     add("crash-jdrive", case_journal_drive_copy, (), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)

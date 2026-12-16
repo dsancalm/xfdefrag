@@ -71,8 +71,7 @@ static int sys_object(vol_t *v, uint32_t parent, const char *name, uint32_t fc, 
 }
 
 /* Parse one directory's entries, creating child nodes. */
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
-		     uint64_t *dircl)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -247,6 +246,12 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				goto out;
 			}
 		} else {
+			if (isdir && dlen > EXFAT_DIR_MAX) {
+				errmsg("%s: folder is larger than exFAT allows; repair the volume "
+				       "first\n", path);
+				free(path);
+				goto out;
+			}
 			uint64_t cnt = (dlen + v->cs - 1) / v->cs;
 			if (cnt == 0 || cnt > v->ncl) {
 				errmsg("%s: invalid size %llu for allocated file\n", path,
@@ -269,22 +274,10 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		}
 		free(path);
 		if (isdir) {
-			/* In a sound volume folders never share clusters, so their
-			 * total is bounded by the cluster count.  More means a folder
-			 * is (directly or not) its own sub-folder: stop instead of
-			 * looping forever. */
-			*dircl += n->nclusters;
-			if (*dircl > v->ncl) {
-				errmsg("%s: folder structure loops back on itself (cross-linked "
-				       "folders); repair the volume first\n", dpath);
+			if (vol_claim_dir(v, ni, dpath) < 0)
 				goto out;
-			}
 			v->ndirs++;
-			if (*qn == *qcap) {
-				*qcap = *qcap ? *qcap * 2 : 64;
-				*queue = xrealloc(*queue, *qcap * sizeof(uint32_t));
-			}
-			(*queue)[(*qn)++] = ni;
+			push_queue(queue, qn, qcap, ni);
 		} else if (!jf) {
 			v->nfiles++;
 		}
@@ -390,18 +383,18 @@ int exfat_load(vol_t *v, const uint8_t *b)
 
 	/* tree */
 	uint32_t r = node_new(v, 0, N_ROOT, NULL);
-	if (walk_chain(v, root, 0, &v->nodes[r], "root directory") < 0)
+	if (walk_chain(v, root, 0, &v->nodes[r], "root directory") < 0 ||
+	    vol_claim_dir(v, r, "root directory") < 0)
 		return -1;
 	v->nodes[r].size = v->nodes[r].valid = (uint64_t)v->nodes[r].nclusters * v->cs;
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
-	uint64_t dircl = v->nodes[r].nclusters;
-	if (parse_dir(v, r, &queue, &qn, &qcap, &dircl) < 0) {
+	if (parse_dir(v, r, &queue, &qn, &qcap) < 0) {
 		free(queue);
 		return -1;
 	}
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
 			free(queue);
 			return -1;
 		}

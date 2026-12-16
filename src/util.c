@@ -127,10 +127,18 @@ void errmsg(const char *fmt, ...)
 	}
 }
 
+/* Nothing here allocates.  Mid-change, as an abort (main.c, on_signal):
+ * the advice to run 'recover' and its exit code. */
 static void oom(void)
 {
 	fputs("error: out of memory\n", stderr);
-	exit(1);
+	if (g_json)
+		json_oom();
+	if (g_writing) {
+		fputs(g_abort_msg, stderr);
+		exit(EXIT_RECOVER);
+	}
+	exit(EXIT_ERR);
 }
 
 void *xmalloc(size_t n)

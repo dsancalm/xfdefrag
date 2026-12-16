@@ -79,17 +79,7 @@ static void label_to_utf8(const uint8_t *b, char *out, size_t outsz)
 	sanitize_display(out);
 }
 
-static void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
-{
-	if (*n == *cap) {
-		*cap = *cap ? *cap * 2 : 64;
-		*q = xrealloc(*q, *cap * sizeof(uint32_t));
-	}
-	(*q)[(*n)++] = v;
-}
-
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
-		     uint64_t *dircl)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -178,7 +168,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		if (isdir) {
 			/* Directories are left in place: moving one would also require
 			 * rewriting the ".." entries of its subdirectories. */
-			if (fc == 0 || walk_chain(v, fc, 0, n, path) < 0) {
+			if (fc == 0 || walk_chain(v, fc, 0, n, path) < 0 ||
+			    vol_claim_dir(v, ni, path) < 0) {
 				if (fc == 0)
 					errmsg("%s: directory without clusters\n", path);
 				free(path);
@@ -186,15 +177,6 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			}
 			n = &v->nodes[ni];
 			n->size = n->valid = (uint64_t)n->nclusters * v->cs;
-			/* folders never share clusters in a sound volume; more than
-			 * the volume holds means a folder contains itself */
-			*dircl += n->nclusters;
-			if (*dircl > v->ncl) {
-				errmsg("%s: folder structure loops back on itself (cross-linked "
-				       "folders); repair the volume first\n", path);
-				free(path);
-				goto out;
-			}
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
@@ -351,7 +333,8 @@ int fat_load(vol_t *v, const uint8_t *b)
 
 	uint32_t r = node_new(v, 0, N_ROOT, NULL);
 	if (v->fs == FS_FAT32) {
-		if (walk_chain(v, root_cluster, 0, &v->nodes[r], "root directory") < 0)
+		if (walk_chain(v, root_cluster, 0, &v->nodes[r], "root directory") < 0 ||
+		    vol_claim_dir(v, r, "root directory") < 0)
 			return -1;
 		v->nodes[r].size = (uint64_t)v->nodes[r].nclusters * v->cs;
 	} else {
@@ -360,10 +343,9 @@ int fat_load(vol_t *v, const uint8_t *b)
 	}
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
-	uint64_t dircl = v->nodes[r].nclusters;
 	push_queue(&queue, &qn, &qcap, r);
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
 			free(queue);
 			return -1;
 		}

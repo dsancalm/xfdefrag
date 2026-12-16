@@ -14,8 +14,6 @@
 #include <string.h>
 #include <unistd.h>
 
-enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
-
 typedef struct opts {
 	const char *cmd;
 	const char *dev;

@@ -148,6 +148,18 @@ void json_message(const char *event, const char *code, const char *fmt, va_list 
 	json_end();
 }
 
+/* The "out of memory" error event, written without allocating (oom()) */
+void json_oom(void)
+{
+	char line[128];
+	int n = snprintf(line, sizeof line, "{\"v\":%d,\"event\":\"error\",\"code\":\"error\","
+			 "\"message\":\"out of memory\"}\n", JSON_VERSION);
+	if (!jdead) {
+		ssize_t r = write(STDOUT_FILENO, line, (size_t)n);
+		(void)r;
+	}
+}
+
 static void *stdin_watch(void *arg)
 {
 	(void)arg;

@@ -93,7 +93,9 @@ extern volatile sig_atomic_t g_writing; /* the volume may be mid-change: an abor
 					  * (Ctrl-C x3) leaves it for 'recover' */
 extern volatile sig_atomic_t g_changed; /* this run has written to the volume
 					  * (set with g_writing, never cleared) */
-extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3 while writing */
+extern char g_abort_msg[512];  /* printed if the user aborts with Ctrl-C x3, or memory
+				* runs out, while writing */
+enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
 
 void msg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -448,6 +450,7 @@ int vol_mark_clean(vol_t *v, bool was_dirty);
 uint32_t vol_free_count(const vol_t *v);
 
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
+void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v);
 /* Our own recovery journal file (root folder, JOURNAL_FILE_NAME)? */
 bool is_journal_file(uint32_t parent, const char *name, bool isdir);
 /* Its directory entry's attributes?  (a user's file of that name lacks them) */
@@ -470,6 +473,7 @@ uint32_t vol_child_named(const vol_t *v, uint32_t dir, const char *s, size_t sle
 
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what);
 int vol_claim(vol_t *v, uint32_t ni);
+int vol_claim_dir(vol_t *v, uint32_t ni, const char *what);
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
 int fatlink_prepare(vol_t *v, uint32_t cl, uint32_t val, commit_t *c);
@@ -654,6 +658,7 @@ void json_num(const char *key, double val);
 void json_bool(const char *key, bool val);
 void json_end(void);
 void json_message(const char *event, const char *code, const char *fmt, va_list ap);
+void json_oom(void);
 
 /* copy.c */
 /* Create (or reuse) the hidden journal file on the volume and attach it to

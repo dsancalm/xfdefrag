@@ -346,6 +346,16 @@ uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name)
 	return v->nnodes++;
 }
 
+/* Append v to the folder queue q[0..*n) of the tree readers */
+void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
+{
+	if (*n == *cap) {
+		*cap = *cap ? *cap * 2 : 64;
+		*q = xrealloc(*q, *cap * sizeof(uint32_t));
+	}
+	(*q)[(*n)++] = v;
+}
+
 bool is_journal_file(uint32_t parent, const char *name, bool isdir)
 {
 	return parent == 0 && !isdir && name && !strcasecmp(name, JOURNAL_FILE_NAME);
@@ -612,10 +622,13 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 }
 
 /* Follow a FAT chain.  'expect' is the exact number of clusters required
- * (0 = any).  'what' names the object for error messages; NULL = silent. */
+ * (0 = a folder's: any number up to the most its format allows, so that a
+ * chain looped or linked into a large file stops early).  'what' names the
+ * object for error messages; NULL = silent. */
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what)
 {
 	uint32_t c = first, count = 0;
+	uint64_t dir_max = (v->fs == FS_EXFAT ? EXFAT_DIR_MAX : FAT_DIR_MAX) / v->cs;
 	for (;;) {
 		if (!cl_valid(v, c)) {
 			if (what)
@@ -626,6 +639,12 @@ int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char 
 			if (what)
 				errmsg("%s: cluster chain is longer than expected%s\n", what,
 				       expect ? " (larger than the file size)" : " (loop?)");
+			return -1;
+		}
+		if (!expect && count > dir_max) {
+			if (what)
+				errmsg("%s: folder is larger than %s allows; repair the volume first\n",
+				       what, v->fs == FS_EXFAT ? "exFAT" : "FAT");
 			return -1;
 		}
 		node_append(n, c, 1);
@@ -662,11 +681,33 @@ int vol_claim(vol_t *v, uint32_t ni)
 				free(p);
 				return -1;
 			}
-			if (v->owner[c - 2] != OWNER_NONE) {
+			if (v->owner[c - 2] != OWNER_NONE && v->owner[c - 2] != ni) {
 				char *p1 = node_path(v, ni), *p2 = node_path(v, v->owner[c - 2]);
 				errmsg("cross-linked cluster %u is used by both %s and %s\n", c, p1, p2);
 				free(p1);
 				free(p2);
+				return -1;
+			}
+			v->owner[c - 2] = ni;
+		}
+	}
+	return 0;
+}
+
+/* While the tree loads, a folder's clusters are claimed as soon as its
+ * chain is known: folders never share clusters in a sound volume, so one
+ * already claimed means a folder is (directly or not) its own sub-folder,
+ * or cross-linked with another.  Stop there instead of reading the same
+ * folders over and over.  vol_load's vol_claim then skips them. */
+int vol_claim_dir(vol_t *v, uint32_t ni, const char *what)
+{
+	const node_t *n = &v->nodes[ni];
+	for (uint32_t i = 0; i < n->next; i++) {
+		for (uint32_t k = 0; k < n->ext[i].len; k++) {
+			uint32_t c = n->ext[i].pstart + k;
+			if (v->owner[c - 2] != OWNER_NONE) {
+				errmsg("%s: folder structure loops back on itself (cross-linked "
+				       "folders); repair the volume first\n", what);
 				return -1;
 			}
 			v->owner[c - 2] = ni;
