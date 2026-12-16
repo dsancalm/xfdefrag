@@ -38,7 +38,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the version and check it against the tag
         id: v
         run: |
@@ -94,7 +94,7 @@ jobs:
           - { arch: x86_64, runner: ubuntu-24.04,     file: x86-64 }
           - { arch: arm64,  runner: ubuntu-24.04-arm, file: aarch64 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Static musl binary: runs on any distribution, whatever its glibc.
       - name: Build (static, musl, in Alpine)
         run: |
@@ -133,7 +133,7 @@ jobs:
     needs: version
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
       - name: Build (arm64 + x86_64)
         run: |
@@ -180,7 +180,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       FILE: ${{ matrix.file }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # The app ships the CLI built above, not one of its own: on Linux, the
