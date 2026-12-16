@@ -561,7 +561,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *e
 		uint64_t current = rd64(s + 24), first_usable = rd64(s + 40), last_usable = rd64(s + 48);
 		uint64_t elba = rd64(s + 72);
 		uint32_t ecnt = rd32(s + 80), esz = rd32(s + 84);
-		if (hsz < 92 || hsz > lb || current != 1 || first_usable < 2 ||
+		if (hsz < 92 || hsz > lb || current != 1 ||
 		    !lba_range(d, first_usable, last_usable, lb, NULL, NULL) ||
 		    esz < 128 || esz > 4096 || (esz & 7) || !ecnt || ecnt > 1024)
 			continue;

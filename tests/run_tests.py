@@ -1810,7 +1810,9 @@ def case_gpt(ctx):
     # Linux (is_pte_valid in block/partitions/efi.c) keeps an entry outside
     # the usable range, and does not check where the array lies against it:
     # a partition Linux shows must stay selectable here too.
-    for first_usable in (20, 4000):  # array overlaps it; partition before it
+    # first_usable 1 overlaps the header itself, 20 the array; at 4000 the
+    # partition starts before it
+    for first_usable in (1, 20, 4000):
         path = os.path.join(ctx.tmp, "gpt-usable-%d.img" % first_usable)
         make_gpt(path, 512, 2048, 2847, "USABLE", first_usable=first_usable)
         r = ctx.xfdefrag("check", path)
