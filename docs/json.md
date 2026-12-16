@@ -366,6 +366,7 @@ haber crecido un clúster.
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
 | `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente: el volumen está marcado como sucio (o es FAT12 sin byte de estado, que no lo dice) y hay un diario de este ordenador o el que se guarda en la unidad (corte en otro ordenador). Con el volumen limpio no cuenta ninguno: `recover` lo descarta. Montado, el volumen siempre está marcado como sucio, así que también avisa de un diario de este ordenador que quedó de un volumen reparado de otro modo (`recover` lo descarta). `defrag -y` la repara sola al empezar (evento `recover`). `check`, `defrag -n` y `copy -n` avisan (`defrag -n` y `copy -n` en un volumen sucio desmontado y sin `--force` fallan después con `dirty`, que entonces pide `recover`) |
+| `inconsistent`      | `check`, `defrag -n`, `copy -n`: en lugar de `interrupted_run` cuando el único diario es el de este ordenador, de una ejecución que se recuperó en otro ordenador (su copia en la unidad ya no está): `recover` no lo aplica. Hay que ejecutar `recover` en el ordenador de la última ejecución o reparar el volumen |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |

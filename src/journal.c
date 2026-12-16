@@ -116,6 +116,9 @@ static int mkdirs(const char *dir)
 {
 	char tmp[1024];
 	snprintf(tmp, sizeof tmp, "%s", dir);
+	/* a trailing "/" would have the loop make the leaf 0755 */
+	for (size_t n = strlen(tmp); n > 1 && tmp[n - 1] == '/'; n--)
+		tmp[n - 1] = 0;
 	for (char *p = tmp + 1; *p; p++) {
 		if (*p != '/')
 			continue;
@@ -248,13 +251,6 @@ static void remove_journal(const char *dir, const char *path)
 		unlinkat(dfd, name, 0);
 		close(dfd);
 	}
-}
-
-void journal_path(const vol_t *v, const char *dir, char *out, size_t outsz)
-{
-	ident_t id;
-	ident_of(v, &id);
-	find_journal(&id, dir, out, outsz);
 }
 
 static int full_sync(int fd)
@@ -752,8 +748,9 @@ static bool name_is_journal(const uint16_t *u, size_t n)
 }
 
 /* Find the on-volume journal by reading the root folder directly (a full
- * scan of the volume may fail while a step is half done) and read it. */
-static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *outlen)
+ * scan of the volume may fail while a step is half done) and read it.
+ * *rerr: a read failed, so a NULL result does not tell that there is none. */
+static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *outlen, bool *rerr)
 {
 	if (g->active >= g->nfats)
 		return NULL;
@@ -773,16 +770,22 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			/* of a cluster larger than what is left: its start */
 			size_t l = cs < JOURNAL_FILE_MAX - rlen ? cs : (size_t)(JOURNAL_FILE_MAX - rlen);
 			rd = xrealloc(rd, rlen + l);
-			if (disk_read(d, g->heap + (uint64_t)(c - 2) * cs, rd + rlen, l) < 0)
+			if (disk_read(d, g->heap + (uint64_t)(c - 2) * cs, rd + rlen, l) < 0) {
+				*rerr = true;
 				break;
+			}
 			rlen += l;
-			if (raw_fat_next(d, fs, fat0, c, &c) < 0)
+			if (raw_fat_next(d, fs, fat0, c, &c) < 0) {
+				*rerr = true;
 				break;
+			}
 		}
 	} else if (g->root_len && g->root_len <= JOURNAL_FILE_MAX) {
 		rd = xmalloc((size_t)g->root_len);
 		if (disk_read(d, g->root_off, rd, (size_t)g->root_len) == 0)
 			rlen = (size_t)g->root_len;
+		else
+			*rerr = true;
 	}
 
 	uint32_t fc = 0;
@@ -825,6 +828,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 		return NULL;
 	uint8_t *jb = xmalloc((size_t)size);
 	if (disk_read(d, g->heap + (uint64_t)(fc - 2) * cs, jb, (size_t)size) < 0) {
+		*rerr = true;
 		free(jb);
 		return NULL;
 	}
@@ -948,6 +952,46 @@ static int restart_journal(journal_t *j, vol_t *v, const char *dir, const ident_
 	return 0;
 }
 
+int journal_pending(const vol_t *v, const char *dir)
+{
+	ident_t id;
+	ident_of(v, &id);
+	char path[1024];
+	find_journal(&id, dir, path, sizeof path);
+	size_t len = 0;
+	uint32_t flags = 0;
+	uint8_t *jb = read_journal(dir, path, &len);
+	bool here = jb && check_header(jb, len, &id, &flags) >= 0;
+	free(jb);
+	if (here && !(flags & JH_FLAG_HAD_DISK))
+		return JP_PENDING;
+	if (journal_file_present(v))
+		return JP_PENDING;
+	return here ? JP_STALE : JP_NONE;
+}
+
+/* Rewrite the header of a journal file find_journal found, in place. */
+static int rewrite_header(const char *dir, const char *path, const ident_t *id, uint32_t gen,
+			  uint32_t flags)
+{
+	char d[1024];
+	const char *name;
+	int dfd = journal_dir_of(dir, path, d, sizeof d, &name);
+	if (dfd < 0)
+		return -1;
+	int fd = openat(dfd, name, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	close(dfd);
+	if (fd < 0)
+		return -1;
+	uint8_t h[J_HDR_SIZE];
+	encode_header(h, id, gen, flags);
+	struct stat st;
+	int r = fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || write_all(fd, h, sizeof h, 0) < 0 ||
+			full_sync(fd) < 0 ? -1 : 0;
+	close(fd);
+	return r;
+}
+
 int journal_recover(disk_t *d, const char *dir, bool interactive)
 {
 	/* Identify the volume from its boot sector only: a torn directory
@@ -1051,10 +1095,18 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		size_t dlen = 0;
 		uint32_t dflags = 0;
 		int64_t dgen = -1;
-		uint8_t *db = read_disk_journal(d, &g, fs, &dlen);
+		bool rerr = false;
+		uint8_t *db = read_disk_journal(d, &g, fs, &dlen, &rerr);
 		if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
 			free(db);
 			db = NULL;
+		}
+		/* a read failed: the copy may still be there, so the journal here
+		 * is neither refused nor applied ('recover' may succeed later) */
+		if (!db && rerr && jb && (jflags & JH_FLAG_HAD_DISK)) {
+			free(jb);
+			free(b);
+			return JR_ERR;
 		}
 		/* The run that wrote the journal here kept a copy on the drive
 		 * until it finished, and that copy is gone: the run was recovered
@@ -1067,7 +1119,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			errcode("inconsistent");
 			errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			       "       and the volume was changed since, so the journal cannot be applied\n"
-			       "       safely. Repair the volume (" REPAIR_HINT "). Journal: %s\n",
+			       "       safely. Run xfdefrag recover on the computer that last ran it on this\n"
+			       "       volume, or repair the volume (" REPAIR_HINT "). Journal: %s\n",
 			       path);
 			free(jb);
 			free(b);
@@ -1259,6 +1312,13 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 				remove_journal(dir, path);
 		} else {
 			jpath[0] = 0;
+			/* the journal here first stops claiming the copy it is
+			 * about to wipe: cut off after that, recovery would take it
+			 * for a run recovered elsewhere and refuse it.  If it
+			 * cannot, as before (the copy is wiped all the same). */
+			if (!on_disk && (jflags & JH_FLAG_HAD_DISK))
+				rewrite_header(dir, path, &id, (uint32_t)gen,
+					       jflags & ~(uint32_t)JH_FLAG_HAD_DISK);
 		}
 		fail = (v.j ? journal_file_remove(&v) : journal_file_invalidate(&v)) < 0;
 		if (v.j) {

@@ -277,7 +277,7 @@ static void patch_replace(vol_t *v, uint8_t *e, size_t len, void *ctx)
 	const repl_t *r = ctx;
 	if (v->fs == FS_EXFAT) {
 		uint8_t *s = e + 32;
-		s[1] = (uint8_t)(0x01 | (r->nofat ? 0x02 : 0));
+		s[1] = (uint8_t)(EX_FLAG_ALLOC | (r->nofat ? EX_FLAG_NOFATCHAIN : 0));
 		wr64(s + 8, r->size);
 		wr32(s + 20, r->first);
 		wr64(s + 24, r->size);
@@ -405,10 +405,10 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 	if (!nc) {
 		errcode("no_space");
 		errmsg("no free cluster to grow the directory\n");
-		return -1;
+		return MV_ERR;
 	}
 	if (zero_clusters(v, nc, 1) < 0)
-		return -1;
+		return MV_ERR;
 	vol_alloc(v, nc);
 	fat_set(v, nc, fat_eoc(v));
 	/* a NoFatChain folder's FAT chain is ignored until the commit */
@@ -420,7 +420,7 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 	    (v->fs == FS_EXFAT && d->type != N_ROOT &&
 	     dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0)) {
 		commit_free(&c);
-		return -1;
+		return MV_ERR;
 	}
 	int cr = do_commit(v, &c, nc, 1, NULL, 0, NULL, 0);
 	if (cr != MV_OK)
@@ -431,7 +431,7 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 	node_append(d, nc, 1);
 	v->owner[nc - 2] = dir;
 	d->size = d->valid = (uint64_t)d->nclusters * v->cs;
-	return 0;
+	return MV_OK;
 }
 
 /* Would one more cluster make directory d larger than its format allows? */
@@ -453,12 +453,12 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	if (d->flags & NF_FIXEDROOT) {
 		errcode("no_space");
 		errmsg("the root directory of this FAT12/16 volume is full\n");
-		return -1;
+		return MV_ERR;
 	}
 	if (dir_at_max(v, d)) {
 		errcode("no_space");
 		errmsg("the folder is full (it has the largest size the file system allows)\n");
-		return -1;
+		return MV_ERR;
 	}
 	uint32_t last = node_cluster_at(d, d->nclusters - 1);
 
@@ -482,7 +482,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	    (!in_run(last + 1, keep) || best_fit(v, keep.len, (run_t){ last + 1, 1 }) != 0)) {
 		first = d->ext[0].pstart;
 		if (zero_clusters(v, last + 1, 1) < 0)
-			return -1;
+			return MV_ERR;
 		vol_alloc(v, last + 1);
 		link = !(d->flags & NF_NOFATCHAIN);
 	} else {
@@ -492,7 +492,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 		uint8_t *data;
 		uint64_t len;
 		if (node_read_data(v, dir, &data, &len) < 0)
-			return -1;
+			return MV_ERR;
 		int r = disk_write(v->d, cl_off(v, first), data, (size_t)len);
 		if (r == 0 && v->verify) { /* read back before the commit, as for file data */
 			size_t chunk = io_chunk(v);
@@ -504,7 +504,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 		free(data);
 		if (r < 0 || zero_clusters(v, first + n, 1) < 0) {
 			free(vc);
-			return -1;
+			return MV_ERR;
 		}
 		for (uint32_t i = 0; i <= n; i++)
 			vol_alloc(v, first + i);
@@ -521,7 +521,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 		commit_free(&c);
 		free(old);
 		free(vc);
-		return -1;
+		return MV_ERR;
 	}
 	int cr = do_commit(v, &c, first, n + 1, old, nold, vc, nvc);
 	free(vc);
@@ -548,7 +548,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	if (nofat)
 		d->flags |= NF_NOFATCHAIN;
 	d->size = d->valid = (uint64_t)(n + 1) * v->cs;
-	return 0;
+	return MV_OK;
 }
 
 /* ------------------------------------------------------------------ */
@@ -751,7 +751,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		if (n->next == 1 && n->size >= JOURNAL_FILE_MIN && n->size <= JOURNAL_FILE_MAX &&
 		    journal_leaves_room(v, n, keep))
 			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0 ||
-				       journal_note_disk(j, true) < 0 ? -1 : 0;
+				       journal_note_disk(j, true) < 0 ? MV_ERR : MV_OK;
 		int r = journal_file_remove(v);
 		if (r < 0)
 			return r;
@@ -784,7 +784,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 			return gr == MV_FATAL ? MV_FATAL : MV_ERR;
 	}
 	if (fsr < 0)
-		return -1;
+		return MV_ERR;
 
 	uint32_t first = journal_space(v, ncl, keep);
 	if (!first)

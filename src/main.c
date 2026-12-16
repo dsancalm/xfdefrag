@@ -307,16 +307,23 @@ static void report_selected(vol_t *v)
 /* true when it warned that 'recover' is due */
 static bool journal_hint(vol_t *v, const opts_t *o)
 {
-	char jp[1024];
-	journal_path(v, o->jdir, jp, sizeof jp);
 	/* this computer's journal, or the copy on the volume (a run cut short
 	 * on another computer), while the volume is still marked dirty (or
 	 * cannot tell): recover discards a journal on a clean volume.  Mounted,
 	 * it is always marked dirty, so a journal here left by a volume that
-	 * was repaired some other way warns too; recover then discards it. */
+	 * was repaired some other way warns too; recover then discards it.
+	 * One that recover refuses (journal_pending) asks for a repair instead. */
 	bool dirty = v->was_dirty || v->dirty_unknown;
-	bool here = access(jp, F_OK) == 0;
-	if (dirty && (here || journal_file_present(v))) {
+	int p = journal_pending(v, o->jdir);
+	if (dirty && p == JP_STALE) {
+		errcode("inconsistent");
+		warnmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+			"         and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
+			"         Run it on the computer that last ran xfdefrag on this volume, or\n"
+			"         repair the volume (" REPAIR_HINT ").\n");
+		return false;
+	}
+	if (dirty && p == JP_PENDING) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",

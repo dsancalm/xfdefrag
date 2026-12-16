@@ -2072,9 +2072,14 @@ def case_recover_stale(ctx):
     else:
         raise AssertionError("no cut point of run 2 left the volume dirty")
     before = open(img, "rb").read()
+    # check must not promise a recovery that 'recover' then refuses
+    rc, ev, err = xjson(ctx, "check", img, env=ctx.env(XFDEFRAG_STATE_DIR=here))
+    w = codes(ev, "warning")
+    assert "interrupted_run" not in w and "inconsistent" in w, (w, err)
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=here)
     assert r.returncode == 1 and "Recovered" not in r.stdout, r.stdout
     assert "recovered elsewhere" in r.stdout, r.stdout
+    assert "on the computer that last ran it" in r.stdout, r.stdout
     assert open(img, "rb").read() == before, "the refused journal changed the volume"
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
     assert r.returncode == 0 and "Recovered" in r.stdout, r.stdout
