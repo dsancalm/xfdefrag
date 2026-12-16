@@ -249,7 +249,7 @@ export const es = {
 	'err.source_io': 'No se pudo leer el archivo que se va a copiar, o cambió durante la copia. La unidad no tiene la culpa.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
 	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',
-	'err.no_space': 'No hay un hueco libre tan grande.',
+	'err.no_space': 'No hay un hueco libre tan grande, o la carpeta de destino no admite más entradas.',
 	'err.too_large': 'FAT no admite archivos de 4 GiB o más.',
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
 	'err.usage': 'xfdefrag no entendió la orden. Es un fallo de la app: avisa con los detalles.',

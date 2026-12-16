@@ -241,7 +241,20 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
         let err = String::from_utf8_lossy(&out.stderr);
         let lines: Vec<&str> = err.lines().collect();
         let tail = lines[lines.len().saturating_sub(40)..].join("\n");
-        return Err(format!("cli_failed: {}", if tail.is_empty() { out.status.to_string() } else { tail }));
+        let tail = if tail.is_empty() { out.status.to_string() } else { tail };
+        // It started: killed by a signal, or the code of its last "error".
+        let code = if out.status.code().is_none() {
+            "crashed".to_string()
+        } else {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .rev()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .find(|v| v["event"] == "error")
+                .and_then(|v| v["code"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "error".to_string())
+        };
+        return Err(format!("{code}: {tail}"));
     }
     let mut drives = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {

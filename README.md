@@ -253,7 +253,7 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 | `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir); para hacerle sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan) |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
-| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque |
+| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (mueve archivos de todo el volumen, también con `-f`) |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
 | `-q`, `--quiet`       | Solo errores y avisos                                                |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |

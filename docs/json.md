@@ -212,7 +212,10 @@ Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info
 `map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
 la escritura que confirma un paso o el cierre, no hay `result`: un `error` y salida
 `4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
-salida `1`. Si se para antes
+salida `1`. Si no se puede preparar el diario (después de `plan`), no hay `map` ni
+`result`: un `error` (`journal`/`io`), quizá un `recover` que deshace la marca de
+sucio, y salida `1`; si esa reparación falla, salida `4` (o `1` si solo fsck puede
+repararlo). Si se para antes
 de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
 `3`.
 
@@ -345,7 +348,7 @@ haber crecido un clúster.
 | `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
 | `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |
-| `no_space`           | `copy`: no hay espacio libre contiguo suficiente                     |
+| `no_space`           | `copy`: no hay espacio libre contiguo suficiente, o la carpeta de destino no puede crecer (p. ej. la raíz de FAT12/16 está llena) |
 | `too_large`          | `copy`: más de 4 GiB en FAT                                          |
 | `invalid_name`       | `copy`: nombre no válido en FAT/exFAT                                |
 | `error`              | Otro error                                                           |

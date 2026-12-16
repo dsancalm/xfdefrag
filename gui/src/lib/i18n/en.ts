@@ -238,7 +238,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.source_io': 'The file to copy could not be read, or it changed during the copy. The drive is not at fault.',
 	'err.fd_mismatch': 'The drive the system opened is not the one chosen.',
 	'err.exists': 'There is already a file or folder with that name there. If it is a file, tick “Replace it if it exists” to replace it.',
-	'err.no_space': 'There is no free space that large.',
+	'err.no_space': 'There is no free space that large, or the destination folder cannot hold more entries.',
 	'err.too_large': 'FAT does not allow files of 4 GiB or more.',
 	'err.invalid_name': 'The file name is not valid on FAT or exFAT.',
 	'err.usage': 'xfdefrag did not understand the command. This is a bug in the app: report it with the details.',
