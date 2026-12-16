@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# The workflows pin third-party actions to a commit SHA: one pull request a
-# month moves them all to their latest releases.
+# One pull request a month moves the workflows' actions to their latest
+# minor and patch releases; a new major version gets its own pull request.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -10,3 +10,4 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: ["minor", "patch"]

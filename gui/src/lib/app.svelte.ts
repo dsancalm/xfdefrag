@@ -583,7 +583,6 @@ class App {
 		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
 		if (c.exit !== 0) {
 			this.failFrom(c);
-			if (this.cliKept(c)) this.released = 'kept';
 			const code = c.errors[c.errors.length - 1]?.code;
 			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
 				// recover cannot do it (a retry fails the same way): let go of

@@ -377,7 +377,7 @@ permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
 | `remount_failed`    | No se pudo volver a montar el volumen                                  |
-| `left_unmounted`    | xfdefrag desmontó el volumen y lo deja desmontado a propósito: necesita `recover`, o no pasó la comprobación tras escribir (ver el error) |
+| `left_unmounted`    | El volumen queda desmontado a propósito: necesita `recover`, o solo `fsck` puede repararlo (ver el error). Solo si lo desmontó xfdefrag |
 | `warning`           | Otro aviso                                                             |
 
 ## Ejemplo
