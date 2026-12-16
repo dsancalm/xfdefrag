@@ -48,9 +48,12 @@ static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
 	if (prefix)
 		fputs(prefix, f);
 	vfprintf(f, fmt, ap);
-	/* EPIPE: whoever would read this is gone; stop as --json does (json.c) */
-	if (fflush(f) != 0 && f == stdout && errno == EPIPE && !g_stop)
+	/* stdout cannot be written: stop as --json does (json.c) */
+	if (fflush(f) != 0 && f == stdout && !g_stop) {
+		if (errno != EPIPE) /* EPIPE: whoever would read this is gone */
+			fprintf(stderr, "error: cannot write to stdout (%s); stopping\n", strerror(errno));
 		g_stop = 1;
+	}
 }
 
 /* With --json, stdout carries only JSON: text for people goes to stderr. */

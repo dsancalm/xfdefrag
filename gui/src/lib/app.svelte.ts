@@ -22,6 +22,7 @@ import type {
 	Problem,
 	ProgressEv,
 	RecheckEv,
+	RecoverEv,
 	ResultEv
 } from './api';
 import { setLang, t } from './i18n/index.svelte';
@@ -554,7 +555,7 @@ class App {
 		}
 		this.busy = false;
 		if (this.closing) return;
-		const r = c.events.find((e) => e.event === 'recover');
+		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
 		if (c.exit !== 0) {
 			this.failFrom(c);
 			const code = c.errors[c.errors.length - 1]?.code;
