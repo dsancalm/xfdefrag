@@ -318,11 +318,21 @@ class App {
 		this.released = 'ok';
 		this.work = null;
 		this.busy = true;
-		if (this.drive!.image && (await api.onFatVolume(this.drive!.device))) {
-			// The CLI would take it for a file on that drive and work on the drive.
-			this.busy = false;
-			this.fail({ code: 'image_on_fat', message: '' });
-			return;
+		if (this.drive!.image) {
+			let onFat = false;
+			try {
+				onFat = await api.onFatVolume(this.drive!.device);
+			} catch (e) {
+				this.busy = false;
+				this.fail(api.codeOf(e));
+				return;
+			}
+			if (onFat) {
+				// The CLI would take it for a file on that drive and work on the drive.
+				this.busy = false;
+				this.fail({ code: 'image_on_fat', message: '' });
+				return;
+			}
 		}
 		// busy until the drive is let go, so that no Retry or Back runs
 		// while it is being mounted again
@@ -596,7 +606,7 @@ class App {
 		if (typeof path !== 'string') return;
 		let size = 0;
 		try {
-			size = await api.fileSize(path);
+			size = await api.fileSize(path, this.drive!.device);
 		} catch (e) {
 			this.copyProblem = api.codeOf(e);
 			this.copySource = null;

@@ -249,6 +249,8 @@ export const es = {
 	'err.journal':
 		'No se pudo escribir el diario de recuperación, o el que se guarda en la unidad está incompleto: en ese caso ejecuta xfdefrag en el ordenador que empezó el trabajo, o repara la unidad con el sistema.',
 	'err.no_such_file': 'El archivo o la carpeta no existe, o no es un archivo normal.',
+	'err.source_on_dest':
+		'Este archivo ya está en {a}. Para dejarlo en una pieza, desfragmenta la unidad en vez de copiarlo.',
 	'err.source_permission': 'No se puede leer el archivo que se va a copiar: no hay permiso.',
 	'err.source_io': 'No se pudo leer el archivo que se va a copiar, o cambió durante la copia. La unidad no tiene la culpa.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',

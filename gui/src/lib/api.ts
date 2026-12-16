@@ -145,7 +145,9 @@ let runId = 0;
 export const stopCli = () => invoke<void>('stop_cli', { id: runId });
 export const releaseDrive = (device: string, remount: boolean) =>
 	invoke<'ok' | 'none' | 'kept'>('release_drive', { device, remount });
-export const fileSize = (path: string) => invoke<number>('file_size', { path });
+/** With `device`, a file on that drive is refused (source_on_dest). */
+export const fileSize = (path: string, device: string | null = null) =>
+	invoke<number>('file_size', { path, device });
 export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
 export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { path });
 export const quit = () => invoke<void>('quit');

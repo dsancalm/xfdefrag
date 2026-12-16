@@ -238,6 +238,8 @@ export const en: Record<keyof typeof es, string> = {
 	'err.journal':
 		'The recovery journal could not be written, or the copy kept on the drive is incomplete: then run xfdefrag on the computer that started the job, or repair the drive with the system.',
 	'err.no_such_file': 'The file or folder does not exist, or is not a regular file.',
+	'err.source_on_dest':
+		'This file is already on {a}. To put it in one piece, defragment the drive instead of copying it.',
 	'err.source_permission': 'The file to copy cannot be read: there is no permission.',
 	'err.source_io': 'The file to copy could not be read, or it changed during the copy. The drive is not at fault.',
 	'err.fd_mismatch': 'The drive the system opened is not the one chosen.',
