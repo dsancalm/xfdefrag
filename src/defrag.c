@@ -31,8 +31,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define NF_PINNED 0x10 /* defragmented in this run; do not disturb */
-
 #define PENALTY   ((uint64_t)1 << 20) /* cost of one commit, in bytes copied */
 
 /* ------------------------------------------------------------------ */
@@ -194,19 +192,6 @@ int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t nvc)
 /* ------------------------------------------------------------------ */
 /* Atomic operations                                                  */
 /* ------------------------------------------------------------------ */
-
-static void fat_entry_clean(vol_t *v, uint32_t c)
-{
-	size_t off, w;
-	switch (v->fs) {
-	case FS_EXFAT:
-	case FS_FAT32: off = (size_t)c * 4; w = 4; break;
-	case FS_FAT16: off = (size_t)c * 2; w = 2; break;
-	default: off = (size_t)c + c / 2; w = 2; break;
-	}
-	for (size_t s = off / v->ss; s <= (off + w - 1) / v->ss; s++)
-		v->fat_dirty[s] = 0;
-}
 
 static int maybe_checkpoint(vol_t *v)
 {

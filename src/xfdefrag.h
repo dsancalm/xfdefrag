@@ -245,6 +245,7 @@ enum nodetype { N_ROOT, N_DIR, N_FILE, N_SYS };
 #define NF_NOFATCHAIN 0x02 /* exFAT: contiguous, FAT chain not used */
 #define NF_FIXEDROOT  0x04 /* FAT12/16 root directory region */
 #define NF_SELECTED   0x08 /* chosen for processing (--file) */
+#define NF_PINNED     0x10 /* defrag.c: defragmented in this run; do not disturb */
 
 typedef struct node {
 	char *name;          /* UTF-8; NULL for root */
@@ -374,6 +375,8 @@ uint64_t vol_probe_bytes(const uint8_t *sec0, int fs);
 
 uint32_t fat_get(const vol_t *v, uint32_t c);
 void fat_set(vol_t *v, uint32_t c, uint32_t val);
+/* Entry c's FAT sector(s) need no flush: a commit has just written them. */
+void fat_entry_clean(vol_t *v, uint32_t c);
 bool fat_is_eoc(const vol_t *v, uint32_t val);
 uint32_t fat_eoc(const vol_t *v);
 uint32_t fat_bad(const vol_t *v);
@@ -487,7 +490,9 @@ typedef struct journal {
 } journal_t;
 
 #define JOURNAL_FILE_NAME "XFDEFRAG.JNL" /* in the root folder, hidden + system */
+#define JOURNAL_FILE_SFN "XFDEFRAGJNL" /* its FAT short name, as stored (11 bytes) */
 #define JOURNAL_FILE_MAX ((uint64_t)16 << 20) /* its size cap; recovery looks no further */
+#define JOURNAL_FILE_MIN 4096 /* its smallest usable size */
 
 void journal_path(const vol_t *v, const char *dir, char *out, size_t outsz);
 int journal_begin(journal_t *j, vol_t *v, const char *dir);
@@ -501,6 +506,9 @@ void journal_detach_disk(journal_t *j);
 /* Does the data at 'off' start with the journal magic (ours, not a user's
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
+/* Is there a whole, valid journal header (magic and checksum) at 'off', not
+ * one wiped by journal_file_invalidate? */
+bool journal_header_valid_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* Results of journal_recover: JR_NONE: nothing to do; JR_DONE: recovered;
  * JR_ERR: error ('recover' may succeed later); JR_UNCONFIRMED: not confirmed

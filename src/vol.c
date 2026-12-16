@@ -100,10 +100,17 @@ uint32_t fat_get(const vol_t *v, uint32_t c)
 	return 0;
 }
 
-static void fat_mark(vol_t *v, size_t off, size_t w)
+static void fat_mark(vol_t *v, size_t off, size_t w, uint8_t dirty)
 {
 	for (size_t s = off / v->ss; s <= (off + w - 1) / v->ss; s++)
-		v->fat_dirty[s] = 1;
+		v->fat_dirty[s] = dirty;
+}
+
+void fat_entry_clean(vol_t *v, uint32_t c)
+{
+	size_t off, w;
+	fat_entry_pos(v, c, &off, &w);
+	fat_mark(v, off, w, 0);
 }
 
 void fat_set(vol_t *v, uint32_t c, uint32_t val)
@@ -131,7 +138,7 @@ void fat_set(vol_t *v, uint32_t c, uint32_t val)
 		break;
 	}
 	}
-	fat_mark(v, off, w);
+	fat_mark(v, off, w, 1);
 }
 
 bool fat_is_eoc(const vol_t *v, uint32_t x)

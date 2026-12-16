@@ -188,20 +188,26 @@ static void find_journal(const ident_t *id, const char *dir, char *out, size_t o
 	char d[900], old[1024];
 	default_dir(d, sizeof d);
 	/* it must pass open_journal_dir's test (only made under sudo) */
-	bool safe = true;
+	bool safe = true, found;
 	uid_t u;
 	gid_t g;
 	if (sudo_ids(&u, &g)) {
 		int fd = open_journal_dir(d, NULL);
 		safe = fd >= 0;
-		if (fd >= 0)
+		found = false;
+		if (fd >= 0) {
+			struct stat st;
+			found = fstatat(fd, strrchr(out, '/') + 1, &st, AT_SYMLINK_NOFOLLOW) == 0;
 			close(fd);
-		else if (fd == -2)
+		} else if (fd == -2) {
 			warnmsg("not reading journal directory " UNSAFE_DIR_MSG, d);
-		else if (errno != ENOENT)
+		} else if (errno != ENOENT) {
 			warnmsg("cannot open journal directory %s: %s\n", d, strerror(errno));
+		}
+	} else {
+		found = access(out, F_OK) == 0;
 	}
-	if (safe && access(out, F_OK) == 0)
+	if (safe && found)
 		return;
 	plat_old_state_dir(d, sizeof d);
 	int fd = open_journal_dir(d, dir); /* the same test as the default one */
@@ -468,7 +474,7 @@ static int write_disk_header(journal_t *j)
 
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap)
 {
-	if (cap < 4096)
+	if (cap < JOURNAL_FILE_MIN)
 		return -1;
 	j->d = v->d;
 	j->doff = off;
@@ -561,10 +567,18 @@ typedef struct rec {
 	extent_t *old;
 } rec_t;
 
-static uint8_t *read_file(const char *path, size_t *len)
+/* Read a journal file find_journal found, through its directory (as
+ * remove_journal deletes it). */
+static uint8_t *read_journal(const char *dir, const char *path, size_t *len)
 {
+	char d[1024];
+	const char *name;
+	int dfd = journal_dir_of(dir, path, d, sizeof d, &name);
+	if (dfd < 0)
+		return NULL;
 	/* O_NONBLOCK: a FIFO put there must not block (it is rejected below) */
-	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	int fd = openat(dfd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	close(dfd);
 	if (fd < 0)
 		return NULL;
 	struct stat st;
@@ -771,9 +785,8 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			}
 			o += step;
 		} else {
-			uint8_t sfn[12] = "XFDEFRAGJNL";
 			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && (e[11] & 0x1C) == 0x04 &&
-			    !memcmp(e, sfn, 11)) {
+			    !memcmp(e, JOURNAL_FILE_SFN, 11)) {
 				fc = rd16(e + 26) | (fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
 				size = rd32(e + 28);
 			}
@@ -797,6 +810,15 @@ bool journal_header_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(512);
 	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8);
+	free(b);
+	return ok;
+}
+
+bool journal_header_valid_at(disk_t *d, uint64_t off)
+{
+	uint8_t *b = xmalloc_aligned(512);
+	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8) &&
+		  crc32_update(0, b, 60) == rd32(b + 60);
 	free(b);
 	return ok;
 }
@@ -987,7 +1009,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	size_t jlen = 0;
 	uint32_t jflags = 0;
 	int64_t gen = -1;
-	uint8_t *jb = read_file(path, &jlen);
+	uint8_t *jb = read_journal(dir, path, &jlen);
 	if (jb && (gen = check_header(jb, jlen, &id, &jflags)) < 0) {
 		warnmsg("ignoring unreadable or foreign journal %s\n", path);
 		free(jb);

@@ -385,6 +385,41 @@ static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 	return rc;
 }
 
+/* Link one zeroed cluster after the last one of directory 'dir', which uses
+ * its FAT chain, as a single atomic commit.  An exFAT sub-directory's size
+ * lives in its own entry: it is updated in the same commit. */
+static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
+{
+	node_t *d = &v->nodes[dir];
+	commit_t c;
+	memset(&c, 0, sizeof c);
+	uint32_t nc = free_near(v, last, keep);
+	if (!nc) {
+		errcode("no_space");
+		errmsg("no free cluster to grow the directory\n");
+		return -1;
+	}
+	if (zero_clusters(v, nc, 1) < 0)
+		return -1;
+	vol_alloc(v, nc);
+	fat_set(v, nc, fat_eoc(v));
+	repl_t r = { d->ext[0].pstart, (uint64_t)(d->nclusters + 1) * v->cs, 0, true, false };
+	if (fatlink_prepare(v, last, nc, &c) < 0 ||
+	    (v->fs == FS_EXFAT && d->type != N_ROOT &&
+	     dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0)) {
+		commit_free(&c);
+		return -1;
+	}
+	if (do_commit(v, &c, nc, 1, NULL, 0) < 0)
+		return -1;
+	fat_set(v, last, nc);
+	d = &v->nodes[dir];
+	node_append(d, nc, 1);
+	v->owner[nc - 2] = dir;
+	d->size = d->valid = (uint64_t)d->nclusters * v->cs;
+	return 0;
+}
+
 /* Add one zeroed cluster to a directory, as a single atomic commit.  The
  * clusters in 'keep' (set aside for the file being copied) are not used,
  * except to grow an exFAT folder in place while the file fits elsewhere. */
@@ -400,31 +435,13 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 	}
 	uint32_t last = node_cluster_at(d, d->nclusters - 1);
 
-	if (v->fs != FS_EXFAT || d->type == N_ROOT) {
-		/* FAT chain: link a new cluster after the last one */
-		uint32_t nc = free_near(v, last, keep);
-		if (!nc) {
-			errcode("no_space");
-			errmsg("no free cluster to grow the directory\n");
-			return -1;
-		}
-		if (zero_clusters(v, nc, 1) < 0)
-			return -1;
-		vol_alloc(v, nc);
-		fat_set(v, nc, fat_eoc(v));
-		if (fatlink_prepare(v, last, nc, &c) < 0 || do_commit(v, &c, nc, 1, NULL, 0) < 0)
-			return -1;
-		fat_set(v, last, nc);
-		d = &v->nodes[dir];
-		node_append(d, nc, 1);
-		v->owner[nc - 2] = dir;
-		d->size = d->valid = (uint64_t)d->nclusters * v->cs;
-		return 0;
-	}
+	if (v->fs != FS_EXFAT || d->type == N_ROOT)
+		return grow_chain(v, dir, last, keep);
 
 	/* exFAT sub-directory: its size lives in its own entry, so it is
 	 * grown contiguously (in place or by relocating it) and the entry
-	 * is updated in one commit. */
+	 * is updated in one commit.  One that uses its FAT chain, with no
+	 * room for that, takes a cluster anywhere instead. */
 	uint32_t n = d->nclusters, first, nold = 0;
 	extent_t *old = NULL;
 	/* --keep-chains: never set NoFatChain, but keep it where it already is */
@@ -437,6 +454,8 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 		vol_alloc(v, last + 1);
 	} else {
 		first = best_fit(v, n + 1, keep);
+		if (!first && !(d->flags & NF_NOFATCHAIN))
+			return grow_chain(v, dir, last, keep);
 		if (!first) {
 			errcode("no_space");
 			errmsg("not enough contiguous free space to grow the directory\n");
@@ -487,20 +506,29 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 /* ------------------------------------------------------------------ */
 
 /* Best-fit contiguous free run for ncl clusters. */
-static int pick_space(vol_t *v, uint32_t ncl, uint64_t size, uint32_t *first)
+static int pick_space(vol_t *v, uint64_t ncl, uint64_t size, uint32_t *first)
 {
-	char a[32], b[32];
+	char a[32], b[32], c[32];
 	*first = 0;
 	if (!ncl)
 		return 0;
-	*first = best_fit(v, ncl, (run_t){ 0, 0 });
+	uint32_t nfree = vol_free_count(v);
+	if (ncl <= nfree)
+		*first = best_fit(v, (uint32_t)ncl, (run_t){ 0, 0 });
 	if (!*first) {
 		uint32_t largest;
 		free_runs(v, NULL, &largest);
 		errcode("no_space");
-		errmsg("no contiguous free space for %s (largest free piece: %s).\n"
-		       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
-		       human_size(size, a), human_size((uint64_t)largest * v->cs, b), v->d->spec);
+		if (ncl > nfree) /* consolidating free space cannot help */
+			errmsg("not enough free space for %s (largest free piece: %s, %s free in "
+			       "all).\n       Free up some space on the volume first.\n",
+			       human_size(size, a), human_size((uint64_t)largest * v->cs, b),
+			       human_size((uint64_t)nfree * v->cs, c));
+		else
+			errmsg("no contiguous free space for %s (largest free piece: %s).\n"
+			       "       Run 'xfdefrag defrag -c %s' to consolidate free space first.\n",
+			       human_size(size, a), human_size((uint64_t)largest * v->cs, b),
+			       v->d->spec);
 		return -1;
 	}
 	return 0;
@@ -523,7 +551,9 @@ static uint32_t journal_node(const vol_t *v)
 
 bool journal_file_present(const vol_t *v)
 {
-	return journal_node(v) != 0;
+	/* one journal_file_invalidate wiped (but left in place) records no run */
+	uint32_t ni = journal_node(v);
+	return ni && journal_header_valid_at(v->d, cl_off(v, v->nodes[ni].ext[0].pstart));
 }
 
 static void patch_delete(vol_t *v, uint8_t *e, size_t len, void *ctx)
@@ -651,7 +681,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	uint32_t ni = journal_node(v);
 	if (ni) {
 		node_t *n = &v->nodes[ni];
-		if (n->next == 1 && n->size >= 4096 && n->size <= JOURNAL_FILE_MAX)
+		if (n->next == 1 && n->size >= JOURNAL_FILE_MIN && n->size <= JOURNAL_FILE_MAX)
 			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0
 				       ? -1 : 0;
 		if (journal_file_remove(v) < 0)
@@ -700,7 +730,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 		wr16(ne.set + 2, exfat_set_checksum(ne.set, ne.len));
 	} else {
 		uint8_t sfn[11];
-		memcpy(sfn, "XFDEFRAGJNL", 11);
+		memcpy(sfn, JOURNAL_FILE_SFN, 11);
 		build_fat(v, &ne, u, n, sfn, false, first, (uint32_t)cap, time(NULL));
 		ne.set[11] = 0x26;
 	}
@@ -929,11 +959,14 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		}
 	}
 
-	uint32_t ncl = (uint32_t)((size + v->cs - 1) / v->cs), first = 0;
-	if (pick_space(v, ncl, size, &first) < 0) {
+	/* 64 bits: an exFAT file can need more clusters than a uint32_t holds */
+	uint64_t ncl64 = (size + v->cs - 1) / v->cs;
+	uint32_t first = 0;
+	if (pick_space(v, ncl64, size, &first) < 0) {
 		close(sfd);
 		return MV_ERR;
 	}
+	uint32_t ncl = (uint32_t)ncl64; /* pick_space checked it fits in the free space */
 	if (dry_run) {
 		copy_event(src, dst_path, size, first, ncl, existing != OWNER_NONE, true);
 		msg("Would copy %s (%s) to %s as one piece at clusters %u-%u.\n", src,
@@ -1078,6 +1111,12 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			}
 			size_t wl = (got + v->cs - 1) / v->cs * v->cs;
 			memset(buf + got, 0, wl - got);
+			if (done + wl > (uint64_t)ncl * v->cs) {
+				errmsg("internal error: write past the clusters set aside for the file\n");
+				free(buf);
+				free(vc);
+				goto out;
+			}
 			if (disk_write(v->d, cl_off(v, first) + done, buf, wl) < 0) {
 				free(buf);
 				free(vc);
