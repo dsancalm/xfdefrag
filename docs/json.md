@@ -73,6 +73,7 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
   el nodo sin caché (`/dev/rdiskN…`), así que el descriptor tendría que ser de ese.
 - Para escribir (`defrag`, `copy`, `recover`) tiene que estar abierto para
   lectura y escritura. Si no, error `fd_mismatch`.
+- `N` no puede ser 0, 1 ni 2 (son la entrada, la salida y la salida de error).
 - Con `--fd`, xfdefrag no desmonta ni vuelve a montar nada: si el volumen está
   montado y hay que escribir, error `mounted`. Desmontar y montar es cosa de
   quien lanza xfdefrag.
@@ -295,7 +296,12 @@ que se pidió; en `copy`, siempre `0`).
 
 ### `copy`
 
-Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
+Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Con
+`-n`: `copy` (`dry_run: true`) y `done` (`-n` no repara: no hay `recover`).
+`copy` sale justo antes de copiar los datos: si la copia se para o falla antes
+(también mientras hace crecer la carpeta), no hay `copy` ni `progress`, y
+`recheck` solo sale si la copia terminó bien. Si se para antes de tocar el
+volumen, solo hay `done` (salida `3`). Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
 y lo cuenta con un evento `recover` antes de `done`. Si falla una confirmación
 (commit: la del archivo, la que hace crecer la carpeta o la que crea el diario en

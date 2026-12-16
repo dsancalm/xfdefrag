@@ -1066,7 +1066,7 @@ static int main_cmd(int argc, char **argv)
 			char *end;
 			errno = 0;
 			long fd = strtol(optarg, &end, 10);
-			if (errno || end == optarg || *end || fd < 0 || fd > INT_MAX)
+			if (errno || end == optarg || *end || fd < 3 || fd > INT_MAX)
 				first = first == GO ? BAD_FD : first;
 			else
 				g_fd = (int)fd;
@@ -1093,7 +1093,7 @@ static int main_cmd(int argc, char **argv)
 	if (first == BAD_FD || first == BAD_PART) {
 		errcode("usage");
 		if (first == BAD_FD)
-			errmsg("--fd needs a file descriptor number\n");
+			errmsg("--fd needs a file descriptor number (not 0, 1 or 2)\n");
 		else
 			errmsg("--partition needs a partition number\n");
 		return EXIT_USAGE;
