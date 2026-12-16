@@ -11,12 +11,6 @@
 #define EX_BITMAP    0x81
 #define EX_UPCASE    0x82
 #define EX_LABEL     0x83
-#define EX_FILE      0x85
-#define EX_STREAM    0xC0
-#define EX_NAME      0xC1
-
-#define EX_FLAG_ALLOC     0x01
-#define EX_FLAG_NOFATCHAIN 0x02
 
 uint16_t exfat_set_checksum(const uint8_t *set, size_t len)
 {
@@ -428,12 +422,19 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	v->bmp_mem = (uint32_t)((bbytes + v->ss - 1) / v->ss * v->ss);
 	v->bmp = xmalloc_aligned(v->bmp_mem);
 	v->bmp_dirty = xcalloc(v->bmp_mem / v->ss, 1);
-	for (uint32_t s = 0; s < v->bmp_mem / v->ss; s++) {
-		uint64_t off;
-		if (node_dir_disk_off(v, v->bmp_node, (uint64_t)s * v->ss, &off) < 0 ||
-		    disk_read(v->d, off, v->bmp + (size_t)s * v->ss, v->ss) < 0)
+	/* one read per extent, as node_read_data() */
+	uint64_t bdone = 0;
+	for (uint32_t i = 0; i < bn->next && bdone < v->bmp_mem; i++) {
+		const extent_t *e = &bn->ext[i];
+		uint64_t at = (uint64_t)e->lstart * v->cs, len = (uint64_t)e->len * v->cs;
+		if (len > v->bmp_mem - at)
+			len = v->bmp_mem - at;
+		if (disk_read(v->d, cl_off(v, e->pstart), v->bmp + at, (size_t)len) < 0)
 			return -1;
+		bdone = at + len;
 	}
+	if (bdone < v->bmp_mem)
+		return -1;
 	uint32_t bad = fat_bad(v);
 	for (uint32_t i = 0; i < ncl; i++) {
 		if ((v->bmp[i / 8] >> (i % 8)) & 1)

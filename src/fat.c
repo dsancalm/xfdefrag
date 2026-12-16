@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define ATTR_LFN   0x0F
+const int lfn_pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
 
 static const uint16_t cp437_high[128] = {
 	0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8,
@@ -130,9 +130,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				continue;
 			}
 			int base = (ord - 1) * 13;
-			static const int pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
 			for (int i = 0; i < 13; i++)
-				lfn[base + i] = rd16(e + pos[i]);
+				lfn[base + i] = rd16(e + lfn_pos[i]);
 			lfn_count++;
 			lfn_next = ord - 1;
 			continue;

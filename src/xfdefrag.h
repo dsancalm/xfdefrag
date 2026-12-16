@@ -104,6 +104,11 @@ void errmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
  * enclosing errcode_scope()) and warnings say "warning". */
 void errcode(const char *code);
 const char *errcode_scope(const char *code); /* returns the previous one */
+/* Writing stdout failed with err (errno, 0 if nothing was written).  Returns
+ * true to try again: interrupted, or a full non-blocking stdout (waited for
+ * here).  Otherwise stops the run like Ctrl-C, saying why unless nobody reads
+ * stdout any more (EPIPE), and returns false.  Text output and --json share it. */
+bool stdout_retry(int err);
 
 void *xmalloc(size_t n);
 void *xcalloc(size_t n, size_t m);
@@ -241,6 +246,18 @@ enum fstype { FS_UNKNOWN = 0, FS_FAT12, FS_FAT16, FS_FAT32, FS_EXFAT };
 #define ATTR_LABEL   0x08
 #define ATTR_DIR     0x10
 #define ATTR_ARCHIVE 0x20
+#define ATTR_LFN     0x0F /* FAT long-name entry (with the 0x3F mask) */
+
+/* byte offsets of the 13 name characters in a FAT long-name entry (fat.c) */
+extern const int lfn_pos[13];
+
+/* exFAT directory entry types and stream extension flags */
+#define EX_FILE      0x85
+#define EX_STREAM    0xC0
+#define EX_NAME      0xC1
+
+#define EX_FLAG_ALLOC      0x01
+#define EX_FLAG_NOFATCHAIN 0x02
 
 typedef struct extent {
 	uint32_t lstart; /* logical cluster index within the file */

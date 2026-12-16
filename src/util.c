@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <spawn.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -41,18 +42,37 @@ const char *errcode_scope(const char *code)
 	return prev;
 }
 
+bool stdout_retry(int err)
+{
+	if (err == EINTR)
+		return true;
+	if (err == EAGAIN || err == EWOULDBLOCK) {
+		struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
+		if (poll(&p, 1, -1) >= 0 || errno == EINTR)
+			return true;
+		err = errno;
+	}
+	if (err != EPIPE) /* EPIPE: whoever would read this is gone */
+		fprintf(stderr, "error: cannot write to stdout (%s); stopping\n",
+			err ? strerror(err) : "nothing written");
+	if (!g_stop)
+		g_stop = 1;
+	return false;
+}
+
 static void vout(FILE *f, const char *prefix, const char *fmt, va_list ap)
 {
+	static bool stdout_dead;
 	if (ui_live_active())
 		ui_clear_region();
 	if (prefix)
 		fputs(prefix, f);
 	vfprintf(f, fmt, ap);
-	/* stdout cannot be written: stop as --json does (json.c) */
-	if (fflush(f) != 0 && f == stdout && !g_stop) {
-		if (errno != EPIPE) /* EPIPE: whoever would read this is gone */
-			fprintf(stderr, "error: cannot write to stdout (%s); stopping\n", strerror(errno));
-		g_stop = 1;
+	/* stdout cannot be written: the same rule as --json (stdout_retry) */
+	while (fflush(f) != 0 && f == stdout && !stdout_dead) {
+		int err = errno;
+		clearerr(f);
+		stdout_dead = !stdout_retry(err);
 	}
 }
 

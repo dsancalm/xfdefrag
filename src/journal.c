@@ -767,12 +767,12 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			break;
 		if (fs == FS_EXFAT) {
 			size_t step = 32;
-			if (e[0] == 0x85) {
+			if (e[0] == EX_FILE) {
 				uint8_t sc = e[1];
 				step = 32u * (1u + sc);
 				const uint8_t *s = e + 32;
-				if (sc >= 2 && o + step <= rlen && s[0] == 0xC0 && s[3] == 12 &&
-				    e[64] == 0xC1) {
+				if (sc >= 2 && o + step <= rlen && s[0] == EX_STREAM && s[3] == 12 &&
+				    e[64] == EX_NAME) {
 					uint16_t u[15];
 					for (int i = 0; i < 15; i++)
 						u[i] = rd16(e + 66 + 2 * i);
@@ -785,7 +785,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			}
 			o += step;
 		} else {
-			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && is_journal_attr(e[11]) &&
+			if (e[0] != 0xE5 && (e[11] & 0x3F) != ATTR_LFN && is_journal_attr(e[11]) &&
 			    !memcmp(e, JOURNAL_FILE_SFN, 11)) {
 				fc = rd16(e + 26) | (fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
 				size = rd32(e + 28);

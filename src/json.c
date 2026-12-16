@@ -117,9 +117,8 @@ void json_bool(const char *k, bool val)
 	puts_raw(val ? "true" : "false");
 }
 
-/* Write the line in one go (a non-blocking stdout is waited for).  On any
- * write error, such as nobody reading stdout any more (EPIPE), stop like after
- * Ctrl-C and write nothing more. */
+/* Write the line in one go; a failed write follows stdout_retry() (util.c),
+ * and after a stop for that, nothing more is written. */
 void json_end(void)
 {
 	put("}\n", 2);
@@ -127,23 +126,12 @@ void json_end(void)
 		return;
 	for (size_t off = 0; off < jn;) {
 		ssize_t r = write(STDOUT_FILENO, jb + off, jn - off);
-		if (r < 0 && errno == EINTR)
-			continue;
-		if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			struct pollfd p = { .fd = STDOUT_FILENO, .events = POLLOUT };
-			if (poll(&p, 1, -1) >= 0 || errno == EINTR)
-				continue;
-		}
-		if (r <= 0) {
-			if (r == 0 || errno != EPIPE) /* EPIPE: whoever would read this is gone */
-				fprintf(stderr, "error: cannot write to stdout (%s); stopping\n",
-					r == 0 ? "nothing written" : strerror(errno));
+		if (r > 0) {
+			off += (size_t)r;
+		} else if (!stdout_retry(r == 0 ? 0 : errno)) {
 			jdead = true;
-			if (!g_stop)
-				g_stop = 1;
 			return;
 		}
-		off += (size_t)r;
 	}
 }
 

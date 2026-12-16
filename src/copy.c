@@ -160,7 +160,7 @@ static bool sfn_taken(const uint8_t *dirdata, uint64_t len, const uint8_t sfn[11
 		const uint8_t *e = dirdata + o;
 		if (e[0] == 0)
 			break;
-		if (e[0] == 0xE5 || (e[11] & 0x3F) == 0x0F)
+		if (e[0] == 0xE5 || (e[11] & 0x3F) == ATTR_LFN)
 			continue;
 		if (!memcmp(e, sfn, 11))
 			return true;
@@ -188,9 +188,9 @@ static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uin
 	int8_t tz, tz_m;
 	uint32_t now = dos_stamp(time(NULL), &tm_now, &tz);
 	uint32_t mod = dos_stamp(mtime, &tm_m, &tz_m);
-	f[0] = 0x85;
+	f[0] = EX_FILE;
 	f[1] = (uint8_t)(count - 1);
-	wr16(f + 4, 0x20); /* archive */
+	wr16(f + 4, ATTR_ARCHIVE);
 	wr32(f + 8, now);
 	wr32(f + 12, mod);
 	wr32(f + 16, now);
@@ -199,8 +199,8 @@ static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uin
 	f[22] = f[24] = (uint8_t)(0x80 | (tz & 0x7F));
 	f[23] = (uint8_t)(0x80 | (tz_m & 0x7F)); /* the offset in force at mtime */
 	uint8_t *s = f + 32;
-	s[0] = 0xC0;
-	s[1] = (uint8_t)(0x01 | (first && nofat ? 0x02 : 0));
+	s[0] = EX_STREAM;
+	s[1] = (uint8_t)(EX_FLAG_ALLOC | (first && nofat ? EX_FLAG_NOFATCHAIN : 0));
 	s[3] = (uint8_t)n;
 	wr16(s + 4, exfat_name_hash(v, u, n));
 	wr64(s + 8, size);
@@ -208,7 +208,7 @@ static void build_exfat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, uin
 	wr64(s + 24, size);
 	for (size_t k = 0; k < nname; k++) {
 		uint8_t *e = f + 64 + 32 * k;
-		e[0] = 0xC1;
+		e[0] = EX_NAME;
 		for (size_t i = 0; i < 15 && k * 15 + i < n; i++)
 			wr16(e + 2 + 2 * i, u[k * 15 + i]);
 	}
@@ -223,24 +223,23 @@ static void build_fat(vol_t *v, newent_t *ne, const uint16_t *u, size_t n, const
 	uint8_t *p = ne->set;
 	memset(p, 0, 32 * (nl + 1));
 	uint8_t cks = sfn_checksum(sfn);
-	static const int pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
 	for (size_t i = 0; i < nl; i++) {
 		uint8_t *e = p + 32 * i;
 		size_t ord = nl - i;
 		e[0] = (uint8_t)(ord | (i == 0 ? 0x40 : 0));
-		e[11] = 0x0F;
+		e[11] = ATTR_LFN;
 		e[13] = cks;
 		for (int k = 0; k < 13; k++) {
 			size_t idx = (ord - 1) * 13 + (size_t)k;
 			uint16_t ch = idx < n ? u[idx] : idx == n ? 0x0000 : 0xFFFF;
-			wr16(e + pos[k], ch);
+			wr16(e + lfn_pos[k], ch);
 		}
 	}
 	uint8_t *e = p + 32 * nl;
 	uint8_t tenth;
 	uint32_t now = dos_stamp(time(NULL), &tenth, NULL), mod = dos_stamp(mtime, NULL, NULL);
 	memcpy(e, sfn, 11);
-	e[11] = 0x20;
+	e[11] = ATTR_ARCHIVE;
 	e[13] = tenth;
 	wr16(e + 14, (uint16_t)now);
 	wr16(e + 16, (uint16_t)(now >> 16));
