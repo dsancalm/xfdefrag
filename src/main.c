@@ -95,6 +95,7 @@ static void on_signal(int sig)
 	(void)sig;
 	static const char m1[] = "\n" STOPPING_MSG "\n";
 	g_stop++;
+	g_signalled = 1;
 	if (g_stop == 1 && !g_ui_live) { /* the live map shows it in its status line */
 		ssize_t r = write(STDERR_FILENO, m1, sizeof m1 - 1);
 		(void)r;
@@ -200,9 +201,10 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 	return 0;
 }
 
-/* open_volume failed after a stop (Ctrl-C, SIGTERM, "stop" with --json): the
- * stop kills the unmount helper and authopen, and can cut 'hdiutil info'
- * short, so it is reported as the stop. */
+/* open_volume failed after a signal (Ctrl-C, SIGTERM): a terminal's Ctrl-C
+ * reaches the whole process group, so it kills the unmount helper and
+ * authopen, and can cut 'hdiutil info' short; the failure is reported as the
+ * stop.  "stop" with --json kills nothing: the open failed for a real reason. */
 static int stopped_at_open(void)
 {
 	msg(NOTHING_MORE_CHANGED("Stopped"));
@@ -475,7 +477,7 @@ static int cmd_defrag(const opts_t *o)
 	bool write = !o->dry_run, recover = false, bad = false;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return g_stop ? stopped_at_open() : EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 
@@ -669,7 +671,7 @@ static int cmd_recover(const opts_t *o)
 	disk_t d;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, DISK_RW, true) < 0)
-		return g_stop ? stopped_at_open() : EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	int r = repair(o, &d, false);
 	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
@@ -704,7 +706,7 @@ static int cmd_copy(const opts_t *o)
 	bool write = !o->dry_run, recover = false, bad = false;
 	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return g_stop ? stopped_at_open() : EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
 	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
@@ -1190,12 +1192,17 @@ static int main_cmd(int argc, char **argv)
 		}
 		/* the drive is unmounted before the source is read: every volume of
 		 * it, whatever its file system */
-		char sdev[1024];
+		char sdev[1024], srel[PATH_MAX];
 		if (plat_device_of(args[0], sdev, sizeof sdev) &&
 		    (same_device(sdev, dev) || plat_partition_of(sdev, dev))) {
 			errcode("usage");
-			errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to put it "
-			       "in one piece\n", args[0]);
+			if (on_mounted_volume(args[0], false, sdev, sizeof sdev, srel, sizeof srel))
+				errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to "
+				       "put it in one piece\n", args[0]);
+			else /* defrag -f takes only FAT/exFAT */
+				errmsg("%s is on another partition of the destination drive, which is "
+				       "unmounted before the copy; copy it to another drive first\n",
+				       args[0]);
 			return EXIT_USAGE;
 		}
 		o.dev = dev;

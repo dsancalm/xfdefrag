@@ -219,7 +219,8 @@ salida `1`. Si no se puede preparar el diario (después de `plan`), no hay `map`
 sucio, y salida `1`; si esa reparación falla, salida `4` (o `1` si solo fsck puede
 repararlo). Si se para antes
 de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
-`3`.
+`3`. Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
+permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 
 **`plan`**, siempre, también si no hay nada que hacer:
 
@@ -301,7 +302,8 @@ Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Co
 `copy` sale justo antes de copiar los datos: si la copia se para o falla antes
 (también mientras hace crecer la carpeta), no hay `copy` ni `progress`, y
 `recheck` solo sale si la copia terminó bien. Si se para antes de tocar el
-volumen, solo hay `done` (salida `3`). Si la
+volumen, solo hay `done` (salida `3`); con un Ctrl-C o `SIGTERM` mientras se abre
+el volumen (al desmontarlo o al pedir permiso), quizá tras un `error`. Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
 y lo cuenta con un evento `recover` antes de `done`. Si falla una confirmación
 (commit: la del archivo, la que hace crecer la carpeta o la que crea el diario en

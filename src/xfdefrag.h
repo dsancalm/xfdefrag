@@ -85,6 +85,8 @@ extern int g_verbose;
 extern bool g_quiet;
 extern volatile sig_atomic_t g_stop; /* set by SIGINT: stop; the move in progress is
 				      * abandoned (or finished if already committing) */
+extern volatile sig_atomic_t g_signalled; /* the stop came from a signal (Ctrl-C, SIGTERM),
+					   * not from "stop" with --json or a dead stdout */
 /* what the first Ctrl-C says (main.c), or the live map's status line */
 #define STOPPING_MSG \
 	"Stopping; nothing is left half-moved (Ctrl-C twice more aborts at once)..."
@@ -194,7 +196,7 @@ int disk_remount(disk_t *d);
 
 /* platform_macos.c / platform_linux.c */
 void plat_resolve(disk_t *d);            /* map user spec to the node to open */
-int plat_mountpoint(const disk_t *d, char *mnt, size_t n);
+int plat_mountpoint(const disk_t *d, char *mnt, size_t n); /* -1: cannot tell (a write) */
 int plat_unmount(disk_t *d);
 int plat_remount(disk_t *d);
 int plat_open(disk_t *d, int mode);

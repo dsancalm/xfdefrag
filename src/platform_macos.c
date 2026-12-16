@@ -78,13 +78,11 @@ static bool same_file(CFTypeRef path, const struct stat *st)
 	       stat(p, &s2) == 0 && s2.st_dev == st->st_dev && s2.st_ino == st->st_ino;
 }
 
-/* 'hdiutil info' could not tell (it failed, or a Ctrl-C cut it short): for
- * a write the image counts as mounted, so that the write is refused. */
-static int image_unknown(bool writable, char *mnt, size_t n)
+/* 'hdiutil info' could not tell (it failed, or a Ctrl-C cut it short): -1
+ * for a write, which disk_open refuses; a read goes ahead. */
+static int image_unknown(bool writable)
 {
-	if (writable && mnt && n)
-		snprintf(mnt, n, "? (hdiutil info failed)");
-	return writable;
+	return writable ? -1 : 0;
 }
 
 /* An image file attached with hdiutil (Finder does it on a double-click):
@@ -96,7 +94,7 @@ static int image_mountpoint(const char *path, bool writable, char *mnt, size_t n
 		return 0;
 	FILE *f = popen("/usr/bin/hdiutil info -plist 2>/dev/null", "r");
 	if (!f)
-		return image_unknown(writable, mnt, n);
+		return image_unknown(writable);
 	CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
 	uint8_t buf[4096];
 	size_t k;
@@ -112,7 +110,7 @@ static int image_mountpoint(const char *path, bool writable, char *mnt, size_t n
 	if (!pl || CFGetTypeID(pl) != CFDictionaryGetTypeID()) {
 		if (pl)
 			CFRelease(pl);
-		return image_unknown(writable, mnt, n);
+		return image_unknown(writable);
 	}
 	int found = 0;
 	CFTypeRef imgs = CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images"));
@@ -208,7 +206,7 @@ int plat_unmount(disk_t *d)
 		errcode("unmount_failed");
 		/* a stop (Ctrl-C) kills diskutil: then no advice */
 		errmsg("could not unmount %s.%s\n", dev,
-		       g_stop ? "" : " Close any files or apps using it and try again.");
+		       g_signalled ? "" : " Close any files or apps using it and try again.");
 		/* mount again what did go ('unmountDisk' can fail halfway) */
 		char mnt[1024];
 		int k = 0;

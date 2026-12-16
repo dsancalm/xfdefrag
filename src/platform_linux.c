@@ -232,6 +232,22 @@ static bool mounted_at(const char *dev, const char *dir)
 	return found;
 }
 
+/* After a failed unmount: mount again only what did go, as on macOS. */
+static void keep_unmounted(disk_t *d)
+{
+	int n = 0;
+	for (int k = 0; k < d->nwas_mounted; k++)
+		if (!mounted_at(d->was_mounted[k], d->mnt_info[k].dir)) {
+			if (n != k) {
+				memcpy(d->was_mounted[n], d->was_mounted[k], sizeof d->was_mounted[0]);
+				memcpy(&d->mnt_info[n], &d->mnt_info[k], sizeof d->mnt_info[0]);
+			}
+			n++;
+		}
+	d->nwas_mounted = n;
+	d->we_unmounted = n > 0;
+}
+
 /* Unmount every volume of the device, the way macOS does with diskutil.
  * As root this uses umount(2); as a normal user it asks udisks (the
  * desktop's automounter), which allows it for removable drives. */
@@ -271,9 +287,11 @@ int plat_unmount(disk_t *d)
 			/* a stop (Ctrl-C) kills udisksctl: then no advice */
 			errmsg("could not unmount %s%s%s%s.%s\n", dev, udisks ? "" : " (",
 			       udisks ? "" : strerror(errno), udisks ? "" : ")",
-			       g_stop ? "" : " Close any files or apps using it and try again.");
-			d->nwas_mounted = k;
-			d->we_unmounted = k > 0;
+			       g_signalled ? "" : " Close any files or apps using it and try again.");
+			/* udisks can finish the unmount of a killed udisksctl */
+			d->nwas_mounted = k + 1;
+			d->mnt_info[k].udisks = udisks != NULL;
+			keep_unmounted(d);
 			return -1;
 		}
 		d->we_unmounted = true;
@@ -285,19 +303,7 @@ int plat_unmount(disk_t *d)
 		errcode("unmount_failed");
 		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
 		       d->spec);
-		/* mount again only what did go, as on macOS */
-		int n = 0;
-		for (int k = 0; k < d->nwas_mounted; k++)
-			if (!mounted_at(d->was_mounted[k], d->mnt_info[k].dir)) {
-				if (n != k) {
-					memcpy(d->was_mounted[n], d->was_mounted[k],
-					       sizeof d->was_mounted[0]);
-					memcpy(&d->mnt_info[n], &d->mnt_info[k], sizeof d->mnt_info[0]);
-				}
-				n++;
-			}
-		d->nwas_mounted = n;
-		d->we_unmounted = n > 0;
+		keep_unmounted(d);
 		return -1;
 	}
 	return 0;

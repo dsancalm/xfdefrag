@@ -105,7 +105,16 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	}
 
 	/* image files too: check and dry runs read a mounted one live, as a device */
-	if (plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) && mode == DISK_RW) {
+	int mounted = plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint);
+	if (mounted < 0 && mode == DISK_RW) { /* macOS: 'hdiutil info' failed */
+		if (!g_signalled) { /* else a Ctrl-C cut it short: the stop is reported */
+			errcode("io");
+			errmsg("cannot tell whether %s is attached (hdiutil info failed); detach it "
+			       "in Finder or try again\n", d->spec);
+		}
+		return -1;
+	}
+	if (mounted && mode == DISK_RW) {
 		/* an image (loop device or hdiutil), or the caller's --fd: the
 		 * caller unmounts */
 		if (!allow_unmount || !d->is_dev || g_fd >= 0) {
@@ -130,7 +139,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		int e = errno;
 		errcode(e == EACCES || e == EPERM ? "permission" : e == EBUSY ? "busy" : "io");
 		errmsg("cannot open %s: %s\n", d->path, strerror(e));
-		if ((e == EACCES || e == EPERM) && d->is_dev && !g_stop) /* a stop kills authopen */
+		if ((e == EACCES || e == EPERM) && d->is_dev && !g_signalled) /* Ctrl-C kills authopen */
 			fprintf(stderr, "       %s\n", plat_access_hint());
 		if (e == EBUSY)
 			fprintf(stderr, "       The device is in use (mounted?).\n");

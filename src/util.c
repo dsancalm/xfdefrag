@@ -21,6 +21,7 @@ extern char **environ;
 int g_verbose;
 bool g_quiet;
 volatile sig_atomic_t g_stop;
+volatile sig_atomic_t g_signalled;
 volatile int g_ui_live;
 volatile sig_atomic_t g_writing;
 volatile sig_atomic_t g_changed;

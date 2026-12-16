@@ -772,16 +772,67 @@ def case_args(ctx, fs, size_mb, spc, seed):
     return "%d command forms, then defragmented %s" % (len(forms), target.split("/")[-1][:24])
 
 
+def cli_guards_linux(ctx, label):
+    """Linux's own plat_device_of and plat_partition_of: a copy whose source
+    is on the destination drive, and a path on a partition given with the
+    whole disk as DEVICE, are refused before anything is unmounted.  p1 is
+    FAT, p2 ext4 (defrag -f cannot help a source there)."""
+    part = Image(os.path.join(ctx.tmp, label + "-part.img"))
+    mbr = bytearray(1 << 20)
+    for i, (typ, start, mb) in enumerate(((0x0C, 2048, 16), (0x83, 2048 + 32768, 8))):
+        e = 446 + 16 * i
+        mbr[e + 4] = typ
+        mbr[e + 8:e + 16] = start.to_bytes(4, "little") + ((mb << 20) // 512).to_bytes(4, "little")
+    mbr[510:512] = b"\x55\xaa"
+    with open(part.path, "wb") as f:
+        f.write(mbr)
+        f.truncate(25 << 20)
+    disk = part.dev = run(["losetup", "-P", "--show", "-f", part.path]).stdout.strip()
+    mnts = []
+    try:
+        for _ in range(50):  # udev may take a moment to create the nodes
+            if os.path.exists(disk + "p2"):
+                break
+            time.sleep(0.1)
+        run(["mkfs.vfat", "-n", "PART", disk + "p1"])
+        run(["mkfs.ext4", "-q", disk + "p2"])
+        for p in ("p1", "p2"):
+            mnts.append(tempfile.mkdtemp(prefix="xfdefrag-mnt-"))
+            run(["mount", disk + p, mnts[-1]])
+        fat, ext = (os.path.join(m, "x.bin") for m in mnts)
+        for path in (fat, ext):
+            with open(path, "wb") as f:
+                f.write(b"x")
+        for src, said in ((fat, "use xfdefrag defrag -f PATH"),
+                          (ext, "copy it to another drive first")):
+            r = ctx.xfdefrag("copy", src, disk + ":/x", check=False)
+            assert r.returncode == 2 and said in r.stdout, (src, r.stdout)
+        for form in (["-f", fat, disk], [disk, fat], [fat, disk]):
+            r = ctx.xfdefrag(*form, "-n", check=False)
+            assert r.returncode == 2 and "a partition of" in r.stdout, (form, r.stdout)
+        for m in mnts:
+            assert os.path.ismount(m), "%s: unmounted for a refused run" % m
+    finally:
+        for m in mnts:
+            run(["umount", m], check=False)
+            os.rmdir(m)
+        part.detach()
+    os.remove(part.path)
+    return "copy from a partition of the destination drive and a path on a partition " \
+        "of DEVICE refused"
+
+
 def case_cli(ctx, fs, size_mb, spc, seed):
     """Command-line forms people actually type, on a mounted volume that has
     just been written to (so it is flagged dirty while mounted):
     'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'.
     Then the usage errors that must come before anything is unmounted: a copy
     whose source is on the destination drive, and a path on a partition given
-    with the whole disk as DEVICE."""
-    if not IS_MAC:
-        return Skip("mounted-volume forms are macOS only (Linux needs an unmounted device)")
+    with the whole disk as DEVICE.  Linux runs only these refusals: its
+    mounted-volume forms need an unmounted device."""
     label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
+    if not IS_MAC:
+        return cli_guards_linux(ctx, label)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed, fill=0.4)
     except OSCorrupted as e:
@@ -2323,6 +2374,15 @@ def case_json(ctx, fs, size_mb, spc, seed):
     rc, ev, _ = xjson(ctx, "-h")  # the help text goes to stderr
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
     assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
+    # a closed stdin is a stop, which recover ignores: a failed open stays exit 1
+    # with its own error, not exit 3 "stopped" (only a signal kills the helpers)
+    junk = os.path.join(ctx.tmp, label + "-notfat.img")
+    with open(junk, "wb") as f:
+        f.write(bytes(510) + b"\x55\xaa")
+        f.truncate(4 << 20)
+    rc, ev, _ = xjson(ctx, "recover", junk, stdin=subprocess.DEVNULL)
+    assert rc == 1 and codes(ev) == ["not_fat"], (rc, ev)
+    os.remove(junk)
 
     # recover on a corrupt volume (FATs zeroed) must fail (exit 1), so that
     # 'xfdefrag recover DEV && mount DEV' does not mount it
