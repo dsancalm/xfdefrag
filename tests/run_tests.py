@@ -1267,12 +1267,18 @@ def case_closed_fds(ctx):
     run(["mkfs.vfat", "-F", "32", "-n", "CLOSEDFD", img])
     with open(img, "rb") as f:
         boot = f.read(512)
-    # the second run prints an error, so something does go to stderr
-    for args, close in ((["defrag", "-y", "--json", img], "1>&-"),
-                        (["defrag", "-y", img, "-f", "no such file.img"], "2>&-")):
-        subprocess.run(["sh", "-c", '"$@" </dev/null ' + close, "sh", XFDEFRAG] + args,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       env=ctx.env(), timeout=TIMEOUT)
+    # the second run prints an error, so something does go to stderr.  Each
+    # run's message on the stream left open shows it opened and read the
+    # volume ('Volume:' only comes after that; an open error exits 1 too)
+    for args, close, rc, said in ((["defrag", "-y", "--json", img], "1>&-", 0, "Nothing to do"),
+                                  (["defrag", "-y", img, "-f", "no such file.img"], "2>&-", 1,
+                                   "Volume:")):
+        r = subprocess.run(["sh", "-c", '"$@" </dev/null ' + close, "sh", XFDEFRAG] + args,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           env=ctx.env(), timeout=TIMEOUT)
+        out = (r.stderr if close == "1>&-" else r.stdout).decode(errors="replace")
+        assert r.returncode == rc and said in out, "%s %s: exit %d\n%s" % (
+            " ".join(args), close, r.returncode, out)
         with open(img, "rb") as f:
             assert f.read(512) == boot, "%s %s wrote over the boot sector" % (
                 " ".join(args), close)
@@ -1357,7 +1363,9 @@ def case_nfd(ctx):
     ctx.xfdefrag("copy", "-y", "--overwrite", src, img.path + ":/" + nfc)
     want["/" + nfc] = hashlib.sha256(data).hexdigest()
     assert image_contents(img.path) == want, image_contents(img.path)
-    ctx.xfdefrag("check", img.path)
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    assert not is_dirty(img.path)
     os.remove(src)
     os.remove(img.path)
     return "copy --overwrite to the NFC name left the NFD file alone"
@@ -1470,6 +1478,22 @@ def case_recover_rerun(ctx, fs):
                     else:
                         shutil.copytree(sd_cut, sd)
                     rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
+                    if rr.returncode == 0 and elsewhere and "No interrupted" in rr.stdout:
+                        # the copy was cut before the journal file existed on
+                        # the volume, or after it was removed but before the
+                        # volume was marked clean: only the dirty flag is left
+                        # (on FAT maybe the journal's clusters, lost), which
+                        # 'recover' rightly sends to fsck
+                        where = "uncut recover, cut point %d (torn=%s)" % (n, torn)
+                        assert "marked dirty" in rr.stdout, (where, rr.stdout)
+                        got = image_contents(img)
+                        assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, \
+                            (where, got)
+                        run([fsck[0], "-y", img], check=False)
+                        f = run(fsck, check=False)
+                        assert f.returncode == 0, "fsck after repairing %s:\n%s" % (where, f.stdout)
+                        assert not is_dirty(img), "%s: still dirty after fsck" % where
+                        break
                     if rr.returncode == 0:
                         settled(rr, "uncut recover")
                         break
@@ -1942,9 +1966,9 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
     p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", img.path],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=ctx.env(XFDEFRAG_STATE_DIR=jdir))
-    out, sent, at = b"", False, 0
+    out, sent, sent_steps = b"", False, 0
     with watchdog(p, "defrag (stop after a step)"):
-        for i, line in enumerate(p.stdout):
+        for line in p.stdout:
             out += line
             e = json.loads(line)
             if not sent and e["event"] == "progress" and e["steps"] >= 1 \
@@ -1952,7 +1976,7 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
                 try:
                     p.stdin.write(b"stop\n")
                     p.stdin.flush()
-                    sent, at = True, i
+                    sent, sent_steps = True, e["steps"]
                 except BrokenPipeError:  # it had already exited
                     pass
         rc = p.wait(timeout=TIMEOUT)
@@ -1960,13 +1984,16 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
         p.stdin.close()
     ev = parse_events(out, rc)
     # progress events come every 0.25 s at most: the stop can come after the
-    # last step, or never ("Nothing to do" has no result event).  Once sent,
-    # at most one more step event may come before the stdin thread reads it.
+    # last step, or never ("Nothing to do" has no result event).  A stop read
+    # after the last step's final check lets the run finish (exit 0, maybe
+    # after a 'stopping' event).  Once sent, at most one more step may
+    # complete before the stdin thread reads it, however many events the
+    # reader had not read yet.
     if rc == 0 and not any(e["stopped"] for e in ev if e["event"] == "result"):
-        later = [e for e in ev[at + 1:] if e["event"] == "progress"] if sent else []
-        assert not any(e["stopping"] for e in later), "stopping, yet the run exited 0"
-        n = sum(e["phase"] != "done" for e in later)
-        assert n <= 1, "stop ignored: %d step events after the send, none stopping" % n
+        if sent:
+            last = [e["steps"] for e in ev if e["event"] == "progress" and e["phase"] != "done"][-1]
+            assert last - sent_steps <= 1, "stop ignored: %d steps after the send" \
+                % (last - sent_steps)
         os.remove(img.path)
         return Skip("the run ended before a stop after a step written reached it")
     res = ev1(ev, "result")
@@ -2014,7 +2041,8 @@ def main():
         4Kn-sector crash, mbr4k, fsinfo, fds and the recover cases run on Linux
         only: on macOS they are reported as SKIP (no sector size option;
         they call mkfs.vfat/mkfs.exfat and fsck.vfat/fsck.exfat, which the
-        macOS job does not install)."""
+        macOS job does not install).  A case's name, its kind and args,
+        must be unique: --only and the FAILED lines go by it."""
         if short or not args.short:
             cases.append((kind, fn, a))
 
@@ -2043,8 +2071,8 @@ def main():
     add("copy", case_copy, ("fat32", 96, 1, 7))
     add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
     add("copy", case_copy_verify, ("exfat", 48, 4, 23))
-    add("copy", case_copy_grow, (32, 8), short=False)
-    add("copy", case_copy_grow_exact, (32, 8), short=False)
+    add("copy-grow", case_copy_grow, (32, 8), short=False)
+    add("copy-exact", case_copy_grow_exact, (32, 8), short=False)
     add("copy", case_copy_verify, ("fat32", 64, 1, 24), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
@@ -2055,10 +2083,10 @@ def main():
     add("upcase", case_upcase, ())
     add("names", case_nfd, ())
     add("recover", case_recover_fsck, ())
-    add("recover", case_recover_rerun, ("fat32",))
-    add("recover", case_recover_rerun, ("exfat",))
-    add("recover", case_recover_fat1, ("fat16",))
-    add("recover", case_recover_fat1, ("fat32",))
+    add("recover-rerun", case_recover_rerun, ("fat32",))
+    add("recover-rerun", case_recover_rerun, ("exfat",))
+    add("recover-fat1", case_recover_fat1, ("fat16",))
+    add("recover-fat1", case_recover_fat1, ("fat32",))
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
