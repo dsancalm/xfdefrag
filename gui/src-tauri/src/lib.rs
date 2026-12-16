@@ -111,16 +111,24 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
 /// Size of a file the user picked to copy onto the drive. Opened (not
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
 /// only a regular file, as src/copy.c requires. With `device`, a file on
-/// that drive is refused now ("source_on_dest"), while the drive is still
-/// mounted: the CLI refuses it too, but only as "usage", or (on Linux, once
-/// run_cli has unmounted the drive) as a file that does not exist.
+/// that same volume is refused now ("source_on_dest"), while the drive is
+/// still mounted: an early hint only. The CLI does the full check (also a
+/// file on another partition of a whole disk) and refuses with the same
+/// code; on Linux, once run_cli has unmounted the drive, such a file may
+/// also show as one that does not exist.
 #[tauri::command]
-fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
+async fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || source_size(&path, device))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
     let m = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
-        .open(&path)
+        .open(path)
         .and_then(|f| f.metadata())
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
@@ -145,10 +153,16 @@ fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
 /// block device, which run_cli opens through udisks2; on macOS a block or
 /// character device, as disk.c decides it.
 #[tauri::command]
-fn is_device(path: String) -> bool {
+async fn is_device(path: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || device_path(&path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn device_path(path: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
-        udisks::is_device(&path)
+        udisks::is_device(path)
     }
     #[cfg(not(target_os = "linux"))]
     {

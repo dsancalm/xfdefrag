@@ -359,6 +359,7 @@ permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 | `source_permission`  | `copy`: no hay permiso para leer el archivo de origen                |
 | `source_io`          | `copy`: error al leer el archivo de origen, o se acortó durante la copia (la unidad de destino no tiene la culpa) |
 | `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
+| `source_on_dest`     | `copy`: el archivo de origen está en la unidad de destino (en el mismo volumen o en otra partición del mismo disco), que se desmonta antes de leerlo. La salida es `2` |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
 | `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |
 | `no_space`           | `copy`: no hay espacio libre contiguo suficiente, o la carpeta de destino no puede crecer (p. ej. la raíz de FAT12/16 está llena) |

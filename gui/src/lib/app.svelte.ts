@@ -173,6 +173,12 @@ class App {
 		return !!this.drive && !this.drive.image && this.os === 'linux';
 	}
 
+	/** The drive's name as shown in the header and in messages: its label
+	 * (check decodes it when the list had none), else its device path. */
+	get driveName() {
+		return this.analysis?.info.label || this.drive?.label || this.drive?.device || '';
+	}
+
 	/** The drive's fs as precisely as known (check gives FAT12/16/32). */
 	get fs() {
 		return this.analysis?.info.fs || this.drive?.fs || '';

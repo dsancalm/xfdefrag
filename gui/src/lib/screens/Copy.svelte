@@ -18,7 +18,7 @@
 
 	const a = $derived(app.analysis);
 	const src = $derived(app.copySource);
-	const name = $derived(a?.info.label || app.drive?.label || t('drives.noName'));
+	const name = $derived(app.driveName);
 	const target = $derived(a?.map ? largestFreeRun(parseCells(a.map.cells)) : null);
 	const largest = $derived(a?.info.largest_free ?? 0);
 	const tooLarge = $derived(!!src && app.fs !== 'exFAT' && src.size >= 4 * 1024 ** 3);

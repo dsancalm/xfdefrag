@@ -1197,7 +1197,7 @@ static int main_cmd(int argc, char **argv)
 		char sdev[1024], srel[PATH_MAX];
 		if (plat_device_of(args[0], sdev, sizeof sdev) &&
 		    (same_device(sdev, dev) || plat_partition_of(sdev, dev))) {
-			errcode("usage");
+			errcode("source_on_dest");
 			if (on_mounted_volume(args[0], false, sdev, sizeof sdev, srel, sizeof srel))
 				errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to "
 				       "put it in one piece\n", args[0]);
