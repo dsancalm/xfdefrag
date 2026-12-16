@@ -16,14 +16,17 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Run one journaled commit and wait for it to reach the media. */
+/* Run one journaled commit and wait for it to reach the media.  The data
+ * written for it (vc: nvc pieces, if any) is read back before the commit. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
-		     const extent_t *old, uint32_t nold)
+		     const extent_t *old, uint32_t nold, const vchunk_t *vc, uint32_t nvc)
 {
 	int rc = -1;
 	if (v->j && journal_log(v->j, c, new_start, new_len, old, nold) < 0)
 		goto out;
 	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
+		goto out;
+	if (nvc && verify_chunks(v, vc, nvc) != MV_OK)
 		goto out;
 	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
 		goto out;
@@ -385,9 +388,9 @@ static int zero_clusters(vol_t *v, uint32_t c, uint32_t n)
 	return rc;
 }
 
-/* Link one zeroed cluster after the last one of directory 'dir', which uses
- * its FAT chain, as a single atomic commit.  An exFAT sub-directory's size
- * lives in its own entry: it is updated in the same commit. */
+/* Link one zeroed cluster after the last one of directory 'dir', as a single
+ * atomic commit.  An exFAT sub-directory's size lives in its own entry: it is
+ * updated in the same commit, which also clears NoFatChain. */
 static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 {
 	node_t *d = &v->nodes[dir];
@@ -403,6 +406,10 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 		return -1;
 	vol_alloc(v, nc);
 	fat_set(v, nc, fat_eoc(v));
+	/* a NoFatChain folder's FAT chain is ignored until the commit */
+	for (uint32_t k = 0; (d->flags & NF_NOFATCHAIN) && k < d->nclusters; k++)
+		fat_set(v, d->ext[0].pstart + k,
+			k + 1 < d->nclusters ? d->ext[0].pstart + k + 1 : fat_eoc(v));
 	repl_t r = { d->ext[0].pstart, (uint64_t)(d->nclusters + 1) * v->cs, 0, true, false };
 	if (fatlink_prepare(v, last, nc, &c) < 0 ||
 	    (v->fs == FS_EXFAT && d->type != N_ROOT &&
@@ -410,10 +417,11 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 		commit_free(&c);
 		return -1;
 	}
-	if (do_commit(v, &c, nc, 1, NULL, 0) < 0)
+	if (do_commit(v, &c, nc, 1, NULL, 0, NULL, 0) < 0)
 		return -1;
 	fat_set(v, last, nc);
 	d = &v->nodes[dir];
+	d->flags &= (uint8_t)~NF_NOFATCHAIN;
 	node_append(d, nc, 1);
 	v->owner[nc - 2] = dir;
 	d->size = d->valid = (uint64_t)d->nclusters * v->cs;
@@ -440,35 +448,46 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 
 	/* exFAT sub-directory: its size lives in its own entry, so it is
 	 * grown contiguously (in place or by relocating it) and the entry
-	 * is updated in one commit.  One that uses its FAT chain, with no
-	 * room for that, takes a cluster anywhere instead. */
-	uint32_t n = d->nclusters, first, nold = 0;
+	 * is updated in one commit.  With no room for that, it takes a
+	 * cluster anywhere instead. */
+	uint32_t n = d->nclusters, first, nold = 0, nvc = 0;
 	extent_t *old = NULL;
+	vchunk_t *vc = NULL;
 	/* --keep-chains: never set NoFatChain, but keep it where it already is */
 	bool nofat = !v->keep_chains || (d->flags & NF_NOFATCHAIN);
+	/* in place, the link of a folder that uses its FAT chain is part of
+	 * the commit: written before it, a crash would leave the chain longer
+	 * than the size in the entry */
+	bool link = false;
 	if (d->next == 1 && cl_valid(v, last + 1) && !cl_busy(v, last + 1) &&
 	    (!in_run(last + 1, keep) || best_fit(v, keep.len, (run_t){ last + 1, 1 }) != 0)) {
 		first = d->ext[0].pstart;
 		if (zero_clusters(v, last + 1, 1) < 0)
 			return -1;
 		vol_alloc(v, last + 1);
+		link = !(d->flags & NF_NOFATCHAIN);
 	} else {
 		first = best_fit(v, n + 1, keep);
-		if (!first && !(d->flags & NF_NOFATCHAIN))
+		if (!first)
 			return grow_chain(v, dir, last, keep);
-		if (!first) {
-			errcode("no_space");
-			errmsg("not enough contiguous free space to grow the directory\n");
-			return -1;
-		}
 		uint8_t *data;
 		uint64_t len;
 		if (node_read_data(v, dir, &data, &len) < 0)
 			return -1;
 		int r = disk_write(v->d, cl_off(v, first), data, (size_t)len);
+		if (r == 0 && v->verify) { /* read back before the commit, as for file data */
+			size_t chunk = io_chunk(v);
+			for (uint64_t o = 0; o < len; o += chunk) {
+				size_t l = len - o < chunk ? (size_t)(len - o) : chunk;
+				vc = xrealloc(vc, (nvc + 1) * sizeof *vc);
+				vc[nvc++] = (vchunk_t){ cl_off(v, first) + o, l, hash64(data + o, l, 0) };
+			}
+		}
 		free(data);
-		if (r < 0 || zero_clusters(v, first + n, 1) < 0)
+		if (r < 0 || zero_clusters(v, first + n, 1) < 0) {
+			free(vc);
 			return -1;
+		}
 		for (uint32_t i = 0; i <= n; i++)
 			vol_alloc(v, first + i);
 		old = xmalloc((size_t)d->next * sizeof *old);
@@ -476,12 +495,25 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 			old[nold++] = d->ext[i];
 	}
 	for (uint32_t i = 0; i <= n; i++)
-		fat_set(v, first + i, i < n ? first + i + 1 : fat_eoc(v));
+		if (!link || i != n - 1)
+			fat_set(v, first + i, i < n ? first + i + 1 : fat_eoc(v));
 	repl_t r = { first, (uint64_t)(n + 1) * v->cs, 0, true, nofat };
-	if (dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0 ||
-	    do_commit(v, &c, first, n + 1, old, nold) < 0) {
+	if ((link && fatlink_prepare(v, last, last + 1, &c) < 0) ||
+	    dir_patch(v, d->parent, d->entry_off, 32u * d->nentries, patch_replace, &r, &c) < 0) {
+		commit_free(&c);
+		free(old);
+		free(vc);
+		return -1;
+	}
+	int cr = do_commit(v, &c, first, n + 1, old, nold, vc, nvc);
+	free(vc);
+	if (cr < 0) {
 		free(old);
 		return -1;
+	}
+	if (link) {
+		fat_set(v, last, last + 1);
+		fat_entry_clean(v, last);
 	}
 	d = &v->nodes[dir];
 	for (uint32_t i = 0; i < nold; i++)
@@ -580,7 +612,7 @@ int journal_file_remove(vol_t *v)
 	commit_t c;
 	memset(&c, 0, sizeof c);
 	if (dir_patch(v, n->parent, off, len, patch_delete, NULL, &c) < 0 ||
-	    do_commit(v, &c, 0, 0, n->ext, n->next) < 0) {
+	    do_commit(v, &c, 0, 0, n->ext, n->next, NULL, 0) < 0) {
 		commit_free(&c);
 		return -1;
 	}
@@ -607,7 +639,8 @@ int journal_file_remove(vol_t *v)
  * none can): the defragmenter fills free space from the start of the
  * volume, so the end is the space it is least likely to want.  The run it
  * lands in (or another one) must still leave 'keep' free clusters in one
- * piece for the largest file being defragmented. */
+ * piece for the largest file being defragmented (when no run is that large,
+ * the largest one untouched). */
 static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
 {
 	run_t *fr;
@@ -628,7 +661,7 @@ static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
 		uint32_t rest = i == bigi ? big2 : big1;
 		if (fr[i].len - ncl > rest)
 			rest = fr[i].len - ncl;
-		if (rest < keep)
+		if (rest < (keep < big1 ? keep : big1))
 			continue;
 		if (best == UINT32_MAX || fr[i].start > fr[best].start)
 			best = i;
@@ -636,6 +669,21 @@ static uint32_t journal_space(const vol_t *v, uint32_t ncl, uint32_t keep)
 	uint32_t first = best == UINT32_MAX ? 0 : fr[best].start + fr[best].len - ncl;
 	free(fr);
 	return first;
+}
+
+/* Whether journal file n, left in place, leaves the room journal_space asks
+ * of a new one: counted against the largest free run there would be
+ * without it. */
+static bool journal_leaves_room(const vol_t *v, const node_t *n, uint32_t keep)
+{
+	uint32_t big, a = n->ext[0].pstart, b = a + n->nclusters;
+	free_runs(v, NULL, &big);
+	while (a > 2 && !cl_busy(v, a - 1))
+		a--;
+	while (cl_valid(v, b) && !cl_busy(v, b))
+		b++;
+	uint32_t without = b - a > big ? b - a : big;
+	return big >= (keep < without ? keep : without);
 }
 
 int journal_file_invalidate(vol_t *v)
@@ -681,7 +729,8 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	uint32_t ni = journal_node(v);
 	if (ni) {
 		node_t *n = &v->nodes[ni];
-		if (n->next == 1 && n->size >= JOURNAL_FILE_MIN && n->size <= JOURNAL_FILE_MAX)
+		if (n->next == 1 && n->size >= JOURNAL_FILE_MIN && n->size <= JOURNAL_FILE_MAX &&
+		    journal_leaves_room(v, n, keep))
 			return journal_attach_disk(j, v, cl_off(v, n->ext[0].pstart), (uint32_t)n->size) < 0
 				       ? -1 : 0;
 		if (journal_file_remove(v) < 0)
@@ -742,7 +791,7 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	memset(&c, 0, sizeof c);
 	if (journal_attach_disk(j, v, cl_off(v, first), (uint32_t)cap) < 0 ||
 	    dir_patch(v, 0, slot, ne.len, patch_copy, &ne, &c) < 0 ||
-	    do_commit(v, &c, first, ncl, NULL, 0) < 0) {
+	    do_commit(v, &c, first, ncl, NULL, 0, NULL, 0) < 0) {
 		journal_detach_disk(j);
 		commit_free(&c);
 		for (uint32_t k = 0; k < ncl; k++)
@@ -1041,8 +1090,13 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		run_t keep = file_reserve(v, ncl);
 		int fs;
 		while ((fs = find_slots(v, dir, count, &slot)) == 1) {
-			if (grow_dir(v, dir, keep) < 0)
+			if (grow_dir(v, dir, keep) < 0) {
+				if (g_stop) { /* while a moved folder was read back */
+					msg("\nStopped; the file was not copied.\n");
+					stopped = true;
+				}
 				goto out;
+			}
 			keep = file_reserve(v, ncl);
 		}
 		if (fs < 0 || pick_space(v, ncl, size, &first) < 0)
@@ -1111,12 +1165,6 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			}
 			size_t wl = (got + v->cs - 1) / v->cs * v->cs;
 			memset(buf + got, 0, wl - got);
-			if (done + wl > (uint64_t)ncl * v->cs) {
-				errmsg("internal error: write past the clusters set aside for the file\n");
-				free(buf);
-				free(vc);
-				goto out;
-			}
 			if (disk_write(v->d, cl_off(v, first) + done, buf, wl) < 0) {
 				free(buf);
 				free(vc);

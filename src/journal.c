@@ -814,11 +814,16 @@ bool journal_header_at(disk_t *d, uint64_t off)
 	return ok;
 }
 
+/* The magic, and the CRC over the header's first 60 bytes. */
+static bool header_ok(const uint8_t *b)
+{
+	return !memcmp(b, J_MAGIC, 8) && crc32_update(0, b, 60) == rd32(b + 60);
+}
+
 bool journal_header_valid_at(disk_t *d, uint64_t off)
 {
 	uint8_t *b = xmalloc_aligned(512);
-	bool ok = disk_read(d, off, b, 512) == 0 && !memcmp(b, J_MAGIC, 8) &&
-		  crc32_update(0, b, 60) == rd32(b + 60);
+	bool ok = disk_read(d, off, b, 512) == 0 && header_ok(b);
 	free(b);
 	return ok;
 }
@@ -826,7 +831,7 @@ bool journal_header_valid_at(disk_t *d, uint64_t off)
 /* Header valid and for this volume?  Returns its generation, -1 if not. */
 static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, uint32_t *flags)
 {
-	if (jlen < J_HDR_SIZE || memcmp(jb, J_MAGIC, 8) || crc32_update(0, jb, 60) != rd32(jb + 60))
+	if (jlen < J_HDR_SIZE || !header_ok(jb))
 		return -1;
 	ident_t jid;
 	memset(&jid, 0, sizeof jid);

@@ -1047,6 +1047,306 @@ def case_copy_grow_exact(ctx, size_mb, spc):
     return "folder grew in place at cluster %d, file at %d" % (d[0] + 1, gap)
 
 
+def entry_of(path, name):
+    """fsinspect's record of 'name' in the image."""
+    return next(f for f in fsinspect.FS(path).files() if f[0] == name)
+
+
+def exfat_used(path):
+    """An exFAT image's allocation bitmap: [c - 2] is cluster c."""
+    insp = fsinspect.FS(path)
+    root = insp.data(insp.chain(insp.root))
+    bm = next(i for i in range(0, len(root), 32) if root[i] == 0x81)
+    bmc = struct.unpack_from("<I", root, bm + 20)[0]
+    bits = insp.read(insp.heap + (bmc - 2) * insp.cs, (insp.ncl + 7) // 8)
+    return [bits[i // 8] >> (i % 8) & 1 for i in range(insp.ncl)]
+
+
+def exfat_root_set(path, name, edit):
+    """Apply edit(entries) to the entry set of 'name' (at most 15 characters)
+    in an exFAT image's root folder, then fix the set's checksum."""
+    fs = fsinspect.FS(path)
+    cl = fs.chain(fs.root)
+    root = fs.data(cl)
+    u = name.encode("utf-16-le")
+    i = next(i for i in range(0, len(root), 32) if root[i] == 0x85 and
+             root[i + 35] == len(name) and root[i + 66:i + 66 + len(u)] == u)
+    ent = bytearray(root[i:i + 32 * (root[i + 1] + 1)])
+    edit(ent)
+    struct.pack_into("<H", ent, 2, fsinspect.FS.checksum(ent))
+    with open(path, "r+b") as f:
+        f.seek(fs.heap + (cl[i // fs.cs] - 2) * fs.cs + i % fs.cs)
+        f.write(ent)
+
+
+def exfat_empty_set(name):
+    """The 3-entry set of an empty file named 'name' (at most 15 characters)."""
+    e = bytearray(96)
+    e[0], e[1], e[4] = 0x85, 2, 0x20
+    e[32], e[33], e[35] = 0xC0, 0x01, len(name)
+    h = 0  # NameHash, over the up-cased name
+    for c in name.upper().encode("utf-16-le"):
+        h = (((h & 1) << 15) | (h >> 1)) + c & 0xFFFF
+    struct.pack_into("<H", e, 36, h)
+    e[64] = 0xC1
+    e[66:66 + 2 * len(name)] = name.encode("utf-16-le")
+    struct.pack_into("<H", e, 2, fsinspect.FS.checksum(e))
+    return bytes(e)
+
+
+def case_copy_dir_crash(ctx, layout, torn):
+    """'copy' into a full one-cluster exFAT sub-folder, cut after every
+    write: each time 'recover' must leave a volume that fsck accepts, not
+    marked dirty, the other files as they were and the new file absent or
+    whole.  The folder uses its FAT chain, as another OS or --keep-chains
+    leaves it, except in 'linked-nofat'.  'after': the cluster after it is
+    free, so it grows in place (the link to that cluster must be part of
+    the commit: written before it, a cut leaves a chain longer than the
+    folder, which recovery cannot open); 'moved': that cluster is used, so
+    the folder is copied to two free clusters in a row (and read back);
+    'linked', 'linked-nofat': only single clusters are free, so one is
+    linked to the folder, which from then on uses its FAT chain."""
+    label = "copydir-%s%s" % (layout, "-torn" if torn else "")
+    path = os.path.join(ctx.tmp, label + ".img")
+    with open(path, "wb") as f:
+        f.truncate(8 << 20)
+    img = Image(path)
+    img.mkfs("exfat", "DIR", 128)  # 64 KiB clusters: few enough to fill one by one
+    cs = fsinspect.FS(path).cs
+    one, empty = os.path.join(ctx.tmp, label + ".one"), os.path.join(ctx.tmp, label + ".empty")
+    open(empty, "wb").close()
+    # the folder: a one-cluster file of empty files' entry sets (3 entries
+    # each, so at most 2 entries stay free), then marked a folder
+    sets = b"".join(exfat_empty_set("F%04d" % i) for i in range(cs // 96))
+    with open(one, "wb") as f:
+        f.write(sets + bytes(cs - len(sets)))
+    nofat = layout == "linked-nofat"
+    ctx.xfdefrag("copy", *(() if nofat else ("--keep-chains",)), one, path + ":/D")
+    exfat_root_set(path, "D", lambda e: struct.pack_into("<H", e, 4, 0x10))
+    d = entry_of(path, "/D")
+    assert len(d[3]) == 1 and d[4] == nofat, d
+    d0 = d[3][0]
+    with open(one, "wb") as f:
+        f.write(os.urandom(cs))
+    if layout == "moved":
+        ctx.xfdefrag("copy", one, path + ":/B")
+        assert entry_of(path, "/B")[3] == [d0 + 1], "layout not as planned"
+    elif layout != "after":
+        # fill the volume one cluster at a time, then free every other one
+        k = 0
+        while ctx.xfdefrag("copy", one, "%s:/L%03d" % (path, k), check=False).returncode == 0:
+            k += 1
+        for i in range(1, k, 2):
+            ctx.xfdefrag("copy", "--overwrite", empty, "%s:/L%03d" % (path, i))
+        used = exfat_used(path)
+        assert used[d0 + 1 - 2] and not any(not a and not b for a, b in zip(used, used[1:])), \
+            "layout not as planned: two free clusters in a row"
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    pristine = path + ".orig"
+    shutil.copyfile(path, pristine)
+    before = image_contents(path)
+    h = hashlib.sha256(open(one, "rb").read()).hexdigest()
+    if layout == "moved":
+        # the folder's copy is read back like any data: on a drive that does
+        # not keep what was written it stays where it was
+        r = ctx.xfdefrag("copy", one, path + ":/D/NEW.BIN", check=False,
+                         XFDEFRAG_CORRUPT_READBACK=1)
+        assert r.returncode == 1 and "verification failed" in r.stdout, r.stdout
+        assert entry_of(path, "/D")[3] == [d0] and image_contents(path) == before, \
+            "folder moved though its copy did not read back right"
+        ok, out = img.fsck("exfat")
+        assert ok, out
+    n = 0
+    while True:
+        n += 1
+        shutil.copyfile(pristine, path)
+        kw = {"XFDEFRAG_CRASH_AFTER": n}
+        if torn:
+            kw["XFDEFRAG_CRASH_TORN"] = 1
+        r = ctx.xfdefrag("copy", one, path + ":/D/NEW.BIN", check=False, **kw)
+        if r.returncode == 0:
+            break
+        if r.returncode != 99:
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        rr = ctx.xfdefrag("recover", path, check=False)
+        if rr.returncode != 0:
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        if is_dirty(path):
+            raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
+                                 % (label, n, rr.stdout))
+        ok, out = img.fsck("exfat")
+        if not ok:
+            raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
+        got = image_contents(path)
+        new = got.pop("/D/NEW.BIN", None)
+        if got != before:
+            raise AssertionError("%s: existing files changed after crash at %d" % (label, n))
+        if new not in (None, h):
+            raise AssertionError("%s: half-written file visible after crash at %d" % (label, n))
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    got = image_contents(path)
+    assert got.pop("/D/NEW.BIN") == h and got == before, label + ": wrong contents"
+    d = entry_of(path, "/D")
+    if layout == "after":
+        assert d[3] == [d0, d0 + 1], "folder did not grow in place: %s" % d[3]
+    elif layout == "moved":
+        assert d[3] == [d[3][0], d[3][0] + 1] and d0 not in d[3], "folder not moved: %s" % d[3]
+    else:
+        assert d[3][0] == d0 and len(d[3]) == 2 and not d[4], "no cluster linked: %s" % (d,)
+    for p in (one, empty, pristine, path):
+        os.remove(p)
+    return "%d crash points survived; folder at %s" % (n - 1, fsinspect.extents(d[3]))
+
+
+def case_copy_too_big(ctx):
+    """A source larger than all the free space (sparse here, and with more
+    clusters than 32 bits can count) is refused before anything is written:
+    error no_space, the image byte for byte as it was."""
+    path = os.path.join(ctx.tmp, "toobig.img")
+    with open(path, "wb") as f:
+        f.truncate(8 << 20)
+    Image(path).mkfs("exfat", "FULL", 1)
+    src = os.path.join(ctx.tmp, "toobig.src")
+    with open(src, "wb") as f:
+        f.truncate((1 << 41) + 512)
+    before = open(path, "rb").read()
+    rc, ev, err = xjson(ctx, "copy", "-y", src, path + ":/BIG.BIN")
+    assert rc == 1 and codes(ev) == ["no_space"], (rc, codes(ev), err)
+    assert open(path, "rb").read() == before, "the refused copy changed the image"
+    os.remove(src)
+    os.remove(path)
+    return "no_space, image unchanged"
+
+
+def case_recover_wiped(ctx):
+    """A journal file on the drive whose header was wiped (what recovery
+    leaves when it cannot remove it: journal_file_invalidate) records no
+    run.  With no journal on this computer, 'check' must not ask for
+    'recover', and 'recover' must report that there is nothing to do."""
+    path = os.path.join(ctx.tmp, "wiped.img")
+    with open(path, "wb") as f:
+        f.truncate(32 << 20)
+    Image(path).mkfs("exfat", "WIPED", 8)
+    src = os.path.join(ctx.tmp, "wiped.src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(1 << 20))
+    pristine = path + ".orig"
+    shutil.copyfile(path, pristine)
+    for n in range(1, 100):  # the first cut that leaves the journal file
+        shutil.copyfile(pristine, path)
+        r = ctx.xfdefrag("copy", src, path + ":/NEW.BIN", check=False, XFDEFRAG_CRASH_AFTER=n)
+        assert r.returncode == 99, (n, r.returncode, r.stdout)
+        insp = fsinspect.FS(path)
+        jf = [f for f in insp.files() if f[0] == "/XFDEFRAG.JNL"]
+        if jf and insp.read(insp.heap + (jf[0][3][0] - 2) * insp.cs, 8) == b"TDFRAGJ1":
+            break
+    else:
+        raise AssertionError("no cut left a journal file on the drive")
+    assert is_dirty(path)
+    shutil.rmtree(ctx.state)
+    os.makedirs(ctx.state)
+    rc, ev, err = xjson(ctx, "check", path)
+    assert "interrupted_run" in codes(ev, "warning"), (n, codes(ev, "warning"), err)
+    with open(path, "r+b") as f:
+        f.seek(insp.heap + (jf[0][3][0] - 2) * insp.cs + 8)
+        f.write(bytes(504))
+    rc, ev, err = xjson(ctx, "check", path)
+    assert "interrupted_run" not in codes(ev, "warning"), (codes(ev, "warning"), err)
+    rc, ev, err = xjson(ctx, "recover", path)
+    e = ev1(ev, "recover")
+    assert rc == 0 and e["found"] is False and e["dirty"] is True, (rc, e, err)
+    for p in (src, pristine, path):
+        os.remove(p)
+    return "cut after %d writes: wiped journal file ignored" % n
+
+
+def case_journal_drive_copy(ctx):
+    """When the largest fragmented file is larger than every free run, the
+    journal's copy on the drive is still made (in a run other than the
+    largest), so a defrag cut short can be recovered on another computer:
+    here with an empty journal folder."""
+    label = "jdrive-exfat"
+    path = os.path.join(ctx.tmp, label + ".img")
+    with open(path, "wb") as f:
+        f.truncate(8 << 20)
+    img = Image(path)
+    img.mkfs("exfat", "JDRIVE", 128)  # 64 KiB clusters: a 4-cluster journal
+    cs, m = fsinspect.FS(path).cs, 10
+    src = os.path.join(ctx.tmp, label + ".src")
+
+    def put(name, ncl):
+        with open(src, "wb") as f:
+            f.write(os.urandom(ncl * cs))
+        ctx.xfdefrag("copy", "--keep-chains", src, "%s:/%s" % (path, name))
+
+    # P, X, Q, then three files of m clusters with one-cluster ones between,
+    # then one that takes all the rest
+    for name, ncl in (("P", m), ("X", 1), ("Q", m), ("A1", m), ("S1", 1), ("A2", m), ("S2", 1),
+                      ("A3", m), ("S3", 1)):
+        put(name, ncl)
+    put("FILL", exfat_used(path).count(0))
+    # P takes Q's clusters as its second piece: 2m clusters around X
+    p, q = entry_of(path, "/P")[3], entry_of(path, "/Q")[3]
+    insp = fsinspect.FS(path)
+    with open(path, "r+b") as f:
+        f.seek(insp.fat_off * insp.ss + p[-1] * 4)
+        f.write(struct.pack("<I", q[0]))
+
+    def grow(e):
+        struct.pack_into("<Q", e, 40, 2 * m * cs)
+        struct.pack_into("<Q", e, 56, 2 * m * cs)
+
+    def delete(e):
+        for k in range(0, len(e), 32):
+            e[k] &= 0x7F
+
+    exfat_root_set(path, "P", grow)
+    exfat_root_set(path, "Q", delete)
+    open(src, "wb").close()
+    for name in ("A1", "A2", "A3"):  # three free runs of m clusters
+        ctx.xfdefrag("copy", "--overwrite", src, "%s:/%s" % (path, name))
+    assert len(fsinspect.extents(entry_of(path, "/P")[3])) == 2, "layout not as planned"
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    pristine = path + ".orig"
+    shutil.copyfile(path, pristine)
+    before = image_contents(path)
+    n, drive = 0, False
+    while True:
+        n += 1
+        shutil.copyfile(pristine, path)
+        r = ctx.xfdefrag("defrag", path, "-y", "--no-map", check=False, XFDEFRAG_CRASH_AFTER=n)
+        if r.returncode == 0:
+            break
+        if r.returncode != 99:
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+        shutil.rmtree(ctx.state)
+        os.makedirs(ctx.state)
+        rr = ctx.xfdefrag("recover", path, check=False)
+        if "No interrupted" in rr.stdout and is_dirty(path):
+            # cut before the journal file was written or after it was
+            # removed at the end: only the dirty mark is left
+            if image_contents(path) != before:
+                raise AssertionError("%s: files changed after crash at %d" % (label, n))
+            continue
+        drive |= "No interrupted" not in rr.stdout
+        if rr.returncode != 0 or is_dirty(path):
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+        ok, out = img.fsck("exfat")
+        if not ok:
+            raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
+        if image_contents(path) != before:
+            raise AssertionError("%s: files changed after crash at %d" % (label, n))
+    assert "this computer only" not in r.stdout, r.stdout
+    assert drive, "%s: no cut was recovered from the journal on the drive" % label
+    assert image_contents(path) == before, label + ": files changed"
+    for p in (src, pristine, path):
+        os.remove(p)
+    return "%d crash points, recovered from the drive's journal" % (n - 1)
+
+
 def case_guards(ctx, fs, size_mb, spc, seed):
     """What xfdefrag must leave alone: a user's own file named like its
     journal on the volume, and an image file that is mounted (through a
@@ -2087,6 +2387,12 @@ def main():
     add("copy-grow", case_copy_grow, (32, 8), short=False)
     add("copy-exact", case_copy_grow_exact, (32, 8), short=False)
     add("copy", case_copy_verify, ("fat32", 64, 1, 24), short=False)
+    for layout in ("after", "moved", "linked", "linked-nofat"):
+        for torn in (False, True):
+            add("copy-dir", case_copy_dir_crash, (layout, torn), short=False)
+    add("copy-nospace", case_copy_too_big, (), short=False)
+    add("recover-wiped", case_recover_wiped, (), short=False)
+    add("crash-jdrive", case_journal_drive_copy, (), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
     add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
