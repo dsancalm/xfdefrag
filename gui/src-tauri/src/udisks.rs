@@ -29,15 +29,35 @@ pub fn is_device(dev: &str) -> bool {
     std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
 }
 
-/// Whether `path` is on a mounted FAT or exFAT volume (under one of its mount
-/// points, on the same device: not on a volume mounted inside it); false if
-/// udisks2 cannot tell.
+/// Whether `path` is on a mounted FAT or exFAT volume (the one statfs names,
+/// so not a volume mounted inside it); true if that cannot be told, so that
+/// the CLI is never given a file it would take for the drive. The app offers
+/// images when udisks2 is missing, so the kernel drivers' mounts need no
+/// udisks2.
 pub fn on_fat_volume(path: &str) -> bool {
+    use std::ffi::CString;
+    let Ok(p) = CString::new(path) else { return true };
+    let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
+        return true;
+    }
+    match sf.f_type {
+        // EXFAT_SUPER_MAGIC: the libc crate has no constant for it.
+        libc::MSDOS_SUPER_MAGIC | 0x2011_bab0 => true,
+        libc::FUSE_SUPER_MAGIC => fuse_on_fat(path),
+        _ => false,
+    }
+}
+
+/// A FUSE mount says nothing of what it holds (exfat-fuse, ntfs-3g, sshfs):
+/// udisks2 tells for the block device under it, under one of its mount points
+/// on the same device; true if udisks2 cannot tell.
+fn fuse_on_fat(path: &str) -> bool {
     use std::os::unix::fs::MetadataExt;
     let (Ok(real), Ok(m)) = (std::fs::canonicalize(path), std::fs::metadata(path)) else {
-        return false;
+        return true;
     };
-    let Ok(objs) = connect().and_then(|c| objects(&c)) else { return false };
+    let Ok(objs) = connect().and_then(|c| objects(&c)) else { return true };
     objs.values().any(|ifaces| {
         ifaces.get(BLOCK).is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
             && mount_points(ifaces.get(FS)).iter().any(|mp| {
@@ -347,4 +367,22 @@ fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, P
 fn mount(c: &Connection, path: &OwnedObjectPath) -> Result<(), zbus::Error> {
     let opts: HashMap<&str, Value> = HashMap::new();
     c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,)).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn images_off_fat_pass_and_unknown_paths_are_refused() {
+        // A file on the build host's own disk is an image, not a file on a
+        // FAT drive that the CLI would take for the drive.
+        let f = std::env::temp_dir().join(format!("xfdefrag-test-{}.img", std::process::id()));
+        std::fs::write(&f, b"").unwrap();
+        let on_fat = on_fat_volume(f.to_str().unwrap());
+        std::fs::remove_file(&f).unwrap();
+        assert!(!on_fat);
+        // What statfs cannot look at is refused, not let through.
+        assert!(on_fat_volume("/nonexistent/xfdefrag/x.img"));
+    }
 }

@@ -150,7 +150,7 @@ fn is_device(path: String) -> bool {
 
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the CLI
 /// takes for that file on the drive, not for an image (on_mounted_volume in
-/// src/main.c): on Linux as udisks2 sees the mounts, on macOS as
+/// src/main.c): on Linux from statfs (udisks2 for a FUSE mount), on macOS as
 /// plat_volume_of in src/platform_macos.c decides it.
 #[tauri::command]
 async fn on_fat_volume(path: String) -> bool {

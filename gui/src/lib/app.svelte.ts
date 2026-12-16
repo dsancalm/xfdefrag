@@ -553,25 +553,31 @@ class App {
 			this.fail(api.codeOf(e));
 			return;
 		}
-		this.busy = false;
-		if (this.closing) return;
+		if (this.closing) {
+			this.busy = false;
+			return;
+		}
 		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
 		if (c.exit !== 0) {
 			this.failFrom(c);
 			const code = c.errors[c.errors.length - 1]?.code;
 			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
 				// recover cannot do it (a retry fails the same way): let go of
-				// it for the system's repair.
+				// it for the system's repair, busy until then so that no Retry
+				// runs meanwhile.
 				await this.release(false);
 				this.recoverKind = 'fsck';
 			}
+			this.busy = false;
 			return;
 		}
 		if (r && r.dirty) {
 			// Still dirty: left unmounted for fsck.
 			await this.toDirty();
+			this.busy = false;
 			return;
 		}
+		this.busy = false;
 		// Kept open: analyze() reads it again without a mount in between.
 		await this.analyze();
 	}
