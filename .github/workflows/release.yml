@@ -185,7 +185,7 @@ jobs:
           persist-credentials: false
       # The app ships the CLI built above, not one of its own: on Linux, the
       # static one, which does not depend on the glibc of the AppImage.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ matrix.cli }}
           path: cli
@@ -275,7 +275,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: xfdefrag-*
           merge-multiple: true
