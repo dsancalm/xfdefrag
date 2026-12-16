@@ -13,7 +13,7 @@
 	}: { back: Key; onback: () => void; backDisabled?: boolean; reanalyze?: boolean } = $props();
 
 	const d = $derived(app.drive);
-	const name = $derived(app.analysis?.info.label || d?.label || t('drives.noName'));
+	const name = $derived(app.driveName);
 	const size = $derived(d?.size || app.analysis?.info.total_bytes || 0);
 </script>
 

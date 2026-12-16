@@ -3,7 +3,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
 	device: string;
-	/** FAT12, FAT16, FAT32, FAT (exact type known after check) or exFAT; '' for an image not yet read */
+	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or not
+	 * known: the check gives it) or exFAT; '' for an image not yet read */
 	fs: string;
 	label: string;
 	mounted_at: string;
@@ -49,6 +50,7 @@ export interface FileEv {
 	size: number;
 	pieces: number;
 	movable: boolean;
+	unflagged: boolean;
 }
 export interface MapEv {
 	per: number;
@@ -74,19 +76,38 @@ export interface ResultEv {
 	marked_contiguous: number;
 	elapsed: number;
 }
+/** defrag progress has the fields marked "defrag"; copy progress (phase
+ * "copy") has bytes_total instead */
 export interface ProgressEv {
 	phase: string;
-	path: string;
-	item: number;
-	items: number;
+	/** defrag */
+	path?: string;
+	/** defrag */
+	item?: number;
+	/** defrag */
+	items?: number;
 	bytes_copied: number;
+	/** copy */
 	bytes_total?: number;
-	files_done: number;
-	files_packed: number;
-	steps: number;
+	/** defrag */
+	files_done?: number;
+	/** defrag */
+	files_packed?: number;
+	/** defrag */
+	steps?: number;
 	elapsed: number;
 	stopping: boolean;
+	/** defrag */
 	cells?: string;
+}
+export interface CopyEv {
+	source: string;
+	dest: string;
+	size: number;
+	first_cluster: number;
+	clusters: number;
+	replace: boolean;
+	dry_run: boolean;
 }
 export interface RecheckEv {
 	consistent: boolean;
@@ -95,6 +116,11 @@ export interface RecheckEv {
 export interface RecoverEv {
 	found: boolean;
 	dirty: boolean;
+	/** with found */
+	steps?: number;
+	rolled_back?: boolean;
+	released_clusters?: number;
+	resynced?: boolean;
 }
 export interface Problem {
 	code: string;
@@ -107,15 +133,24 @@ export type Ev = { v: number; event: string } & Record<string, any>;
 export interface RunEnd {
 	exit: number;
 	stderr: string;
+	/** the CLI sent "done": false if it died */
+	done: boolean;
 }
 
 export const platform = () => invoke<Platform>('platform');
 export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all });
-export const stopCli = () => invoke<void>('stop_cli');
+// Each run gets an id: a stop is for the latest run only, also if it comes
+// before that run has started, and never stops a later one.
+let runId = 0;
+export const stopCli = () => invoke<void>('stop_cli', { id: runId });
 export const releaseDrive = (device: string, remount: boolean) =>
-	invoke<boolean>('release_drive', { device, remount });
-export const fileSize = (path: string) => invoke<number>('file_size', { path });
-export const quit = (remount: boolean) => invoke<void>('quit', { remount });
+	invoke<'ok' | 'none' | 'kept'>('release_drive', { device, remount });
+/** With `device`, a file on that drive is refused (source_on_dest). */
+export const fileSize = (path: string, device: string | null = null) =>
+	invoke<number>('file_size', { path, device });
+export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
+export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { path });
+export const quit = () => invoke<void>('quit');
 
 /** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
  * code (permission, busy, no_udisks…) if the app could not even start it. */
@@ -127,21 +162,23 @@ export async function runCli(
 	const ch = new Channel<Ev>();
 	// The channel's last messages can arrive after the command has
 	// returned: wait for "done" (always the CLI's last line), or a moment
-	// if it never comes (the CLI died).
+	// if it never comes (the CLI died: end.done says so).
 	let gotDone: () => void = () => {};
 	const done = new Promise<void>((r) => (gotDone = r));
 	ch.onmessage = (e) => {
 		onEvent(e);
 		if (e.event === 'done') gotDone();
 	};
-	const end = await invoke<RunEnd>('run_cli', { args, device, onEvent: ch });
+	const end = await invoke<RunEnd>('run_cli', { id: ++runId, args, device, onEvent: ch });
 	await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
 	return end;
 }
 
-/** Problem codes from a rejected invoke ("cli_failed: …" → cli_failed). */
+/** Problem codes from a rejected invoke ("cli_failed: …" → cli_failed);
+ * any other text (an OS error) is code "error" with that text. */
 export function codeOf(e: unknown): Problem {
 	const s = String(e);
 	const code = s.split(':')[0].trim();
+	if (!/^[a-z_]+$/.test(code)) return { code: 'error', message: s };
 	return { code, message: s === code ? '' : s };
 }

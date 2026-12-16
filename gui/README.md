@@ -48,19 +48,26 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al elegir una,
   la app la desmonta, pide a udisks2 que la abra (`OpenDevice`, que pregunta
   la contraseña con polkit) y pasa ese descriptor al programa de terminal
-  con `--fd 3`. Así la app nunca se ejecuta como root. Al terminar la vuelve
+  con `--fd`. Así la app nunca se ejecuta como root. Al terminar la vuelve
   a montar, si estaba montada.
 - **macOS**: la lista sale de `xfdefrag list --json`; el propio programa de
   terminal pide la contraseña (authopen) y desmonta y vuelve a montar.
 - **Parar**: el botón Detener escribe `stop` en la entrada del programa, que
   termina el movimiento en curso y sale. Si cierras la ventana mientras
   trabaja, la app pregunta antes y espera a que el programa acabe.
-- **Volver a montar**: solo las unidades que la app desmontó, tras terminar
-  bien, tras detener y tras reparar. No se montan mientras el volumen esté
-  sucio o incoherente, tenga un trabajo interrumpido que reparar o el
-  programa de terminal haya muerto a medias; eso lo decide la parte en Rust
-  (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
-  saltárselo.
+- **Volver a montar**: solo las unidades que la app desmontó, cuando las
+  suelta: al volver a la lista, al cerrar la ventana, al acabar de
+  desfragmentar o copiar (también si falló) y tras un análisis que dio error.
+  Tras reparar no se monta enseguida: la app la vuelve a analizar sin
+  soltarla. En Linux no se montan mientras el volumen esté sucio o
+  incoherente, tenga un trabajo interrumpido que reparar, haya dado un
+  error de lectura/escritura (`io`) o del diario (`journal`), o el programa
+  de terminal haya muerto a medias; eso lo decide la parte en
+  Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
+  saltárselo. En macOS lo decide el propio programa de terminal, con la regla
+  de «Montaje» del README principal: solo deja sin montar lo que está
+  pendiente de `xfdefrag recover` o falla la comprobación final, y lo dice
+  con el aviso `left_unmounted`, que la ventana muestra.
 
 ## Pruebas de extremo a extremo
 

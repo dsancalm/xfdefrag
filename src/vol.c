@@ -50,6 +50,15 @@ int vol_probe(const uint8_t *b)
 	return FS_FAT32;
 }
 
+uint64_t vol_probe_bytes(const uint8_t *b, int fs)
+{
+	if (fs == FS_EXFAT) {
+		uint64_t len = rd64(b + 72);
+		return b[108] > 12 || len > UINT64_MAX >> b[108] ? UINT64_MAX : len << b[108];
+	}
+	return (uint64_t)(rd16(b + 19) ? rd16(b + 19) : rd32(b + 32)) * rd16(b + 11);
+}
+
 /* ------------------------------------------------------------------ */
 /* FAT access                                                         */
 /* ------------------------------------------------------------------ */
@@ -91,10 +100,17 @@ uint32_t fat_get(const vol_t *v, uint32_t c)
 	return 0;
 }
 
-static void fat_mark(vol_t *v, size_t off, size_t w)
+static void fat_mark(vol_t *v, size_t off, size_t w, uint8_t dirty)
 {
 	for (size_t s = off / v->ss; s <= (off + w - 1) / v->ss; s++)
-		v->fat_dirty[s] = 1;
+		v->fat_dirty[s] = dirty;
+}
+
+void fat_entry_clean(vol_t *v, uint32_t c)
+{
+	size_t off, w;
+	fat_entry_pos(v, c, &off, &w);
+	fat_mark(v, off, w, 0);
 }
 
 void fat_set(vol_t *v, uint32_t c, uint32_t val)
@@ -122,7 +138,7 @@ void fat_set(vol_t *v, uint32_t c, uint32_t val)
 		break;
 	}
 	}
-	fat_mark(v, off, w);
+	fat_mark(v, off, w, 1);
 }
 
 bool fat_is_eoc(const vol_t *v, uint32_t x)
@@ -286,11 +302,30 @@ int vol_set_dirty(vol_t *v, bool dirty)
 	return v->fs == FS_EXFAT ? exfat_set_dirty(v, dirty) : fat_set_dirty(v, dirty);
 }
 
+bool vol_dirty_mark_written(vol_t *v)
+{
+	uint8_t *b = xmalloc_aligned(v->ss);
+	bool dirty = true;
+	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) { /* FAT[1] of the active copy */
+		if (disk_read(v->d, v->fat_off + (uint64_t)v->fat_active * v->fat_bytes, b, v->ss) == 0)
+			dirty = v->fs == FS_FAT16 ? !(rd16(b + 2) & FAT16_CLEAN_BIT)
+						  : !(rd32(b + 4) & FAT32_CLEAN_BIT);
+	} else if (disk_read(v->d, 0, b, v->ss) == 0) { /* the boot sector */
+		dirty = v->fs == FS_EXFAT
+				? (rd16(b + 106) & EXFAT_VOLFLAG_DIRTY) != 0
+				: (b[38] == 0x29 || b[38] == 0x28) && (b[37] & BOOT_STATE_DIRTY);
+	}
+	free(b);
+	return dirty;
+}
+
 int vol_mark_clean(vol_t *v, bool was_dirty)
 {
 	if (!was_dirty)
 		return vol_set_dirty(v, false);
-	return v->fs == FS_EXFAT ? 0 : fat_update_fsinfo(v); /* free count still matters */
+	if (v->fs != FS_EXFAT)
+		fat_update_fsinfo(v); /* free count still matters */
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -311,9 +346,25 @@ uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name)
 	return v->nnodes++;
 }
 
+/* Append v to the folder queue q[0..*n) of the tree readers */
+void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
+{
+	if (*n == *cap) {
+		*cap = *cap ? *cap * 2 : 64;
+		*q = xrealloc(*q, *cap * sizeof(uint32_t));
+	}
+	(*q)[(*n)++] = v;
+}
+
 bool is_journal_file(uint32_t parent, const char *name, bool isdir)
 {
 	return parent == 0 && !isdir && name && !strcasecmp(name, JOURNAL_FILE_NAME);
+}
+
+/* as journal_file_setup writes them: system, and neither a folder nor a label */
+bool is_journal_attr(uint16_t attr)
+{
+	return (attr & (ATTR_DIR | ATTR_LABEL | ATTR_SYSTEM)) == ATTR_SYSTEM;
 }
 
 void node_append(node_t *n, uint32_t pstart, uint32_t len)
@@ -470,18 +521,9 @@ fail:
 	return -1;
 }
 
-static bool name_eq(const char *a, size_t alen, const char *b)
+/* ASCII case folding; any other byte must be the same */
+static bool ascii_fold_eq(const char *a, size_t alen, const char *b)
 {
-	/* FAT and exFAT names are case-insensitive.  Fast path: ASCII case
-	 * folding; other names go to plat_names_equal, which on macOS also
-	 * ignores Unicode composition (it hands out "é" as "e" + accent). */
-	bool ascii = true;
-	for (size_t k = 0; k < alen; k++)
-		ascii &= (unsigned char)a[k] < 0x80;
-	for (const char *q = b; *q && ascii; q++)
-		ascii &= (unsigned char)*q < 0x80;
-	if (!ascii)
-		return plat_names_equal(a, alen, b);
 	size_t i = 0;
 	for (; i < alen && b[i]; i++) {
 		unsigned char x = (unsigned char)a[i], y = (unsigned char)b[i];
@@ -495,6 +537,59 @@ static bool name_eq(const char *a, size_t alen, const char *b)
 	return i == alen && b[i] == 0;
 }
 
+static bool name_eq(const char *a, size_t alen, const char *b)
+{
+	/* FAT and exFAT names are case-insensitive.  Fast path: ASCII case
+	 * folding; other names go to plat_names_equal, which on macOS also
+	 * ignores Unicode composition (it hands out "é" as "e" + accent). */
+	bool ascii = true;
+	for (size_t k = 0; k < alen; k++)
+		ascii &= (unsigned char)a[k] < 0x80;
+	for (const char *q = b; *q && ascii; q++)
+		ascii &= (unsigned char)*q < 0x80;
+	if (!ascii)
+		return plat_names_equal(a, alen, b);
+	return ascii_fold_eq(a, alen, b);
+}
+
+/* exFAT: does 'name' equal u[0..n) under the volume's up-case table (loaded)? */
+static bool upcase_names_equal(const vol_t *v, const char *name, const uint16_t *u, size_t n)
+{
+	uint16_t w[600];
+	if (utf8_to_utf16(name, w, 600) != n)
+		return false;
+	for (size_t k = 0; k < n; k++)
+		if (v->upcase[w[k]] != v->upcase[u[k]])
+			return false;
+	return true;
+}
+
+uint32_t vol_child_named(const vol_t *v, uint32_t dir, const char *s, size_t slen,
+			 const uint16_t *u, size_t un, bool (*keep)(const node_t *n))
+{
+	/* pass 0: the file system's own rule, which keeps names that differ
+	 * only in Unicode composition apart; pass 1: name_eq, for names macOS
+	 * hands out decomposed */
+	for (int pass = 0; pass < 2; pass++) {
+		for (uint32_t i = 1; i < v->nnodes; i++) {
+			const node_t *n = &v->nodes[i];
+			if (n->parent != dir || !n->name || !keep(n))
+				continue;
+			bool eq = pass ? name_eq(s, slen, n->name)
+				  : v->fs != FS_EXFAT ? ascii_fold_eq(s, slen, n->name)
+				  : un && v->upcase && upcase_names_equal(v, n->name, u, un);
+			if (eq)
+				return i;
+		}
+	}
+	return OWNER_NONE;
+}
+
+static bool file_or_dir(const node_t *n)
+{
+	return n->type == N_DIR || n->type == N_FILE;
+}
+
 int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 {
 	uint32_t cur = 0;
@@ -506,15 +601,17 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 			break;
 		const char *e = strchr(p, '/');
 		size_t l = e ? (size_t)(e - p) : strlen(p);
-		uint32_t found = OWNER_NONE;
-		for (uint32_t i = 1; i < v->nnodes; i++) {
-			const node_t *n = &v->nodes[i];
-			if (n->parent == cur && n->name && (n->type == N_DIR || n->type == N_FILE) &&
-			    name_eq(p, l, n->name)) {
-				found = i;
-				break;
+		uint16_t u[600];
+		size_t un = 0;
+		if (v->fs == FS_EXFAT) {
+			char seg[2048];
+			if (l < sizeof seg) {
+				memcpy(seg, p, l);
+				seg[l] = 0;
+				un = utf8_to_utf16(seg, u, 600);
 			}
 		}
+		uint32_t found = vol_child_named(v, cur, p, l, u, un, file_or_dir);
 		if (found == OWNER_NONE)
 			return -1;
 		cur = found;
@@ -525,10 +622,13 @@ int vol_find_path(vol_t *v, const char *path, uint32_t *out)
 }
 
 /* Follow a FAT chain.  'expect' is the exact number of clusters required
- * (0 = any).  'what' names the object for error messages; NULL = silent. */
+ * (0 = a folder's: any number up to the most its format allows, so that a
+ * chain looped or linked into a large file stops early).  'what' names the
+ * object for error messages; NULL = silent. */
 int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char *what)
 {
 	uint32_t c = first, count = 0;
+	uint64_t dir_max = (v->fs == FS_EXFAT ? EXFAT_DIR_MAX : FAT_DIR_MAX) / v->cs;
 	for (;;) {
 		if (!cl_valid(v, c)) {
 			if (what)
@@ -539,6 +639,12 @@ int walk_chain(vol_t *v, uint32_t first, uint32_t expect, node_t *n, const char 
 			if (what)
 				errmsg("%s: cluster chain is longer than expected%s\n", what,
 				       expect ? " (larger than the file size)" : " (loop?)");
+			return -1;
+		}
+		if (!expect && count > dir_max) {
+			if (what)
+				errmsg("%s: folder is larger than %s allows; repair the volume first\n",
+				       what, v->fs == FS_EXFAT ? "exFAT" : "FAT");
 			return -1;
 		}
 		node_append(n, c, 1);
@@ -575,11 +681,33 @@ int vol_claim(vol_t *v, uint32_t ni)
 				free(p);
 				return -1;
 			}
-			if (v->owner[c - 2] != OWNER_NONE) {
+			if (v->owner[c - 2] != OWNER_NONE && v->owner[c - 2] != ni) {
 				char *p1 = node_path(v, ni), *p2 = node_path(v, v->owner[c - 2]);
 				errmsg("cross-linked cluster %u is used by both %s and %s\n", c, p1, p2);
 				free(p1);
 				free(p2);
+				return -1;
+			}
+			v->owner[c - 2] = ni;
+		}
+	}
+	return 0;
+}
+
+/* While the tree loads, a folder's clusters are claimed as soon as its
+ * chain is known: folders never share clusters in a sound volume, so one
+ * already claimed means a folder is (directly or not) its own sub-folder,
+ * or cross-linked with another.  Stop there instead of reading the same
+ * folders over and over.  vol_load's vol_claim then skips them. */
+int vol_claim_dir(vol_t *v, uint32_t ni, const char *what)
+{
+	const node_t *n = &v->nodes[ni];
+	for (uint32_t i = 0; i < n->next; i++) {
+		for (uint32_t k = 0; k < n->ext[i].len; k++) {
+			uint32_t c = n->ext[i].pstart + k;
+			if (v->owner[c - 2] != OWNER_NONE) {
+				errmsg("%s: folder structure loops back on itself (cross-linked "
+				       "folders); repair the volume first\n", what);
 				return -1;
 			}
 			v->owner[c - 2] = ni;
@@ -660,9 +788,7 @@ static int vol_load(vol_t *v, disk_t *d, bool force)
 	}
 	if (v->was_dirty && !force) {
 		errcode("dirty");
-		errmsg("the volume is marked as not cleanly unmounted (dirty).\n"
-		       "       Repair it first (macOS: Disk Utility > First Aid; Linux: fsck),\n"
-		       "       or use --force if you are sure it is consistent.\n");
+		errmsg(DIRTY_REFUSED);
 		goto fail;
 	}
 	return 0;
@@ -696,8 +822,10 @@ void vol_close(vol_t *v)
 int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
 		    const uint8_t *after)
 {
-	if (c->n >= MAX_SPANS)
+	if (c->n >= MAX_SPANS) {
+		errmsg("internal: too many changes in one step\n");
 		return -1;
+	}
 	span_t *s = &c->s[c->n++];
 	s->off = off;
 	s->len = len;
@@ -706,6 +834,44 @@ int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *befo
 	memcpy(s->before, before, len);
 	memcpy(s->after, after, len);
 	return 0;
+}
+
+int dir_patch(vol_t *v, uint32_t dir, uint64_t off, size_t len, patch_fn fn, void *ctx,
+	      commit_t *c)
+{
+	uint32_t ss = v->ss;
+	uint64_t s0 = off / ss, s1 = (off + len - 1) / ss;
+	uint32_t nsec = (uint32_t)(s1 - s0 + 1);
+	if (nsec > MAX_SPANS)
+		return -1;
+	uint64_t offs[MAX_SPANS];
+	uint8_t *buf = xmalloc((size_t)nsec * ss), *nb = xmalloc((size_t)nsec * ss);
+	int rc = -1;
+	for (uint32_t k = 0; k < nsec; k++)
+		if (node_dir_disk_off(v, dir, (s0 + k) * ss, &offs[k]) < 0 ||
+		    disk_read(v->d, offs[k], buf + (size_t)k * ss, ss) < 0)
+			goto out;
+	memcpy(nb, buf, (size_t)nsec * ss);
+	fn(v, nb + (off - s0 * ss), len, ctx);
+	for (uint32_t k = 0; k < nsec;) {
+		if (!memcmp(buf + (size_t)k * ss, nb + (size_t)k * ss, ss)) {
+			k++;
+			continue;
+		}
+		uint32_t e = k + 1;
+		while (e < nsec && offs[e] == offs[k] + (uint64_t)(e - k) * ss &&
+		       memcmp(buf + (size_t)e * ss, nb + (size_t)e * ss, ss))
+			e++;
+		if (commit_add_span(c, offs[k], (e - k) * ss, buf + (size_t)k * ss,
+				    nb + (size_t)k * ss) < 0)
+			goto out;
+		k = e;
+	}
+	rc = 0;
+out:
+	free(buf);
+	free(nb);
+	return rc;
 }
 
 void commit_free(commit_t *c)
@@ -727,9 +893,20 @@ int commit_write(vol_t *v, const commit_t *c)
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)
 {
-	if (v->fs == FS_EXFAT)
-		return exfat_dirent_prepare(v, ni, first, nofatchain, c);
-	return fat_dirent_prepare(v, ni, first, c);
+	const node_t *n = &v->nodes[ni];
+	bool ex = v->fs == FS_EXFAT;
+	struct first_fix f = { n->next ? n->ext[0].pstart : 0, first, nofatchain, v->fs == FS_FAT32,
+			       false };
+	if (dir_patch(v, n->parent, n->entry_off, ex ? 32u * n->nentries : 32,
+		      ex ? exfat_patch_first : fat_patch_first, &f, c) < 0)
+		return -1;
+	if (f.changed) {
+		char *p = node_path(v, ni);
+		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
+		free(p);
+		return -1;
+	}
+	return 0;
 }
 
 /* Prepare changing FAT entry 'cl' to 'val' in every FAT copy we write. */

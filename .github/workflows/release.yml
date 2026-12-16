@@ -11,10 +11,11 @@
 # creates the tag the same way.
 #
 # The tag must match XFDEFRAG_VERSION in src/xfdefrag.h, and so must the
-# app's version in gui/src-tauri/tauri.conf.json and Cargo.toml; a version
-# with a "-" (1.2.0-rc.1) is published as a pre-release.  Pull requests that
-# change the code, the app, the Makefile or this file build the packages too
-# (Actions > the run > Artifacts), but publish nothing.
+# app's version in gui/package.json, gui/src-tauri/tauri.conf.json,
+# Cargo.toml and Cargo.lock; a version with a "-" (1.2.0-rc.1) is published
+# as a pre-release.  Pull requests that
+# change the code, the app, the tests, the Makefile or this file build the
+# packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
 
 on:
@@ -23,7 +24,7 @@ on:
     branches: [main]
     paths: ['src/xfdefrag.h']    # where the version is
   pull_request:
-    paths: ['src/**', 'gui/**', 'Makefile', '.github/workflows/release.yml']
+    paths: ['src/**', 'gui/**', 'tests/**', 'Makefile', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,11 +46,14 @@ jobs:
           # Also keeps the value safe to use in shell commands below.
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
           # The app carries the same version as the CLI inside it.
+          pkg=$(jq -r .version gui/package.json)
           conf=$(jq -r .version gui/src-tauri/tauri.conf.json)
           cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' gui/src-tauri/Cargo.toml | head -n 1)
-          for v in "tauri.conf.json:$conf" "Cargo.toml:$cargo"; do
+          lock=$(awk '/^name = "xfdefrag-gui"$/{getline; print}' gui/src-tauri/Cargo.lock | sed 's/^version = "\(.*\)"$/\1/')
+          for v in "gui/package.json:$pkg" "gui/src-tauri/tauri.conf.json:$conf" \
+                   "gui/src-tauri/Cargo.toml:$cargo" "gui/src-tauri/Cargo.lock:$lock"; do
             if [ "${v#*:}" != "$version" ]; then
-              echo "::error::gui/src-tauri/${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
+              echo "::error::${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
               exit 1
             fi
           done
@@ -105,6 +109,13 @@ jobs:
           test "$(./xfdefrag --version)" = "xfdefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
+      # The tests in ci.yml run a glibc build; run the defrag cases on the
+      # binary that is published too.
+      - name: Test the binary
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools exfatprogs
+          sudo python3 tests/run_tests.py --short --only defrag
       - name: Package
         run: |
           d=xfdefrag-linux-${{ matrix.arch }}
@@ -126,7 +137,7 @@ jobs:
       # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
       - name: Build (arm64 + x86_64)
         run: |
-          make universal
+          make universal UNIVERSAL_EXTRA=-Werror
           codesign --force --sign - xfdefrag
       - name: Check the binary
         run: |
@@ -137,6 +148,10 @@ jobs:
           test "$(arch -x86_64 ./xfdefrag --version)" = "xfdefrag $VERSION"
         env:
           VERSION: ${{ needs.version.outputs.version }}
+      # ci.yml tests a native build; run the defrag cases on the published
+      # binary too (its arm64 slice; hdiutil images, no root needed).
+      - name: Test the binary
+        run: python3 tests/run_tests.py --short --only defrag
       - name: Package
         run: |
           d=xfdefrag-macos-universal
@@ -166,6 +181,8 @@ jobs:
       FILE: ${{ matrix.file }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # The app ships the CLI built above, not one of its own: on Linux, the
       # static one, which does not depend on the glibc of the AppImage.
       - uses: actions/download-artifact@v4
@@ -181,14 +198,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1    # v4.3.0
         with:
           version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
+          toolchain: stable
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Install
         working-directory: gui

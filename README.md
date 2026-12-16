@@ -30,7 +30,10 @@ Which one? [1-1, q to quit]
   si conectas la unidad a otro ordenador.
 - **Verificación**: los datos copiados se vuelven a leer y comparar, y al terminar se relee todo
   el volumen para comprobar que es coherente.
-- **Desfragmentación selectiva**: solo los archivos o carpetas que indiques (`-f`).
+- **Desfragmentación selectiva**: los archivos o carpetas que indiques (`-f`); para hacerles
+  sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan).
+- **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
+  obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **Consolidación del espacio libre** opcional (`-c`).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
 - **Copia contigua** (`copy`): copia un archivo al volumen garantizando que queda en una pieza.
@@ -190,8 +193,8 @@ Se puede cambiar el destino con `make install PREFIX=$HOME/.local` y empaquetar 
 ### Primeros pasos en Linux
 
 ```sh
-xfdefrag list                       # localiza la unidad, p. ej. /dev/sdb1
-xfdefrag check /dev/sdb1 --map      # mira cómo está (se puede hacer montada)
+sudo xfdefrag list                    # localiza la unidad, p. ej. /dev/sdb1
+sudo xfdefrag check /dev/sdb1 --map   # mira cómo está (se puede hacer montada)
 sudo xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vuelve a montar
 ```
 
@@ -226,7 +229,9 @@ xfdefrag FILE... o DEVICE          equivale a 'xfdefrag defrag ...'
 
 - Una partición: en macOS `/dev/disk4s1` o simplemente `disk4s1`; en Linux `/dev/sdb1`,
   `/dev/mmcblk0p1`…
-- Un disco completo con una única partición FAT/exFAT (o usa `--partition N`).
+- Un disco completo con una única partición FAT/exFAT (o usa `--partition N`). Una partición
+  lógica (dentro de una partición extendida MBR) se indica con su propio dispositivo
+  (`/dev/sdb5`, `disk4s5`).
 - Un archivo de imagen de disco.
 
 Para localizar la unidad usa `xfdefrag list`, `diskutil list` (macOS) o `lsblk` (Linux).
@@ -245,12 +250,12 @@ xfdefrag defrag disk4s1 -f "/Imagenes de disco/a.img"   # ruta dentro del volume
 
 | Opción                | Descripción                                                          |
 |-----------------------|----------------------------------------------------------------------|
-| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir)                       |
+| `-f`, `--file PATH`   | Solo este archivo o carpeta (se puede repetir); para hacerle sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan) |
 | `-n`, `--dry-run`     | Muestra lo que se haría sin cambiar nada                             |
 | `-y`, `--yes`         | No pide confirmación                                                 |
-| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (con `-f` también mueve archivos no elegidos) |
+| `-c`, `--consolidate` | Además agrupa los archivos para que el espacio libre quede en un bloque (mueve archivos de todo el volumen, también con `-f`) |
 | `-v`, `--verbose`     | Más detalle (`-vv` para aún más)                                     |
-| `-q`, `--quiet`       | Solo errores                                                         |
+| `-q`, `--quiet`       | Solo errores y avisos                                                |
 | `--map`               | Con `check`: dibuja también el mapa de clústeres                    |
 | `--no-map`            | Sin mapa en vivo durante la desfragmentación                         |
 | `--keep-chains`       | exFAT: no activa el indicador de contiguo (*NoFatChain*)             |
@@ -272,7 +277,7 @@ Las opciones pueden ir antes o después del comando y sus argumentos.
 
 ```sh
 # Ver cómo de fragmentada está una tarjeta SD, con mapa
-xfdefrag check /dev/mmcblk0p1 --map
+sudo xfdefrag check /dev/mmcblk0p1 --map
 
 # Simular la desfragmentación sin escribir nada (Linux)
 sudo xfdefrag defrag -n /dev/sdb1
@@ -290,12 +295,15 @@ xfdefrag defrag pendrive.img
 sudo xfdefrag recover /dev/sdb1
 ```
 
-**Montaje.** `xfdefrag` desmonta el volumen mientras trabaja y lo vuelve a montar al acabar, en
-el mismo sitio y con las mismas opciones. En macOS usa `diskutil`. En Linux, con `sudo` usa
-`umount`/`mount`; sin `sudo` se lo pide a udisks (el automontador del escritorio), que lo permite
-en unidades extraíbles. Si `defrag` o `copy` terminan pidiendo `xfdefrag recover` (código 4),
-dejan desmontado lo que desmontaron, para que el sistema no lo revise ni escriba en ello antes de
-repararlo. En macOS, la reparación (`recover`, o `defrag`/`copy`, que la hacen solos al empezar)
+**Montaje.** `xfdefrag` desmonta el volumen mientras trabaja y lo vuelve a montar al acabar. En
+macOS usa `diskutil`. En Linux, con `sudo` usa `umount`/`mount`, y lo monta en el mismo sitio y
+con las mismas opciones si lo montaba el controlador del núcleo; con un controlador FUSE
+(`exfat-fuse`) solo conserva `ro`/`rw`. Sin `sudo` se lo pide a udisks (el automontador del
+escritorio), que lo permite en unidades extraíbles y lo monta con sus opciones por defecto. Si
+`defrag`, `copy` o `recover` terminan con el volumen pendiente de `xfdefrag recover`, o falla la
+comprobación que `defrag` y `copy` hacen al terminar, dejan desmontado lo que desmontaron, para
+que el sistema no lo revise ni escriba en ello antes de repararlo. En macOS, la reparación
+(`recover`, o `defrag`/`copy`, que la hacen solos al empezar)
 lo vuelve a montar al terminar; en Linux hay que montarlo a mano (o desconectar y conectar la
 unidad). Escribir en un dispositivo de bloque requiere permisos de root o
 pertenecer al grupo `disk`. `check`, `map` y `defrag -n` pueden leer un volumen montado sin
@@ -319,9 +327,10 @@ Antes del paso 4 los datos originales siguen intactos y referenciados; después,
 Una interrupción en cualquier momento deja todos los archivos íntegros.
 
 Sobre esa operación, el planificador coloca cada archivo fragmentado en el hueco más barato que
-contenga solo clústeres libres o del propio archivo. Si no existe, empaqueta otros archivos más
-abajo (consolidación) y, como último recurso, reubica archivos contiguos enteros sin
-fragmentarlos nunca.
+contenga solo clústeres libres o del propio archivo. Si no existe, saca de la zona más barata
+los clústeres de otros archivos: los trozos de archivos fragmentados, uno a uno, y los archivos
+contiguos, siempre enteros, sin fragmentarlos nunca. Con `-c`, al final agrupa más abajo los
+archivos contiguos para juntar el espacio libre (consolidación).
 
 ### Recuperación tras una interrupción
 
@@ -351,15 +360,21 @@ El diario se guarda en dos sitios:
   `$XDG_STATE_HOME/xfdefrag`) en Linux y en `~/Library/Application Support/xfdefrag` en macOS.
   Si una ejecución con una de esas versiones se interrumpió, `xfdefrag recover` sigue
   encontrando allí su diario y lo borra al terminar (salvo que se elija otro directorio con
-  `--journal-dir` o `XFDEFRAG_STATE_DIR`: entonces solo se busca en ese).
+  `--journal-dir` o `XFDEFRAG_STATE_DIR`: entonces solo se busca en ese). Con `sudo`, esa
+  carpeta pasa la misma comprobación de seguridad que `~/.xfdefrag`.
 
-- **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (entre
-  256 KiB y 4 MiB según el tamaño del volumen). Se crea al empezar, en el hueco libre más
+- **En el volumen**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (al menos
+  256 KiB; hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como mucho, en
+  volúmenes de clústeres grandes). Se crea al empezar, en el hueco libre más
   cercano al final del volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si
   la unidad se desconecta a mitad y la conectas a otro ordenador, `xfdefrag recover` usa esta
   copia. No se crea en FAT12 (volúmenes de pocos MiB), ni si no hay espacio libre suficiente,
   ni si ya hay en la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo
   queda el diario del ordenador.
+
+  Si una ejecución con esta copia se recuperó en otro ordenador y el volumen volvió a quedar
+  interrumpido después, el diario que quedó en el primer ordenador es antiguo: `recover` no lo
+  aplica y pide reparar el volumen (o recuperarlo en el ordenador de la última ejecución).
 
 ### Códigos de salida
 
@@ -368,8 +383,8 @@ El diario se guarda en dos sitios:
 | `0`    | Correcto                                                          |
 | `1`    | Error                                                             |
 | `2`    | Uso incorrecto (argumentos)                                       |
-| `3`    | Detenido por el usuario antes de terminar (archivos intactos)    |
-| `4`    | Hace falta ejecutar `xfdefrag recover`                          |
+| `3`    | Detenido (`defrag`/`copy`: Ctrl-C, `stop` o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); archivos intactos |
+| `4`    | Hace falta `xfdefrag recover`; lo que xfdefrag desmontó queda desmontado |
 
 ## Estructura del proyecto
 
@@ -413,9 +428,11 @@ python3 tests/stress_full.py exfat     # prueba de estrés
 - **macOS**: funciona como usuario normal (usa `hdiutil` y `diskutil`).
 - **Linux**: necesita root (`losetup`, `mount`) y los paquetes `exfatprogs` y `dosfstools`.
 
-Cada *pull request* se compila y se prueba automáticamente con GitHub Actions en Linux (gcc y
-clang) y en macOS (incluido el binario universal).
-Al subir una etiqueta de versión (`vX.Y.Z`), GitHub Actions compila los binarios y los publica
+Cada *pull request* se compila automáticamente con GitHub Actions en Linux (gcc y clang) y en
+macOS (incluido el binario universal), y se prueba con `--quick` en Linux (gcc) y `--short` en
+macOS.
+Al fusionar en `main` un cambio de `XFDEFRAG_VERSION` (o al subir una etiqueta de versión
+`vX.Y.Z`), GitHub Actions compila los binarios y los publica
 en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 Más detalles en [CONTRIBUTING.md](CONTRIBUTING.md).

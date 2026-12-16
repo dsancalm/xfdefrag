@@ -65,6 +65,28 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 	if (ca && *ca) {
 		d->crash_after = atoll(ca);
 		d->crash_torn = getenv("XFDEFRAG_CRASH_TORN") != NULL;
+		warnmsg("XFDEFRAG_CRASH_AFTER is set: this run will stop after %lld writes "
+			"(testing only)\n", d->crash_after);
+	}
+	const char *fr = getenv("XFDEFRAG_FAIL_READ_AT"); /* testing only */
+	d->fail_read_at = -1;
+	if (fr && *fr) {
+		d->fail_read_at = atoll(fr);
+		warnmsg("XFDEFRAG_FAIL_READ_AT is set: a read starting at byte %lld of the "
+			"device will fail (testing only)\n", d->fail_read_at);
+	}
+	const char *fw = getenv("XFDEFRAG_FAIL_WRITE_AT"); /* testing only */
+	d->fail_write_at = -1;
+	if (fw && *fw) {
+		d->fail_write_at = atoll(fw);
+		warnmsg("XFDEFRAG_FAIL_WRITE_AT is set: a write starting at byte %lld of the "
+			"device will fail (testing only)\n", d->fail_write_at);
+	}
+	const char *cr = getenv("XFDEFRAG_CORRUPT_READBACK"); /* testing only */
+	if (cr && *cr) {
+		d->corrupt_readback = true;
+		warnmsg("XFDEFRAG_CORRUPT_READBACK is set: data read back to verify it will "
+			"differ (testing only)\n");
 	}
 
 	plat_resolve(d);
@@ -82,9 +104,17 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		return -1;
 	}
 
-	/* image files only when writing: finding their loop/hdiutil attachment costs */
-	if ((d->is_dev || mode == DISK_RW) && plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) &&
-	    mode == DISK_RW) {
+	/* image files too: check and dry runs read a mounted one live, as a device */
+	int mounted = plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint);
+	if (mounted < 0 && mode == DISK_RW) { /* macOS: 'hdiutil info' failed */
+		if (!g_signalled) { /* else a Ctrl-C cut it short: the stop is reported */
+			errcode("io");
+			errmsg("cannot tell whether %s is attached (hdiutil info failed); detach it "
+			       "in Finder or try again\n", d->spec);
+		}
+		return -1;
+	}
+	if (mounted && mode == DISK_RW) {
 		/* an image (loop device or hdiutil), or the caller's --fd: the
 		 * caller unmounts */
 		if (!allow_unmount || !d->is_dev || g_fd >= 0) {
@@ -109,7 +139,7 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		int e = errno;
 		errcode(e == EACCES || e == EPERM ? "permission" : e == EBUSY ? "busy" : "io");
 		errmsg("cannot open %s: %s\n", d->path, strerror(e));
-		if ((e == EACCES || e == EPERM) && d->is_dev)
+		if ((e == EACCES || e == EPERM) && d->is_dev && !g_signalled) /* a tty Ctrl-C kills authopen */
 			fprintf(stderr, "       %s\n", plat_access_hint());
 		if (e == EBUSY)
 			fprintf(stderr, "       The device is in use (mounted?).\n");
@@ -203,18 +233,21 @@ static uint8_t *bounce(disk_t *d, size_t n)
 	return d->bounce;
 }
 
-int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
+/* disk_read without reporting anything: 0, -1 = read error or -2 = beyond
+ * the end of the device (errno set) */
+static int read_quiet(disk_t *d, uint64_t off, void *buf, size_t len)
 {
 	uint64_t abs = d->base + off;
 	if (len == 0)
 		return 0;
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
-		errcode("io");
-		errmsg("read beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
+		return -2;
+	}
+	if (d->fail_read_at >= 0 && abs == (uint64_t)d->fail_read_at) {
+		errno = EIO; /* simulated bad sector (testing) */
 		return -1;
 	}
-	d->bytes_read += len;
 	if (abs % d->blksz == 0 && len % d->blksz == 0) {
 		if (full_pread(d->fd, buf, len, abs) == 0)
 			return 0;
@@ -227,28 +260,45 @@ int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
 			return 0;
 		}
 	}
-	errcode("io");
-	errmsg("read error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
 	return -1;
 }
 
-int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
+int disk_read_quiet(disk_t *d, uint64_t off, void *buf, size_t len)
+{
+	return read_quiet(d, off, buf, len) < 0 ? -1 : 0;
+}
+
+int disk_read(disk_t *d, uint64_t off, void *buf, size_t len)
+{
+	int r = read_quiet(d, off, buf, len);
+	if (r == 0)
+		return 0;
+	int e = errno;
+	unsigned long long abs = d->base + off;
+	errcode("io");
+	if (r == -2)
+		errmsg("read beyond end of device (offset %llu)\n", abs);
+	else
+		errmsg("read error at offset %llu: %s\n", abs, strerror(e));
+	errno = e;
+	return -1;
+}
+
+/* As read_quiet: -2 = beyond the end of the device, -3 = opened read-only
+ * (a bug), -1 = errno */
+static int write_quiet(disk_t *d, uint64_t off, const void *buf, size_t len)
 {
 	uint64_t abs = d->base + off;
 	if (len == 0 || d->dry_run)
 		return 0;
 	if (!d->writable) {
-		errmsg("internal: write to read-only device\n");
 		errno = EROFS;
-		return -1;
+		return -3;
 	}
 	if (abs < off || (d->size && (abs > d->size || len > d->size - abs))) {
-		errcode("io");
-		errmsg("write beyond end of device (offset %llu)\n", (unsigned long long)abs);
 		errno = EIO;
-		return -1;
+		return -2;
 	}
-	d->bytes_written += len;
 
 	if (d->crash_after >= 0 && ++d->nwrites > d->crash_after) {
 		/* Simulated power loss for crash-recovery testing. */
@@ -258,6 +308,10 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 		fsync(d->fd);
 		fprintf(stderr, "\n[test] simulated crash after %lld writes\n", d->crash_after);
 		_exit(99);
+	}
+	if (d->fail_write_at >= 0 && abs == (uint64_t)d->fail_write_at) {
+		errno = EIO; /* simulated bad sector (testing) */
+		return -1;
 	}
 
 	if (abs % d->blksz == 0 && len % d->blksz == 0) {
@@ -273,8 +327,31 @@ int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
 				return 0;
 		}
 	}
-	errcode("io");
-	errmsg("write error at offset %llu: %s\n", (unsigned long long)abs, strerror(errno));
+	return -1;
+}
+
+int disk_write_quiet(disk_t *d, uint64_t off, const void *buf, size_t len)
+{
+	return write_quiet(d, off, buf, len) < 0 ? -1 : 0;
+}
+
+int disk_write(disk_t *d, uint64_t off, const void *buf, size_t len)
+{
+	int r = write_quiet(d, off, buf, len);
+	if (r == 0)
+		return 0;
+	int e = errno;
+	unsigned long long abs = d->base + off;
+	if (r == -3) {
+		errmsg("internal: write to read-only device\n");
+	} else {
+		errcode("io");
+		if (r == -2)
+			errmsg("write beyond end of device (offset %llu)\n", abs);
+		else
+			errmsg("write error at offset %llu: %s\n", abs, strerror(e));
+	}
+	errno = e;
 	return -1;
 }
 
@@ -294,6 +371,16 @@ int disk_sync(disk_t *d)
 /* Make sure a subsequent read really comes from the media (verification). */
 void disk_drop_cache(disk_t *d, uint64_t off, uint64_t len)
 {
+	if (d->corrupt_readback && len && !d->dry_run) {
+		/* Simulated failing drive: it did not keep what was written.
+		 * Only data read back for verification gets here. */
+		uint64_t a0 = (d->base + off) / d->blksz * d->blksz;
+		uint8_t *b = bounce(d, d->blksz);
+		if (full_pread(d->fd, b, d->blksz, a0) == 0) {
+			b[(d->base + off) - a0] ^= 0xFF;
+			full_pwrite(d->fd, b, d->blksz, a0);
+		}
+	}
 	plat_drop_cache(d, off, len);
 }
 
@@ -305,6 +392,7 @@ typedef struct {
 	int no;
 	uint64_t off, size;
 	int fs;
+	int err;  /* errno of a failed read of its boot sector, else 0 */
 	bool esp; /* EFI system partition: FAT, but never what the user means */
 } part_t;
 
@@ -312,30 +400,57 @@ typedef struct {
 static const uint8_t esp_guid[16] = { 0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
 				      0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B };
 
-static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len)
+/* Quiet: a read error sets *ioerr (if not yet set) to its errno, so that
+ * the caller reports an unreadable drive as such, not as "not FAT".  Reads
+ * beyond the end (a table pointing past it) are not read errors. */
+static int read_abs(disk_t *d, uint64_t abs, void *buf, size_t len, int *ioerr)
 {
 	uint64_t save = d->base;
 	d->base = 0;
-	int r = disk_read(d, abs, buf, len);
+	int r = read_quiet(d, abs, buf, len);
 	d->base = save;
-	return r;
+	if (r == -1 && !*ioerr)
+		*ioerr = errno;
+	return r < 0 ? -1 : 0;
 }
 
-static int probe_at(disk_t *d, uint64_t off)
+/* The filesystem at 'off'; *vbytes (if not NULL) = the size its boot
+ * sector claims for the volume. */
+static int probe_at(disk_t *d, uint64_t off, uint64_t *vbytes, int *ioerr)
 {
 	uint8_t *b = xmalloc_aligned(4096);
 	int fs = FS_UNKNOWN;
-	if ((!d->size || (off <= d->size && d->size - off >= 4096)) && read_abs(d, off, b, 4096) == 0)
+	if ((!d->size || (off <= d->size && d->size - off >= 4096)) &&
+	    read_abs(d, off, b, 4096, ioerr) == 0)
 		fs = vol_probe(b);
+	if (vbytes && fs != FS_UNKNOWN)
+		*vbytes = vol_probe_bytes(b, fs);
 	free(b);
 	return fs;
 }
 
-static int collect_partitions(disk_t *d, part_t *p, int max)
+/* Does MBR entry (lba, cnt), read with 'sc'-byte LBAs, hold the filesystem
+ * 'fs' of vbytes bytes found at its start, all inside the image file? */
+static bool mbr_entry_fits(const disk_t *d, uint64_t lba, uint64_t cnt, uint64_t sc, int fs,
+			   uint64_t vbytes)
+{
+	return fs != FS_UNKNOWN && (lba + cnt) * sc <= d->size && vbytes <= cnt * sc;
+}
+
+/* An MBR partition type that holds FAT or exFAT (0x07: exFAT or NTFS). */
+static bool mbr_fat_type(uint8_t t)
+{
+	return t == 0x01 || t == 0x04 || t == 0x06 || t == 0x07 || t == 0x0B || t == 0x0C ||
+	       t == 0x0E || t == 0xEF;
+}
+
+/* *ioerr: a failed read of the table itself; each entry's own read error
+ * is in its 'err'.  *ext: an MBR extended partition was skipped. */
+static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *ext)
 {
 	uint8_t *s = xmalloc_aligned(4096);
 	int n = 0;
-	if (read_abs(d, 0, s, 4096) < 0 || s[510] != 0x55 || s[511] != 0xAA) {
+	if (read_abs(d, 0, s, 4096, ioerr) < 0 || s[510] != 0x55 || s[511] != 0xAA) {
 		free(s);
 		return 0;
 	}
@@ -344,20 +459,59 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		if (s[446 + 16 * i + 4] == 0xEE)
 			gpt = true;
 	if (!gpt) {
+		uint64_t vb512[4] = { 0 };
 		for (int i = 0; i < 4 && n < max; i++) {
 			const uint8_t *e = s + 446 + 16 * i;
 			uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
 			if (!e[4] || !lba || !cnt)
 				continue;
-			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85)
-				continue; /* extended partitions are not supported */
+			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85) {
+				*ext = true; /* extended partitions are not supported */
+				continue;
+			}
 			p[n].no = i + 1;
 			/* LBAs count the drive's logical sectors (4096 bytes on 4Kn) */
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
-			p[n].fs = probe_at(d, p[n].off);
+			p[n].err = 0;
+			p[n].fs = probe_at(d, p[n].off, &vb512[n], &p[n].err);
 			p[n].esp = e[4] == 0xEF;
 			n++;
+		}
+		/* An image file of a 4Kn drive (its block size is not known): use
+		 * 4096-byte LBAs for the whole table when more entries hold a
+		 * FAT/exFAT filesystem that fits them (and the file) at 4096 than
+		 * at 512, or when no entry holds one at 512 and some entry does at
+		 * 4096.  At the wrong scale an entry can point at another
+		 * partition's filesystem, which is then larger than the entry.  On
+		 * a tie the entries' types decide: the scale at which more of the
+		 * fitting entries have a FAT/exFAT type wins, else 512 stays. */
+		if (!d->is_dev && d->blksz == 512) {
+			int fs4k[4], err4k[4] = { 0 };
+			int fit512 = 0, fit4k = 0, typed512 = 0, typed4k = 0;
+			bool any512 = false, any4k = false;
+			for (int i = 0; i < n; i++) {
+				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
+				uint64_t lba = rd32(e + 8), cnt = rd32(e + 12), vb4k = 0;
+				fs4k[i] = probe_at(d, lba * 4096, &vb4k, &err4k[i]);
+				any512 |= p[i].fs != FS_UNKNOWN;
+				any4k |= fs4k[i] != FS_UNKNOWN;
+				bool f512 = mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
+				bool f4k = mbr_entry_fits(d, lba, cnt, 4096, fs4k[i], vb4k);
+				fit512 += f512;
+				fit4k += f4k;
+				typed512 += f512 && mbr_fat_type(e[4]);
+				typed4k += f4k && mbr_fat_type(e[4]);
+			}
+			bool use4k = fit4k > fit512 || (fit4k == fit512 && typed4k > typed512) ||
+				     (!any512 && any4k);
+			for (int i = 0; use4k && i < n; i++) {
+				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
+				p[i].off = (uint64_t)rd32(e + 8) * 4096;
+				p[i].size = (uint64_t)rd32(e + 12) * 4096;
+				p[i].fs = fs4k[i];
+				p[i].err = err4k[i];
+			}
 		}
 		free(s);
 		return n;
@@ -366,7 +520,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 	uint32_t lbs[2] = { 512, 4096 };
 	for (int t = 0; t < 2 && n == 0; t++) {
 		uint32_t lb = lbs[t];
-		if (read_abs(d, lb, s, 4096) < 0 || memcmp(s, "EFI PART", 8) != 0)
+		if (read_abs(d, lb, s, 4096, ioerr) < 0 || memcmp(s, "EFI PART", 8) != 0)
 			continue;
 		uint64_t elba = rd64(s + 72);
 		uint32_t ecnt = rd32(s + 80), esz = rd32(s + 84);
@@ -375,7 +529,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 		uint64_t bytes = (uint64_t)ecnt * esz;
 		uint64_t abytes = (bytes + 4095) / 4096 * 4096;
 		uint8_t *tab = xmalloc_aligned((size_t)abytes);
-		if (read_abs(d, elba * lb, tab, (size_t)abytes) == 0) {
+		if (read_abs(d, elba * lb, tab, (size_t)abytes, ioerr) == 0) {
 			for (uint32_t i = 0; i < ecnt && n < max; i++) {
 				const uint8_t *e = tab + (uint64_t)i * esz;
 				bool used = false;
@@ -389,7 +543,8 @@ static int collect_partitions(disk_t *d, part_t *p, int max)
 				p[n].no = (int)i + 1;
 				p[n].off = first * lb;
 				p[n].size = (last - first + 1) * lb;
-				p[n].fs = probe_at(d, p[n].off);
+				p[n].err = 0;
+				p[n].fs = probe_at(d, p[n].off, NULL, &p[n].err);
 				p[n].esp = !memcmp(e, esp_guid, 16);
 				n++;
 			}
@@ -414,17 +569,14 @@ static const char *fs_name(int fs)
 int disk_select_partition(disk_t *d, int partno)
 {
 	d->base = 0;
-	if (partno <= 0 && probe_at(d, 0) != FS_UNKNOWN)
+	int ioerr = 0;
+	if (partno <= 0 && probe_at(d, 0, NULL, &ioerr) != FS_UNKNOWN)
 		return 0;
 
 	part_t p[128];
-	int n = collect_partitions(d, p, 128);
-	if (n == 0) {
-		errcode("not_fat");
-		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
-		return -1;
-	}
-	int pick = -1, cand = 0;
+	bool ext = false;
+	int n = collect_partitions(d, p, 128, &ioerr, &ext);
+	int pick = -1, cand = 0, unread = 0;
 	for (int i = 0; i < n; i++) {
 		if (partno > 0 && p[i].no == partno)
 			pick = i;
@@ -433,22 +585,56 @@ int disk_select_partition(disk_t *d, int partno)
 			if (pick < 0)
 				pick = i;
 		}
+		/* an unreadable entry may hold the FAT the user means */
+		if (partno <= 0 && p[i].err && !p[i].esp) {
+			unread++;
+			if (!ioerr)
+				ioerr = p[i].err;
+		}
+	}
+	if (partno > 0 && pick >= 0 && p[pick].err)
+		ioerr = p[pick].err;
+	if (ioerr && (partno > 0 ? pick < 0 || p[pick].fs == FS_UNKNOWN : cand == 0)) {
+		errcode("io");
+		errmsg("cannot read %s: %s\n", d->spec, strerror(ioerr));
+		return -1;
+	}
+	if (partno > 4 && ext) {
+		errcode("not_fat");
+		errmsg("partition %d of %s is a logical partition inside an extended partition, "
+		       "which is not supported on a whole disk; use the partition's own device "
+		       "(e.g. /dev/sdb5, disk4s5)\n", partno, d->spec);
+		return -1;
+	}
+	if (n == 0 && !ext) {
+		errcode("not_fat");
+		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
+		return -1;
 	}
 	if (partno > 0 && (pick < 0 || p[pick].fs == FS_UNKNOWN)) {
 		errcode("not_fat");
 		errmsg("partition %d of %s is not a FAT/exFAT filesystem\n", partno, d->spec);
 		return -1;
 	}
-	if (partno <= 0 && cand != 1) {
+	if (partno <= 0 && (cand != 1 || unread)) {
 		errcode(cand == 0 ? "not_fat" : "several_partitions");
-		if (cand == 0)
+		if (cand == 0 && ext)
+			errmsg("no FAT or exFAT partition found on %s\n"
+			       "       Logical partitions inside an extended partition are not "
+			       "supported on a whole disk; use the partition's own device "
+			       "(e.g. /dev/sdb5, disk4s5)\n", d->spec);
+		else if (cand == 0)
 			errmsg("no FAT or exFAT partition found on %s\n", d->spec);
+		else if (cand == 1)
+			errmsg("%s has partitions that could not be read; choose one with "
+			       "--partition N:\n", d->spec);
 		else
 			errmsg("%s has several FAT/exFAT partitions; choose one with "
 			       "--partition N:\n", d->spec);
 		for (int i = 0; i < n; i++) {
 			char hs[32];
-			fprintf(stderr, "    partition %d: %s, %s%s\n", p[i].no, fs_name(p[i].fs),
+			fprintf(stderr, "    partition %d: %s, %s%s\n", p[i].no,
+				p[i].err ? "unreadable" : fs_name(p[i].fs),
 				human_size(p[i].size, hs), p[i].esp ? " (EFI system partition)" : "");
 		}
 		return -1;

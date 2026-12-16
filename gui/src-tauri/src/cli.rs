@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::ipc::Channel;
 
@@ -28,29 +28,36 @@ pub struct RunEnd {
     pub exit: i32,
     /// The last lines it wrote to stderr (texts for people, for the log).
     pub stderr: String,
+    /// It sent "done" (always its last line): false if it died.
+    pub done: bool,
 }
 
 /// The one CLI run the window may have going. `busy` is taken before the
 /// drive is opened (polkit may be asking for the password then), so closing
 /// the window always asks while a run is starting or running. `stdin` is
-/// the CLI's, to send "stop": the pipe stays open while it runs (a closed
-/// stdin means stop). A stop asked before the CLI exists is kept in `stop`.
+/// the CLI's, to send "stop", with the id of its run: the pipe stays open
+/// while it runs (a closed stdin means stop). Each run has an id from the
+/// window; `stop` holds the id of the run asked to stop, so a stop asked
+/// before the CLI exists is kept, and a late one for a finished run does not
+/// stop the next.
 #[derive(Default)]
 pub struct JobSlot {
     busy: AtomicBool,
-    stop: AtomicBool,
-    stdin: Mutex<Option<ChildStdin>>,
+    stop: AtomicU64,
+    stdin: Mutex<Option<(u64, ChildStdin)>>,
 }
 
 impl JobSlot {
     pub fn running(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
-    pub fn stop(&self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(stdin) = self.stdin.lock().unwrap().as_mut() {
-            let _ = stdin.write_all(b"stop\n");
-            let _ = stdin.flush();
+    pub fn stop(&self, id: u64) {
+        self.stop.store(id, Ordering::SeqCst);
+        if let Some((run, stdin)) = self.stdin.lock().unwrap().as_mut() {
+            if *run == id {
+                let _ = stdin.write_all(b"stop\n");
+                let _ = stdin.flush();
+            }
         }
     }
 }
@@ -99,6 +106,7 @@ fn command() -> Result<Command, String> {
 
 pub fn run(
     st: &AppState,
+    id: u64,
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))] mut args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
@@ -108,7 +116,6 @@ pub fn run(
         return Err("busy_app".into());
     }
     let _busy = Busy(&st.job);
-    st.job.stop.store(false, Ordering::SeqCst);
 
     let mut cmd = command()?;
     #[cfg(target_os = "linux")]
@@ -119,25 +126,27 @@ pub fn run(
     #[cfg(target_os = "linux")]
     if let Some(dev) = held.as_deref() {
         let fd = st.held.acquire(dev)?;
-        // The descriptor becomes fd 3 in the child (--fd 3).
+        // The child inherits the descriptor under the same number (--fd N).
         use std::os::unix::process::CommandExt;
         unsafe {
             cmd.pre_exec(move || {
-                if libc::dup2(fd, 3) < 0 || libc::fcntl(3, libc::F_SETFD, 0) < 0 {
+                if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
             });
         }
         args.insert(1, "--fd".into());
-        args.insert(2, "3".into());
+        args.insert(2, fd.to_string());
     }
     #[cfg(not(target_os = "linux"))]
     let _ = &device;
 
-    if st.job.stop.load(Ordering::SeqCst) {
+    if st.job.stop.load(Ordering::SeqCst) == id {
         // Stopped while the password was being asked: nothing was started.
-        return Ok(RunEnd { exit: 3, stderr: String::new() });
+        // "done" as the CLI would send it, so the window need not wait for it.
+        let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
+        return Ok(RunEnd { exit: 3, stderr: String::new(), done: true });
     }
     let mut child = cmd
         .args(&args)
@@ -146,9 +155,9 @@ pub fn run(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("cli_failed: {e}"))?;
-    *st.job.stdin.lock().unwrap() = child.stdin.take();
-    if st.job.stop.load(Ordering::SeqCst) {
-        st.job.stop();
+    *st.job.stdin.lock().unwrap() = child.stdin.take().map(|s| (id, s));
+    if st.job.stop.load(Ordering::SeqCst) == id {
+        st.job.stop(id);
     }
 
     // stderr must be read all the time too, or the CLI blocks on a full pipe.
@@ -156,46 +165,71 @@ pub fn run(
     let err_thread = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = err.read_to_end(&mut buf);
-        let s = String::from_utf8_lossy(&buf).into_owned();
-        let lines: Vec<&str> = s.lines().collect();
-        lines[lines.len().saturating_sub(40)..].join("\n")
+        tail(&String::from_utf8_lossy(&buf))
     });
 
     let out = BufReader::new(child.stdout.take().unwrap());
     let mut unsafe_to_mount = false;
+    let mut saw_done = false;
     for line in out.lines() {
         let Ok(line) = line else { break };
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
-            if matches!(v["event"].as_str(), Some("warning" | "error"))
-                && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c))
-            {
-                unsafe_to_mount = true;
-            }
+            unsafe_to_mount |= unsafe_event(&v);
+            saw_done |= v["event"] == "done";
             // A closed window: keep reading so the CLI never blocks.
             let _ = on_event.send(v);
         }
     }
     let exit = child.wait().map(|s| s.code().unwrap_or(-1)).unwrap_or(-1);
     // Before the slot is freed (closing the window then remounts what is
-    // safe to mount): a run that died, needs `recover` or found the volume
-    // dirty or inconsistent keeps it unmounted until a clean check or
-    // recover.
+    // safe to mount).
+    let keep = keep_after(unsafe_to_mount, saw_done, exit);
     #[cfg(target_os = "linux")]
-    if let Some(dev) = held.as_deref() {
-        if unsafe_to_mount || exit == 4 || exit < 0 {
-            st.held.keep_unmounted(dev, true);
-        } else if exit == 0 || exit == 3 {
-            st.held.keep_unmounted(dev, false);
-        }
+    if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
+        st.held.keep_unmounted(dev, keep);
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = unsafe_to_mount;
+    let _ = keep;
     let stderr = err_thread.join().unwrap_or_default();
-    Ok(RunEnd { exit, stderr })
+    Ok(RunEnd { exit, stderr, done: saw_done })
+}
+
+/// How many of the CLI's last stderr lines are kept (for the log, "Details").
+const STDERR_TAIL: usize = 40;
+
+/// The last STDERR_TAIL lines of `s`.
+fn tail(s: &str) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    lines[lines.len().saturating_sub(STDERR_TAIL)..].join("\n")
 }
 
 /// Warnings and errors after which the volume must not be mounted by the app.
-const KEEP_UNMOUNTED: &[&str] = &["interrupted_run", "dirty", "inconsistent", "io", "journal"];
+const KEEP_UNMOUNTED: &[&str] =
+    &["interrupted_run", "dirty", "inconsistent", "io", "journal", "left_unmounted"];
+
+/// An event after which the volume must not be mounted by the app. `recover`
+/// that leaves the volume dirty (no journal, or the volume was dirty before
+/// the run) exits 0 with no such code.
+fn unsafe_event(v: &serde_json::Value) -> bool {
+    (matches!(v["event"].as_str(), Some("warning" | "error"))
+        && v["code"].as_str().is_some_and(|c| KEEP_UNMOUNTED.contains(&c)))
+        || (v["event"] == "recover" && v["dirty"] == true)
+}
+
+/// Whether the app must keep the volume unmounted after a run: `Some(true)`
+/// if the run died (no "done": it may have been cut off mid-run, whatever its
+/// exit code), needs `recover` or found the volume dirty or inconsistent,
+/// until a clean check or recover; `Some(false)` after a clean run (0 or 3);
+/// `None` leaves it as it was (an error that found nothing wrong).
+fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> {
+    if unsafe_to_mount || exit == 4 || exit < 0 || !saw_done {
+        Some(true)
+    } else if exit == 0 || exit == 3 {
+        Some(false)
+    } else {
+        None
+    }
+}
 
 /// macOS: `xfdefrag list --json` (no root needed there).
 #[cfg(not(target_os = "linux"))]
@@ -207,9 +241,27 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     }
     let out = cmd
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .output()
         .map_err(|e| format!("cli_failed: {e}"))?;
+    if !out.status.success() {
+        // A broken or mismatched CLI, or one that crashed: not "no drives".
+        let tail = tail(&String::from_utf8_lossy(&out.stderr));
+        let tail = if tail.is_empty() { out.status.to_string() } else { tail };
+        // It started: killed by a signal, or the code of its last "error".
+        let code = if out.status.code().is_none() {
+            "crashed".to_string()
+        } else {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .rev()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .find(|v| v["event"] == "error")
+                .and_then(|v| v["code"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "error".to_string())
+        };
+        return Err(format!("{code}: {tail}"));
+    }
     let mut drives = Vec::new();
     for line in String::from_utf8_lossy(&out.stdout).lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
@@ -227,4 +279,67 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
         });
     }
     Ok(drives)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_unmounted_what_may_need_repair() {
+        // Died with no "done" (out of memory exits 1): may be cut off mid-run.
+        assert_eq!(keep_after(false, false, 1), Some(true));
+        assert_eq!(keep_after(false, false, 0), Some(true));
+        // Killed by a signal.
+        assert_eq!(keep_after(false, true, -1), Some(true));
+        // A write failed half-way: needs `recover`.
+        assert_eq!(keep_after(false, true, 4), Some(true));
+        // Finished or stopped, but reported the volume dirty, inconsistent...
+        assert_eq!(keep_after(true, true, 0), Some(true));
+        assert_eq!(keep_after(true, true, 1), Some(true));
+    }
+
+    #[test]
+    fn clean_runs_may_be_mounted_again() {
+        assert_eq!(keep_after(false, true, 0), Some(false));
+        assert_eq!(keep_after(false, true, 3), Some(false));
+        // An ordinary error (a usage error, no room) says nothing new.
+        assert_eq!(keep_after(false, true, 1), None);
+        assert_eq!(keep_after(false, true, 2), None);
+    }
+
+    #[test]
+    fn events_that_forbid_mounting() {
+        for code in KEEP_UNMOUNTED {
+            assert!(unsafe_event(&json!({ "event": "error", "code": code })));
+            assert!(unsafe_event(&json!({ "event": "warning", "code": code })));
+        }
+        assert!(unsafe_event(&json!({ "event": "recover", "found": false, "dirty": true })));
+        assert!(!unsafe_event(&json!({ "event": "recover", "found": true, "dirty": false })));
+        assert!(!unsafe_event(&json!({ "event": "warning", "code": "dirty_kept" })));
+        assert!(!unsafe_event(&json!({ "event": "error", "code": "no_space" })));
+        assert!(!unsafe_event(&json!({ "event": "done", "exit": 0 })));
+    }
+
+    /// A stop for another run (a late one for a finished run) must not reach
+    /// the CLI of this one; one for this run does.
+    #[test]
+    fn stop_reaches_only_its_run() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let slot = JobSlot::default();
+        *slot.stdin.lock().unwrap() = child.stdin.take().map(|s| (2, s));
+        slot.stop(1);
+        slot.stop(2);
+        assert_eq!(slot.stop.load(Ordering::SeqCst), 2);
+        slot.stdin.lock().unwrap().take(); // closes cat's stdin
+        let mut out = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        child.wait().unwrap();
+        assert_eq!(out, "stop\n");
+    }
 }

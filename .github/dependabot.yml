@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# One pull request a month moves the workflows' actions to their latest
+# minor and patch releases; a new major version gets its own pull request.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

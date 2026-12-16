@@ -9,7 +9,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/disk.h>
@@ -28,32 +27,6 @@
 #include <IOKit/IOBSD.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOMedia.h>
-
-extern char **environ;
-
-static int run_cmd(const char *const argv[], bool quiet)
-{
-	pid_t pid;
-	posix_spawn_file_actions_t fa;
-	posix_spawn_file_actions_init(&fa);
-	if (quiet) {
-		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-	} else if (g_json) { /* stdout carries only our JSON */
-		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
-	}
-	if (g_json) /* stdin carries "stop" for us */
-		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
-	posix_spawn_file_actions_destroy(&fa);
-	if (rc != 0)
-		return -1;
-	int st;
-	while (waitpid(pid, &st, 0) < 0)
-		if (errno != EINTR)
-			return -1;
-	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-}
 
 /* "disk4s1", "/dev/disk4s1", "/dev/rdisk4s1" -> "disk4s1" */
 static bool bsd_name(const char *spec, char *bsd, size_t n)
@@ -105,28 +78,42 @@ static bool same_file(CFTypeRef path, const struct stat *st)
 	       stat(p, &s2) == 0 && s2.st_dev == st->st_dev && s2.st_ino == st->st_ino;
 }
 
+/* 'hdiutil info' could not tell (it failed, or a Ctrl-C cut it short): -1
+ * for a write, which disk_open refuses; a read goes ahead. */
+static int image_unknown(bool writable)
+{
+	return writable ? -1 : 0;
+}
+
 /* An image file attached with hdiutil (Finder does it on a double-click):
  * is one of its volumes mounted?  Asks 'hdiutil info -plist'. */
-static int image_mountpoint(const char *path, char *mnt, size_t n)
+static int image_mountpoint(const char *path, bool writable, char *mnt, size_t n)
 {
 	struct stat st;
 	if (stat(path, &st) < 0)
 		return 0;
 	FILE *f = popen("/usr/bin/hdiutil info -plist 2>/dev/null", "r");
 	if (!f)
-		return 0;
+		return image_unknown(writable);
 	CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
 	uint8_t buf[4096];
 	size_t k;
 	while ((k = fread(buf, 1, sizeof buf, f)) > 0)
 		CFDataAppendBytes(data, buf, (CFIndex)k);
-	pclose(f);
-	CFPropertyListRef pl = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable,
-							   NULL, NULL);
+	bool ok = !ferror(f);
+	if (pclose(f) != 0)
+		ok = false;
+	CFPropertyListRef pl = ok ? CFPropertyListCreateWithData(NULL, data,
+								 kCFPropertyListImmutable, NULL, NULL)
+				  : NULL;
 	CFRelease(data);
+	if (!pl || CFGetTypeID(pl) != CFDictionaryGetTypeID()) {
+		if (pl)
+			CFRelease(pl);
+		return image_unknown(writable);
+	}
 	int found = 0;
-	CFTypeRef imgs = pl && CFGetTypeID(pl) == CFDictionaryGetTypeID()
-				 ? CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images")) : NULL;
+	CFTypeRef imgs = CFDictionaryGetValue((CFDictionaryRef)pl, CFSTR("images"));
 	CFIndex ni = imgs && CFGetTypeID(imgs) == CFArrayGetTypeID()
 			     ? CFArrayGetCount((CFArrayRef)imgs) : 0;
 	for (CFIndex i = 0; i < ni && !found; i++) {
@@ -150,8 +137,7 @@ static int image_mountpoint(const char *path, char *mnt, size_t n)
 			}
 		}
 	}
-	if (pl)
-		CFRelease(pl);
+	CFRelease(pl);
 	return found;
 }
 
@@ -160,7 +146,7 @@ int plat_mountpoint(const disk_t *d, char *mnt, size_t n)
 	if (mnt && n)
 		mnt[0] = 0;
 	if (!d->bsd[0])
-		return d->is_dev ? 0 : image_mountpoint(d->path, mnt, n);
+		return d->is_dev ? 0 : image_mountpoint(d->path, d->writable, mnt, n);
 	struct statfs *fs;
 	int cnt = getmntinfo(&fs, MNT_NOWAIT);
 	size_t bl = strlen(d->bsd);
@@ -196,24 +182,6 @@ static void note_mounted(disk_t *d)
 	}
 }
 
-int plat_unmount(disk_t *d)
-{
-	char dev[80];
-	snprintf(dev, sizeof dev, "/dev/%s", d->bsd);
-	note_mounted(d);
-	msg("Unmounting %s (%s)...\n", dev, d->mountpoint);
-	const char *argv[] = { "/usr/sbin/diskutil", d->whole ? "unmountDisk" : "unmount", dev,
-			       NULL };
-	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
-		errcode("unmount_failed");
-		errmsg("could not unmount %s. Close any files or apps using it and try again.\n",
-		       dev);
-		return -1;
-	}
-	d->we_unmounted = true;
-	return 0;
-}
-
 static bool is_mounted_bsd(const char *bsd, char *mnt, size_t n)
 {
 	struct statfs *fs;
@@ -224,6 +192,37 @@ static bool is_mounted_bsd(const char *bsd, char *mnt, size_t n)
 			return true;
 		}
 	return false;
+}
+
+int plat_unmount(disk_t *d)
+{
+	char dev[80];
+	snprintf(dev, sizeof dev, "/dev/%s", d->bsd);
+	note_mounted(d);
+	msg("Unmounting %s (%s)...\n", dev, d->mountpoint);
+	const char *argv[] = { "/usr/sbin/diskutil", d->whole ? "unmountDisk" : "unmount", dev,
+			       NULL };
+	if (run_cmd(argv, false) != 0 || plat_mountpoint(d, NULL, 0)) {
+		errcode("unmount_failed");
+		/* a terminal Ctrl-C also kills diskutil (same process group): then no advice */
+		errmsg("could not unmount %s.%s\n", dev,
+		       g_signalled ? "" : " Close any files or apps using it and try again.");
+		/* mount again what did go ('unmountDisk' can fail halfway) */
+		char mnt[1024];
+		int k = 0;
+		for (int i = 0; i < d->nwas_mounted; i++)
+			if (!is_mounted_bsd(d->was_mounted[i], mnt, sizeof mnt)) {
+				if (k != i)
+					memcpy(d->was_mounted[k], d->was_mounted[i],
+					       sizeof d->was_mounted[0]);
+				k++;
+			}
+		d->nwas_mounted = k;
+		d->we_unmounted = k > 0;
+		return -1;
+	}
+	d->we_unmounted = true;
+	return 0;
 }
 
 int plat_remount(disk_t *d)
@@ -303,8 +302,10 @@ static int authopen_fd(const char *path, int flags)
 	} while (r < 0 && errno == EINTR);
 	if (r > 0) {
 		struct cmsghdr *c = CMSG_FIRSTHDR(&m);
-		if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+		if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS) {
 			memcpy(&fd, CMSG_DATA(c), sizeof fd);
+			fcntl(fd, F_SETFD, FD_CLOEXEC); /* like every other device fd */
+		}
 	}
 	close(sv[0]);
 	int st;
@@ -324,6 +325,8 @@ int plat_open(disk_t *d, int mode)
 		    "password)...\n", d->path);
 		fd = authopen_fd(d->path, mode == DISK_RW ? O_RDWR : O_RDONLY);
 	}
+	if (fd >= 0 && !d->is_dev)
+		(void)fcntl(fd, F_NOCACHE, 1); /* read-back verification reads the file */
 	return fd;
 }
 
@@ -346,7 +349,8 @@ int plat_sync(disk_t *d)
 {
 	if (!d->is_dev)
 		return plat_fsync_file(d->fd);
-	fsync(d->fd);
+	if (fsync(d->fd) < 0 && errno != ENOTSUP && errno != EINVAL && errno != ENOTTY)
+		return -1;
 	dk_synchronize_t s;
 	memset(&s, 0, sizeof s);
 	if (ioctl(d->fd, DKIOCSYNCHRONIZE, &s) < 0 && errno != ENOTTY && errno != ENOTSUP &&
@@ -357,7 +361,9 @@ int plat_sync(disk_t *d)
 
 void plat_drop_cache(disk_t *d, uint64_t off, uint64_t len)
 {
-	/* raw devices are not cached */
+	/* raw devices are not cached; image files are opened with F_NOCACHE
+	 * (whether that also drops pages cached before the open is not
+	 * verified) */
 	(void)d;
 	(void)off;
 	(void)len;
@@ -381,7 +387,17 @@ void plat_old_state_dir(char *out, size_t n)
 		snprintf(out, n, "/var/db/xfdefrag");
 }
 
-bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
+bool plat_device_of(const char *path, char *dev, size_t devsz)
+{
+	struct statfs sf;
+	if (statfs(path, &sf) != 0 || strncmp(sf.f_mntfromname, "/dev/disk", 9) != 0)
+		return false;
+	snprintf(dev, devsz, "%s", sf.f_mntfromname);
+	return true;
+}
+
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
+		    char *root, size_t rootsz)
 {
 	struct statfs sf;
 	if (statfs(path, &sf) != 0)
@@ -392,7 +408,17 @@ bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t
 		return false;
 	snprintf(dev, devsz, "%s", sf.f_mntfromname);
 	snprintf(mnt, mntsz, "%s", sf.f_mntonname);
+	snprintf(root, rootsz, "/");
 	return true;
+}
+
+bool plat_partition_of(const char *part, const char *disk)
+{
+	char p[64], w[64];
+	if (!bsd_name(part, p, sizeof p) || !bsd_name(disk, w, sizeof w) || strchr(w + 4, 's'))
+		return false;
+	size_t wl = strlen(w);
+	return !strncmp(p, w, wl) && p[wl] == 's'; /* disk4s1 of disk4 */
 }
 
 bool plat_fstype_of(const char *path, char *out, size_t n)
@@ -499,7 +525,7 @@ int list_volumes(volinfo_t **out, bool all)
 			vi.removable = !vi.internal ||
 				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaRemovableKey)) ||
 				       cfbool(CFDictionaryGetValue(d, kDADiskDescriptionMediaEjectableKey));
-			if (all || !vi.internal) {
+			if (all || vi.removable) {
 				if (n == cap) {
 					cap = cap ? cap * 2 : 16;
 					arr = xrealloc(arr, (size_t)cap * sizeof *arr);

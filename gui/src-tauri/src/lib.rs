@@ -67,29 +67,32 @@ async fn list_drives(all: bool) -> Result<Vec<cli::Drive>, String> {
 #[tauri::command]
 async fn run_cli(
     app: tauri::AppHandle,
+    id: u64,
     args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<cli::RunEnd, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
-        cli::run(&st, args, device, on_event)
+        cli::run(&st, id, args, device, on_event)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Asks the running CLI to stop (the line "stop" on its stdin): it abandons
-/// the move in progress and exits with 3.
+/// Asks run `id` of the CLI to stop (the line "stop" on its stdin): it
+/// abandons the move in progress and exits with 3.
 #[tauri::command]
-fn stop_cli(state: tauri::State<AppState>) {
-    state.job.stop();
+fn stop_cli(state: tauri::State<AppState>, id: u64) {
+    state.job.stop(id);
 }
 
 /// Lets go of a device opened for run_cli and, if `remount` and the app
-/// unmounted it, mounts it again.
+/// unmounted it, mounts it again: "ok" (mounted again), "none" (the app did
+/// not unmount it) or "kept" (left unmounted because the run found a
+/// problem: keep policy).
 #[tauri::command]
-async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<bool, String> {
+async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<&'static str, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         {
@@ -98,31 +101,127 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (app, device, remount);
-            Ok(false)
+            Ok("none")
         }
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Size of a file the user picked to copy onto the drive.
+/// Size of a file the user picked to copy onto the drive. Opened (not
+/// blocking on a FIFO), so a file that cannot be read is told apart now;
+/// only a regular file, as src/copy.c requires. With `device`, a file on
+/// that same volume is refused now ("source_on_dest"), while the drive is
+/// still mounted: an early hint only. The CLI does the full check (also a
+/// file on another partition of a whole disk) and refuses with the same
+/// code; on Linux, once run_cli has unmounted the drive, such a file may
+/// also show as one that does not exist.
 #[tauri::command]
-fn file_size(path: String) -> Result<u64, String> {
-    std::fs::metadata(&path).map(|m| m.len()).map_err(|_| "no_such_file".to_string())
+async fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || source_size(&path, device))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+    let m = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .and_then(|f| f.metadata())
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
+            std::io::ErrorKind::NotFound => "no_such_file".to_string(),
+            _ if e.raw_os_error() == Some(libc::ENOTDIR) => "no_such_file".to_string(),
+            _ => e.to_string(),
+        })?;
+    if !m.is_file() {
+        return Err("no_such_file".into());
+    }
+    // A file on a mounted volume has the volume's device as its st_dev.
+    let on_drive = device.and_then(|d| std::fs::metadata(d).ok()).is_some_and(|d| {
+        (d.file_type().is_block_device() || d.file_type().is_char_device()) && d.rdev() == m.dev()
+    });
+    if on_drive {
+        return Err("source_on_dest".into());
+    }
+    Ok(m.len())
+}
+
+/// Whether the app treats `path` as a device, not an image file: on Linux a
+/// block device, which run_cli opens through udisks2; on macOS a block or
+/// character device, as disk.c decides it.
+#[tauri::command]
+async fn is_device(path: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || device_path(&path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn device_path(path: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        udisks::is_device(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::metadata(path)
+            .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
+    }
+}
+
+/// Whether `path` is a file on a mounted FAT or exFAT volume, which the CLI
+/// takes for that file on the drive, not for an image (on_mounted_volume in
+/// src/main.c): on Linux as plat_volume_of in src/platform_linux.c decides
+/// it, on macOS as plat_volume_of in src/platform_macos.c does. A path that
+/// statfs cannot look at is an error ("no_such_file" if it is not there), on
+/// both, so that the window shows it with a Retry.
+#[tauri::command]
+async fn on_fat_volume(path: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || on_fat(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn on_fat(path: &str) -> Result<bool, String> {
+    use std::ffi::CString;
+    let p = CString::new(path).map_err(|e| e.to_string())?;
+    let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(match e.raw_os_error() {
+            Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
+            _ => e.to_string(),
+        });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        udisks::on_fat_volume(path, &sf)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        use std::ffi::CStr;
+        let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
+        let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
+        Ok(matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk"))
+    }
 }
 
 /// Closes the app once the window has stopped the work (or there was none).
+/// What a run left needing repair stays unmounted (keep policy).
 #[tauri::command]
-fn quit(app: tauri::AppHandle, remount: bool) {
+fn quit(app: tauri::AppHandle) {
     let st = app.state::<AppState>();
     st.quitting.store(true, Ordering::SeqCst);
-    release_all(&st, remount);
+    release_all(&st);
     app.exit(0);
 }
 
-fn release_all(_st: &AppState, _remount: bool) {
+fn release_all(_st: &AppState) {
     #[cfg(target_os = "linux")]
-    _st.held.release_all(_remount);
+    _st.held.release_all();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -137,6 +236,8 @@ pub fn run() {
             stop_cli,
             release_drive,
             file_size,
+            is_device,
+            on_fat_volume,
             quit
         ])
         .on_window_event(|win, ev| {
@@ -150,7 +251,9 @@ pub fn run() {
                     api.prevent_close();
                     let _ = win.emit("close-requested", ());
                 } else {
-                    release_all(&st, true);
+                    // ExitRequested follows: do not release everything twice.
+                    st.quitting.store(true, Ordering::SeqCst);
+                    release_all(&st);
                 }
             }
         })
@@ -167,8 +270,27 @@ pub fn run() {
                     api.prevent_exit();
                     let _ = app.emit("close-requested", ());
                 } else {
-                    release_all(&st, true);
+                    release_all(&st);
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn images_off_fat_pass_and_missing_ones_are_errors() {
+        // A file on the build host's own disk is an image, not a file on a
+        // FAT drive that the CLI would take for the drive.
+        let f = std::env::temp_dir().join(format!("xfdefrag-test-{}.img", std::process::id()));
+        std::fs::write(&f, b"").unwrap();
+        let image = on_fat(f.to_str().unwrap());
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!(image, Ok(false));
+        // An image that is gone (renamed, its drive unplugged) is not said
+        // to be on a FAT drive: the window shows the usual error and Retry.
+        assert_eq!(on_fat("/nonexistent/xfdefrag/x.img"), Err("no_such_file".to_string()));
+    }
 }

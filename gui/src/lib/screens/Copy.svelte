@@ -12,19 +12,20 @@
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
-	import { app } from '$lib/app.svelte';
+	import { app, releasedNote } from '$lib/app.svelte';
 	import { largestFreeRun, parseCells } from '$lib/map';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
 	const src = $derived(app.copySource);
-	const name = $derived(a?.info.label || app.drive?.label || t('drives.noName'));
+	const name = $derived(app.driveName);
 	const target = $derived(a?.map ? largestFreeRun(parseCells(a.map.cells)) : null);
 	const largest = $derived(a?.info.largest_free ?? 0);
 	const tooLarge = $derived(!!src && app.fs !== 'exFAT' && src.size >= 4 * 1024 ** 3);
 	const fits = $derived(!!src && src.size <= largest);
 	const folders = $derived(['/', ...(a?.folders ?? []).slice().sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
+	const mountNote = $derived(releasedNote(app.released));
 </script>
 
 <Frame>
@@ -80,7 +81,8 @@
 		</div>
 
 		{#if app.copyProblem}
-			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} /></div>
+			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 		{/if}
 
 		{#snippet actions()}

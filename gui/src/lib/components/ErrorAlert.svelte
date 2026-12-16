@@ -7,7 +7,7 @@
 
 	let { title, problem, details = '' }: { title: string; problem: Problem; details?: string } = $props();
 
-	const name = $derived(app.drive?.label || app.drive?.device || '');
+	const name = $derived(app.driveName);
 	const text = $derived.by(() => {
 		const key = `err.${problem.code}` as Key;
 		const s = t(key, { a: name });

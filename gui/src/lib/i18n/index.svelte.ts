@@ -1,4 +1,4 @@
-// Two dictionaries of our own, no library (fases.md). The language comes from
+// Two dictionaries of our own, no library. The language comes from
 // Rust (system locale): Spanish for any es-*, English otherwise.
 import { es } from './es';
 import { en } from './en';

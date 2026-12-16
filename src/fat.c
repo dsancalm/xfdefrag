@@ -4,12 +4,11 @@
  */
 #include "xfdefrag.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define ATTR_LFN   0x0F
-#define ATTR_LABEL 0x08
-#define ATTR_DIR   0x10
+const int lfn_pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
 
 static const uint16_t cp437_high[128] = {
 	0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8,
@@ -26,7 +25,7 @@ static const uint16_t cp437_high[128] = {
 	0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
 
-static uint8_t sfn_checksum(const uint8_t *name)
+uint8_t sfn_checksum(const uint8_t *name)
 {
 	uint8_t s = 0;
 	for (int i = 0; i < 11; i++)
@@ -62,17 +61,25 @@ static void sfn_to_utf8(const uint8_t *e, char *out, size_t outsz)
 	utf16_to_utf8(u, n, out, outsz);
 }
 
-static void push_queue(uint32_t **q, uint32_t *n, uint32_t *cap, uint32_t v)
+/* Volume label (11 OEM bytes, boot sector or root folder entry) as UTF-8;
+ * "NO NAME" means none. */
+static void label_to_utf8(const uint8_t *b, char *out, size_t outsz)
 {
-	if (*n == *cap) {
-		*cap = *cap ? *cap * 2 : 64;
-		*q = xrealloc(*q, *cap * sizeof(uint32_t));
-	}
-	(*q)[(*n)++] = v;
+	uint16_t u[11];
+	size_t n = 0;
+	while (n < 11 && b[n])
+		n++;
+	while (n > 0 && b[n - 1] == ' ')
+		n--;
+	if (n == 7 && !memcmp(b, "NO NAME", 7))
+		n = 0;
+	for (size_t i = 0; i < n; i++)
+		u[i] = b[i] < 0x80 ? b[i] : cp437_high[b[i] - 0x80];
+	utf16_to_utf8(u, n, out, outsz);
+	sanitize_display(out);
 }
 
-static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap,
-		     uint64_t *dircl)
+static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uint32_t *qcap)
 {
 	uint8_t *data;
 	uint64_t len;
@@ -86,6 +93,7 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 	int lfn_count = 0;
 	uint8_t lfn_cks = 0;
 	lfn_next = -1;
+	bool label_seen = false;
 
 	for (uint64_t off = 0; off + 32 <= len; off += 32) {
 		const uint8_t *e = data + off;
@@ -112,22 +120,18 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 				continue;
 			}
 			int base = (ord - 1) * 13;
-			static const int pos[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
 			for (int i = 0; i < 13; i++)
-				lfn[base + i] = rd16(e + pos[i]);
+				lfn[base + i] = rd16(e + lfn_pos[i]);
 			lfn_count++;
 			lfn_next = ord - 1;
 			continue;
 		}
 		if (attr & ATTR_LABEL) {
-			if (is_root && !v->label[0]) {
-				char tmp[16];
-				memcpy(tmp, e, 11);
-				tmp[11] = 0;
-				for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
-					tmp[i] = 0;
-				snprintf(v->label, sizeof v->label, "%s", tmp);
-				sanitize_display(v->label);
+			/* the root folder's label entry wins over the boot sector's
+			 * copy, as for libblkid (LABEL) and Windows */
+			if (is_root && !label_seen) {
+				label_to_utf8(e, v->label, sizeof v->label);
+				label_seen = true;
 			}
 			lfn_next = -1;
 			continue;
@@ -164,7 +168,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		if (isdir) {
 			/* Directories are left in place: moving one would also require
 			 * rewriting the ".." entries of its subdirectories. */
-			if (fc == 0 || walk_chain(v, fc, 0, n, path) < 0) {
+			if (fc == 0 || walk_chain(v, fc, 0, n, path) < 0 ||
+			    vol_claim_dir(v, ni, path) < 0) {
 				if (fc == 0)
 					errmsg("%s: directory without clusters\n", path);
 				free(path);
@@ -172,20 +177,14 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			}
 			n = &v->nodes[ni];
 			n->size = n->valid = (uint64_t)n->nclusters * v->cs;
-			/* folders never share clusters in a sound volume; more than
-			 * the volume holds means a folder contains itself */
-			*dircl += n->nclusters;
-			if (*dircl > v->ncl) {
-				errmsg("%s: folder structure loops back on itself (cross-linked "
-				       "folders); repair the volume first\n", path);
-				free(path);
-				goto out;
-			}
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
-			/* ours carries the system attribute; a user's file of that name is not ours */
-			bool jf = is_journal_file(dni, name, false) && (attr & 0x04);
+			/* ours: its stored short name (it has no long one) and the
+			 * system attribute, as recovery finds it; a user's file of
+			 * that name is not ours */
+			bool jf = is_journal_file(dni, name, false) &&
+				  !memcmp(e, JOURNAL_FILE_SFN, 11) && is_journal_attr(attr);
 			n->size = n->valid = size;
 			n->flags = jf ? 0 : NF_MOVABLE;
 			if (jf)
@@ -265,27 +264,27 @@ int fat_load(vol_t *v, const uint8_t *b)
 		v->root_off = (rsvd + (uint64_t)nfats * fatsz) * ss;
 		v->root_bytes = rootent * 32;
 		if (!rootent) {
-			if (!fatsz16) /* FAT32 layout, but FAT type is set by the cluster count */
+			if (!fatsz16) { /* FAT32 layout, but FAT type is set by the cluster count */
+				errcode("unsupported");
 				errmsg("FAT32 volume with only %u clusters (FAT32 needs at least 65525); "
 				       "this layout is not supported\n", v->ncl);
-			else
+			} else {
 				errmsg("FAT12/16 volume without root directory entries\n");
+			}
 			return -1;
 		}
+	}
+	/* one commit holds a span per FAT copy written (commit_add_span) */
+	if (v->fat_mirror && nfats > MAX_SPANS && (v->d->writable || v->d->dry_run)) {
+		errcode("unsupported");
+		errmsg("volumes with more than %d FAT copies are not supported\n", MAX_SPANS);
+		return -1;
 	}
 	bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
 	if (has_ext)
 		v->serial = rd32(ext + 3);
-	if (ext[2] == 0x29) {
-		char tmp[12];
-		memcpy(tmp, ext + 7, 11);
-		tmp[11] = 0;
-		for (int i = 10; i >= 0 && tmp[i] == ' '; i--)
-			tmp[i] = 0;
-		if (strcmp(tmp, "NO NAME"))
-			snprintf(v->label, sizeof v->label, "%s", tmp);
-		sanitize_display(v->label);
-	}
+	if (ext[2] == 0x29)
+		label_to_utf8(ext + 7, v->label, sizeof v->label);
 
 	uint64_t need = v->fs == FS_FAT32 ? ((uint64_t)v->ncl + 2) * 4
 		      : v->fs == FS_FAT16 ? ((uint64_t)v->ncl + 2) * 2
@@ -314,12 +313,14 @@ int fat_load(vol_t *v, const uint8_t *b)
 	/* dirty state: FAT[1] "clean shutdown" bit (FAT16/32) and the boot
 	 * sector state byte that Linux sets while mounted */
 	uint32_t f1 = fat_get(v, 1);
-	if (v->fs == FS_FAT16 && !(f1 & 0x8000))
+	if (v->fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT))
 		v->was_dirty = true;
-	if (v->fs == FS_FAT32 && !(f1 & 0x08000000))
+	if (v->fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
 		v->was_dirty = true;
-	if (has_ext && (ext[1] & 0x01))
+	if (has_ext && (ext[1] & BOOT_STATE_DIRTY))
 		v->was_dirty = true;
+	if (v->fs == FS_FAT12 && !has_ext)
+		v->dirty_unknown = true;
 	if ((v->fs == FS_FAT16 && !(f1 & 0x4000)) || (v->fs == FS_FAT32 && !(f1 & 0x04000000)))
 		warnmsg("the volume reports disk I/O errors from a previous mount\n");
 
@@ -332,7 +333,8 @@ int fat_load(vol_t *v, const uint8_t *b)
 
 	uint32_t r = node_new(v, 0, N_ROOT, NULL);
 	if (v->fs == FS_FAT32) {
-		if (walk_chain(v, root_cluster, 0, &v->nodes[r], "root directory") < 0)
+		if (walk_chain(v, root_cluster, 0, &v->nodes[r], "root directory") < 0 ||
+		    vol_claim_dir(v, r, "root directory") < 0)
 			return -1;
 		v->nodes[r].size = (uint64_t)v->nodes[r].nclusters * v->cs;
 	} else {
@@ -341,10 +343,9 @@ int fat_load(vol_t *v, const uint8_t *b)
 	}
 
 	uint32_t *queue = NULL, qn = 0, qcap = 0;
-	uint64_t dircl = v->nodes[r].nclusters;
 	push_queue(&queue, &qn, &qcap, r);
 	for (uint32_t qi = 0; qi < qn; qi++) {
-		if (parse_dir(v, queue[qi], &queue, &qn, &qcap, &dircl) < 0) {
+		if (parse_dir(v, queue[qi], &queue, &qn, &qcap) < 0) {
 			free(queue);
 			return -1;
 		}
@@ -353,63 +354,50 @@ int fat_load(vol_t *v, const uint8_t *b)
 	return 0;
 }
 
-int fat_dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, commit_t *c)
+void fat_patch_first(vol_t *v, uint8_t *e, size_t len, void *ctx)
 {
-	const node_t *n = &v->nodes[ni];
-	uint64_t secoff = n->entry_off / v->ss * v->ss;
-	uint64_t off;
-	if (node_dir_disk_off(v, n->parent, secoff, &off) < 0)
-		return -1;
-	uint8_t *buf = xmalloc(v->ss), *nb = xmalloc(v->ss);
-	int rc = -1;
-	if (disk_read(v->d, off, buf, v->ss) < 0)
-		goto out;
-	uint8_t *e = buf + (n->entry_off - secoff);
-	uint32_t cur = rd16(e + 26) | (v->fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
-	uint32_t want = n->next ? n->ext[0].pstart : 0;
-	if (e[0] == 0 || e[0] == 0xE5 || (e[11] & 0x3F) == ATTR_LFN || cur != want) {
-		char *p = node_path(v, ni);
-		errmsg("%s: directory entry changed unexpectedly; aborting\n", p);
-		free(p);
-		goto out;
+	struct first_fix *f = ctx;
+	(void)v;
+	(void)len;
+	uint32_t cur = rd16(e + 26) | (f->fat32 ? (uint32_t)rd16(e + 20) << 16 : 0);
+	if (e[0] == 0 || e[0] == 0xE5 || (e[11] & 0x3F) == ATTR_LFN || cur != f->cur) {
+		f->changed = true;
+		return;
 	}
-	memcpy(nb, buf, v->ss);
-	e = nb + (n->entry_off - secoff);
-	wr16(e + 26, (uint16_t)first);
-	if (v->fs == FS_FAT32)
-		wr16(e + 20, (uint16_t)(first >> 16));
-	rc = commit_add_span(c, off, v->ss, buf, nb);
-out:
-	free(buf);
-	free(nb);
-	return rc;
+	wr16(e + 26, (uint16_t)f->first);
+	if (f->fat32)
+		wr16(e + 20, (uint16_t)(f->first >> 16));
 }
 
 /* Keep the FAT32 FSInfo free-cluster count accurate (fsck checks it). */
-int fat_update_fsinfo(vol_t *v)
+void fat_update_fsinfo(vol_t *v)
 {
 	if (v->fs != FS_FAT32 || !v->fsinfo_sec)
-		return 0;
+		return;
 	uint8_t *b = xmalloc_aligned(v->ss);
-	int rc = 0;
-	if (disk_read(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) == 0 &&
-	    rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272) {
+	/* the count is only advisory: do not fail the run over it */
+	if (disk_read_quiet(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0) {
+		warnmsg("could not read the FSInfo sector (%s); its free-cluster count was not "
+			"updated\n", strerror(errno));
+	} else {
 		uint32_t nfree = vol_free_count(v);
-		if (rd32(b + 488) != nfree) {
+		if (rd32(b) == 0x41615252 && rd32(b + 484) == 0x61417272 &&
+		    rd32(b + 488) != nfree) {
 			wr32(b + 488, nfree);
-			rc = disk_write(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss);
+			if (disk_write_quiet(v->d, (uint64_t)v->fsinfo_sec * v->ss, b, v->ss) < 0)
+				warnmsg("could not write the FSInfo sector (%s); its free-cluster "
+					"count was not updated\n", strerror(errno));
 		}
 	}
 	free(b);
-	return rc;
 }
 
 int fat_set_dirty(vol_t *v, bool dirty)
 {
-	if (!dirty && fat_update_fsinfo(v) < 0)
-		return -1;
+	if (!dirty)
+		fat_update_fsinfo(v);
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) {
-		uint32_t bit = v->fs == FS_FAT16 ? 0x8000 : 0x08000000;
+		uint32_t bit = v->fs == FS_FAT16 ? FAT16_CLEAN_BIT : FAT32_CLEAN_BIT;
 		/* anything else still pending goes out in the normal order first */
 		if (!dirty && fat_flush(v) < 0)
 			return -1;
@@ -422,7 +410,8 @@ int fat_set_dirty(vol_t *v, bool dirty)
 	int rc = -1;
 	if (disk_read(v->d, 0, b, v->ss) == 0) {
 		if (b[38] == 0x29 || b[38] == 0x28) {
-			b[37] = dirty ? (uint8_t)(b[37] | 1) : (uint8_t)(b[37] & ~1);
+			b[37] = dirty ? (uint8_t)(b[37] | BOOT_STATE_DIRTY)
+				      : (uint8_t)(b[37] & ~BOOT_STATE_DIRTY);
 			rc = disk_write(v->d, 0, b, v->ss);
 		} else {
 			rc = 0;

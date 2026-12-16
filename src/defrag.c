@@ -20,23 +20,18 @@
  *   - places each fragmented file into the cheapest window that holds only
  *     free clusters and the file's own clusters (keeping pieces that are
  *     already in the right place where that saves copying);
- *   - if no such window exists, packs other files into gaps lower down
- *     ("consolidation") until one does;
- *   - as a last resort, relocates whole contiguous files out of a window
- *     (never fragmenting them) to make room.
+ *   - if no such window exists, moves other files' clusters out of the
+ *     cheapest one: pieces of fragmented files piece by piece, files in one
+ *     piece only whole (never fragmenting them);
+ *   - with -c, after defragmenting, packs files that are in one piece into
+ *     gaps lower down ("consolidation").
  */
 #include "xfdefrag.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#define NF_PINNED 0x10 /* defragmented in this run; do not disturb */
-
 #define PENALTY   ((uint64_t)1 << 20) /* cost of one commit, in bytes copied */
-#define CHUNK     ((size_t)8 << 20)
-
-enum { MV_OK = 0, MV_STOPPED = 1, MV_ERR = -1, MV_NOSPACE = -2, MV_FATAL = -9 };
-
 
 /* ------------------------------------------------------------------ */
 /* Bit helpers                                                        */
@@ -104,24 +99,25 @@ static void ui(vol_t *v, int ev, uint32_t start, uint32_t len)
 /* Data copy and verification                                         */
 /* ------------------------------------------------------------------ */
 
-typedef struct vchunk {
-	uint64_t off;
-	size_t len;
-	uint64_t h;
-} vchunk_t;
+/* The data copy buffer, large enough for io_chunk(v) bytes. */
+static uint8_t *chunk_buf(vol_t *v)
+{
+	size_t chunk = io_chunk(v);
+	if (v->iobuf_sz < chunk) {
+		free(v->iobuf);
+		v->iobuf = xmalloc_aligned(chunk);
+		v->iobuf_sz = chunk;
+	}
+	return v->iobuf;
+}
 
 static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, uint32_t lidx,
 		     uint32_t dst, vchunk_t **vcp, uint32_t *nvcp)
 {
 	const node_t *f = &v->nodes[ni];
 	uint64_t valid_cl = (f->valid + v->cs - 1) / v->cs;
-	size_t chunk = CHUNK < v->cs ? v->cs : CHUNK / v->cs * v->cs;
-	if (v->iobuf_sz < chunk) {
-		free(v->iobuf);
-		v->iobuf = xmalloc_aligned(chunk);
-		v->iobuf_sz = chunk;
-	}
-	uint8_t *iobuf = v->iobuf;
+	size_t chunk = io_chunk(v);
+	uint8_t *iobuf = chunk_buf(v);
 	vchunk_t *vc = NULL;
 	uint32_t nvc = 0, cap = 0;
 	for (uint32_t i = 0; i < nold; i++) {
@@ -151,16 +147,8 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 				free(vc);
 				return MV_ERR;
 			}
-			if (v->verify) {
-				if (nvc == cap) {
-					cap = cap ? cap * 2 : 16;
-					vc = xrealloc(vc, (size_t)cap * sizeof *vc);
-				}
-				vc[nvc].off = cl_off(v, dc);
-				vc[nvc].len = bytes;
-				vc[nvc].h = hash64(iobuf, bytes, 0);
-				nvc++;
-			}
+			if (v->verify)
+				vchunk_add(&vc, &nvc, &cap, cl_off(v, dc), iobuf, bytes);
 			if (v->stats)
 				v->stats->bytes_copied += bytes;
 			sc += k;
@@ -173,41 +161,39 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 	return MV_OK;
 }
 
-static int verify_data(vol_t *v, const vchunk_t *vc, uint32_t nvc)
+void vchunk_add(vchunk_t **vc, uint32_t *n, uint32_t *cap, uint64_t off, const void *buf,
+		size_t len)
 {
+	if (*n == *cap) {
+		*cap = *cap ? *cap * 2 : 16;
+		*vc = xrealloc(*vc, (size_t)*cap * sizeof **vc);
+	}
+	(*vc)[(*n)++] = (vchunk_t){ off, len, hash64(buf, len, 0) };
+}
+
+int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t nvc)
+{
+	uint8_t *iobuf = chunk_buf(v);
 	for (uint32_t i = 0; i < nvc; i++) {
 		if (g_stop)
 			return MV_STOPPED; /* the step is rolled back; nothing changes */
 		disk_drop_cache(v->d, vc[i].off, vc[i].len);
-		if (disk_read(v->d, vc[i].off, v->iobuf, vc[i].len) < 0)
-			return -1;
-		if (hash64(v->iobuf, vc[i].len, 0) != vc[i].h) {
+		if (disk_read(v->d, vc[i].off, iobuf, vc[i].len) < 0)
+			return MV_ERR;
+		if (hash64(iobuf, vc[i].len, 0) != vc[i].h) {
 			errcode("io");
 			errmsg("verification failed: data read back from offset %llu differs from what "
 			       "was written.\n       The drive may be failing; nothing was changed for "
 			       "this file.\n", (unsigned long long)vc[i].off);
-			return -1;
+			return MV_ERR;
 		}
 	}
-	return 0;
+	return MV_OK;
 }
 
 /* ------------------------------------------------------------------ */
 /* Atomic operations                                                  */
 /* ------------------------------------------------------------------ */
-
-static void fat_entry_clean(vol_t *v, uint32_t c)
-{
-	size_t off, w;
-	switch (v->fs) {
-	case FS_EXFAT:
-	case FS_FAT32: off = (size_t)c * 4; w = 4; break;
-	case FS_FAT16: off = (size_t)c * 2; w = 2; break;
-	default: off = (size_t)c + c / 2; w = 2; break;
-	}
-	for (size_t s = off / v->ss; s <= (off + w - 1) / v->ss; s++)
-		v->fat_dirty[s] = 0;
-}
 
 static int maybe_checkpoint(vol_t *v)
 {
@@ -223,8 +209,10 @@ static int maybe_checkpoint(vol_t *v)
 static int set_chain_mode(vol_t *v, uint32_t ni, bool nofat)
 {
 	node_t *f = &v->nodes[ni];
-	if (f->next != 1)
+	if (f->next != 1) {
+		errmsg("internal error: changing the chain mode of a file in %u pieces\n", f->next);
 		return MV_ERR;
+	}
 	uint32_t first = f->ext[0].pstart, n = f->nclusters;
 	for (uint32_t k = 0; k < n; k++)
 		fat_set(v, first + k, k + 1 < n ? first + k + 1 : fat_eoc(v));
@@ -260,8 +248,11 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 {
 	disk_t *d = v->d;
 	node_t *f = &v->nodes[ni];
-	if (!n || lidx + n > f->nclusters || !(f->flags & NF_MOVABLE))
+	if (!n || lidx + n > f->nclusters || !(f->flags & NF_MOVABLE)) {
+		errmsg("internal error: invalid move of clusters %u+%u of a file of %u\n", lidx, n,
+		       f->nclusters);
 		return MV_ERR;
+	}
 	for (uint32_t k = 0; k < n; k++) {
 		if (!cl_valid(v, dst + k) || cl_busy(v, dst + k)) {
 			errmsg("internal error: destination cluster %u is not free\n", dst + k);
@@ -327,15 +318,10 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 		rc = MV_ERR;
 		if (vol_flush(v) < 0 || disk_sync(d) < 0)
 			goto rollback;
-		if (v->verify && (rc = verify_data(v, vc, nvc)) != 0) {
-			if (rc != MV_STOPPED)
-				rc = MV_ERR;
+		if (v->verify && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
 			goto rollback;
-		}
 		if (commit_write(v, &c) < 0 || disk_sync(d) < 0) {
-			rc = MV_FATAL;
-			errmsg("failed while committing a change; run 'xfdefrag recover' on this "
-			       "volume before using it\n");
+			rc = MV_FATAL; /* the caller says what to do */
 			goto out;
 		}
 	} else if (v->stats) {
@@ -737,8 +723,10 @@ static int place(planner_t *P, uint32_t ni, uint32_t s)
 			if (b < t0 + e->len)
 				slot = b + 2;
 		}
-		if (!slot)
+		if (!slot) {
+			errmsg("internal error: no occupied slot in the window\n");
 			return MV_ERR;
+		}
 		uint32_t o = v->owner[slot - 2];
 		if (o == OWNER_NONE)
 			return MV_NOSPACE;
@@ -760,8 +748,10 @@ static int place(planner_t *P, uint32_t ni, uint32_t s)
 		for (uint32_t i = 0; i < g->next && gi < 0; i++)
 			if (g->ext[i].pstart <= slot && slot < g->ext[i].pstart + g->ext[i].len)
 				gi = (int)i;
-		if (gi < 0)
+		if (gi < 0) {
+			errmsg("internal error: cluster %u is not where its file says\n", slot);
 			return MV_ERR;
+		}
 		uint32_t ge = g->ext[gi].pstart + g->ext[gi].len;
 		uint32_t j0 = g->ext[gi].lstart + (slot - g->ext[gi].pstart);
 		uint32_t m = (ge < end ? ge : end) - slot;
@@ -785,15 +775,13 @@ static int place(planner_t *P, uint32_t ni, uint32_t s)
 	}
 }
 
-/* Move contiguous files down into gaps until the largest free run is at
- * least 'goal' clusters (0 = until nothing more can be packed). */
-static int consolidate(vol_t *v, uint32_t goal)
+/* Move contiguous files down into gaps until nothing more can be packed. */
+static int consolidate(vol_t *v)
 {
 	for (int pass = 0; pass < 256; pass++) {
 		run_t *fr;
-		uint32_t big;
-		uint32_t nfr = free_runs(v, &fr, &big);
-		if ((goal && big >= goal) || nfr <= 1) {
+		uint32_t nfr = free_runs(v, &fr, NULL);
+		if (nfr <= 1) {
 			free(fr);
 			return MV_OK;
 		}
@@ -853,12 +841,6 @@ static int consolidate(vol_t *v, uint32_t goal)
 				moved = true;
 				if (v->stats)
 					v->stats->files_packed++;
-			}
-			if (goal && rc == MV_OK) {
-				uint32_t b2;
-				free_runs(v, NULL, &b2);
-				if (b2 >= goal)
-					break;
 			}
 		}
 		free(used);
@@ -1049,7 +1031,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 	if (rc == MV_OK && o->consolidate) {
 		ui_phase("consolidate", NULL, 0, 0);
 		ui_status("Consolidating free space");
-		rc = consolidate(v, 0);
+		rc = consolidate(v);
 	}
 	if (rc == MV_OK && o->set_contig_flag && v->fs == FS_EXFAT) {
 		ui_phase("mark_contiguous", NULL, 0, 0);
@@ -1072,9 +1054,5 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 	free(v->iobuf);
 	v->iobuf = NULL;
 	v->iobuf_sz = 0;
-	if (rc == MV_STOPPED)
-		return 1;
-	if (rc == MV_FATAL)
-		return -9;
-	return rc == MV_OK ? 0 : -1;
+	return rc == MV_OK || rc == MV_STOPPED || rc == MV_FATAL ? rc : MV_ERR;
 }

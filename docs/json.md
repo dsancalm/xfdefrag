@@ -29,8 +29,9 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
 - Los mensajes (`message`) están en inglés. Para mostrar un texto traducido, el
   programa usa `code`.
 - `--json` exige un comando (sin comando, xfdefrag sería interactivo). `defrag`
-  y `copy` que vayan a escribir exigen `-y` (o `-n`): no se puede preguntar
-  porque la entrada estándar se usa para parar.
+  que vaya a escribir exige `-y` (o `-n`): no se puede preguntar porque la
+  entrada estándar se usa para parar. `copy` no pregunta; sin `-y` solo falla
+  (error `usage`) si antes tiene que reparar una ejecución interrumpida.
 - `--no-map` no tiene efecto con `--json`: siempre hay eventos `progress`.
 - `-q` calla los textos informativos de la salida de error, no los eventos.
 
@@ -44,15 +45,17 @@ volumen queda consistente y la salida es `3`.
 
 Por eso **la entrada estándar debe ser una tubería abierta** mientras dure el
 proceso. Si es `/dev/null` o se cierra, xfdefrag para enseguida. En `check`,
-`map` y `list` no tiene efecto; `defrag -n` sí se para (`result` con
-`stopped: true` y totales incompletos).
+`map`, `list` y `recover` no tiene efecto (una reparación no se interrumpe); la
+reparación automática al empezar `defrag`/`copy` también termina antes de parar.
+`defrag -n` sí se para (`result` con `stopped: true` y totales incompletos).
 
 La salida de error también hay que leerla sin pausa (o mandarla a un archivo):
 con `--json` todos los textos van ahí, y si su tubería se llena xfdefrag se queda
 esperando.
 
-Si quien lee la salida estándar desaparece (la tubería se cierra), xfdefrag para
-igual que con `stop` en lugar de morir por `SIGPIPE`.
+Si no se puede escribir en la salida estándar (quien la lee desaparece o hay
+cualquier otro error de escritura), xfdefrag para igual que con `stop` en lugar de
+morir por `SIGPIPE`; no habrá `done`.
 
 ## `--fd N`: un descriptor ya abierto
 
@@ -70,6 +73,7 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
   el nodo sin caché (`/dev/rdiskN…`), así que el descriptor tendría que ser de ese.
 - Para escribir (`defrag`, `copy`, `recover`) tiene que estar abierto para
   lectura y escritura. Si no, error `fd_mismatch`.
+- `N` no puede ser 0, 1 ni 2 (son la entrada, la salida y la salida de error).
 - Con `--fd`, xfdefrag no desmonta ni vuelve a montar nada: si el volumen está
   montado y hay que escribir, error `mounted`. Desmontar y montar es cosa de
   quien lanza xfdefrag.
@@ -85,8 +89,12 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `0`    | Correcto                                                            |
 | `1`    | Error (ver los eventos `error`)                                     |
 | `2`    | Uso incorrecto (argumentos)                                         |
-| `3`    | Parado (`stop`, Ctrl-C o salida cerrada); los archivos están intactos |
+| `3`    | Parado (`defrag`/`copy`: `stop`, Ctrl-C o no se puede escribir la salida; `recover`: Ctrl-C al abrir el volumen); los archivos están intactos |
 | `4`    | Hace falta `xfdefrag recover DEVICE`; lo que xfdefrag desmontó queda desmontado |
+
+Con `1` y un error `inconsistent` (tras escribir) o cuando solo fsck puede
+repararlo, y con `2` si no se confirmó la reparación previa, también queda
+desmontado lo que xfdefrag desmontó.
 
 ## Eventos
 
@@ -114,8 +122,8 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | `label`      | cadena   | Nombre del volumen (`""` si no tiene)          |
 | `mounted_at` | cadena   | Punto de montaje (`""` si no está montado)     |
 | `size`       | entero   | Tamaño en bytes                                |
-| `removable`  | booleano | Extraíble o externo                            |
-| `internal`   | booleano | Disco interno                                  |
+| `removable`  | booleano | Extraíble o externo: en Linux, el indicador `removable` del núcleo, conexión USB o tarjeta SD (`mmcblk`); en macOS, no interno o soporte extraíble o expulsable. Sin `--all`, `list` solo da estos |
+| `internal`   | booleano | Disco interno: en macOS, lo que dice el sistema; en Linux, lo contrario de `removable` |
 
 ### `check` (también `analyze`, `status`), `map` y el principio de `defrag`
 
@@ -142,7 +150,7 @@ Los mismos que sin `--json` (y el campo `exit` de `done`):
 | Campo           | Descripción                                                    |
 |-----------------|----------------------------------------------------------------|
 | `files`         | Archivos fragmentados                                          |
-| `folders`       | Carpetas fragmentadas                                          |
+| `folders`       | Carpetas fragmentadas que se moverán (solo exFAT: en FAT las carpetas no se mueven y cuentan en `left_in_place`) |
 | `bytes`         | Bytes de los fragmentados                                      |
 | `pieces`        | Trozos que suman                                               |
 | `unflagged`     | exFAT: archivos contiguos sin el indicador *NoFatChain*        |
@@ -187,27 +195,38 @@ Cifras de `cells`, de la primera celda (clúster 2) a la última:
 |-------|--------------------------------------------------------------|
 | `0`   | Libre                                                        |
 | `1`   | En uso                                                       |
-| `2`   | Contiene parte de un archivo fragmentado                     |
-| `3`   | Sistema o no movible (carpeta raíz, diario, clúster perdido)  |
+| `2`   | Contiene parte de un archivo o carpeta fragmentado que xfdefrag moverá |
+| `3`   | Áreas del sistema: carpeta raíz, diario, clústeres perdidos  |
 | `4`   | Leyéndose ahora (solo en `progress`)                         |
 | `5`   | Escribiéndose ahora (solo en `progress`)                     |
 
+Las demás carpetas, también las fragmentadas que se dejan en su sitio (en FAT,
+todas), salen como `1`.
+
 Una celda de varios clústeres toma la clase más importante de los suyos: `2` si
-alguno es de un archivo fragmentado; si no, `1` si alguno está en uso; si no, `3`
-si alguno es del sistema; si no, `0`.
+alguno es de algo fragmentado que se moverá; si no, `1` si alguno está en uso; si
+no, `3` si alguno es del sistema; si no, `0`.
 
 ### `defrag` (también `run`)
 
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
 `map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
-una escritura a mitad, no hay `result`: un `error` y salida `4`.
+la escritura que confirma un paso (también la que crea el diario en el volumen) o
+el cierre, no hay `result`: un `error` y salida `4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
+salida `1`. Si no se puede preparar el diario (después de `plan`), no hay `map` ni
+`result`: un `error` (`journal`/`io`), quizá un `recover` que deshace la marca de
+sucio, y salida `1`; si esa reparación falla, salida `4` (o `1` si solo fsck puede
+repararlo). Si se para antes
+de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
+`3`. Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
+permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 
 **`plan`**, siempre, también si no hay nada que hacer:
 
 | Campo             | Tipo     | Descripción                                        |
 |-------------------|----------|----------------------------------------------------|
-| `defragment`      | entero   | Archivos y carpetas a desfragmentar                |
+| `defragment`      | entero   | Archivos y carpetas (solo exFAT) a desfragmentar   |
 | `mark_contiguous` | entero   | exFAT: archivos contiguos a marcar *NoFatChain*    |
 | `consolidate`     | booleano | Se agrupará el espacio libre (`-c`)                |
 | `nothing_to_do`   | booleano | No hay nada que hacer: después solo viene `done` (quizá tras algún `warning`) |
@@ -259,7 +278,7 @@ sitio vuelven a la cola.
 |---------------------|----------|---------------------------------------------------|
 | `dry_run`           | booleano | Fue `-n`: no se cambió nada                       |
 | `stopped`           | booleano | Se paró antes de terminar                         |
-| `defragmented`      | entero   | Archivos y carpetas desfragmentados               |
+| `defragmented`      | entero   | Archivos y carpetas (solo exFAT) desfragmentados  |
 | `failed`            | entero   | Los que no se pudieron desfragmentar (avisos `not_defragmented`) |
 | `bytes_copied`      | entero   | Bytes copiados                                    |
 | `steps`             | entero   | Pasos                                             |
@@ -278,18 +297,33 @@ que se pidió; en `copy`, siempre `0`).
 
 ### `copy`
 
-Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Si la
+Orden: `recover` (si hacía falta), `copy`, `progress`…, `recheck`, `done`. Con
+`-n`: `copy` (`dry_run: true`) y `done` (`-n` no repara: no hay `recover`).
+`copy` sale justo antes de copiar los datos: si la copia se para o falla antes
+(también mientras hace crecer la carpeta), no hay `copy` ni `progress`, y
+`recheck` solo sale si la copia terminó bien. Si se para antes de tocar el
+volumen, solo hay `done` (salida `3`); con un Ctrl-C o `SIGTERM` mientras se abre
+el volumen (al desmontarlo o al pedir permiso), quizá tras un `error`. Si la
 copia se para o falla después de empezar a escribir, xfdefrag deshace lo empezado
-y lo cuenta con un evento `recover` antes de `done`.
+y lo cuenta con un evento `recover` antes de `done`. Si falla una confirmación
+(commit: la del archivo, la que hace crecer la carpeta o la que crea el diario en
+el volumen), el cierre o la reparación automática, no hay `recover`: un `error` y
+salida `4` (o `1` si solo fsck puede repararlo). Si falla la copia de los datos, se
+deshace (evento `recover`) y la salida es `1`.
 
 **`copy`**: `source` (archivo de origen), `dest` (ruta en el volumen), `size`,
 `first_cluster` y `clusters` (dónde queda, en una pieza), `replace` (sustituye un
 archivo existente, `--overwrite`) y `dry_run`.
 
 **`progress`** con `phase` `copy`: `bytes_copied`, `bytes_total`, `elapsed` y
-`stopping`. Parada: salida `3`; el archivo no se añade y lo demás queda intacto.
+`stopping`. Parada: salida `3`; el archivo no se copia (si iba a sustituir a uno
+existente, ese queda como estaba), aunque la carpeta de destino, o la raíz, puede
+haber crecido un clúster.
 
 ### `recover`
+
+Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
+permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 
 **`recover`**:
 
@@ -313,19 +347,22 @@ archivo existente, `--overwrite`) y `dry_run`.
 | `not_device`         | `DEVICE` no es un dispositivo ni una imagen                         |
 | `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es). Con una ruta de una unidad de otro formato, la salida es `2` |
 | `unsupported`        | Un FAT/exFAT sano que xfdefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
-| `several_partitions` | Hay varias particiones FAT/exFAT: elegir una con `--partition N`     |
+| `several_partitions` | Hay varias particiones FAT/exFAT, o alguna que no se puede leer: elegir una con `--partition N` |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
-| `unmount_failed`     | No se pudo desmontar (algo lo está usando)                          |
-| `permission`         | Sin permiso para abrir el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
+| `unmount_failed`     | No se pudo desmontar (algo lo está usando, o falta permiso con udisks) |
+| `permission`         | Sin permiso para abrir o desmontar el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
 | `busy`               | El dispositivo está en uso                                           |
 | `dirty`              | El volumen está marcado como sucio: repararlo (o `--force`)          |
 | `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |
 | `io`                 | Error de lectura o escritura, o la verificación de lo copiado falló  |
 | `journal`            | No se puede crear o escribir el diario de recuperación, o el del disco está incompleto |
-| `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe |
+| `source_permission`  | `copy`: no hay permiso para leer el archivo de origen                |
+| `source_io`          | `copy`: error al leer el archivo de origen, o se acortó durante la copia (la unidad de destino no tiene la culpa) |
+| `no_such_file`       | La ruta de `-f`, el archivo de origen de `copy` o su carpeta de destino no existe, o el origen no es un archivo normal |
+| `source_on_dest`     | `copy`: el archivo de origen está en la unidad de destino (en el mismo volumen o en otra partición del mismo disco), que se desmonta antes de leerlo. La salida es `2` |
 | `fd_mismatch`        | `--fd N` no es `DEVICE` o no está abierto como hace falta            |
-| `exists`             | `copy`: el destino ya existe (usar `--overwrite`)                    |
-| `no_space`           | `copy`: no hay espacio libre contiguo suficiente                     |
+| `exists`             | `copy`: el destino ya existe (usar `--overwrite`; no sirve si es una carpeta o el diario `XFDEFRAG.JNL`), o no queda ningún nombre corto 8.3 libre |
+| `no_space`           | `copy`: no hay espacio libre contiguo suficiente, o la carpeta de destino no puede crecer (p. ej. la raíz de FAT12/16 está llena) |
 | `too_large`          | `copy`: más de 4 GiB en FAT                                          |
 | `invalid_name`       | `copy`: nombre no válido en FAT/exFAT                                |
 | `error`              | Otro error                                                           |
@@ -334,11 +371,13 @@ archivo existente, `--overwrite`) y `dry_run`.
 
 | `code`              | Cuándo                                                                |
 |---------------------|-----------------------------------------------------------------------|
-| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente, por el diario de este ordenador o, si el volumen está marcado como sucio, por el que se guarda en la unidad (corte en otro ordenador). `defrag -y` la repara sola al empezar (evento `recover`). `defrag -n` no llega a avisar: tras un corte el volumen está sucio y falla con `dirty`; por eso el análisis se hace con `check` |
+| `interrupted_run`   | `check`: hay una ejecución interrumpida pendiente: el volumen está marcado como sucio (o es FAT12 sin byte de estado, que no lo dice) y hay un diario de este ordenador o el que se guarda en la unidad (corte en otro ordenador). Con el volumen limpio no cuenta ninguno: `recover` lo descarta. Montado, el volumen siempre está marcado como sucio, así que también avisa de un diario de este ordenador que quedó de un volumen reparado de otro modo (`recover` lo descarta). `defrag -y` la repara sola al empezar (evento `recover`). `check`, `defrag -n` y `copy -n` avisan (`defrag -n` y `copy -n` en un volumen sucio desmontado y sin `--force` fallan después con `dirty`, que entonces pide `recover`) |
+| `inconsistent`      | `check`, `defrag -n`, `copy -n`: en lugar de `interrupted_run` cuando el único diario es el de este ordenador, de una ejecución que se recuperó en otro ordenador (su copia en la unidad ya no está): `recover` no lo aplica. Hay que ejecutar `recover` en el ordenador de la última ejecución o reparar el volumen |
 | `dirty`             | `check`: el volumen está marcado como sucio                            |
 | `dirty_kept`        | El volumen estaba sucio antes (`--force`) y sigue marcado así          |
 | `not_defragmented`  | Un archivo no se pudo desfragmentar por falta de espacio contiguo      |
 | `remount_failed`    | No se pudo volver a montar el volumen                                  |
+| `left_unmounted`    | El volumen queda desmontado a propósito: necesita `recover`, o solo `fsck` puede repararlo (ver el error). Solo si lo desmontó xfdefrag |
 | `warning`           | Otro aviso                                                             |
 
 ## Ejemplo
@@ -351,10 +390,10 @@ $ xfdefrag defrag -y -c --json usb.img < tuberia-abierta
 ...
 {"v":1,"event":"plan","defragment":579,"mark_contiguous":235,"consolidate":true,"nothing_to_do":false,"dry_run":false}
 {"v":1,"event":"map","per":14,"cluster_size":512,"clusters":28672,"cells":"3222222222…"}
-{"v":1,"event":"progress","phase":"start","path":"","item":0,"items":0,"bytes_copied":0,"files_done":0,"steps":0,"elapsed":0.000,"stopping":false,"cells":"3222222222…"}
-{"v":1,"event":"progress","phase":"defragment","path":"/Docs/n497","item":7,"items":579,"bytes_copied":684032,"files_done":1,"steps":700,"elapsed":0.250,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"start","path":"","item":0,"items":0,"bytes_copied":0,"files_done":0,"files_packed":0,"steps":0,"elapsed":0.000,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"defragment","path":"/Docs/n497","item":7,"items":579,"bytes_copied":684032,"files_done":1,"files_packed":0,"steps":700,"elapsed":0.250,"stopping":false,"cells":"3222222222…"}
 ...
-{"v":1,"event":"progress","phase":"done","path":"","item":0,"items":0,"bytes_copied":25231360,"files_done":563,"steps":12666,"elapsed":4.842,"stopping":false,"cells":"3222222222…"}
+{"v":1,"event":"progress","phase":"done","path":"","item":0,"items":0,"bytes_copied":25231360,"files_done":563,"files_packed":580,"steps":12666,"elapsed":4.842,"stopping":false,"cells":"3222222222…"}
 {"v":1,"event":"result","dry_run":false,"stopped":false,"defragmented":563,"failed":16,"bytes_copied":25231360,"steps":12666,"packed":580,"marked_contiguous":289,"elapsed":4.843}
 {"v":1,"event":"recheck","consistent":true,"fragmented":16}
 {"v":1,"event":"done","exit":0}

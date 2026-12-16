@@ -95,9 +95,9 @@ verifican que `xfdefrag recover` deja el volumen sano.
 ```sh
 make test                                 # batería completa
 python3 tests/run_tests.py --quick        # versión reducida, para iterar
+python3 tests/run_tests.py --short        # la mitad de --quick, lo que más depende del SO
 python3 tests/run_tests.py --only crash   # solo casos cuyo nombre contiene "crash"
 python3 tests/run_tests.py --seeds 8      # más semillas aleatorias
-python3 tests/run_tests.py --keep         # conserva las imágenes que fallan
 python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
 ```
 
@@ -116,9 +116,10 @@ comparan a través de macOS y lo dicen en la salida; su contenido se sigue compr
 la imagen directamente.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
-`-Werror` y ejecuta `--quick` en Linux y en macOS en cada PR (`.github/workflows/ci.yml`), así
-que verás si se rompe el sistema que no tienes. Si tocas el motor, el
-diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa y `stress_full.py`.
+`-Werror` y ejecuta en cada PR `--quick` en Linux y `--short` en macOS, donde `--quick` tarda
+unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
+tienes. Al llegar a `main` y antes de publicar una versión ejecuta `--quick` también en macOS. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
+y `stress_full.py`.
 
 **Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
 
@@ -140,10 +141,15 @@ Sigue el estilo del código existente:
 - Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
   `journal_`, `plat_`…).
 - Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
-  `errmsg()`.
+  `errmsg()`. Excepción: una función con más de un resultado de fallo devuelve un enum con nombre
+  de `xfdefrag.h`: las que escriben en el volumen, `MV_*` (`MV_STOPPED`, `MV_FATAL`…), que
+  distinguen parar de fallar a mitad; `journal_recover`, `JR_*`.
 - Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
 - Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
   programa están en inglés: mantenlo así por coherencia.
+- Antes de `errmsg`/`warnmsg`, fija el código con `errcode("...")`: es el `code` que la app
+  traduce. Un código nuevo va en [docs/json.md](docs/json.md) y en los archivos de idioma de la
+  app (`gui/src/lib/i18n`).
 - Lee siempre valores del disco con `rd16`/`rd32`/`rd64` y escribe con `wr16`/`wr32`/`wr64`
   (little-endian), nunca con conversiones de puntero.
 - Comenta el **porqué**, no el qué. Cada archivo empieza con un comentario que explica su papel.
@@ -176,8 +182,8 @@ antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe 
    (p. ej. `Corrige el cálculo de clústeres libres en FAT12`), con más detalle en el cuerpo si
    hace falta.
 4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
-5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`) y el
-   [README](README.md).
+5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`), el
+   [README](README.md) y, si cambia la salida `--json`, [docs/json.md](docs/json.md).
 6. Abre el PR explicando:
    - qué problema resuelve y cómo (enlaza el *issue* si existe),
    - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,
@@ -188,8 +194,8 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`; las etiquetas las crea él,
-nunca a mano:
+Las versiones las publica el workflow `.github/workflows/release.yml`; normalmente las etiquetas
+las crea él:
 
 1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
    `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
@@ -200,16 +206,19 @@ nunca a mano:
    solo compila.
 
 También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
-`main` (falla sin publicar nada si la etiqueta ya existe).
+`main` (falla sin publicar nada si la etiqueta ya existe), o subiendo la etiqueta a mano:
+`git tag vX.Y.Z && git push origin vX.Y.Z` (debe coincidir con `XFDEFRAG_VERSION`).
 
 Antes de publicar, el workflow comprueba que la versión de la app coincide con
 `XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
 y el binario universal de macOS, empaqueta con ellos la app (AppImage de x86_64 y arm64, `.dmg`
-universal), comprueba que todo arranca y pasa las pruebas del CI. Si algo falla, no publica nada.
+universal), comprueba que todo arranca, prueba los binarios publicados (los dos de Linux y el
+universal de macOS) con los casos `defrag` y pasa las pruebas del CI. Si algo falla, no publica
+nada.
 Si todo va bien, crea la *release* con los `.tar.gz`, las AppImage, el `.dmg`, `SHA256SUMS` y
 notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc.1`) se publica
-como *pre-release*. Los PR que cambian `src/`, `gui/`, el `Makefile` o ese workflow lo ejecutan
-también, pero sin publicar nada.
+como *pre-release*. Los PR que cambian `src/`, `gui/`, `tests/`, el `Makefile` o ese workflow
+lo ejecutan también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*, con los

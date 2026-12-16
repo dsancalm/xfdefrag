@@ -5,6 +5,7 @@
 #include "xfdefrag.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <sys/stat.h>
@@ -12,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-enum { EXIT_OK = 0, EXIT_ERR = 1, EXIT_USAGE = 2, EXIT_STOPPED = 3, EXIT_RECOVER = 4 };
 
 typedef struct opts {
 	const char *cmd;
@@ -47,8 +46,9 @@ static void usage(FILE *f)
 "/dev/mmcblk0p1), a whole disk with one FAT/exFAT partition, or an image file.\n"
 "Use 'diskutil list' (macOS) or 'lsblk' (Linux) to find it.\n"
 "\n"
-"Files and folders can also be given as they appear on the mounted drive;\n"
-"the drive is then found automatically (you can drag them in from Finder):\n"
+"Files and folders can also be given as they appear on the mounted drive\n"
+"(macOS: /Volumes/MYDRIVE, Linux: /media/USER/MYDRIVE); the drive is then found\n"
+"automatically (you can drag them in from Finder or the file manager):\n"
 "  xfdefrag defrag /Volumes/MYDRIVE/disk.img\n"
 "  xfdefrag defrag -f /Volumes/MYDRIVE/a.img -f /Volumes/MYDRIVE/b.img\n"
 "  xfdefrag copy image.iso /Volumes/MYDRIVE/   (DEST may also be DEVICE:/PATH)\n"
@@ -56,12 +56,14 @@ static void usage(FILE *f)
 "  xfdefrag defrag disk4s1 -f \"/Disk Images/a.img\"\n"
 "\n"
 "Options:\n"
-"  -f, --file PATH     only this file or folder (repeatable)\n"
+"  -f, --file PATH     this file or folder (repeatable); other files in the way\n"
+"                      may be moved (fragmented ones are defragmented too)\n"
 "  -n, --dry-run       show what would be done; change nothing\n"
 "  -y, --yes           do not ask for confirmation\n"
-"  -c, --consolidate   also pack files together so free space is in one piece\n"
+"  -c, --consolidate   also pack files together so free space is in one piece;\n"
+"                      moves files across the whole volume, also with -f\n"
 "  -v, --verbose       more detail (-vv for even more)\n"
-"  -q, --quiet         only errors\n"
+"  -q, --quiet         only errors and warnings\n"
 "      --map           with check: also draw the cluster map\n"
 "      --no-map        no live map while defragmenting\n"
 "      --keep-chains   exFAT: don't set the contiguous flag (NoFatChain)\n"
@@ -70,6 +72,7 @@ static void usage(FILE *f)
 "      --partition N   use partition N of a partitioned disk or image\n"
 "      --force         work on a volume marked dirty (it stays dirty: repair it!)\n"
 "      --overwrite     copy: replace an existing file\n"
+"      --all           list: also show internal (non-removable) volumes\n"
 "      --journal-dir D where to keep the crash-recovery journal (~/.xfdefrag)\n"
 "      --json          output for programs: JSON Lines on stdout (docs/json.md);\n"
 "                      the line \"stop\" on stdin stops like Ctrl-C\n"
@@ -84,25 +87,43 @@ static void usage(FILE *f)
 /* signals                                                            */
 /* ------------------------------------------------------------------ */
 
+/* What an abort says when the volume is not mid-change: [g_changed] */
+static char abort_msg[2][192];
+
 static void on_signal(int sig)
 {
 	(void)sig;
-	static const char m1[] = "\nStopping; nothing is left half-moved (press Ctrl-C twice "
-				 "more to abort at once)...\n";
+	static const char m1[] = "\n" STOPPING_MSG "\n";
 	g_stop++;
+	g_signalled = 1;
 	if (g_stop == 1 && !g_ui_live) { /* the live map shows it in its status line */
 		ssize_t r = write(STDERR_FILENO, m1, sizeof m1 - 1);
 		(void)r;
 	} else if (g_stop >= 3) {
 		ssize_t r = write(STDERR_FILENO, "\033[?25h", 6);
-		r = write(STDERR_FILENO, g_abort_msg, strlen(g_abort_msg));
+		if (g_writing) {
+			r = write(STDERR_FILENO, g_abort_msg, strlen(g_abort_msg));
+			(void)r;
+			_exit(EXIT_RECOVER);
+		}
+		const char *m = abort_msg[g_changed != 0];
+		r = write(STDERR_FILENO, m, strlen(m));
 		(void)r;
-		_exit(EXIT_RECOVER);
+		_exit(EXIT_STOPPED);
 	}
 }
 
-static void install_signals(const char *dev)
+/* Called before the volume is opened (a Ctrl-C while it is unmounted or at
+ * the macOS password dialog then stops instead of killing xfdefrag), and
+ * again once it is open, to know whether it was unmounted. */
+static void install_signals(bool unmounted, const char *dev)
 {
+	const char *um = unmounted
+				 ? "The drive was left unmounted; mount it again or reconnect it.\n"
+				 : "";
+	snprintf(abort_msg[0], sizeof abort_msg[0], "\nAborted; nothing was changed.\n%s", um);
+	snprintf(abort_msg[1], sizeof abort_msg[1],
+		 "\nAborted after changing the volume; nothing is left half-moved.\n%s", um);
 	snprintf(g_abort_msg, sizeof g_abort_msg,
 		 "\nAborted. Your files are intact. To tidy up the unfinished step, run:\n"
 		 "    xfdefrag recover %s\n"
@@ -126,8 +147,13 @@ static void install_signals(const char *dev)
  * of this command (with --fd, mounting is the caller's business). */
 static int repair(const opts_t *o, disk_t *d, bool ask)
 {
+	g_writing = 1; /* until it has finished: an abort leaves it for 'recover' */
 	int r = journal_recover(d, o->jdir, ask);
-	if (r == 1 && d->bsd[0] && !d->mountpoint[0] && !d->we_unmounted && g_fd < 0) {
+	if (r >= 0)
+		g_writing = 0;
+	if (r == JR_DONE)
+		g_changed = 1;
+	if (r == JR_DONE && d->bsd[0] && !d->mountpoint[0] && !d->we_unmounted && g_fd < 0) {
 		d->we_unmounted = true;
 		d->nwas_mounted = 1;
 		snprintf(d->was_mounted[0], sizeof d->was_mounted[0], "%s", d->bsd);
@@ -135,13 +161,36 @@ static int repair(const opts_t *o, disk_t *d, bool ask)
 	return r;
 }
 
-/* Mounts again what this command unmounted, except a volume that needs
- * 'recover': mounting it could let the OS check or write it first. */
-static void remount_unless_recover(const opts_t *o, disk_t *d, int rc)
+/* For defrag and copy: did repair() (its result rr) fail?  Then sets how the
+ * command ends: *rc, and *recover or *bad as remount_unless_recover takes them. */
+static bool repair_failed(int rr, int *rc, bool *recover, bool *bad)
 {
-	if (rc == EXIT_RECOVER && d->we_unmounted)
-		msg("The volume was left unmounted until 'xfdefrag recover' repairs it.\n");
-	else if (!o->no_remount)
+	if (rr >= 0)
+		return false;
+	if (rr == JR_NEEDS_FSCK) {
+		*bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
+	} else {
+		*recover = true;
+		*rc = rr == JR_UNCONFIRMED ? EXIT_USAGE : EXIT_RECOVER;
+	}
+	return true;
+}
+
+/* Mounts again what this command unmounted, except a volume that needs
+ * 'recover' or failed its re-check after writing (bad): mounting it could
+ * let the OS check or write it first.  How to repair a bad one was said
+ * with its error. */
+static void remount_unless_recover(const opts_t *o, disk_t *d, bool recover, bool bad)
+{
+	if ((recover || bad) && d->we_unmounted) {
+		const char *until = recover ? "'xfdefrag recover' repairs it" : "it is repaired (see above)";
+		if (g_json) { /* the GUI says why the drive is gone */
+			errcode("left_unmounted");
+			warnmsg("the volume was left unmounted until %s\n", until);
+		} else {
+			msg("The volume was left unmounted until %s.\n", until);
+		}
+	} else if (!o->no_remount)
 		disk_remount(d);
 }
 
@@ -157,11 +206,24 @@ static int open_volume(const opts_t *o, disk_t *d, int mode, bool unmount)
 	return 0;
 }
 
+/* open_volume failed after a signal (Ctrl-C, SIGTERM): a terminal's Ctrl-C
+ * reaches the whole process group, so it kills the unmount helper and
+ * authopen, and can cut 'hdiutil info' short; the failure is reported as the
+ * stop.  A SIGTERM to xfdefrag alone kills no helper, so the failure may be
+ * real, but it is still reported as the stop.  "stop" with --json kills
+ * nothing: the open failed for a real reason. */
+static int stopped_at_open(void)
+{
+	msg(NOTHING_MORE_CHANGED("Stopped"));
+	return EXIT_STOPPED;
+}
+
 /* Mark the given paths and everything below them.  Children lists are
  * built once, so this is linear in the number of nodes (it used to scan
  * every node for every folder: quadratic on large volumes), and the walk
- * uses an explicit stack instead of recursion. */
-static int select_files(vol_t *v, const opts_t *o)
+ * uses an explicit stack instead of recursion.  A path that is not there
+ * is reported, or with missing, only stored in *missing for the caller. */
+static int select_files(vol_t *v, const opts_t *o, const char **missing)
 {
 	uint32_t nn = v->nnodes;
 	uint32_t *first = xmalloc(((size_t)nn + 1) * sizeof *first);
@@ -180,8 +242,12 @@ static int select_files(vol_t *v, const opts_t *o)
 	for (int k = 0; k < o->nfiles && rc == 0; k++) {
 		uint32_t ni;
 		if (vol_find_path(v, o->files[k], &ni) < 0) {
-			errcode("no_such_file");
-			errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			if (missing) {
+				*missing = o->files[k];
+			} else {
+				errcode("no_such_file");
+				errmsg("%s: no such file or folder on the volume\n", o->files[k]);
+			}
 			rc = -1;
 			break;
 		}
@@ -216,9 +282,9 @@ static void report_selected(vol_t *v)
 				items++;
 		json_begin("selection");
 		json_u64("items", items);
-		json_u64("listed", items < 500 ? items : 500);
+		json_u64("listed", items < JSON_MAX_FILES ? items : JSON_MAX_FILES);
 		json_end();
-		for (uint32_t i = 1; i < v->nnodes && listed < 500; i++)
+		for (uint32_t i = 1; i < v->nnodes && listed < JSON_MAX_FILES; i++)
 			if ((v->nodes[i].flags & NF_SELECTED) &&
 			    (v->nodes[i].type == N_FILE || v->nodes[i].type == N_DIR)) {
 				json_file(v, i);
@@ -247,23 +313,71 @@ static void report_selected(vol_t *v)
 	}
 }
 
-static void journal_hint(vol_t *v, const opts_t *o)
+/* true when it warned that 'recover' is due */
+static bool journal_hint(vol_t *v, const opts_t *o)
 {
-	char jp[1024];
-	journal_path(v, o->jdir, jp, sizeof jp);
 	/* this computer's journal, or the copy on the volume (a run cut short
-	 * on another computer) while the volume is still marked dirty */
-	if (access(jp, F_OK) == 0 || (v->was_dirty && journal_file_present(v))) {
+	 * on another computer), while the volume is still marked dirty (or
+	 * cannot tell): recover discards a journal on a clean volume.  Mounted,
+	 * it is always marked dirty, so a journal here left by a volume that
+	 * was repaired some other way warns too; recover then discards it.
+	 * One that recover refuses (journal_pending) asks for a repair instead. */
+	bool dirty = v->was_dirty || v->dirty_unknown;
+	int p = journal_pending(v, o->jdir);
+	if (dirty && p == JP_STALE) {
+		errcode("inconsistent");
+		warnmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+			"         and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
+			"         Run it on the computer that last ran xfdefrag on this volume, or\n"
+			"         repair the volume (" REPAIR_HINT ").\n");
+		return false;
+	}
+	if (dirty && p == JP_PENDING) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted xfdefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
 			o->dev);
+		return true;
 	}
+	return false;
 }
 
 /* ------------------------------------------------------------------ */
 /* commands                                                           */
 /* ------------------------------------------------------------------ */
+
+/* vol_open, and on exFAT the up-case table checked as well, before anything
+ * is written: every command that reads names or writes the volume gets the
+ * same answer about a damaged table ('recover' never needs it) */
+static int open_fs(vol_t *v, disk_t *d, bool force)
+{
+	if (vol_open(v, d, force) < 0)
+		return -1;
+	if (v->fs == FS_EXFAT && exfat_load_upcase(v) < 0) {
+		vol_close(v);
+		return -1;
+	}
+	return 0;
+}
+
+/* A dry run opens a dirty volume to tell first whether 'recover' is due,
+ * then refuses it unmounted without --force (mounted, "dirty" is normal). */
+static int open_dry(vol_t *v, disk_t *d, const opts_t *o)
+{
+	if (open_fs(v, d, true) < 0)
+		return -1;
+	bool pending = journal_hint(v, o);
+	if (v->was_dirty && !o->force && !d->mountpoint[0]) {
+		errcode("dirty");
+		if (pending)
+			errmsg("the volume is marked dirty; run 'xfdefrag recover %s' first\n", o->dev);
+		else
+			errmsg(DIRTY_REFUSED);
+		vol_close(v);
+		return -1;
+	}
+	return 0;
+}
 
 static int cmd_check(const opts_t *o, bool map_only)
 {
@@ -274,20 +388,24 @@ static int cmd_check(const opts_t *o, bool map_only)
 		msg("Note: %s is mounted at %s; reading it live (results may lag slightly).\n",
 		    o->dev, d.mountpoint);
 	vol_t v;
-	if (vol_open(&v, &d, true) < 0) {
+	if (open_fs(&v, &d, true) < 0) {
 		disk_close(&d);
 		return EXIT_ERR;
 	}
-	if (v.was_dirty && !d.mountpoint[0]) { /* (always set while mounted) */
+	bool pending = journal_hint(&v, o);
+	if (v.was_dirty && !d.mountpoint[0]) { /* mounted, "dirty" is normal */
 		errcode("dirty");
-		warnmsg("the volume is marked dirty (not cleanly unmounted); repair it before "
-			"defragmenting\n");
+		if (pending)
+			warnmsg("the volume is marked dirty; run 'xfdefrag recover %s' before "
+				"defragmenting\n", o->dev);
+		else
+			warnmsg("the volume is marked dirty (not cleanly unmounted); repair it "
+				"before defragmenting\n");
 	}
-	journal_hint(&v, o);
 	report_volume(&v);
 	if (!map_only) {
 		if (o->nfiles) {
-			if (select_files(&v, o) < 0) {
+			if (select_files(&v, o, NULL) < 0) {
 				vol_close(&v);
 				disk_close(&d);
 				return EXIT_ERR;
@@ -342,16 +460,35 @@ static void recheck_event(bool consistent, uint32_t fragmented)
 	json_end();
 }
 
+static void result_event(bool dry_run, bool stopped, const dfstats_t *st, double el)
+{
+	if (!g_json)
+		return;
+	json_begin("result");
+	json_bool("dry_run", dry_run);
+	json_bool("stopped", stopped);
+	json_u64("defragmented", st->files_fixed);
+	json_u64("failed", st->files_failed);
+	json_u64("bytes_copied", st->bytes_copied);
+	json_u64("steps", st->moves);
+	json_u64("packed", st->files_packed);
+	json_u64("marked_contiguous", st->flags_set);
+	json_num("elapsed", el);
+	json_end();
+}
+
 static int cmd_defrag(const opts_t *o)
 {
 	disk_t d;
 	int rc = EXIT_ERR;
-	bool write = !o->dry_run;
+	bool write = !o->dry_run, recover = false, bad = false;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 
-	if (write && repair(o, &d, !o->yes) < 0)
+	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out_disk;
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
@@ -360,15 +497,13 @@ static int cmd_defrag(const opts_t *o)
 		msg("Note: %s is mounted at %s; reading it live for the dry run.\n", o->dev,
 		    d.mountpoint);
 	vol_t v;
-	if (vol_open(&v, &d, o->force || live) < 0)
+	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
-	if (!write)
-		journal_hint(&v, o);
 	report_volume(&v);
 	if (o->nfiles) {
-		if (select_files(&v, o) < 0)
+		if (select_files(&v, o, NULL) < 0)
 			goto out_vol;
 		report_selected(&v);
 	} else {
@@ -377,7 +512,9 @@ static int cmd_defrag(const opts_t *o)
 
 	uint32_t flags, frag = count_work(&v, o, &flags);
 	uint32_t nruns = free_runs(&v, NULL, NULL);
-	bool pack = o->consolidate && nruns > 1;
+	/* defragmenting frees the old pieces, so with -c there is then free
+	 * space to pack even if it is in one piece now */
+	bool pack = o->consolidate && (nruns > 1 || frag);
 	if (g_json) {
 		json_begin("plan");
 		json_u64("defragment", frag);
@@ -402,31 +539,34 @@ static int cmd_defrag(const opts_t *o)
 		msg("%sconsolidate free space", frag || flags ? "; " : "");
 	msg(".\n");
 
-	if (write && !o->yes) {
+	if (write && !o->yes && !g_stop) {
 		if (!isatty(STDIN_FILENO)) {
 			errcode("usage");
 			errmsg("not running interactively; add --yes to confirm\n");
+			rc = EXIT_USAGE;
 			goto out_vol;
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
-		if (!ask_yes_no("Defragment now?", false)) {
-			msg("Cancelled; nothing was changed.\n");
+		if (!ask_yes_no("Defragment now?", false) && !g_stop) { /* Ctrl-C there stops */
+			msg(NOTHING_MORE_CHANGED("Cancelled"));
 			rc = EXIT_OK;
 			goto out_vol;
 		}
 	}
 
+	if (write && g_stop) { /* before the volume is touched, or at the question */
+		msg(NOTHING_MORE_CHANGED("Stopped"));
+		dfstats_t none;
+		memset(&none, 0, sizeof none);
+		result_event(false, true, &none, 0);
+		rc = EXIT_STOPPED;
+		goto out_vol;
+	}
 	journal_t j;
 	if (write) {
-		if (journal_begin(&j, &v, o->jdir) < 0)
-			goto out_vol;
-		if (journal_file_invalidate(&v) < 0 || vol_set_dirty(&v, true) < 0 ||
-		    disk_sync(&d) < 0) {
-			journal_end(&j, true);
-			goto out_vol;
-		}
 		/* a copy of the journal on the volume itself, placed so that the
-		 * largest file to defragment still fits in one free run */
+		 * largest file to defragment still fits in one free run (when no
+		 * free run is that large, the largest one is left untouched) */
 		uint32_t keep = 0;
 		for (uint32_t i = 1; i < v.nnodes; i++) {
 			const node_t *n = &v.nodes[i];
@@ -434,17 +574,15 @@ static int cmd_defrag(const opts_t *o)
 			    (!o->nfiles || (n->flags & NF_SELECTED)))
 				keep = n->nclusters;
 		}
-		if (journal_file_setup(&v, keep) < 0) {
-			errcode("journal");
-			errmsg("could not set up the recovery journal on the volume; run "
-			       "'xfdefrag recover %s'\n", o->dev);
-			v.j = NULL;
-			journal_end(&j, false);
-			rc = EXIT_RECOVER;
+		int jr = journal_start(&v, &j, o->jdir, true, keep);
+		if (jr != MV_OK) {
+			if (jr == MV_FATAL)
+				rc = EXIT_RECOVER;
+			else if (jr == MV_UNRECOVERABLE)
+				bad = true; /* rc stays EXIT_ERR */
 			goto out_vol;
 		}
 	}
-	install_signals(o->dev);
 	dfopts_t dfo = {
 		.dry_run = o->dry_run,
 		.consolidate = o->consolidate,
@@ -457,30 +595,19 @@ static int cmd_defrag(const opts_t *o)
 	if (!o->no_map || g_json) /* --json: progress events are not drawn */
 		ui_live_begin(&v, &st);
 	int r = defrag_run(&v, &dfo, &st);
-	ui_live_end();
+	ui_live_end(r);
 
-	if (r == -9) {
+	if (r == MV_FATAL) {
 		errcode("io");
-		errmsg("stopped because of a write error. The volume needs 'xfdefrag recover %s'.\n",
-		       o->dev);
+		errmsg("stopped because of a write error; " NEEDS_RECOVER, o->dev);
 		v.j = NULL;
 		journal_end(&j, false);
 		rc = EXIT_RECOVER;
 		goto out_vol;
 	}
-	if (write) {
-		if (vol_flush(&v) < 0 || disk_sync(&d) < 0 || journal_file_remove(&v) < 0 ||
-		    vol_flush(&v) < 0 || disk_sync(&d) < 0 ||
-		    vol_mark_clean(&v, v.was_dirty) < 0 || disk_sync(&d) < 0) {
-			errcode("io");
-			errmsg("could not finish writing; run 'xfdefrag recover %s'\n", o->dev);
-			v.j = NULL;
-			journal_end(&j, false);
-			rc = EXIT_RECOVER;
-			goto out_vol;
-		}
-		v.j = NULL;
-		journal_end(&j, true);
+	if (write && journal_finish(&v, &j) != MV_OK) {
+		rc = EXIT_RECOVER;
+		goto out_vol;
 	}
 
 	char a[32];
@@ -489,7 +616,7 @@ static int cmd_defrag(const opts_t *o)
 	    o->dry_run ? "Would defragment" : "Defragmented", st.files_fixed,
 	    st.files_fixed == 1 ? "" : "s", o->dry_run ? "would copy" : "copied",
 	    human_size(st.bytes_copied, a), st.moves, st.moves == 1 ? "" : "s", el,
-	    r == 1 ? " - stopped early" : "");
+	    r == MV_STOPPED ? " - stopped early" : "");
 	if (st.files_packed)
 		msg("Moved %u file%s to consolidate free space.\n", st.files_packed,
 		    st.files_packed == 1 ? "" : "s");
@@ -498,31 +625,34 @@ static int cmd_defrag(const opts_t *o)
 	if (st.files_failed)
 		msg("%u item%s could not be defragmented (see above).\n", st.files_failed,
 		    st.files_failed == 1 ? "" : "s");
-	if (g_json) {
-		json_begin("result");
-		json_bool("dry_run", o->dry_run);
-		json_bool("stopped", r == 1);
-		json_u64("defragmented", st.files_fixed);
-		json_u64("failed", st.files_failed);
-		json_u64("bytes_copied", st.bytes_copied);
-		json_u64("steps", st.moves);
-		json_u64("packed", st.files_packed);
-		json_u64("marked_contiguous", st.flags_set);
-		json_num("elapsed", el);
-		json_end();
-	}
-	rc = r == 0 ? EXIT_OK : r == 1 ? EXIT_STOPPED : EXIT_ERR;
+	result_event(o->dry_run, r == MV_STOPPED, &st, el);
+	rc = r == MV_OK ? EXIT_OK : r == MV_STOPPED ? EXIT_STOPPED : EXIT_ERR;
 
 	if (write) {
 		/* Re-read everything from disk and check it again. */
 		bool was_dirty = v.was_dirty;
 		vol_close(&v);
-		if (vol_open(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
-			errmsg("the volume failed its consistency check after defragmenting!\n");
+			errmsg("the volume failed its consistency check after defragmenting!\n"
+			       "       Repair it (" REPAIR_HINT ").\n");
 			rc = EXIT_ERR;
+			bad = true;
 			goto out_disk;
+		}
+		/* open_fs rebuilt the nodes; defragmenting renames and removes
+		 * nothing, so a selected path that is gone now means damage */
+		const char *gone = NULL;
+		if (o->nfiles && select_files(&v, o, &gone) < 0) {
+			recheck_event(false, 0);
+			errcode("inconsistent");
+			errmsg("the volume failed its consistency check after defragmenting!\n"
+			       "       %s is no longer on it. Repair it (" REPAIR_HINT ").\n",
+			       gone);
+			rc = EXIT_ERR;
+			bad = true;
+			goto out_vol;
 		}
 		msg("Re-checked the volume: consistent.");
 		uint32_t fl2, fr2 = count_work(&v, o, &fl2);
@@ -539,17 +669,20 @@ out_vol:
 	vol_close(&v);
 out_disk:
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	remount_unless_recover(o, &d, rc);
+	remount_unless_recover(o, &d, recover || rc == EXIT_RECOVER, bad);
 	return rc;
 }
 
 static int cmd_recover(const opts_t *o)
 {
 	disk_t d;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, DISK_RW, true) < 0)
-		return EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
 	int r = repair(o, &d, false);
-	if (r == 0) {
+	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
+	if (r == JR_NONE) {
 		vol_t v;
 		if (vol_open(&v, &d, true) == 0) {
 			if (g_json) {
@@ -560,48 +693,56 @@ static int cmd_recover(const opts_t *o)
 			}
 			if (v.was_dirty)
 				msg("No interrupted xfdefrag run found. The volume is marked dirty: "
-				    "repair it with Disk Utility First Aid or fsck.\n");
+				    "repair it (" REPAIR_HINT ").\n");
 			else
 				msg("No interrupted xfdefrag run found; the volume is clean.\n");
 			vol_close(&v);
+		} else {
+			r = JR_ERR;
 		}
 	}
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	if (!o->no_remount)
-		disk_remount(&d);
-	return r < 0 ? EXIT_ERR : EXIT_OK;
+	remount_unless_recover(o, &d, recover, bad);
+	return recover ? EXIT_RECOVER : r < 0 ? EXIT_ERR : EXIT_OK;
 }
 
 static int cmd_copy(const opts_t *o)
 {
 	disk_t d;
 	int rc = EXIT_ERR;
-	bool write = !o->dry_run;
+	bool write = !o->dry_run, recover = false, bad = false;
+	install_signals(false, o->dev);
 	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return EXIT_ERR;
+		return g_signalled ? stopped_at_open() : EXIT_ERR;
 	d.dry_run = o->dry_run;
-	if (write && repair(o, &d, !o->yes) < 0)
+	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
+	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
 		goto out;
 	vol_t v;
-	if (vol_open(&v, &d, o->force || (!write && d.mountpoint[0])) < 0)
+	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
 		goto out;
-	install_signals(o->dev);
+	v.verify = !o->no_verify;
+	v.keep_chains = o->keep_chains;
 	int r = copy_into(&v, o->src, o->dst, o->dry_run, o->overwrite, o->jdir);
-	if (r == 0)
+	if (r == MV_OK)
 		rc = EXIT_OK;
-	else if (r == -2)
-		rc = EXIT_STOPPED; /* nothing was changed, as with defrag */
-	else if (r == -9)
+	else if (r == MV_STOPPED)
+		rc = EXIT_STOPPED; /* the file was not copied */
+	else if (r == MV_FATAL)
 		rc = EXIT_RECOVER;
+	else if (r == MV_UNRECOVERABLE)
+		bad = true; /* rc stays EXIT_ERR */
 	bool was_dirty = v.was_dirty;
 	vol_close(&v);
 	if (rc == EXIT_OK && write) {
 		/* re-read everything from disk and check it again */
-		if (vol_open(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
-			errmsg("the volume failed its consistency check after copying!\n");
+			errmsg("the volume failed its consistency check after copying!\n"
+			       "       Repair it (" REPAIR_HINT ").\n");
 			rc = EXIT_ERR;
+			bad = true;
 		} else {
 			msg("Re-checked the volume: consistent.\n");
 			recheck_event(true, 0);
@@ -614,7 +755,7 @@ static int cmd_copy(const opts_t *o)
 	}
 out:
 	disk_close(&d); /* release the device before asking the OS to mount it */
-	remount_unless_recover(o, &d, rc);
+	remount_unless_recover(o, &d, recover || rc == EXIT_RECOVER, bad);
 	return rc;
 }
 
@@ -662,6 +803,8 @@ static int interactive(opts_t *o)
 	if (n == 0) {
 		printf("No removable FAT or exFAT volume found. Connect the drive and run xfdefrag "
 		       "again,\nor run 'xfdefrag --help' for command-line use.\n");
+		if (geteuid() != 0 && plat_list_hint())
+			printf("(%s)\n", plat_list_hint());
 		free(vi);
 		return EXIT_OK;
 	}
@@ -704,43 +847,46 @@ static int interactive(opts_t *o)
 static bool on_mounted_volume(const char *path, bool may_not_exist, char *dev, size_t devsz,
 			      char *rel, size_t relsz)
 {
-	char real[PATH_MAX], mnt[PATH_MAX];
+	char real[PATH_MAX], mnt[PATH_MAX], root[PATH_MAX], rp[PATH_MAX];
+	const char *probe = real; /* the nearest existing ancestor */
 	if (!strncmp(path, "/dev/", 5))
 		return false;
 	if (!realpath(path, real)) {
 		if (!may_not_exist || errno != ENOENT)
 			return false;
+		/* the nearest folder that exists, then the missing rest as given
+		 * (copy_into then says which folder is missing) */
 		char parent[PATH_MAX];
 		snprintf(parent, sizeof parent, "%s", path);
-		char *slash = strrchr(parent, '/');
-		const char *name = slash ? slash + 1 : path;
-		if (slash == parent)
-			snprintf(parent, sizeof parent, "/");
-		else if (slash)
-			*slash = 0;
-		else
-			snprintf(parent, sizeof parent, ".");
-		char rp[PATH_MAX];
-		if (!*name || !realpath(parent, rp) || strlen(rp) + 1 + strlen(name) >= sizeof real)
+		const char *rest;
+		for (;;) {
+			char *slash = strrchr(parent, '/');
+			rest = path + (slash ? slash - parent + 1 : 0);
+			if (slash == parent)
+				parent[1] = 0;
+			else if (slash)
+				*slash = 0;
+			else
+				snprintf(parent, sizeof parent, ".");
+			if (realpath(parent, rp))
+				break;
+			if (errno != ENOENT || !slash || slash == parent)
+				return false;
+		}
+		size_t rl = strlen(rp);
+		const char *sep = rp[rl - 1] == '/' ? "" : "/";
+		if ((size_t)snprintf(real, sizeof real, "%s%s%s", rp, sep, rest) >= sizeof real)
 			return false;
-		memcpy(real, rp, strlen(rp));
-		real[strlen(rp)] = '/';
-		memcpy(real + strlen(rp) + 1, name, strlen(name) + 1);
+		probe = rp;
 	}
-	char probe[PATH_MAX];
-	snprintf(probe, sizeof probe, "%s", real);
-	struct stat st;
-	while (stat(probe, &st) != 0) { /* nearest existing ancestor */
-		char *slash = strrchr(probe, '/');
-		if (!slash || slash == probe)
-			return false;
-		*slash = 0;
-	}
-	if (!plat_volume_of(probe, dev, devsz, mnt, sizeof mnt))
+	if (!plat_volume_of(probe, dev, devsz, mnt, sizeof mnt, root, sizeof root))
 		return false;
 	size_t ml = strlen(mnt);
 	if (strncmp(real, mnt, ml) != 0 || (real[ml] && real[ml] != '/'))
 		return false;
+	/* a folder of the volume mounted there (bind mount): the path goes through it */
+	if (strcmp(root, "/"))
+		return (size_t)snprintf(rel, relsz, "%s%s", root, real + ml) < relsz;
 	snprintf(rel, relsz, "%s", real[ml] ? real + ml : "/");
 	return true;
 }
@@ -766,8 +912,12 @@ static bool not_fat_hint(const char *path)
 	}
 	if (!plat_fstype_of(path, fst, sizeof fst))
 		return false;
-	errcode("not_fat");
-	if (S_ISREG(st.st_mode))
+	bool fat = !strcmp(fst, "vfat") || !strcmp(fst, "msdos") || !strcmp(fst, "exfat");
+	errcode(fat ? "usage" : "not_fat"); /* on FAT, the fix is to give its DEVICE */
+	if (fat)
+		errmsg("%s is on a FAT/exFAT drive mounted in a way xfdefrag cannot use; give its "
+		       "DEVICE instead (see xfdefrag list)\n", path);
+	else if (S_ISREG(st.st_mode))
 		errmsg("%s is not a FAT/exFAT disk image, and the drive it is on is formatted "
 		       "\"%s\".\n       xfdefrag works only on FAT and exFAT drives.\n", path, fst);
 	else
@@ -788,9 +938,16 @@ static bool device_like(const char *a)
 	return !strncmp(a, "disk", 4) && a[4] >= '0' && a[4] <= '9';
 }
 
-/* "/dev/rdisk4s1", "/dev/disk4s1" and "disk4s1" name the same device */
+/* "/dev/rdisk4s1", "/dev/disk4s1" and "disk4s1" name the same device, and
+ * so do two nodes of one device (/dev/disk/by-label/USB and /dev/sdb1) */
 static bool same_device(const char *a, const char *b)
 {
+	struct stat sa, sb;
+	if (stat(a, &sa) == 0 && stat(b, &sb) == 0 &&
+	    ((S_ISBLK(sa.st_mode) && S_ISBLK(sb.st_mode)) ||
+	     (S_ISCHR(sa.st_mode) && S_ISCHR(sb.st_mode))) &&
+	    sa.st_rdev == sb.st_rdev)
+		return true;
 	if (!strncmp(a, "/dev/", 5))
 		a += 5;
 	if (!strncmp(b, "/dev/", 5))
@@ -800,6 +957,15 @@ static bool same_device(const char *a, const char *b)
 	if (b[0] == 'r' && !strncmp(b + 1, "disk", 4))
 		b++;
 	return !strcmp(a, b);
+}
+
+/* A host path on a partition of the whole disk given as DEVICE */
+static int on_partition(const char *path, const char *part, const char *disk)
+{
+	errcode("usage");
+	errmsg("%s is on %s, a partition of %s; give that partition or the path inside the "
+	       "volume\n", path, part, disk);
+	return EXIT_USAGE;
 }
 
 /* "-f -n FILE" is accepted and means "-n -f FILE".  Rather than undoing
@@ -867,21 +1033,18 @@ static int main_cmd(int argc, char **argv)
 	};
 	reorder_file_args(argc, argv);
 	/* allow options before and after the command and arguments */
-	const char *pos[64];
+	const char **pos = xcalloc((size_t)argc + 1, sizeof *pos);
 	int npos = 0;
 	/* -h, -V and errors end the parsing, the first one met wins; they are
 	 * dealt with after the loop, once --json is known */
-	enum { GO, HELP, VERSION, BAD_OPT, MANY, BAD_FD } first = GO;
+	enum { GO, HELP, VERSION, BAD_OPT, BAD_FD, BAD_PART } first = GO;
 	for (;;) {
 		int c = getopt_long(argc, argv, "-f:nycvqhV", lo, NULL);
 		if (c == -1)
 			break;
 		switch (c) {
 		case 1:
-			if (npos < 64)
-				pos[npos++] = optarg;
-			else if (first == GO)
-				first = MANY;
+			pos[npos++] = optarg;
 			break;
 		case 'f':
 			o.files[o.nfiles++] = optarg;
@@ -898,7 +1061,16 @@ static int main_cmd(int argc, char **argv)
 		case O_KEEP: o.keep_chains = true; break;
 		case O_NOVERIFY: o.no_verify = true; break;
 		case O_NOREMOUNT: o.no_remount = true; break;
-		case O_PART: o.partition = atoi(optarg); break;
+		case O_PART: {
+			char *end;
+			errno = 0;
+			long n = strtol(optarg, &end, 10);
+			if (errno || end == optarg || *end || n < 1 || n > INT_MAX)
+				first = first == GO ? BAD_PART : first;
+			else
+				o.partition = (int)n;
+			break;
+		}
 		case O_FORCE: o.force = true; break;
 		case O_JDIR: o.jdir = optarg; break;
 		case O_ALL: o.all = true; break;
@@ -908,7 +1080,7 @@ static int main_cmd(int argc, char **argv)
 			char *end;
 			errno = 0;
 			long fd = strtol(optarg, &end, 10);
-			if (errno || end == optarg || *end || fd < 0 || fd > INT_MAX)
+			if (errno || end == optarg || *end || fd < 3 || fd > INT_MAX)
 				first = first == GO ? BAD_FD : first;
 			else
 				g_fd = (int)fd;
@@ -917,8 +1089,12 @@ static int main_cmd(int argc, char **argv)
 		default: first = first == GO ? BAD_OPT : first; break;
 		}
 	}
-	if (g_json)
-		json_start(); /* as early as possible: "stop" may come at any time */
+	/* as early as possible: "stop" may come at any time */
+	if (g_json && json_start() < 0) {
+		errcode("error");
+		errmsg("cannot watch stdin for 'stop'\n");
+		return EXIT_ERR;
+	}
 	if (first == BAD_OPT) {
 		if (g_json) {
 			errcode("usage");
@@ -928,12 +1104,12 @@ static int main_cmd(int argc, char **argv)
 		}
 		return EXIT_USAGE;
 	}
-	if (first == MANY || first == BAD_FD) {
+	if (first == BAD_FD || first == BAD_PART) {
 		errcode("usage");
-		if (first == MANY)
-			errmsg("too many arguments\n");
+		if (first == BAD_FD)
+			errmsg("--fd needs a file descriptor number (not 0, 1 or 2)\n");
 		else
-			errmsg("--fd needs a file descriptor number\n");
+			errmsg("--partition needs a partition number\n");
 		return EXIT_USAGE;
 	}
 	if (first == HELP) {
@@ -972,11 +1148,17 @@ static int main_cmd(int argc, char **argv)
 		}
 	const char **args = pos + argi;
 	int nargs = npos - argi;
-	/* --json reads "stop" from stdin, so it cannot ask for confirmation */
-	if (g_json && !o.yes && !o.dry_run &&
-	    (!strcmp(o.cmd, "defrag") || !strcmp(o.cmd, "run") || !strcmp(o.cmd, "copy"))) {
+	/* --json reads "stop" from stdin, so it cannot ask for confirmation
+	 * (copy does not ask; only an interrupted run to repair first would) */
+	if (g_json && !o.yes && !o.dry_run && (!strcmp(o.cmd, "defrag") || !strcmp(o.cmd, "run"))) {
 		errcode("usage");
 		errmsg("--json needs --yes (or --dry-run) to change the volume\n");
+		return EXIT_USAGE;
+	}
+	if (o.dry_run && !strcmp(o.cmd, "recover")) {
+		errcode("usage");
+		errmsg("recover has no --dry-run; 'xfdefrag check' tells whether a run was "
+		       "interrupted\n");
 		return EXIT_USAGE;
 	}
 
@@ -987,30 +1169,47 @@ static int main_cmd(int argc, char **argv)
 		if (nargs != 2) {
 			errcode("usage");
 			errmsg("usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE "
-			       "/Volumes/MYDRIVE/PATH\n");
+			       "/Volumes/MYDRIVE/PATH\n       (Linux: /media/USER/MYDRIVE/PATH)\n");
 			return EXIT_USAGE;
 		}
 		static char dev[1024], rel[PATH_MAX];
 		const char *colon = strstr(args[1], ":/");
-		if (on_mounted_volume(args[1], true, dev, sizeof dev, rel, sizeof rel)) {
-			/* a folder on the volume: keep the source file's name */
-			char hp[PATH_MAX];
-			struct stat st;
-			if (realpath(args[1], hp) && stat(hp, &st) == 0 && S_ISDIR(st.st_mode)) {
-				const char *base = strrchr(args[0], '/');
-				size_t l = strlen(rel);
-				snprintf(rel + l, sizeof rel - l, "%s%s", l > 1 ? "/" : "",
-					 base ? base + 1 : args[0]);
-			}
+		/* DEVICE:/PATH first: "disk4s1:/x" or "a.img:/x" is not a path that
+		 * does not exist yet in the current folder */
+		struct stat st;
+		char pre[1024];
+		bool dev_form = colon && (size_t)(colon - args[1]) < sizeof pre;
+		if (dev_form) {
+			snprintf(pre, sizeof pre, "%.*s", (int)(colon - args[1]), args[1]);
+			dev_form = device_like(pre) && !(stat(pre, &st) == 0 && S_ISDIR(st.st_mode));
+		}
+		if (!dev_form && on_mounted_volume(args[1], true, dev, sizeof dev, rel, sizeof rel)) {
 			o.dst = rel;
 		} else if (colon) {
 			snprintf(dev, sizeof dev, "%.*s", (int)(colon - args[1]), args[1]);
 			o.dst = colon + 1;
 		} else {
-			not_fat_hint(args[1]);
+			if (not_fat_hint(args[1]))
+				return EXIT_USAGE;
 			errcode("usage");
 			errmsg("destination must be a path on a mounted FAT/exFAT drive "
-			       "(/Volumes/MYDRIVE/...)\n       or look like DEVICE:/path/on/volume\n");
+			       "(macOS: /Volumes/MYDRIVE/...,\n       Linux: /media/USER/MYDRIVE/...) "
+			       "or look like DEVICE:/path/on/volume\n");
+			return EXIT_USAGE;
+		}
+		/* the drive is unmounted before the source is read: every volume of
+		 * it, whatever its file system */
+		char sdev[1024], srel[PATH_MAX];
+		if (plat_device_of(args[0], sdev, sizeof sdev) &&
+		    (same_device(sdev, dev) || plat_partition_of(sdev, dev))) {
+			errcode("source_on_dest");
+			if (on_mounted_volume(args[0], false, sdev, sizeof sdev, srel, sizeof srel))
+				errmsg("%s is on the destination drive; use xfdefrag defrag -f PATH to "
+				       "put it in one piece\n", args[0]);
+			else /* defrag -f takes only FAT/exFAT */
+				errmsg("%s is on another partition of the destination drive, which is "
+				       "unmounted before the copy; copy it to another drive first\n",
+				       args[0]);
 			return EXIT_USAGE;
 		}
 		o.dev = dev;
@@ -1022,17 +1221,22 @@ static int main_cmd(int argc, char **argv)
 	 * mounted drive, given as they appear on this computer (e.g. dragged in
 	 * from Finder).  -f also takes paths within the volume. */
 	static char dev[1024];
-	static char rels[64][PATH_MAX];
+	char (*rels)[PATH_MAX] = xcalloc((size_t)argc + 1, PATH_MAX);
 	int nrel = 0, nuser = o.nfiles;
 	char tdev[1024];
+	bool dev_given = false; /* then -f paths not on it are inside the volume */
+	const char *dev_path = NULL; /* the path dev was taken from */
 	for (int i = 0; i < nargs; i++) {
-		if (nrel < 64 &&
-		    on_mounted_volume(args[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
+		if (on_mounted_volume(args[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
 			if (dev[0] && !same_device(dev, tdev)) {
+				if (plat_partition_of(tdev, dev))
+					return on_partition(args[i], tdev, dev);
 				errcode("usage");
 				errmsg("%s is not on %s\n", args[i], dev);
 				return EXIT_USAGE;
 			}
+			if (!dev[0])
+				dev_path = args[i];
 			snprintf(dev, sizeof dev, "%s", tdev);
 			if (strcmp(rels[nrel], "/"))
 				o.files[o.nfiles++] = rels[nrel++];
@@ -1045,16 +1249,24 @@ static int main_cmd(int argc, char **argv)
 		}
 		if (not_fat_hint(args[i]))
 			return EXIT_USAGE;
+		dev_given = true;
 		if (dev[0]) {
+			if (same_device(dev, args[i]))
+				continue; /* the drive of a path given before it */
+			if (dev_path && plat_partition_of(dev, args[i]))
+				return on_partition(dev_path, dev, args[i]);
 			errcode("usage");
 			errmsg("more than one device given (%s, %s)\n", dev, args[i]);
 			return EXIT_USAGE;
 		}
 		snprintf(dev, sizeof dev, "%s", args[i]);
 	}
-	for (int i = 0; i < nuser && nrel < 64; i++) {
-		if (!on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX)) {
-			if (o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
+	for (int i = 0; i < nuser; i++) {
+		bool on = on_mounted_volume(o.files[i], false, tdev, sizeof tdev, rels[nrel], PATH_MAX);
+		if (on && dev_given && plat_partition_of(tdev, dev)) /* as the positional form */
+			return on_partition(o.files[i], tdev, dev);
+		if (!on || (dev_given && !same_device(dev, tdev))) {
+			if (!dev_given && o.files[i][0] == '/' && access(o.files[i], F_OK) == 0 &&
 			    not_fat_hint(o.files[i]))
 				return EXIT_USAGE;
 			continue; /* a path within the volume */
@@ -1090,6 +1302,12 @@ static int main_cmd(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+	/* a closed 0-2 would make the device the lowest free fd: then our own
+	 * output would land on it (offset 0, the boot sector) */
+	for (int fd = 0; fd < 3; fd++)
+		if (fcntl(fd, F_GETFD) < 0 && errno == EBADF && open("/dev/null", O_RDWR) < 0)
+			return EXIT_ERR;
+	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
 	int rc = main_cmd(argc, argv);
 	if (g_json) { /* always the last line */
 		json_begin("done");

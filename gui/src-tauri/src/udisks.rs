@@ -29,6 +29,69 @@ pub fn is_device(dev: &str) -> bool {
     std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
 }
 
+/// Whether `path`, whose volume statfs described in `sf`, is on a mounted
+/// FAT or exFAT volume (the one statfs names, so not a volume mounted inside
+/// it), as plat_volume_of in src/platform_linux.c decides it. The app offers
+/// images when udisks2 is missing, so the kernel drivers' mounts need no
+/// udisks2.
+pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
+    Ok(match sf.f_type {
+        // EXFAT_SUPER_MAGIC: the libc crate has no constant for it.
+        libc::MSDOS_SUPER_MAGIC | 0x2011_bab0 => true,
+        libc::FUSE_SUPER_MAGIC => fuse_on_fat(path)?,
+        _ => false,
+    })
+}
+
+/// A FUSE mount's type is "fuse.*" (sshfs, rclone, gocryptfs: never FAT) or,
+/// for a driver on a block device, "fuseblk" (exfat-fuse as ntfs-3g). For
+/// fuseblk udev tells what the device holds, as udev_fstype in
+/// src/platform_linux.c reads it; udisks2 if udev does not know; true if
+/// neither tells, so that the CLI is never given a file it would take for
+/// the drive.
+fn fuse_on_fat(path: &str) -> Result<bool, String> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = std::fs::metadata(path).map_err(|e| e.to_string())?.dev();
+    let mm = format!("{}:{}", libc::major(dev), libc::minor(dev));
+    let info = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    if mount_type(&info, &mm).is_some_and(|t| t != "fuseblk") {
+        return Ok(false);
+    }
+    let udev = std::fs::read_to_string(format!("/run/udev/data/b{mm}")).unwrap_or_default();
+    match udev.lines().filter_map(|l| l.strip_prefix("E:ID_FS_TYPE=")).next_back() {
+        Some(t) if !t.is_empty() => Ok(matches!(t, "vfat" | "exfat")),
+        _ => Ok(udisks_on_fat(path)),
+    }
+}
+
+/// The type of the mount of device `mm` ("8:17") in /proc/self/mountinfo:
+/// ID PARENT MAJ:MIN ROOT DIR OPTIONS [OPTIONAL...] - TYPE SOURCE SUPEROPTIONS
+fn mount_type<'a>(info: &'a str, mm: &str) -> Option<&'a str> {
+    info.lines().find_map(|l| {
+        let mut f = l.split(' ');
+        if f.nth(2)? != mm {
+            return None;
+        }
+        f.skip_while(|x| *x != "-").nth(1)
+    })
+}
+
+/// udisks2 tells for the block device under a FUSE mount, under one of its
+/// mount points on the same device; true if udisks2 cannot tell.
+fn udisks_on_fat(path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(real), Ok(m)) = (std::fs::canonicalize(path), std::fs::metadata(path)) else {
+        return true;
+    };
+    let Ok(objs) = connect().and_then(|c| objects(&c)) else { return true };
+    objs.values().any(|ifaces| {
+        ifaces.get(BLOCK).is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
+            && mount_points(ifaces.get(FS)).iter().any(|mp| {
+                real.starts_with(mp) && std::fs::metadata(mp).is_ok_and(|d| d.dev() == m.dev())
+            })
+    })
+}
+
 fn connect() -> Result<Connection, String> {
     Connection::system().map_err(|_| "no_udisks".to_string())
 }
@@ -97,8 +160,14 @@ fn device_of(block: &Props) -> String {
     }
 }
 
-/// The same choice as list_volumes in src/platform_linux.c: FAT and exFAT,
-/// not the EFI system partition; internal disks only with `all`.
+/// FAT and exFAT volumes, not the EFI system partition nor those udisks
+/// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
+/// own view (`HintSystem` off, which loop devices also are), or the drive's
+/// removable flags or USB bus. Not the same as list_volumes in
+/// src/platform_linux.c (and so the macOS app): the CLI goes by the sysfs
+/// `removable` bit, a `/usb` sysfs path or an `mmcblk` name and skips loop
+/// devices without --all, and its fs is only "FAT" or "exFAT", where this
+/// gives FAT12/FAT16/FAT32 when udisks knows it.
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let c = connect()?;
     let objs = objects(&c)?;
@@ -175,6 +244,7 @@ struct Open {
 /// Devices the app holds open (and unmounted) between the analysis, the
 /// plan and the work, so the password is asked once; those it unmounted and
 /// has not mounted again yet (`ours`), and those it must not mount (`keep`).
+/// Each under the device's own name (`key`), not the link it was given as.
 #[derive(Default)]
 pub struct Held {
     open: Mutex<HashMap<String, Open>>,
@@ -186,9 +256,18 @@ impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
     /// returns the raw descriptor (kept open here).
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
+        let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
-            return Ok(h.fd.as_raw_fd());
+            // A drive unplugged and plugged in again keeps its name, but the
+            // old descriptor fails every read: open the new one.
+            let mut sector = [0u8; 512];
+            let fd = h.fd.as_raw_fd();
+            let n = unsafe { libc::pread(fd, sector.as_mut_ptr().cast(), sector.len(), 0) };
+            if n == sector.len() as isize {
+                return Ok(fd);
+            }
+            held.remove(dev);
         }
         let c = connect()?;
         let objs = objects(&c)?;
@@ -216,7 +295,8 @@ impl Held {
             })?;
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
         let fd: OwnedFd = fd.into();
-        // Above 2 and close-on-exec: it reaches the CLI only as its fd 3.
+        // Above 2 and close-on-exec: it reaches only the CLI (run_cli
+        // clears close-on-exec in the child).
         let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
         if raw < 0 {
             return Err(std::io::Error::last_os_error().to_string());
@@ -231,6 +311,7 @@ impl Held {
     /// inconsistent: never mount it again (until a run ends cleanly), whatever
     /// the window asks.
     pub fn keep_unmounted(&self, dev: &str, keep: bool) {
+        let dev = &key(dev);
         let mut k = self.keep.lock().unwrap();
         if keep {
             k.insert(dev.to_string());
@@ -241,15 +322,17 @@ impl Held {
 
     /// Closes the device; with `mount`, mounts it again (as udisks2 does for
     /// the user, under /media or /run/media) if the app unmounted it, unless
-    /// it must stay unmounted. False if it stays unmounted for that reason.
-    pub fn release(&self, dev: &str, mount_it: bool) -> Result<bool, String> {
+    /// it must stay unmounted. "ok" if mounted again, "none" if the app did
+    /// not unmount it, "kept" if it stays unmounted.
+    pub fn release(&self, dev: &str, mount_it: bool) -> Result<&'static str, String> {
+        let dev = &key(dev);
         let held = self.open.lock().unwrap().remove(dev);
         let path = held.map(|h| h.path); // the descriptor closes here
-        if !mount_it || !self.ours.lock().unwrap().contains(dev) {
-            return Ok(true);
+        if !self.ours.lock().unwrap().contains(dev) {
+            return Ok("none");
         }
-        if self.keep.lock().unwrap().contains(dev) {
-            return Ok(false);
+        if !mount_it || self.keep.lock().unwrap().contains(dev) {
+            return Ok("kept");
         }
         let c = connect()?;
         let path = match path {
@@ -271,25 +354,37 @@ impl Held {
             }
         }
         self.ours.lock().unwrap().remove(dev);
-        Ok(true)
+        Ok("ok")
     }
 
-    /// Closing the app: let go of everything; with `remount`, mount again
-    /// what the app unmounted.
-    pub fn release_all(&self, remount: bool) {
-        let open: Vec<String> = self.open.lock().unwrap().keys().cloned().collect();
-        let ours: Vec<String> = self.ours.lock().unwrap().iter().cloned().collect();
-        for d in open.into_iter().chain(ours) {
-            let _ = self.release(&d, remount);
+    /// Closing the app: let go of everything and mount again what the app
+    /// unmounted, unless it must stay unmounted.
+    pub fn release_all(&self) {
+        // Each device once: a failed remount must not be tried again.
+        let mut devs: HashSet<String> = self.open.lock().unwrap().keys().cloned().collect();
+        devs.extend(self.ours.lock().unwrap().iter().cloned());
+        for d in devs {
+            let _ = self.release(&d, true);
         }
     }
 }
 
+/// The device a name stands for: a link such as /dev/disk/by-id/... names
+/// the device it points to.
+fn key(dev: &str) -> String {
+    std::fs::canonicalize(dev).map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned())
+}
+
 fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, Props>)> {
+    let real = key(dev);
     objs.iter()
         .find(|(_, i)| {
             i.get(BLOCK).is_some_and(|bl| {
-                device_of(bl) == dev || bl.get("Device").is_some_and(|v| bytes_of(v) == dev)
+                device_of(bl) == dev
+                    || bl.get("Device").is_some_and(|v| {
+                        let d = bytes_of(v);
+                        d == dev || d == real
+                    })
             })
         })
         .map(|(p, i)| (p.clone(), i.clone()))
@@ -298,4 +393,20 @@ fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, P
 fn mount(c: &Connection, path: &OwnedObjectPath) -> Result<(), zbus::Error> {
     let opts: HashMap<&str, Value> = HashMap::new();
     c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,)).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fuse_mounts_other_than_fuseblk_are_never_fat() {
+        // sshfs and the like are "fuse.*": an image there is an image, also
+        // without udisks2; only "fuseblk" may be an exFAT or FAT driver.
+        let info = "36 25 0:52 / /home/u/remote rw,nosuid shared:7 - fuse.sshfs u@h:/ rw\n\
+                    40 25 8:17 / /media/u/USB rw,nosuid shared:9 - fuseblk /dev/sdb1 rw\n";
+        assert_eq!(mount_type(info, "0:52"), Some("fuse.sshfs"));
+        assert_eq!(mount_type(info, "8:17"), Some("fuseblk"));
+        assert_eq!(mount_type(info, "8:18"), None);
+    }
 }

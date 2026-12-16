@@ -11,6 +11,7 @@ be byte-identical, and no file that was in one piece may have been split.
 """
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,9 +29,11 @@ def pieces(path):
 
 def main():
     kinds = sys.argv[1:] or ["exfat", "fat32"]
+    T.check_can_run()
     work = tempfile.mkdtemp(prefix="xfdefrag-stress-")
     env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(work, "state"))
     ok_all = True
+    tested = 0
     for fs in kinds:
         p = os.path.join(work, "full-%s.img" % fs)
         with open(p, "wb") as f:
@@ -57,8 +60,11 @@ def main():
         ok, out = img.fsck(fs)
         if not ok:
             print(fs, ": the OS left the volume inconsistent; skipped")
+            os.remove(p)
             continue
+        tested += 1
         before = T.image_contents(p)
+        fs_ok = True
         for rnd_no in (1, 2):
             start = pieces(p)
             t0 = time.time()
@@ -66,19 +72,27 @@ def main():
                                text=True, env=env)
             el = time.time() - t0
             end = pieces(p)
-            ok, _ = img.fsck(fs)
+            fsck_ok, _ = img.fsck(fs)
+            dirty = T.is_dirty(p)
             same = T.image_contents(p) == before
             split = [k for k, n in end.items() if n > 1 and start.get(k, 1) <= 1]
             frag0 = sum(1 for n in start.values() if n > 1)
             frag1 = sum(1 for n in end.values() if n > 1)
             summary = [l for l in r.stdout.splitlines() if l.startswith(("Defragmented", "Nothing"))]
-            print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s identical=%s split=%d  %s"
-                  % (fs, rnd_no, r.returncode, el, frag0, frag1, ok, same, len(split),
+            print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s dirty=%s identical=%s split=%d  %s"
+                  % (fs, rnd_no, r.returncode, el, frag0, frag1, fsck_ok, dirty, same, len(split),
                      summary[0] if summary else ""))
-            if r.returncode != 0 or not ok or not same or split:
-                ok_all = False
+            if r.returncode != 0 or not fsck_ok or dirty or not same or split:
+                ok_all = fs_ok = False
                 print(r.stdout[-2000:], r.stderr[-2000:])
-        os.remove(p)
+        if fs_ok:
+            os.remove(p)
+    if ok_all:
+        shutil.rmtree(work)
+    else:
+        print("work directory:", work)
+    if not tested:
+        sys.exit("nothing tested: the OS left every volume inconsistent")
     sys.exit(0 if ok_all else 1)
 
 

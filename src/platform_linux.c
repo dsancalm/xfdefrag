@@ -10,18 +10,17 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/magic.h>
 #include <mntent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
-#include <spawn.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
+#include <sys/statfs.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
-
-extern char **environ;
 
 void plat_resolve(disk_t *d)
 {
@@ -179,31 +178,6 @@ static const char *mount_path(void)
 	return find_tool(c);
 }
 
-/* Run a program (absolute path, no shell) and return its exit status. */
-static int run_cmd(const char *const argv[], bool quiet)
-{
-	pid_t pid;
-	posix_spawn_file_actions_t fa;
-	posix_spawn_file_actions_init(&fa);
-	if (quiet) {
-		posix_spawn_file_actions_addopen(&fa, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-		posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-	} else if (g_json) { /* stdout carries only our JSON */
-		posix_spawn_file_actions_adddup2(&fa, STDERR_FILENO, STDOUT_FILENO);
-	}
-	if (g_json) /* stdin carries "stop" for us */
-		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
-	posix_spawn_file_actions_destroy(&fa);
-	if (rc != 0)
-		return -1;
-	int st;
-	while (waitpid(pid, &st, 0) < 0)
-		if (errno != EINTR)
-			return -1;
-	return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
-}
-
 /* Remember every mounted volume of this device (or of its partitions). */
 static void note_mounted(disk_t *d)
 {
@@ -239,6 +213,39 @@ static void note_mounted(disk_t *d)
 		d->mnt_info[k].udisks = false;
 	}
 	endmntent(f);
+}
+
+/* Is this entry noted by note_mounted (device as realpath, directory) still mounted? */
+static bool mounted_at(const char *dev, const char *dir)
+{
+	FILE *f = setmntent("/proc/self/mounts", "r");
+	if (!f)
+		return false;
+	struct mntent *me;
+	bool found = false;
+	while (!found && (me = getmntent(f))) {
+		char r2[PATH_MAX];
+		found = !strcmp(me->mnt_dir, dir) && realpath(me->mnt_fsname, r2) &&
+			!strcmp(r2, dev);
+	}
+	endmntent(f);
+	return found;
+}
+
+/* After a failed unmount: mount again only what did go, as on macOS. */
+static void keep_unmounted(disk_t *d)
+{
+	int n = 0;
+	for (int k = 0; k < d->nwas_mounted; k++)
+		if (!mounted_at(d->was_mounted[k], d->mnt_info[k].dir)) {
+			if (n != k) {
+				memcpy(d->was_mounted[n], d->was_mounted[k], sizeof d->was_mounted[0]);
+				memcpy(&d->mnt_info[n], &d->mnt_info[k], sizeof d->mnt_info[0]);
+			}
+			n++;
+		}
+	d->nwas_mounted = n;
+	d->we_unmounted = n > 0;
 }
 
 /* Unmount every volume of the device, the way macOS does with diskutil.
@@ -277,11 +284,18 @@ int plat_unmount(disk_t *d)
 		}
 		if (!ok) {
 			errcode("unmount_failed");
-			errmsg("could not unmount %s%s%s%s. Close any files or apps using it and "
-			       "try again.\n", dev, udisks ? "" : " (", udisks ? "" : strerror(errno),
-			       udisks ? "" : ")");
-			d->nwas_mounted = k;
-			d->we_unmounted = k > 0;
+			/* a terminal Ctrl-C also kills udisksctl (same process group): then
+			 * no advice.  udisksctl's status cannot tell a busy drive from a
+			 * polkit refusal, so its advice covers both */
+			errmsg("could not unmount %s%s%s%s.%s\n", dev, udisks ? "" : " (",
+			       udisks ? "" : strerror(errno), udisks ? "" : ")",
+			       g_signalled ? ""
+			       : udisks ? " Close any files or apps using it, or run xfdefrag with sudo."
+			       : " Close any files or apps using it and try again.");
+			/* udisks can finish the unmount of a killed udisksctl */
+			d->nwas_mounted = k + 1;
+			d->mnt_info[k].udisks = udisks != NULL;
+			keep_unmounted(d);
 			return -1;
 		}
 		d->we_unmounted = true;
@@ -293,6 +307,7 @@ int plat_unmount(disk_t *d)
 		errcode("unmount_failed");
 		errmsg("%s is still mounted. Close any files or apps using it and try again.\n",
 		       d->spec);
+		keep_unmounted(d);
 		return -1;
 	}
 	return 0;
@@ -429,76 +444,190 @@ void plat_old_state_dir(char *out, size_t n)
 		snprintf(out, n, "/var/lib/xfdefrag");
 }
 
-bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz)
+/* /proc/self/mountinfo escapes ' ', '\t', '\n' and '\\' as \NNN (octal). */
+static void unescape_octal(char *s)
 {
-	struct stat st, s2;
-	if (stat(path, &st) != 0)
+	char *o = s;
+	for (; *s; s++) {
+		if (s[0] == '\\' && s[1] >= '0' && s[1] <= '3' && s[2] >= '0' && s[2] <= '7' &&
+		    s[3] >= '0' && s[3] <= '7') {
+			*o++ = (char)((s[1] - '0') << 6 | (s[2] - '0') << 3 | (s[3] - '0'));
+			s += 3;
+		} else {
+			*o++ = *s;
+		}
+	}
+	*o = 0;
+}
+
+typedef struct minfo {
+	unsigned maj, min;  /* the file system's device number */
+	char root[PATH_MAX]; /* the folder of the file system mounted there ("/": all of it) */
+	char dir[PATH_MAX], type[64], src[PATH_MAX];
+} minfo_t;
+
+/* The mount holding 'path'.  /proc/self/mountinfo gives each mount's device
+ * number, so no mount point needs a stat() (which could set off an
+ * automount, hang on a dead network server, or, for a mount hidden under
+ * another one, give the device of the one on top).  Of the mounts of that
+ * device, the last one listed (the topmost) whose mount point holds the
+ * path is taken. */
+static bool mount_of(const char *path, minfo_t *m)
+{
+	struct stat st;
+	char real[PATH_MAX];
+	if (stat(path, &st) != 0 || !realpath(path, real))
 		return false;
-	FILE *f = setmntent("/proc/self/mounts", "r");
+	FILE *f = fopen("/proc/self/mountinfo", "r");
 	if (!f)
 		return false;
-	struct mntent *me;
+	char *line = NULL;
+	size_t cap = 0;
 	bool found = false;
-	while (!found && (me = getmntent(f))) {
-		if (strcmp(me->mnt_type, "vfat") && strcmp(me->mnt_type, "exfat") &&
-		    strcmp(me->mnt_type, "msdos") && strcmp(me->mnt_type, "fuseblk"))
+	while (getline(&line, &cap, f) > 0) {
+		/* ID PARENT MAJ:MIN ROOT DIR OPTIONS [OPTIONAL...] - TYPE SOURCE SUPEROPTIONS */
+		char *fld[6], *sp = NULL, *t = NULL;
+		int k = 0;
+		while (k < 6 && (t = strtok_r(k ? NULL : line, " \n", &sp)))
+			fld[k++] = t;
+		if (k < 6)
 			continue;
-		if (strncmp(me->mnt_fsname, "/dev/", 5) || stat(me->mnt_dir, &s2) != 0 ||
-		    s2.st_dev != st.st_dev)
+		while ((t = strtok_r(NULL, " \n", &sp)) && strcmp(t, "-"))
+			; /* optional fields */
+		char *type = t ? strtok_r(NULL, " \n", &sp) : NULL;
+		char *src = type ? strtok_r(NULL, " \n", &sp) : NULL;
+		unsigned ma, mi;
+		if (!src || sscanf(fld[2], "%u:%u", &ma, &mi) != 2 || ma != major(st.st_dev) ||
+		    mi != minor(st.st_dev))
 			continue;
-		snprintf(dev, devsz, "%s", me->mnt_fsname);
-		snprintf(mnt, mntsz, "%s", me->mnt_dir);
+		unescape_octal(fld[4]);
+		size_t dl = strlen(fld[4]);
+		if (strncmp(real, fld[4], dl) || (dl > 1 && real[dl] && real[dl] != '/'))
+			continue;
+		unescape_octal(src);
+		unescape_octal(fld[3]);
+		m->maj = ma;
+		m->min = mi;
+		snprintf(m->root, sizeof m->root, "%s", fld[3]);
+		snprintf(m->dir, sizeof m->dir, "%s", fld[4]);
+		snprintf(m->type, sizeof m->type, "%s", type);
+		snprintf(m->src, sizeof m->src, "%s", src);
 		found = true;
 	}
-	endmntent(f);
+	free(line);
+	fclose(f);
 	return found;
+}
+
+/* The udev property 'key' of the block device 'majmin' ("8:17"), if udev
+ * recorded it (the last one listed). */
+static bool udev_prop(const char *majmin, const char *key, char *out, size_t n)
+{
+	char p[64], line[256];
+	snprintf(p, sizeof p, "/run/udev/data/b%s", majmin);
+	FILE *f = fopen(p, "r");
+	if (!f)
+		return false;
+	size_t kl = strlen(key);
+	bool known = false;
+	while (fgets(line, sizeof line, f))
+		if (!strncmp(line, "E:", 2) && !strncmp(line + 2, key, kl) && line[2 + kl] == '=') {
+			line[strcspn(line, "\n")] = 0;
+			known = true;
+			snprintf(out, n, "%s", line + 3 + kl);
+		}
+	fclose(f);
+	return known;
+}
+
+/* What udev says the device holds (ID_FS_TYPE), if it knows. */
+static bool udev_fstype(const minfo_t *m, char *out, size_t n)
+{
+	char mm[24];
+	snprintf(mm, sizeof mm, "%u:%u", m->maj, m->min);
+	return udev_prop(mm, "ID_FS_TYPE", out, n);
+}
+
+/* What the start of the device holds (FS_*); FS_UNKNOWN if it cannot be read. */
+static int probe_fs(const char *dev)
+{
+	int fd = open(dev, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return FS_UNKNOWN;
+	uint8_t *b = xmalloc_aligned(4096);
+	ssize_t r = pread(fd, b, 4096, 0);
+	close(fd);
+	int fs = r == 4096 ? vol_probe(b) : FS_UNKNOWN;
+	free(b);
+	return fs;
+}
+
+/* A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g:
+ * ask udev what the device holds (in t), or else look at it.  NULL if
+ * neither tells. */
+static const char *fuseblk_type(const minfo_t *m, char *t, size_t n)
+{
+	if (udev_fstype(m, t, n) && t[0])
+		return t;
+	int fs = probe_fs(m->src);
+	return fs == FS_UNKNOWN ? NULL : fs == FS_EXFAT ? "exfat" : "vfat";
+}
+
+static bool fuseblk_is_fat(const minfo_t *m)
+{
+	char t[256];
+	const char *x = fuseblk_type(m, t, sizeof t);
+	return x && (!strcmp(x, "vfat") || !strcmp(x, "exfat"));
+}
+
+bool plat_device_of(const char *path, char *dev, size_t devsz)
+{
+	minfo_t m;
+	if (!mount_of(path, &m) || strncmp(m.src, "/dev/", 5))
+		return false;
+	snprintf(dev, devsz, "%s", m.src);
+	return true;
+}
+
+bool plat_volume_of(const char *path, char *dev, size_t devsz, char *mnt, size_t mntsz,
+		    char *root, size_t rootsz)
+{
+	minfo_t m;
+	if (!mount_of(path, &m) || strncmp(m.src, "/dev/", 5))
+		return false;
+	if (strcmp(m.type, "vfat") && strcmp(m.type, "exfat") && strcmp(m.type, "msdos") &&
+	    (strcmp(m.type, "fuseblk") || !fuseblk_is_fat(&m)))
+		return false;
+	snprintf(dev, devsz, "%s", m.src);
+	snprintf(mnt, mntsz, "%s", m.dir);
+	snprintf(root, rootsz, "%s", m.root);
+	return true;
+}
+
+bool plat_partition_of(const char *part, const char *disk)
+{
+	char rp[PATH_MAX], rd[PATH_MAX];
+	return realpath(part, rp) && realpath(disk, rd) && partition_name_of(rp, rd);
 }
 
 bool plat_fstype_of(const char *path, char *out, size_t n)
 {
-	struct stat st, s2;
-	if (stat(path, &st) != 0)
+	minfo_t m;
+	if (mount_of(path, &m)) {
+		char t[256]; /* "fuseblk" says nothing: ntfs-3g, exfat-fuse, ... */
+		const char *type = m.type;
+		if (!strcmp(m.type, "fuseblk") && !(type = fuseblk_type(&m, t, sizeof t)))
+			return false; /* cannot tell */
+		snprintf(out, n, "%s", type);
+		return true;
+	}
+	/* a device number no mount has (btrfs subvolumes): ask the file system
+	 * of the path itself; no mount point is stat()ed (see mount_of) */
+	struct statfs sf;
+	if (statfs(path, &sf) != 0 || (uint32_t)sf.f_type != BTRFS_SUPER_MAGIC)
 		return false;
-	FILE *f = setmntent("/proc/self/mounts", "r");
-	if (!f)
-		return false;
-	struct mntent *me;
-	bool found = false;
-	while (!found && (me = getmntent(f))) {
-		if (stat(me->mnt_dir, &s2) == 0 && s2.st_dev == st.st_dev) {
-			snprintf(out, n, "%s", me->mnt_type);
-			found = true;
-		}
-	}
-	endmntent(f);
-	return found;
-}
-
-/* Next code point of a UTF-8 string; invalid bytes stand for themselves.
- * Overlong forms, surrogates and values past U+10FFFF are invalid too, so
- * that, say, C1 81 never matches "A". */
-static uint32_t utf8_next(const unsigned char **p, const unsigned char *end)
-{
-	static const uint32_t min[4] = { 0, 0x80, 0x800, 0x10000 };
-	const unsigned char *s = *p;
-	uint32_t c = *s++;
-	if (c < 0x80) {
-		*p = s;
-		return c;
-	}
-	int more = c >= 0xF8 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-	if (more && end - s >= more) {
-		uint32_t u = c & (0x3Fu >> more);
-		int k = 0;
-		for (; k < more && (s[k] & 0xC0) == 0x80; k++)
-			u = u << 6 | (s[k] & 0x3F);
-		if (k == more && u >= min[more] && u <= 0x10FFFF && (u < 0xD800 || u > 0xDFFF)) {
-			*p = s + more;
-			return u;
-		}
-	}
-	*p = s;
-	return c | 0x80000000u; /* never equal to a decoded code point */
+	snprintf(out, n, "btrfs");
+	return true;
 }
 
 /* Simple uppercase mapping for the scripts people name files in most
@@ -550,7 +679,7 @@ bool plat_names_equal(const char *a, size_t alen, const char *b)
 	const unsigned char *p = (const unsigned char *)a, *pe = p + alen;
 	const unsigned char *q = (const unsigned char *)b, *qe = q + strlen(b);
 	while (p < pe && q < qe)
-		if (fold_upper(utf8_next(&p, pe)) != fold_upper(utf8_next(&q, qe)))
+		if (fold_upper(utf8_decode(&p, pe)) != fold_upper(utf8_decode(&q, qe)))
 			return false;
 	return p == pe && q == qe;
 }
@@ -585,22 +714,11 @@ static bool read_line(const char *path, char *buf, size_t n)
  * records the partition type GUID. */
 static bool is_esp(const char *name)
 {
-	char p[PATH_MAX], dev[32], line[256];
+	char p[PATH_MAX], dev[32], t[64];
 	snprintf(p, sizeof p, "/sys/class/block/%s/dev", name);
-	if (!read_line(p, dev, sizeof dev))
+	if (!read_line(p, dev, sizeof dev) || !udev_prop(dev, "ID_PART_ENTRY_TYPE", t, sizeof t))
 		return false;
-	snprintf(p, sizeof p, "/run/udev/data/b%s", dev);
-	FILE *f = fopen(p, "r");
-	if (!f)
-		return false;
-	bool esp = false;
-	while (fgets(line, sizeof line, f))
-		if (!strncasecmp(line, "E:ID_PART_ENTRY_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
-				 57) ||
-		    !strncmp(line, "E:ID_PART_ENTRY_TYPE=0xef", 25))
-			esp = true;
-	fclose(f);
-	return esp;
+	return !strncasecmp(t, "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", 36) || !strncmp(t, "0xef", 4);
 }
 
 static void label_for(const char *name, char *out, size_t n)
@@ -674,15 +792,13 @@ int list_volumes(volinfo_t **out, bool all)
 				buf[0] = '0';
 		}
 		vi.removable = buf[0] == '1' || !strncmp(name, "mmcblk", 6);
+		/* USB disks whose removable bit is 0 (as udisks, see gui/src-tauri/src/udisks.rs) */
+		char sys[PATH_MAX];
+		snprintf(p, sizeof p, "/sys/class/block/%s", name);
+		if (!vi.removable && realpath(p, sys) && strstr(sys, "/usb"))
+			vi.removable = true;
 		vi.internal = !vi.removable;
-		int fd = open(vi.dev, O_RDONLY | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		uint8_t *b = xmalloc_aligned(4096);
-		ssize_t r = pread(fd, b, 4096, 0);
-		close(fd);
-		int fs = r == 4096 ? vol_probe(b) : FS_UNKNOWN;
-		free(b);
+		int fs = probe_fs(vi.dev);
 		if (fs == FS_UNKNOWN || is_esp(name))
 			continue;
 		snprintf(vi.fstype, sizeof vi.fstype, "%s", fs == FS_EXFAT ? "exFAT" : "FAT");

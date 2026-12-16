@@ -34,16 +34,20 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-latest
-    timeout-minutes: 90    # the tests take 40-60 min (median ~46) on macOS runners
+    # --quick takes 40-60 min (median ~46) here; --short has not been timed
+    # yet, so pull requests get the same limit until it has.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Build (warnings are errors)
         run: make CFLAGS="-O2 -g -Werror"
       - name: Universal binary (arm64 + x86_64)
         run: |
-          make universal
+          make universal UNIVERSAL_EXTRA=-Werror
           lipo -archs xfdefrag
           make clean
           make
+      # Pull requests run --short; pushes to main and the Release workflow
+      # (whose github.event_name is never pull_request) run --quick.
       - name: Tests (hdiutil disk images, no root needed)
-        run: python3 tests/run_tests.py --quick
+        run: python3 tests/run_tests.py ${{ github.event_name == 'pull_request' && '--short' || '--quick' }}

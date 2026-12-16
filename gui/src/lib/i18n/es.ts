@@ -8,7 +8,6 @@ export const es = {
 	'drives.noName': 'Sin nombre',
 	'drives.mountedAt': 'montada en {a}',
 	'drives.notMounted': 'sin montar',
-	'drives.image': 'imagen de disco',
 	'drives.openImage': 'Abrir una imagen de disco…',
 	'drives.showAll': 'Mostrar también discos no extraíbles',
 	'drives.password': 'Al elegir una unidad, el sistema te pedirá tu contraseña para leerla.',
@@ -19,6 +18,7 @@ export const es = {
 	'drives.noUdisks.body':
 		'La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no está disponible en este sistema. Usa la versión de terminal de xfdefrag (el archivo .tar.gz de la página de descargas) o abre una imagen de disco.',
 	'drives.loading': 'Buscando unidades…',
+	'drives.error': 'No se pudo leer la lista de unidades',
 	'about.title': 'Qué hace xfdefrag',
 	'about.p1':
 		'Junta en una sola pieza los archivos troceados de unidades FAT y exFAT. Importa sobre todo con archivos grandes que deben estar contiguos, como imágenes .iso o .img y discos virtuales.',
@@ -145,8 +145,11 @@ export const es = {
 	'result.lead': 'Terminado en {a}.',
 	'result.mounted': 'La unidad vuelve a estar montada.',
 	'result.notMounted': 'No se pudo volver a montar la unidad: móntala desde el gestor de archivos.',
+	'result.kept': 'La unidad se dejó sin montar porque xfdefrag encontró un problema en ella: vuelve a analizarla para ver qué necesita.',
 	'result.stoppedTitle': 'Detenido antes de terminar',
 	'result.stoppedLead': 'Lo detuviste a los {a}. Los archivos están enteros.',
+	'result.planChanged':
+		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.',
 	'result.canResume': 'Puedes seguir cuando quieras.',
 	'result.before': 'Antes',
 	'result.now': 'Ahora',
@@ -161,10 +164,9 @@ export const es = {
 	'result.copyTitle': 'Copiado en una pieza',
 	'result.copyLead': '{a} está en {b}, en un solo bloque.',
 	'result.copyStopped': 'Copia detenida',
-	'result.copyStoppedLead': 'No se ha añadido el archivo; lo demás queda como estaba.',
+	'result.copyStoppedLead': 'No se ha copiado el archivo; los demás archivos están intactos.',
 	'result.copyAnother': 'Copiar otro archivo…',
 	'result.size': 'Tamaño',
-	'result.where': 'Carpeta',
 
 	// Pantalla 6: recuperar
 	'recover.badge': 'Operación interrumpida',
@@ -194,11 +196,13 @@ export const es = {
 	'dirty.how': 'Cómo repararla',
 	'dirty.linux': 'En Linux',
 	'dirty.linuxHow': 'Con la unidad desmontada:',
-	'dirty.linuxOr': '(o {a} si es FAT).',
+	'dirty.linuxOr': '(o {a} si es exFAT).',
 	'dirty.mac': 'En macOS',
 	'dirty.macHow': 'Utilidad de Discos, elige la unidad y pulsa Primeros auxilios.',
 	'dirty.title': 'Repárala con el sistema',
 	'dirty.lead': 'xfdefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla.',
+	'fsck.p1':
+		'xfdefrag no puede terminar la reparación: el volumen cambió después de que se cortara la operación o no se puede leer, o el diario que necesita está incompleto.',
 
 	// Pantalla 7: copia
 	'copy.title': 'Copiar un archivo en una pieza',
@@ -230,21 +234,28 @@ export const es = {
 	// Errores (códigos de docs/json.md y de la app)
 	'err.not_found': 'La unidad ya no está conectada.',
 	'err.not_device': 'Lo elegido no es una unidad ni una imagen de disco.',
+	'err.image_on_fat':
+		'Esta imagen está en una unidad FAT o exFAT montada, y xfdefrag la tomaría por un archivo de esa unidad y trabajaría sobre la unidad. Copia la imagen a otra unidad y ábrela desde allí.',
 	'err.not_fat': 'No tiene un sistema de archivos FAT ni exFAT.',
 	'err.unsupported': 'Es un FAT o exFAT que xfdefrag no admite.',
-	'err.several_partitions': 'Tiene varias particiones FAT o exFAT: elige una partición, no el disco entero.',
+	'err.several_partitions': 'Tiene varias particiones FAT o exFAT, o alguna que no se puede leer: elige una partición, no el disco entero.',
 	'err.mounted': 'La unidad está montada y hay que desmontarla primero.',
 	'err.unmount_failed': 'No se pudo desmontar: algún programa está usando la unidad. Ciérralo y prueba otra vez.',
-	'err.permission': 'Se canceló la petición de contraseña. Sin ella, xfdefrag no puede abrir {a}.',
+	'err.permission': 'xfdefrag no tuvo permiso para abrir {a} (se canceló o se rechazó la contraseña, o no hay acceso).',
 	'err.busy': 'Otro programa está usando la unidad. Ciérralo y prueba otra vez.',
 	'err.dirty': 'La unidad está marcada como sucia: repárala con el sistema primero.',
 	'err.inconsistent': 'La estructura del volumen tiene errores. Repárala con el sistema (fsck o Primeros auxilios).',
 	'err.io': 'Error de lectura o escritura en la unidad. Puede estar dañada o mal conectada.',
-	'err.journal': 'No se pudo escribir el diario de recuperación.',
-	'err.no_such_file': 'El archivo o la carpeta ya no existe.',
+	'err.journal':
+		'No se pudo escribir el diario de recuperación, o el que se guarda en la unidad está incompleto: en ese caso ejecuta xfdefrag en el ordenador que empezó el trabajo, o repara la unidad con el sistema.',
+	'err.no_such_file': 'El archivo o la carpeta no existe, o no es un archivo normal.',
+	'err.source_on_dest':
+		'Este archivo ya está en {a}. Para dejarlo en una pieza, desfragmenta la unidad en vez de copiarlo.',
+	'err.source_permission': 'No se puede leer el archivo que se va a copiar: no hay permiso.',
+	'err.source_io': 'No se pudo leer el archivo que se va a copiar, o cambió durante la copia. La unidad no tiene la culpa.',
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
-	'err.exists': 'Ya hay un archivo con ese nombre en esa carpeta. Marca «Reemplazar si ya existe» para sustituirlo.',
-	'err.no_space': 'No hay un hueco libre tan grande.',
+	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',
+	'err.no_space': 'No hay un hueco libre tan grande, o la carpeta de destino no admite más entradas.',
 	'err.too_large': 'FAT no admite archivos de 4 GiB o más.',
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
 	'err.usage': 'xfdefrag no entendió la orden. Es un fallo de la app: avisa con los detalles.',
@@ -252,7 +263,6 @@ export const es = {
 	'err.cli_missing': 'Falta el programa xfdefrag dentro de la app. Vuelve a descargarla.',
 	'err.cli_failed': 'No se pudo iniciar el programa xfdefrag.',
 	'err.open_failed': 'No se pudo abrir la unidad.',
-	'err.remount_failed': 'No se pudo volver a montar la unidad.',
 	'err.busy_app': 'Ya hay un trabajo en marcha.',
 	'err.plan_changed':
 		'La unidad cambió desde que se calculó el plan, así que xfdefrag se detuvo antes de empezar. Vuelve a analizarla.',
