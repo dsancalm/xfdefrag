@@ -9,8 +9,6 @@
 #include <string.h>
 
 #define ATTR_LFN   0x0F
-#define ATTR_LABEL 0x08
-#define ATTR_DIR   0x10
 
 static const uint16_t cp437_high[128] = {
 	0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8,
@@ -201,8 +199,11 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 			v->ndirs++;
 			push_queue(queue, qn, qcap, ni);
 		} else {
-			/* ours carries the system attribute; a user's file of that name is not ours */
-			bool jf = is_journal_file(dni, name, false) && (attr & 0x04);
+			/* ours: its stored short name (it has no long one) and the
+			 * system attribute, as recovery finds it; a user's file of
+			 * that name is not ours */
+			bool jf = is_journal_file(dni, name, false) &&
+				  !memcmp(e, JOURNAL_FILE_SFN, 11) && is_journal_attr(attr);
 			n->size = n->valid = size;
 			n->flags = jf ? 0 : NF_MOVABLE;
 			if (jf)

@@ -1098,6 +1098,19 @@ def case_guards(ctx, fs, size_mb, spc, seed):
                 f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
         return was
     set_dirty(True)
+    if not IS_MAC:
+        # marked dirty and mounted: check and a dry run on the image file read
+        # it live, as on a device, where "dirty" is normal (macOS is not
+        # tried: what it does when mounting a dirty image is not checked here)
+        img.mount(readonly=True)
+        try:
+            rs = [ctx.xfdefrag("check", img.path, check=False),
+                  ctx.xfdefrag("defrag", "-n", img.path, "--no-map", check=False)]
+        finally:
+            img.unmount()
+        for r in rs:
+            assert r.returncode == 0 and "reading it live" in r.stdout and \
+                "dirty" not in r.stdout, r.stdout
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
     assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
     assert "stays marked dirty" in r.stdout, r.stdout

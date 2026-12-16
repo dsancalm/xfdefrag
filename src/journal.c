@@ -776,7 +776,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 					uint16_t u[15];
 					for (int i = 0; i < 15; i++)
 						u[i] = rd16(e + 66 + 2 * i);
-					if (name_is_journal(u, 12) && (rd16(e + 4) & 0x14) == 0x04 &&
+					if (name_is_journal(u, 12) && is_journal_attr(rd16(e + 4)) &&
 					    exfat_set_checksum(e, step) == rd16(e + 2)) {
 						fc = rd32(s + 20);
 						size = rd64(s + 24);
@@ -785,7 +785,7 @@ static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *ou
 			}
 			o += step;
 		} else {
-			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && (e[11] & 0x1C) == 0x04 &&
+			if (e[0] != 0xE5 && (e[11] & 0x3F) != 0x0F && is_journal_attr(e[11]) &&
 			    !memcmp(e, JOURNAL_FILE_SFN, 11)) {
 				fc = rd16(e + 26) | (fs == FS_FAT32 ? (uint32_t)rd16(e + 20) << 16 : 0);
 				size = rd32(e + 28);

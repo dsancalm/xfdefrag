@@ -367,7 +367,7 @@ static int cmd_check(const opts_t *o, bool map_only)
 		return EXIT_ERR;
 	}
 	bool pending = journal_hint(&v, o);
-	if (v.was_dirty && !d.mountpoint[0]) { /* (always set while mounted) */
+	if (v.was_dirty && !d.mountpoint[0]) { /* mounted, "dirty" is normal */
 		errcode("dirty");
 		if (pending)
 			warnmsg("the volume is marked dirty; run 'xfdefrag recover %s' before "

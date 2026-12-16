@@ -15,8 +15,6 @@
 #define EX_STREAM    0xC0
 #define EX_NAME      0xC1
 
-#define EX_ATTR_DIR  0x10
-
 #define EX_FLAG_ALLOC     0x01
 #define EX_FLAG_NOFATCHAIN 0x02
 
@@ -209,8 +207,8 @@ static int parse_dir(vol_t *v, uint32_t dni, uint32_t **queue, uint32_t *qn, uin
 		char name[1024];
 		utf16_to_utf8(uname, namelen, name, sizeof name);
 
-		bool isdir = attrs & EX_ATTR_DIR;
-		bool jf = is_journal_file(dni, name, isdir) && (attrs & 0x04); /* system: see fat.c */
+		bool isdir = attrs & ATTR_DIR;
+		bool jf = is_journal_file(dni, name, isdir) && is_journal_attr(attrs); /* see fat.c */
 		uint32_t ni = node_new(v, dni, isdir ? N_DIR : jf ? N_SYS : N_FILE, name);
 		node_t *n = &v->nodes[ni];
 		n->entry_off = off;

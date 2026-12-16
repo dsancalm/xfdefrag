@@ -726,13 +726,13 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	newent_t ne;
 	if (v->fs == FS_EXFAT) {
 		build_exfat(v, &ne, u, n, first, cap, time(NULL), !v->keep_chains);
-		wr16(ne.set + 4, 0x26); /* archive, system, hidden */
+		wr16(ne.set + 4, ATTR_ARCHIVE | ATTR_SYSTEM | ATTR_HIDDEN);
 		wr16(ne.set + 2, exfat_set_checksum(ne.set, ne.len));
 	} else {
 		uint8_t sfn[11];
 		memcpy(sfn, JOURNAL_FILE_SFN, 11);
 		build_fat(v, &ne, u, n, sfn, false, first, (uint32_t)cap, time(NULL));
-		ne.set[11] = 0x26;
+		ne.set[11] = ATTR_ARCHIVE | ATTR_SYSTEM | ATTR_HIDDEN;
 	}
 	/* Data before the entry, as for any file: the header goes into the
 	 * clusters first, so the file never exists without a valid journal.

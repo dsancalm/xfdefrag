@@ -233,6 +233,13 @@ enum fstype { FS_UNKNOWN = 0, FS_FAT12, FS_FAT16, FS_FAT32, FS_EXFAT };
 #define BOOT_STATE_DIRTY    0x01       /* FAT boot sector state byte (after the drive number) */
 #define EXFAT_VOLFLAG_DIRTY 0x0002     /* exFAT VolumeFlags (boot sector offset 106) */
 
+/* directory entry attributes (FAT and exFAT; exFAT has no label bit) */
+#define ATTR_HIDDEN  0x02
+#define ATTR_SYSTEM  0x04
+#define ATTR_LABEL   0x08
+#define ATTR_DIR     0x10
+#define ATTR_ARCHIVE 0x20
+
 typedef struct extent {
 	uint32_t lstart; /* logical cluster index within the file */
 	uint32_t pstart; /* physical cluster number */
@@ -415,6 +422,8 @@ uint32_t vol_free_count(const vol_t *v);
 uint32_t node_new(vol_t *v, uint32_t parent, int type, const char *name);
 /* Our own recovery journal file (root folder, JOURNAL_FILE_NAME)? */
 bool is_journal_file(uint32_t parent, const char *name, bool isdir);
+/* Its directory entry's attributes?  (a user's file of that name lacks them) */
+bool is_journal_attr(uint16_t attr);
 void node_append(node_t *n, uint32_t pstart, uint32_t len);
 uint32_t node_cluster_at(const node_t *n, uint32_t lidx);
 int node_find_extent(const node_t *n, uint32_t lidx);

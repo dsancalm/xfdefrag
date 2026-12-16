@@ -351,6 +351,12 @@ bool is_journal_file(uint32_t parent, const char *name, bool isdir)
 	return parent == 0 && !isdir && name && !strcasecmp(name, JOURNAL_FILE_NAME);
 }
 
+/* as journal_file_setup writes them: system, and neither a folder nor a label */
+bool is_journal_attr(uint16_t attr)
+{
+	return (attr & (ATTR_DIR | ATTR_LABEL | ATTR_SYSTEM)) == ATTR_SYSTEM;
+}
+
 void node_append(node_t *n, uint32_t pstart, uint32_t len)
 {
 	if (!len)

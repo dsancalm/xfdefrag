@@ -104,9 +104,8 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		return -1;
 	}
 
-	/* image files only when writing: finding their loop/hdiutil attachment costs */
-	if ((d->is_dev || mode == DISK_RW) && plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) &&
-	    mode == DISK_RW) {
+	/* image files too: check and dry runs read a mounted one live, as a device */
+	if (plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint) && mode == DISK_RW) {
 		/* an image (loop device or hdiutil), or the caller's --fd: the
 		 * caller unmounts */
 		if (!allow_unmount || !d->is_dev || g_fd >= 0) {
