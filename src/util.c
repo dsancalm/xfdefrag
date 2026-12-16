@@ -286,7 +286,25 @@ int run_cmd(const char *const argv[], bool quiet)
 	}
 	if (g_json) /* stdin carries "stop" for us */
 		posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-	int rc = posix_spawn(&pid, argv[0], &fa, NULL, (char *const *)argv, environ);
+	/* The child starts with default signal dispositions, not with our
+	 * ignored SIGPIPE.  A quiet one (the remount) gets its own process
+	 * group, so that a Ctrl-C on the terminal stops us, not it; the others
+	 * write to the terminal, where a background group could be stopped. */
+	posix_spawnattr_t attr;
+	posix_spawnattr_init(&attr);
+	sigset_t def;
+	sigemptyset(&def);
+	sigaddset(&def, SIGPIPE);
+	sigaddset(&def, SIGINT);
+	sigaddset(&def, SIGTERM);
+	sigaddset(&def, SIGHUP);
+	posix_spawnattr_setsigdefault(&attr, &def);
+	if (quiet)
+		posix_spawnattr_setpgroup(&attr, 0);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF |
+					       (quiet ? POSIX_SPAWN_SETPGROUP : 0));
+	int rc = posix_spawn(&pid, argv[0], &fa, &attr, (char *const *)argv, environ);
+	posix_spawnattr_destroy(&attr);
 	posix_spawn_file_actions_destroy(&fa);
 	if (rc != 0)
 		return -1;

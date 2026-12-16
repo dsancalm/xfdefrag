@@ -229,7 +229,9 @@ xfdefrag FILE... o DEVICE          equivale a 'xfdefrag defrag ...'
 
 - Una partición: en macOS `/dev/disk4s1` o simplemente `disk4s1`; en Linux `/dev/sdb1`,
   `/dev/mmcblk0p1`…
-- Un disco completo con una única partición FAT/exFAT (o usa `--partition N`).
+- Un disco completo con una única partición FAT/exFAT (o usa `--partition N`). Una partición
+  lógica (dentro de una partición extendida MBR) se indica con su propio dispositivo
+  (`/dev/sdb5`, `disk4s5`).
 - Un archivo de imagen de disco.
 
 Para localizar la unidad usa `xfdefrag list`, `diskutil list` (macOS) o `lsblk` (Linux).

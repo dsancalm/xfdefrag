@@ -331,7 +331,7 @@ haber crecido un clúster.
 | `not_device`         | `DEVICE` no es un dispositivo ni una imagen                         |
 | `not_fat`            | No hay un sistema FAT/exFAT (o la partición elegida no lo es). Con una ruta de una unidad de otro formato, la salida es `2` |
 | `unsupported`        | Un FAT/exFAT sano que xfdefrag no admite (TexFAT, variantes raras, entradas de directorio desconocidas, demasiados clústeres) |
-| `several_partitions` | Hay varias particiones FAT/exFAT: elegir una con `--partition N`     |
+| `several_partitions` | Hay varias particiones FAT/exFAT, o alguna que no se puede leer: elegir una con `--partition N` |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
 | `unmount_failed`     | No se pudo desmontar (algo lo está usando)                          |
 | `permission`         | Sin permiso para abrir el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |

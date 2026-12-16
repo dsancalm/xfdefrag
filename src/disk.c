@@ -384,6 +384,7 @@ typedef struct {
 	int no;
 	uint64_t off, size;
 	int fs;
+	int err;  /* errno of a failed read of its boot sector, else 0 */
 	bool esp; /* EFI system partition: FAT, but never what the user means */
 } part_t;
 
@@ -435,7 +436,9 @@ static bool mbr_fat_type(uint8_t t)
 	       t == 0x0E || t == 0xEF;
 }
 
-static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
+/* *ioerr: a failed read of the table itself; each entry's own read error
+ * is in its 'err'.  *ext: an MBR extended partition was skipped. */
+static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr, bool *ext)
 {
 	uint8_t *s = xmalloc_aligned(4096);
 	int n = 0;
@@ -454,13 +457,16 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
 			uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
 			if (!e[4] || !lba || !cnt)
 				continue;
-			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85)
-				continue; /* extended partitions are not supported */
+			if (e[4] == 0x05 || e[4] == 0x0F || e[4] == 0x85) {
+				*ext = true; /* extended partitions are not supported */
+				continue;
+			}
 			p[n].no = i + 1;
 			/* LBAs count the drive's logical sectors (4096 bytes on 4Kn) */
 			p[n].off = (uint64_t)lba * d->blksz;
 			p[n].size = (uint64_t)cnt * d->blksz;
-			p[n].fs = probe_at(d, p[n].off, &vb512[n], ioerr);
+			p[n].err = 0;
+			p[n].fs = probe_at(d, p[n].off, &vb512[n], &p[n].err);
 			p[n].esp = e[4] == 0xEF;
 			n++;
 		}
@@ -473,12 +479,13 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
 		 * a tie the entries' types decide: the scale at which more of the
 		 * fitting entries have a FAT/exFAT type wins, else 512 stays. */
 		if (!d->is_dev && d->blksz == 512) {
-			int fs4k[4], fit512 = 0, fit4k = 0, typed512 = 0, typed4k = 0;
+			int fs4k[4], err4k[4] = { 0 };
+			int fit512 = 0, fit4k = 0, typed512 = 0, typed4k = 0;
 			bool any512 = false, any4k = false;
 			for (int i = 0; i < n; i++) {
 				const uint8_t *e = s + 446 + 16 * (p[i].no - 1);
 				uint64_t lba = rd32(e + 8), cnt = rd32(e + 12), vb4k = 0;
-				fs4k[i] = probe_at(d, lba * 4096, &vb4k, ioerr);
+				fs4k[i] = probe_at(d, lba * 4096, &vb4k, &err4k[i]);
 				any512 |= p[i].fs != FS_UNKNOWN;
 				any4k |= fs4k[i] != FS_UNKNOWN;
 				bool f512 = mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
@@ -495,6 +502,7 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
 				p[i].off = (uint64_t)rd32(e + 8) * 4096;
 				p[i].size = (uint64_t)rd32(e + 12) * 4096;
 				p[i].fs = fs4k[i];
+				p[i].err = err4k[i];
 			}
 		}
 		free(s);
@@ -527,7 +535,8 @@ static int collect_partitions(disk_t *d, part_t *p, int max, int *ioerr)
 				p[n].no = (int)i + 1;
 				p[n].off = first * lb;
 				p[n].size = (last - first + 1) * lb;
-				p[n].fs = probe_at(d, p[n].off, NULL, ioerr);
+				p[n].err = 0;
+				p[n].fs = probe_at(d, p[n].off, NULL, &p[n].err);
 				p[n].esp = !memcmp(e, esp_guid, 16);
 				n++;
 			}
@@ -557,8 +566,9 @@ int disk_select_partition(disk_t *d, int partno)
 		return 0;
 
 	part_t p[128];
-	int n = collect_partitions(d, p, 128, &ioerr);
-	int pick = -1, cand = 0;
+	bool ext = false;
+	int n = collect_partitions(d, p, 128, &ioerr, &ext);
+	int pick = -1, cand = 0, unread = 0;
 	for (int i = 0; i < n; i++) {
 		if (partno > 0 && p[i].no == partno)
 			pick = i;
@@ -567,13 +577,28 @@ int disk_select_partition(disk_t *d, int partno)
 			if (pick < 0)
 				pick = i;
 		}
+		/* an unreadable entry may hold the FAT the user means */
+		if (partno <= 0 && p[i].err && !p[i].esp) {
+			unread++;
+			if (!ioerr)
+				ioerr = p[i].err;
+		}
 	}
+	if (partno > 0 && pick >= 0 && p[pick].err)
+		ioerr = p[pick].err;
 	if (ioerr && (partno > 0 ? pick < 0 || p[pick].fs == FS_UNKNOWN : cand == 0)) {
 		errcode("io");
 		errmsg("cannot read %s: %s\n", d->spec, strerror(ioerr));
 		return -1;
 	}
-	if (n == 0) {
+	if (partno > 4 && ext) {
+		errcode("not_fat");
+		errmsg("partition %d of %s is a logical partition inside an extended partition, "
+		       "which is not supported on a whole disk; use the partition's own device "
+		       "(e.g. /dev/sdb5, disk4s5)\n", partno, d->spec);
+		return -1;
+	}
+	if (n == 0 && !ext) {
 		errcode("not_fat");
 		errmsg("%s does not contain a FAT or exFAT filesystem\n", d->spec);
 		return -1;
@@ -583,16 +608,25 @@ int disk_select_partition(disk_t *d, int partno)
 		errmsg("partition %d of %s is not a FAT/exFAT filesystem\n", partno, d->spec);
 		return -1;
 	}
-	if (partno <= 0 && cand != 1) {
+	if (partno <= 0 && (cand != 1 || unread)) {
 		errcode(cand == 0 ? "not_fat" : "several_partitions");
-		if (cand == 0)
+		if (cand == 0 && ext)
+			errmsg("no FAT or exFAT partition found on %s\n"
+			       "       Logical partitions inside an extended partition are not "
+			       "supported on a whole disk; use the partition's own device "
+			       "(e.g. /dev/sdb5, disk4s5)\n", d->spec);
+		else if (cand == 0)
 			errmsg("no FAT or exFAT partition found on %s\n", d->spec);
+		else if (cand == 1)
+			errmsg("%s has partitions that could not be read; choose one with "
+			       "--partition N:\n", d->spec);
 		else
 			errmsg("%s has several FAT/exFAT partitions; choose one with "
 			       "--partition N:\n", d->spec);
 		for (int i = 0; i < n; i++) {
 			char hs[32];
-			fprintf(stderr, "    partition %d: %s, %s%s\n", p[i].no, fs_name(p[i].fs),
+			fprintf(stderr, "    partition %d: %s, %s%s\n", p[i].no,
+				p[i].err ? "unreadable" : fs_name(p[i].fs),
 				human_size(p[i].size, hs), p[i].esp ? " (EFI system partition)" : "");
 		}
 		return -1;

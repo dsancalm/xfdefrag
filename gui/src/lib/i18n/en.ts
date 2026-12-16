@@ -223,7 +223,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.not_device': 'What was chosen is neither a drive nor a disk image.',
 	'err.not_fat': 'It has no FAT or exFAT file system.',
 	'err.unsupported': 'It is a FAT or exFAT variant xfdefrag does not support.',
-	'err.several_partitions': 'It has several FAT or exFAT partitions: choose a partition, not the whole disk.',
+	'err.several_partitions': 'It has several FAT or exFAT partitions, or some that cannot be read: choose a partition, not the whole disk.',
 	'err.mounted': 'The drive is mounted and must be unmounted first.',
 	'err.unmount_failed': 'It could not be unmounted: a program is using the drive. Close it and try again.',
 	'err.permission': 'xfdefrag was not allowed to open {a} (the password request was cancelled or refused, or there is no access).',

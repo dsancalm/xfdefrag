@@ -234,7 +234,7 @@ export const es = {
 	'err.not_device': 'Lo elegido no es una unidad ni una imagen de disco.',
 	'err.not_fat': 'No tiene un sistema de archivos FAT ni exFAT.',
 	'err.unsupported': 'Es un FAT o exFAT que xfdefrag no admite.',
-	'err.several_partitions': 'Tiene varias particiones FAT o exFAT: elige una partición, no el disco entero.',
+	'err.several_partitions': 'Tiene varias particiones FAT o exFAT, o alguna que no se puede leer: elige una partición, no el disco entero.',
 	'err.mounted': 'La unidad está montada y hay que desmontarla primero.',
 	'err.unmount_failed': 'No se pudo desmontar: algún programa está usando la unidad. Ciérralo y prueba otra vez.',
 	'err.permission': 'xfdefrag no tuvo permiso para abrir {a} (se canceló o se rechazó la contraseña, o no hay acceso).',
