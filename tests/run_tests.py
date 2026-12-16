@@ -512,7 +512,7 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7, ss=None):
     return img, man
 
 
-def verify(ctx, img, fs, man, label, expect_clean=True):
+def verify(ctx, img, fs, man, label):
     got_img = image_contents(img.path)
     if getattr(img, "contents", None) is not None and got_img != img.contents:
         diff = [k for k in set(got_img) | set(img.contents)
@@ -541,8 +541,8 @@ def verify(ctx, img, fs, man, label, expect_clean=True):
             (fs == "exfat" or not f[1])]
     unflag = [f[0] for f in files if fs == "exfat" and len(fsinspect.extents(f[3])) == 1 and
               f[3] and not f[4]]
-    if expect_clean and insp.kind != "fat12":  # fsck.exfat -n passes a dirty volume
-        assert not is_dirty(img.path), "%s: left marked dirty" % label
+    # fsck.exfat -n passes a dirty volume, and Image.fsck ignores "NOT CLEAN" on macOS
+    assert not is_dirty(img.path), "%s: left marked dirty" % label
     return frag, unflag
 
 
@@ -592,11 +592,14 @@ def fat_copies_equal(path):
 def dirty_flags(path):
     """(offset, bit, set_means_dirty) of every place the volume's dirty state
     is kept.  exFAT: VolumeDirty in VolumeFlags; FAT16/32: the "clean
-    shutdown" bit of FAT[1], in every copy of the FAT."""
+    shutdown" bit of FAT[1], in every copy of the FAT; FAT12: the boot
+    sector's state byte, only kept with an extended boot signature (as
+    fat_set_dirty does)."""
     insp = fsinspect.FS(path)
     if insp.kind == "exfat":
         return [(106, 0x02, True)]
-    assert insp.kind != "fat12", "FAT12 keeps its dirty state in the boot sector"
+    if insp.kind == "fat12":
+        return [(37, 0x01, True)] if insp.read(38, 1)[0] in (0x28, 0x29) else []
     at, bit = (7, 0x08) if insp.kind == "fat32" else (3, 0x80)
     return [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
 
@@ -608,7 +611,7 @@ def is_dirty(path, every=False):
         for off, bit, set_means_dirty in dirty_flags(path):
             f.seek(off)
             states.append(bool(f.read(1)[0] & bit) == set_means_dirty)
-    return all(states) if every else any(states)
+    return (bool(states) and all(states)) if every else any(states)
 
 
 def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):

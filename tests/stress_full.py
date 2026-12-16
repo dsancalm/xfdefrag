@@ -72,17 +72,17 @@ def main():
                                text=True, env=env)
             el = time.time() - t0
             end = pieces(p)
-            ok, _ = img.fsck(fs)
-            ok = ok and not T.is_dirty(p)
+            fsck_ok, _ = img.fsck(fs)
+            dirty = T.is_dirty(p)
             same = T.image_contents(p) == before
             split = [k for k, n in end.items() if n > 1 and start.get(k, 1) <= 1]
             frag0 = sum(1 for n in start.values() if n > 1)
             frag1 = sum(1 for n in end.values() if n > 1)
             summary = [l for l in r.stdout.splitlines() if l.startswith(("Defragmented", "Nothing"))]
-            print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s identical=%s split=%d  %s"
-                  % (fs, rnd_no, r.returncode, el, frag0, frag1, ok, same, len(split),
+            print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s dirty=%s identical=%s split=%d  %s"
+                  % (fs, rnd_no, r.returncode, el, frag0, frag1, fsck_ok, dirty, same, len(split),
                      summary[0] if summary else ""))
-            if r.returncode != 0 or not ok or not same or split:
+            if r.returncode != 0 or not fsck_ok or dirty or not same or split:
                 ok_all = fs_ok = False
                 print(r.stdout[-2000:], r.stderr[-2000:])
         if fs_ok:
