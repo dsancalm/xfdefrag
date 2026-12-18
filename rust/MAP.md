@@ -15,7 +15,7 @@ unidad para no pisarse.
 | ---: | --- | --- | --- | --- |
 | 0 | U0 Cimientos: espacio de trabajo, `util`, `out` (mensajes y eventos), todos los tipos y firmas públicas, E/S de imágenes en `disk`, `xfdefrag-json`, banco `rust/eq` | util.c, json.c, xfdefrag.h, disk.c (E/S) | `rust/Cargo.toml`, `rust/engine/src/{lib,util,out,disk}.rs`, firmas en el resto, `rust/xfdefrag-json/`, `rust/eq/` | done 2026-12-18 (ver «Resultado de U0») |
 | 1 | U1 Plataformas, particiones, medio, `list`, argumentos | platform_linux.c, platform_macos.c, disk.c (particiones, medio), args.c | `rust/engine/src/{plat/,args.rs}`, partes marcadas de `disk.rs` | done 2026-12-18: gate en verde (fmt, clippy Linux y los dos macOS, check macOS, test); `resolve_targets` igual al C en 44 casos reales (Linux) |
-| 1 | U2 Volumen: árbol, FAT, exFAT | vol.c, fat.c, exfat.c | `rust/engine/src/{vol,fat,exfat}.rs` | open |
+| 1 | U2 Volumen: árbol, FAT, exFAT | vol.c, fat.c, exfat.c | `rust/engine/src/{vol,fat,exfat}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, `cargo test`, check de los dos macOS); 12 imágenes de mkimg.py iguales a fsinspect y al C (ver «Resultado de U0») |
 | 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | open |
 | 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, test, check macOS ×2); `rust/eq` pendiente de U7 |
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | done 2026-12-18: gate en verde (fmt, clippy, check macOS ×2, test); planificador igual al C en 3000 volúmenes (ver nota U5) |
@@ -66,6 +66,18 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `fat_update_fsinfo`. `exfat.rs` `exfat_load`, `exfat_set_checksum`,
   `exfat_patch_first`, `exfat_set_dirty`, `exfat_load_upcase`,
   `exfat_name_hash`.
+  Hecho (U2): todas. Prueba fuerte `vol::image_tests` (`#[ignore]`, necesita
+  python3, dosfstools, mtools, exfatprogs y cc; `cargo test -p
+  xfdefrag-engine image_tests -- --ignored`): 12 imágenes de `mkimg.py`
+  (FAT12/16/32 y exFAT, clústeres de 512 B a 32 KiB, casi llenas, nombres
+  largos y con acentos, FAT32 con una sola FAT activa) dan el mismo árbol
+  que `tests/fsinspect.py`, el mismo modelo que el C v1.3 (compilado de
+  `src/` con un arnés) y la misma imagen byte a byte tras marcar sucia,
+  mover un archivo (dirent/fatlink/step_commit) y marcar limpia; con daños
+  (cadena a un clúster libre, sucia sin `--force`, suma del arranque y de la
+  tabla up-case) dicen lo mismo que el C. Diferencia conocida: el aviso de
+  FSInfo dice siempre «Input/output error» (`disk_read_quiet` no devuelve
+  `errno`).
 - U3: `journal.rs` `journal_log`, `journal_attach_disk`,
   `journal_detach_disk`, `journal_note_disk`, `journal_header_at`,
   `journal_end`, `journal_recover`, `journal_decide`, `journal_status`,
