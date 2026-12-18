@@ -17,7 +17,7 @@ unidad para no pisarse.
 | 1 | U1 Plataformas, particiones, medio, `list`, argumentos | platform_linux.c, platform_macos.c, disk.c (particiones, medio), args.c | `rust/engine/src/{plat/,args.rs}`, partes marcadas de `disk.rs` | open |
 | 1 | U2 Volumen: árbol, FAT, exFAT | vol.c, fat.c, exfat.c | `rust/engine/src/{vol,fat,exfat}.rs` | open |
 | 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | open |
-| 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | open |
+| 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, test, check macOS ×2); `rust/eq` pendiente de U7 |
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | open |
 | 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | open |
 | 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | open |
@@ -75,6 +75,11 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `cmd_list`. `report.rs` `report_volume`, `report_fragmentation`,
   `map_print`, `json_file`, `ui_live_begin`, `ui_live_end`, `ui_cells`,
   `ui_status`, `ui_live_active`, `ui_phase`.
+  Hecho: en cada comando el disco vive en `Vol::d` de principio a fin
+  (`Session` ya no lo lleva); `cmd_defrag` pone `v.stats = Some(..)` antes
+  de `ui_live_begin` y lo recoge tras `ui_live_end`. Dos pruebas de extremo a
+  extremo (`check --map`, `defrag -n -c` en FAT12) con los valores del C,
+  `#[ignore]` hasta juntar U1-U3/U5.
 - U5: `defrag.rs` `verify_chunks`, `vchunk_add`, `move_range`,
   `defrag_run`, `node_needs_flag`, `free_runs`.
 - U6: `copy.rs` `journal_file_setup`, `journal_file_invalidate`,
