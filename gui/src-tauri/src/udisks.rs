@@ -444,7 +444,9 @@ mod tests {
     }
 
     fn held_file(h: &Held, dev: &str, bytes: usize) -> i32 {
-        let f = std::env::temp_dir().join(format!("xfdefrag-held-{}-{bytes}", std::process::id()));
+        // one file per test: they run in parallel
+        let name = dev.rsplit('/').next().unwrap();
+        let f = std::env::temp_dir().join(format!("xfdefrag-held-{}-{name}", std::process::id()));
         std::fs::write(&f, vec![0u8; bytes]).unwrap();
         let fd: OwnedFd = std::fs::File::open(&f).unwrap().into();
         std::fs::remove_file(&f).unwrap();
