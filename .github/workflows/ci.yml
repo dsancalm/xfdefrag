@@ -5,10 +5,18 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths: ['src/**', 'tests/**', 'Makefile', '.github/workflows/ci.yml']
   workflow_call:    # the Release workflow runs the tests before publishing
 
 permissions:
   contents: read
+
+# A new commit on a pull request cancels the run of the previous one; any
+# other run has a group of its own.  Not named after github.workflow: when
+# the Release workflow calls this one, that is "Release".
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   linux:
@@ -50,12 +58,6 @@ jobs:
         run: make CFLAGS="-O2 -g -Werror"
       - name: Unit tests (no disk, no root)
         run: make CFLAGS="-O2 -g -Werror" check-unit
-      - name: Universal binary (arm64 + x86_64)
-        run: |
-          make universal UNIVERSAL_EXTRA=-Werror
-          lipo -archs xfdefrag
-          make clean
-          make
       - name: Permission once, as a normal user (Authorization Services + authopen -extauth)
         run: python3 tests/permission_test.py ./xfdefrag
       # Pull requests run --short; pushes to main and the Release workflow

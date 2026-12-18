@@ -11,7 +11,7 @@ PREFIX  ?= /usr/local
 CC      ?= cc
 CFLAGS  ?= -O2 -g
 LDLIBS  ?=
-# Extra flags for 'make universal' (the workflows add -Werror).
+# Extra flags for 'make universal' (the Release workflow adds -Werror).
 UNIVERSAL_EXTRA ?=
 # Flags the code needs.  Kept apart from CFLAGS so that "make CFLAGS=..."
 # (as 'make universal' does) cannot drop them: a variable given on the
