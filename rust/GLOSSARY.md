@@ -50,3 +50,4 @@ corresponde a su archivo `.c`.
 | `L` (estado `static` de report.c) | Estado del progreso; sin punteros a `vol_t`/`dfstats_t`: las funciones `ui_*` reciben `&Vol` y leen `Vol::stats` | `report::Live` en `out::Run::live` |
 | `disk_t.fd` | Descriptor abierto | `Disk::fd: Option<File>` |
 | `vol->j` / `vol->stats` | Diario y totales del motor | `Vol::j: Option<Journal>`, `Vol::stats: Option<DfStats>` |
+| `ident_t`, `rec_t` (journal.c) | Volumen que dice la cabecera del diario; un registro leído | privados: `journal::Ident`, `journal::Rec` (sus tramos `RSpan` apuntan a los bytes del diario) |
