@@ -19,7 +19,7 @@ unidad para no pisarse.
 | 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | open |
 | 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | open |
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | open |
-| 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | open |
+| 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | done 2026-12-18: fmt, clippy `-D warnings`, `cargo test` (13 pruebas de copy, 1 `#[ignore]` hasta U2) y `cargo check` macOS arm64/x86_64 en verde; `rust/eq` pendiente de U7 |
 | 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | open |
 | 4 | U8 App: motor dentro de Tauri, sin sidecar ni pkexec | — | `gui/src-tauri/` | open |
 | 4 | U9 CI, release y pruebas de extremo a extremo | — | `.github/workflows/`, `tests/` | open |
@@ -79,6 +79,11 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `defrag_run`, `node_needs_flag`, `free_runs`.
 - U6: `copy.rs` `journal_file_setup`, `journal_file_invalidate`,
   `journal_file_remove`, `copy_into`.
+  Hecho (U6): todo `copy.c`. Entradas FAT/exFAT, alias 8.3, `dos_stamp` y
+  la elección de clústeres (`best_fit`, `journal_space`, `free_near`)
+  comparados byte a byte con el C de la v1.3.0 (programa C que incluye
+  `copy.c`). `dos_stamp` usa `libc::localtime_r`/`libc::time` con
+  `unsafe` en `copy.rs` (no en `plat`): ver ADR-011.
 
 ## Fuera de alcance
 

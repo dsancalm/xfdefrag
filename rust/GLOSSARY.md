@@ -50,3 +50,5 @@ corresponde a su archivo `.c`.
 | `L` (estado `static` de report.c) | Estado del progreso; sin punteros a `vol_t`/`dfstats_t`: las funciones `ui_*` reciben `&Vol` y leen `Vol::stats` | `report::Live` en `out::Run::live` |
 | `disk_t.fd` | Descriptor abierto | `Disk::fd: Option<File>` |
 | `vol->j` / `vol->stats` | Diario y totales del motor | `Vol::j: Option<Journal>`, `Vol::stats: Option<DfStats>` |
+| `newent_t` / `repl_t` (copy.c) | Entradas nuevas de un archivo / cambios al sobrescribir una entrada | `Vec<u8>` / `copy::Repl` (privados) |
+| `dos_stamp` (copy.c) | Fecha y hora DOS en hora local, con 10 ms y desfase UTC | `copy::dos_stamp` → `copy::DosTime` (privados) |
