@@ -4,7 +4,7 @@
  * in progress. Only the program called "xfdefrag" is slowed down.
  *   cc -shared -fPIC -O2 -o slow_writes.so slow_writes.c -ldl
  *   XFDEFRAG_SLOW_US=3000 LD_PRELOAD=$PWD/slow_writes.so ...
- * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 50 ms
+ * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 200 ms
  * instead: the test creates it just before pressing Stop, so that the
  * "stopping" screen lasts long enough to be seen. */
 #define _GNU_SOURCE
@@ -27,7 +27,7 @@ static void wait_a_bit(void)
 	if (slow <= 0)
 		return;
 	const char *f = getenv("XFDEFRAG_SLOW_FILE");
-	usleep(f && access(f, F_OK) == 0 ? 50000 : (useconds_t)slow);
+	usleep(f && access(f, F_OK) == 0 ? 200000 : (useconds_t)slow);
 }
 
 ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)

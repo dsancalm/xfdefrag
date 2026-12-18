@@ -232,7 +232,9 @@ def main():
         shot(s, args.out, "05-resultado" + suffix)
         # analyzing again asks for nothing
         s.click_text(tx("Analizar otra vez", "Analyze again"))
-        s.wait_text(tx("Agrupar también", "Also gather"), 120)  # the analysis screen
+        # the analysis screen, once the new check is over (the old one shows meanwhile)
+        s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
+               120, tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
 
         # Copy in one piece: 07 (the file is picked in the GTK dialog)
