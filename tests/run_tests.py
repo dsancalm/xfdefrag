@@ -1432,6 +1432,10 @@ def case_recover_wiped(ctx):
     shutil.copyfile(path, pristine)
     for n in range(1, 100):  # the first cut that leaves the journal file
         shutil.copyfile(pristine, path)
+        # each cut on a fresh copy: the last cut's journal here is of
+        # another run (it would be applied, the volume being clean)
+        shutil.rmtree(ctx.state)
+        os.makedirs(ctx.state)
         r = ctx.xfdefrag("copy", src, path + ":/NEW.BIN", check=False, XFDEFRAG_CRASH_AFTER=n)
         assert r.returncode == 99, (n, r.returncode, r.stdout)
         insp = fsinspect.FS(path)
@@ -2194,13 +2198,12 @@ def drive_journal(path):
 def case_recover_clean(ctx, fs, size_mb, spc, seed):
     """A defrag cut off, then the volume marked clean by someone else: macOS
     does so when the drive is plugged in again (it mounts it, and the app
-    unmounts it).  While the run's copy of the journal is on the drive
-    (nothing recovered the run since), 'check' must still say so
-    (interrupted_clean) and 'recover' must apply it: roll back a torn step,
-    free what the run left reserved, every file intact.  When the system
-    changed the volume since (fsck here), the step is left as it is and the
-    volume must still come out clean.  Without that copy the journal may be
-    of an older run: it is discarded, as before."""
+    unmounts it).  The journal is of a run nothing recovered since, so
+    'check' must still say so (interrupted_clean) and 'recover' must apply
+    it: roll back a torn step, free what the run left reserved, every file
+    intact.  When the system changed the volume since (fsck here), the step
+    is left as it is and the volume must still come out clean.  (A journal
+    of a run recovered elsewhere is discarded: recover-stale.)"""
     fsck = {"fat32": "fsck.vfat", "exfat": "fsck.exfat"}[fs]
     if not shutil.which(fsck):
         return Skip("needs " + fsck)
@@ -2213,7 +2216,7 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
     shutil.copyfile(img.path, pristine)
     state_cut = ctx.state + ".cut"
     n, a, b = 1, 1, 2
-    tried = rolled = changed = discarded = 0
+    tried = rolled = changed = on_drive = 0
     while True:
         shutil.copyfile(pristine, img.path)
         shutil.rmtree(ctx.state)
@@ -2235,11 +2238,11 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
         w = set(codes(ev, "warning"))
         rc, ev, err = xjson(ctx, "recover", img.path)
         e = ev1(ev, "recover")
-        if not drive_journal(cut):
+        if not os.listdir(state_cut) and not drive_journal(cut):
             assert not {"interrupted_clean", "interrupted_run"} & w, (label, at, w)
             assert rc == 0 and e["found"] is False, (label, at, rc, err)
-            discarded += 1
             continue
+        on_drive += drive_journal(cut)
         assert "interrupted_clean" in w and "interrupted_run" not in w, (label, at, w, err)
         assert rc == 0 and e["found"] is True and e["system_changed"] is False, (label, at, rc, e, err)
         assert not is_dirty(img.path), (label, at, err)
@@ -2264,8 +2267,8 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
     shutil.rmtree(state_cut, ignore_errors=True)
     if not tried:
         return Skip("no cut left the run's journal on the drive")
-    return "%d cuts recovered on a clean volume (%d rolled back, %d changed by fsck), " \
-        "%d discarded" % (tried, rolled, changed, discarded)
+    return "%d cuts recovered on a clean volume (%d from the drive's copy, %d rolled back, " \
+        "%d changed by fsck)" % (tried, on_drive, rolled, changed)
 
 
 def case_recover_stale(ctx):
