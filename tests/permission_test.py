@@ -118,33 +118,45 @@ def rights(raw, rule):
         run(["sudo", "security", "authorizationdb", "write", "sys.openfile.%s.%s" % (kind, raw), rule])
 
 
-def macos(xf):
-    tmp = tempfile.mkdtemp(prefix="xfdefrag-perm-")
-    img = os.path.join(tmp, "t.img")
+def attach(tmp, name):
+    """A FAT16 raw image only root can open; returns its /dev/diskN."""
+    img = os.path.join(tmp, name + ".img")
     run(["dd", "if=/dev/zero", "of=" + img, "bs=1m", "count=64"])
     out = run(["hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage", "-nomount", img]).stdout
     dev = re.search(r"(/dev/disk\d+)", out).group(1)
     raw = dev.replace("/dev/disk", "/dev/rdisk")
-    bsd = dev[5:]
-    try:
-        run(["newfs_msdos", "-F", "16", "-v", "PERMTEST", raw])
-        run(["sudo", "chown", "root:wheel", dev, raw])
-        run(["sudo", "chmod", "600", dev, raw])
+    run(["newfs_msdos", "-F", "16", "-v", name, raw])
+    run(["sudo", "chown", "root:wheel", dev, raw])
+    run(["sudo", "chmod", "600", dev, raw])
+    return dev
 
-        rights(raw, "allow")
-        r = run([xf, "check", bsd], check=False)
+
+def macos(xf):
+    tmp = tempfile.mkdtemp(prefix="xfdefrag-perm-")
+    devs = []
+    try:
+        dev = attach(tmp, "PERMTEST")
+        devs.append(dev)
+        rights(dev.replace("/dev/disk", "/dev/rdisk"), "allow")
+        r = run([xf, "check", dev[5:]], check=False)
         expect(r.returncode == 0 and "Requesting access" in r.stdout and "PERMTEST" in r.stdout,
                "check opens the device with the right (authopen -extauth)", r.stdout)
-        r = run([xf, "defrag", "-y", "--no-map", bsd], check=False)
+        r = run([xf, "defrag", "-y", "--no-map", dev[5:]], check=False)
         expect(r.returncode == 0, "defrag opens the device read-write with the right", r.stdout)
 
-        rights(raw, "deny")
-        r = run([xf, "check", bsd], check=False)
+        # A right, once written, can't be changed from a session with no
+        # user logged in (errAuthorizationDenied): refuse on a new device.
+        dev = attach(tmp, "DENYTEST")
+        devs.append(dev)
+        rights(dev.replace("/dev/disk", "/dev/rdisk"), "deny")
+        r = run([xf, "check", dev[5:]], check=False)
         expect(r.returncode == 1 and "not allowed to open" in r.stdout, "a refusal is a permission error", r.stdout)
     finally:
-        for kind in ("readonly", "readwrite"):
-            run(["sudo", "security", "authorizationdb", "remove", "sys.openfile.%s.%s" % (kind, raw)], check=False)
-        run(["hdiutil", "detach", dev], check=False)
+        for dev in devs:
+            for kind in ("readonly", "readwrite"):
+                run(["sudo", "security", "authorizationdb", "remove",
+                     "sys.openfile.%s.%s" % (kind, dev.replace("/dev/disk", "/dev/rdisk"))], check=False)
+            run(["hdiutil", "detach", dev], check=False)
 
 
 def main():

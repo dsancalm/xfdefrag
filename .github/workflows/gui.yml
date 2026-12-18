@@ -71,15 +71,25 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: gui/src-tauri
         run: |
-          dd if=/dev/zero of=$RUNNER_TEMP/t.img bs=1m count=16
-          dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount $RUNNER_TEMP/t.img | grep -o '/dev/disk[0-9]*' | head -1)
-          raw=${dev/disk/rdisk}
-          newfs_msdos -F 16 -v GUITEST $raw
-          sudo chown root:wheel $dev $raw
-          sudo chmod 600 $dev $raw
-          sudo security authorizationdb write sys.openfile.readwrite.$raw allow
-          XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
-          sudo security authorizationdb write sys.openfile.readwrite.$raw deny
-          XFDEFRAG_TEST_DENIED=1 XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
-          sudo security authorizationdb remove sys.openfile.readwrite.$raw
-          hdiutil detach $dev
+          # A right, once written, can't be changed with no user logged in,
+          # so the refusal is tried on a second image (both stay attached, so
+          # that the second one gets a new number).
+          devs=
+          for name in ok deny; do
+            dd if=/dev/zero of=$RUNNER_TEMP/$name.img bs=1m count=16
+            dev=$(hdiutil attach -imagekey diskimage-class=CRawDiskImage -nomount $RUNNER_TEMP/$name.img | grep -o '/dev/disk[0-9]*' | head -1)
+            devs="$devs $dev"
+            raw=${dev/disk/rdisk}
+            newfs_msdos -F 16 -v GUITEST $raw
+            sudo chown root:wheel $dev $raw
+            sudo chmod 600 $dev $raw
+            if [ $name = ok ]; then
+              sudo security authorizationdb write sys.openfile.readwrite.$raw allow
+              XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
+            else
+              sudo security authorizationdb write sys.openfile.readwrite.$raw deny
+              XFDEFRAG_TEST_DENIED=1 XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
+            fi
+            sudo security authorizationdb remove sys.openfile.readwrite.$raw || true
+          done
+          for dev in $devs; do hdiutil detach $dev; done
