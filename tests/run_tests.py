@@ -2872,7 +2872,27 @@ def check_can_run():
         sys.exit("on Linux the tests need root (losetup/mount)")
 
 
+# Phrases of xfdefrag's output that some cases only test for in an 'if' or a
+# 'not in': reworded, those checks would stop checking without failing.  So
+# they must stay in the sources word for word; change a case before its phrase.
+CONDITION_PHRASES = (
+    "could not be defragmented", "Nothing to do", "re-synchronised", "No interrupted",
+    "this computer only", "xfdefrag recover", "cleanly", "stored on the drive",
+    "pending step", "Recovered", "verification failed", "Done", "Defragmented",
+)
+
+
+def check_condition_phrases():
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
+    text = "".join(open(os.path.join(src, f), encoding="utf-8").read()
+                   for f in sorted(os.listdir(src)) if f.endswith(".c"))
+    gone = [p for p in CONDITION_PHRASES if p not in text]
+    if gone:
+        sys.exit("tests rely on these phrases, no longer in src/: %s" % gone)
+
+
 def main():
+    check_condition_phrases()
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--short", action="store_true",
