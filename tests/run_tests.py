@@ -2202,7 +2202,9 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
     on the drive too small for the last step (flagged incomplete), read on
     another computer, cannot be applied; on a clean volume, which may be
     repaired already, check and recover must agree there is nothing to do,
-    or the app would ask for a repair forever."""
+    or the app would ask for a repair forever.  On a volume still marked
+    dirty, check must ask for the repair that recover asks for, not send
+    the user to recover first."""
     shutil.copyfile(cut, img.path)
     shutil.rmtree(ctx.state)
     shutil.copytree(state_cut, ctx.state)
@@ -2211,24 +2213,33 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
     assert r.returncode == 99 and is_dirty(img.path), (label, at, r.returncode, r.stdout)
     rc, ev, err = xjson(ctx, "recover", img.path)
     assert rc == 0 and ev1(ev, "recover")["found"] is True and not is_dirty(img.path), (label, at, err)
-    shutil.copyfile(cut, img.path)
-    shutil.rmtree(ctx.state)
-    os.makedirs(ctx.state)
-    insp = fsinspect.FS(img.path)
-    jf = [f for f in insp.files() if f[0] == "/XFDEFRAG.JNL"][0]
-    off = insp.heap + (jf[3][0] - 2) * insp.cs
-    with open(img.path, "r+b") as f:
-        f.seek(off)
-        h = bytearray(f.read(64))
-        struct.pack_into("<I", h, 40, struct.unpack_from("<I", h, 40)[0] | 1)  # incomplete
-        struct.pack_into("<I", h, 60, zlib.crc32(bytes(h[:60])) & 0xFFFFFFFF)
-        f.seek(off)
-        f.write(h)
-    mark_clean(img.path)
-    rc, ev, err = xjson(ctx, "check", img.path)
-    assert not {"interrupted_clean", "interrupted_run"} & set(codes(ev, "warning")), (label, at, err)
-    rc, ev, err = xjson(ctx, "recover", img.path)
-    assert rc == 0 and ev1(ev, "recover")["found"] is False, (label, at, rc, err)
+    for clean in (True, False):
+        shutil.copyfile(cut, img.path)
+        shutil.rmtree(ctx.state)
+        os.makedirs(ctx.state)
+        insp = fsinspect.FS(img.path)
+        jf = [f for f in insp.files() if f[0] == "/XFDEFRAG.JNL"][0]
+        off = insp.heap + (jf[3][0] - 2) * insp.cs
+        with open(img.path, "r+b") as f:
+            f.seek(off)
+            h = bytearray(f.read(64))
+            struct.pack_into("<I", h, 40, struct.unpack_from("<I", h, 40)[0] | 1)  # incomplete
+            struct.pack_into("<I", h, 60, zlib.crc32(bytes(h[:60])) & 0xFFFFFFFF)
+            f.seek(off)
+            f.write(h)
+        if clean:
+            mark_clean(img.path)
+        else:
+            assert is_dirty(img.path), (label, at)
+        rc, ev, err = xjson(ctx, "check", img.path)
+        warned = set(codes(ev, "warning"))
+        assert not {"interrupted_clean", "interrupted_run"} & warned, (label, at, clean, err)
+        assert clean or "journal" in warned, (label, at, err)
+        rc, ev, err = xjson(ctx, "recover", img.path)
+        if clean:
+            assert rc == 0 and ev1(ev, "recover")["found"] is False, (label, at, rc, err)
+        else:
+            assert rc == 1 and "journal" in codes(ev), (label, at, rc, err)
 
 
 def case_recover_clean(ctx, fs, size_mb, spc, seed):

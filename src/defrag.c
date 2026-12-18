@@ -89,12 +89,6 @@ bool node_needs_flag(const vol_t *v, const node_t *n)
 	       !(n->flags & NF_NOFATCHAIN);
 }
 
-static void ui(vol_t *v, int ev, uint32_t start, uint32_t len)
-{
-	if (v->ui)
-		v->ui(v, ev, start, len);
-}
-
 /* ------------------------------------------------------------------ */
 /* Data copy and verification                                         */
 /* ------------------------------------------------------------------ */
@@ -137,12 +131,12 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 			if (k > left)
 				k = left;
 			size_t bytes = (size_t)k * v->cs;
-			ui(v, EV_READ, sc, k);
+			ui_cells(EV_READ, sc, k);
 			if (disk_read(v->d, cl_off(v, sc), iobuf, bytes) < 0) {
 				free(vc);
 				return MV_ERR;
 			}
-			ui(v, EV_WRITE, dc, k);
+			ui_cells(EV_WRITE, dc, k);
 			if (disk_write(v->d, cl_off(v, dc), iobuf, bytes) < 0) {
 				free(vc);
 				return MV_ERR;
@@ -195,15 +189,6 @@ int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t nvc)
 /* Atomic operations                                                  */
 /* ------------------------------------------------------------------ */
 
-static int maybe_checkpoint(vol_t *v)
-{
-	if (!v->j || !journal_wants_checkpoint(v->j))
-		return 0;
-	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
-		return -1;
-	return journal_checkpoint(v->j);
-}
-
 /* exFAT: switch a contiguous file between "NoFatChain" and FAT-chain mode.
  * The FAT chain is always written first, so either state is valid. */
 static int set_chain_mode(vol_t *v, uint32_t ni, bool nofat)
@@ -213,33 +198,27 @@ static int set_chain_mode(vol_t *v, uint32_t ni, bool nofat)
 		errmsg("internal error: changing the chain mode of a file in %u pieces\n", f->next);
 		return MV_ERR;
 	}
-	uint32_t first = f->ext[0].pstart, n = f->nclusters;
-	for (uint32_t k = 0; k < n; k++)
-		fat_set(v, first + k, k + 1 < n ? first + k + 1 : fat_eoc(v));
+	uint32_t first = f->ext[0].pstart;
+	fat_link_run(v, first, f->nclusters, fat_eoc(v));
 	if (!v->d->dry_run) {
-		commit_t c;
-		memset(&c, 0, sizeof c);
+		/* the chain goes out before the step's record: it is valid either way */
 		if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
 			return MV_ERR;
-		if (dirent_prepare(v, ni, first, nofat, &c) < 0) {
-			commit_free(&c);
-			return MV_ERR;
-		}
-		if (v->j && journal_log(v->j, &c, 0, 0, NULL, 0) < 0) {
-			commit_free(&c);
-			return MV_ERR;
-		}
-		if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
-			commit_free(&c);
-			return MV_FATAL;
-		}
+		commit_t c;
+		memset(&c, 0, sizeof c);
+		int rc = MV_ERR;
+		if (dirent_prepare(v, ni, first, nofat, &c) == 0 &&
+		    (!v->j || journal_log(v->j, &c, 0, 0, NULL, 0) == 0))
+			rc = step_commit(v, &c, NULL, 0);
 		commit_free(&c);
+		if (rc != MV_OK)
+			return rc;
 	}
 	if (nofat)
 		f->flags |= NF_NOFATCHAIN;
 	else
 		f->flags &= (uint8_t)~NF_NOFATCHAIN;
-	if (maybe_checkpoint(v) < 0)
+	if (journal_maybe_checkpoint(v) < 0)
 		return MV_FATAL;
 	return MV_OK;
 }
@@ -295,10 +274,9 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 	/* --keep-chains: never set NoFatChain, but keep it where it already is */
 	bool nofat = v->fs == FS_EXFAT && whole && (!v->keep_chains || (f->flags & NF_NOFATCHAIN));
 
-	for (uint32_t k = 0; k < n; k++) {
+	for (uint32_t k = 0; k < n; k++)
 		vol_alloc(v, dst + k);
-		fat_set(v, dst + k, k + 1 < n ? dst + k + 1 : next);
-	}
+	fat_link_run(v, dst, n, next);
 
 	commit_t c;
 	memset(&c, 0, sizeof c);
@@ -315,15 +293,11 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 		rc = copy_data(v, ni, old, nold, lidx, dst, &vc, &nvc);
 		if (rc != MV_OK)
 			goto rollback;
-		rc = MV_ERR;
-		if (vol_flush(v) < 0 || disk_sync(d) < 0)
+		rc = step_commit(v, &c, vc, nvc);
+		if (rc == MV_FATAL)
+			goto out; /* the caller says what to do */
+		if (rc != MV_OK)
 			goto rollback;
-		if (v->verify && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
-			goto rollback;
-		if (commit_write(v, &c) < 0 || disk_sync(d) < 0) {
-			rc = MV_FATAL; /* the caller says what to do */
-			goto out;
-		}
 	} else if (v->stats) {
 		for (uint32_t i = 0; i < nold; i++)
 			v->stats->bytes_copied += (uint64_t)old[i].len * v->cs;
@@ -343,23 +317,17 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 	node_replace(f, lidx, n, dst);
 	for (uint32_t k = 0; k < n; k++)
 		v->owner[dst + k - 2] = ni;
-	for (uint32_t i = 0; i < nold; i++) {
-		for (uint32_t k = 0; k < old[i].len; k++) {
-			uint32_t cl = old[i].pstart + k;
-			v->owner[cl - 2] = OWNER_NONE;
-			vol_release(v, cl);
-		}
-	}
-	ui(v, EV_DONE, dst, n);
+	vol_free_extents(v, old, nold);
+	ui_cells(EV_DONE, dst, n);
 	if (v->stats)
 		v->stats->moves++;
-	rc = maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
+	rc = journal_maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
 	goto out;
 
 rollback:
 	for (uint32_t k = 0; k < n; k++)
 		vol_release(v, dst + k);
-	ui(v, EV_DONE, dst, n);
+	ui_cells(EV_DONE, dst, n);
 out:
 	commit_free(&c);
 	free(old);
@@ -1033,7 +1001,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 		ui_status("Consolidating free space");
 		rc = consolidate(v);
 	}
-	if (rc == MV_OK && o->set_contig_flag && v->fs == FS_EXFAT) {
+	if (rc == MV_OK && !v->keep_chains && v->fs == FS_EXFAT) {
 		ui_phase("mark_contiguous", NULL, 0, 0);
 		for (uint32_t i = 1; i < v->nnodes && rc == MV_OK; i++) {
 			node_t *n = &v->nodes[i];

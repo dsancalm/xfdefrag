@@ -16,7 +16,7 @@
 #include <sys/types.h>
 
 #define XFDEFRAG_NAME    "xfdefrag"
-#define XFDEFRAG_VERSION "1.2.0-rc.5"
+#define XFDEFRAG_VERSION "1.3.0"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */
@@ -340,9 +340,8 @@ struct journal;
 struct vol;
 struct dfstats;
 
-/* UI callback events */
+/* live map events (ui_cells) */
 enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3 };
-typedef void (*ui_cb)(struct vol *v, int ev, uint32_t start, uint32_t len);
 
 typedef struct vol {
 	disk_t *d;
@@ -404,7 +403,6 @@ typedef struct vol {
 	struct dfstats *stats; /* defrag statistics, or NULL */
 	uint8_t *iobuf;       /* data copy buffer (defrag) */
 	size_t iobuf_sz;
-	ui_cb ui;
 	bool verify;          /* read back moved data */
 	bool keep_chains;     /* exFAT: never set NoFatChain (--keep-chains) */
 } vol_t;
@@ -430,6 +428,25 @@ int vol_probe(const uint8_t *sec0); /* returns FS_* type of a boot sector */
 /* The volume size in bytes that a boot sector of type 'fs' (not FS_UNKNOWN)
  * claims; UINT64_MAX if out of range */
 uint64_t vol_probe_bytes(const uint8_t *sec0, int fs);
+/* Where things are on a volume, and its dirty marks, from its boot sector
+ * alone (boot_parse).  Offsets and sizes in bytes. */
+typedef struct boot {
+	int fs;                 /* FS_*; FS_UNKNOWN: not a usable boot sector */
+	uint32_t ss, cs, ncl;
+	uint32_t nfats, active; /* FAT copies (1 on exFAT); the one in use */
+	bool one_fat;           /* FAT32 with mirroring off: only the active copy is used */
+	uint32_t root_cl;            /* first cluster of the root folder (exFAT, FAT32) */
+	uint64_t root_off, root_len; /* else (FAT12/16): where the fixed root folder is */
+	uint64_t heap, fat_start, fat_bytes, vol_bytes;
+	uint32_t serial;        /* 0 on a FAT volume without an extended boot record */
+	bool marked_dirty;      /* exFAT VolumeFlags, or the FAT state byte Linux sets */
+	bool dirty_unknown;     /* FAT12 without a state byte: it cannot tell */
+} boot_t;
+/* Pure: reads nothing but the sector (4096 bytes).  The loaders still
+ * check the rest (fat_load, exfat_load) and say what is wrong. */
+void boot_parse(const uint8_t *sec0, boot_t *g);
+/* FAT16/32: whether a FAT[1] entry has its "clean shutdown" bit cleared */
+bool fat1_dirty(int fs, uint32_t fat1);
 
 uint32_t fat_get(const vol_t *v, uint32_t c);
 void fat_set(vol_t *v, uint32_t c, uint32_t val);
@@ -444,6 +461,11 @@ int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf);
 
 void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
+/* Link clusters first..first+n-1 into one chain that ends in 'next' (in
+ * memory, like fat_set) */
+void fat_link_run(vol_t *v, uint32_t first, uint32_t n, uint32_t next);
+/* Release the clusters of n extents, which no file owns any more */
+void vol_free_extents(vol_t *v, const extent_t *e, uint32_t n);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
 /* Did the mark vol_set_dirty(v, true) writes reach the disk?  Checks only
@@ -498,7 +520,6 @@ int vol_claim_dir(vol_t *v, uint32_t ni, const char *what);
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
 int fatlink_prepare(vol_t *v, uint32_t cl, uint32_t val, commit_t *c);
-int commit_write(vol_t *v, const commit_t *c);
 void commit_free(commit_t *c);
 int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
 		    const uint8_t *after);
@@ -557,11 +578,8 @@ typedef struct journal {
 #define JOURNAL_FILE_MAX ((uint64_t)16 << 20) /* its size cap; recovery looks no further */
 #define JOURNAL_FILE_MIN 4096 /* its smallest usable size */
 
-int journal_begin(journal_t *j, vol_t *v, const char *dir);
 int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
 		const extent_t *old, uint32_t nold);
-int journal_checkpoint(journal_t *j);
-bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
@@ -571,9 +589,6 @@ int journal_note_disk(journal_t *j, bool on);
 /* Does the data at 'off' start with the journal magic (ours, not a user's
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
-/* Is there a whole, valid journal header (magic and checksum) at 'off', not
- * one wiped by journal_file_invalidate? */
-bool journal_header_valid_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* Results of journal_recover: JR_NONE: nothing to do; JR_DONE: recovered;
  * JR_ERR: error ('recover' may succeed later); JR_UNCONFIRMED: not confirmed
@@ -581,25 +596,47 @@ void journal_end(journal_t *j, bool remove_file);
  * 'recover' cannot do it: the volume needs fsck (said already). */
 enum { JR_NONE = 0, JR_DONE = 1, JR_ERR = -1, JR_UNCONFIRMED = -2, JR_NEEDS_FSCK = -3 };
 int journal_recover(disk_t *d, const char *dir, bool interactive);
-/* Would journal_recover apply a journal to this volume?  JA_NO, or yes on a
- * volume marked dirty (JA_DIRTY) or clean (JA_CLEAN).  Read-only, silent. */
-enum { JA_NO, JA_DIRTY, JA_CLEAN };
-int journal_applies(disk_t *d, const char *dir);
-/* What journal_recover would find for this volume, if dirty: JP_NONE;
- * JP_PENDING: a journal it applies; JP_STALE: only this computer's journal
- * of a run whose copy on the drive is gone, which it refuses (the run was
- * recovered elsewhere).  Read-only. */
-enum { JP_NONE, JP_PENDING, JP_STALE };
-int journal_pending(const vol_t *v, const char *dir);
+
+/* Journal header flags */
+#define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
+#define JH_FLAG_KEEP_DIRTY 0x02 /* the volume was dirty before the run (--force) */
+#define JH_FLAG_HAD_DISK   0x04 /* journal on this computer: the run keeps the copy on the
+				 * volume (set once it exists, cleared before its removal) */
+
+/* What journal_recover finds for a volume: the journal on this computer
+ * (host) and the copy on the drive, each when valid and for this volume. */
+typedef struct jfacts {
+	bool host, drive;
+	uint32_t hflags, dflags;
+	uint32_t hgen, dgen;
+	bool drive_unreadable; /* reading the drive's copy failed */
+	bool dirty;            /* the volume is marked dirty, or cannot tell */
+} jfacts_t;
+/* What it does with them.  JD_NONE: nothing to do; JD_DISCARD: the host's
+ * journal is of a run recovered elsewhere, and the volume is clean: removed;
+ * JD_UNREADABLE: the drive's copy could not be read (try again later);
+ * JD_STALE: the host's journal is of a run recovered elsewhere, and the
+ * volume was changed since: refused, it needs a repair; JD_INCOMPLETE(_CLEAN):
+ * only the drive's copy, which misses the last step: refused (a repair on a
+ * dirty volume, nothing on a clean one); JD_APPLY_HOST/DRIVE: applied. */
+enum { JD_NONE, JD_DISCARD, JD_UNREADABLE, JD_STALE, JD_INCOMPLETE, JD_INCOMPLETE_CLEAN,
+       JD_APPLY_HOST, JD_APPLY_DRIVE };
+/* The one decision: pure.  *older_host: the host's journal is of an older
+ * run than the drive's copy (said when applying). */
+int journal_decide(const jfacts_t *f, bool *older_host);
+typedef struct jstatus {
+	int act;    /* journal_decide's answer */
+	bool dirty; /* the volume is marked dirty, or cannot tell */
+} jstatus_t;
+/* What journal_recover would do with this volume, without a word or a write. */
+void journal_status(disk_t *d, const char *dir, jstatus_t *st);
 
 /* ------------------------------------------------------------------ */
 /* defrag.c                                                           */
 /* ------------------------------------------------------------------ */
 
 typedef struct dfopts {
-	bool dry_run;
 	bool consolidate;     /* also pack files to consolidate free space */
-	bool set_contig_flag; /* exFAT: mark contiguous files NoFatChain */
 	bool only_selected;   /* restrict to NF_SELECTED nodes */
 } dfopts_t;
 
@@ -635,6 +672,14 @@ typedef struct vchunk {
 } vchunk_t;
 /* Read the pieces back and compare.  MV_OK, MV_STOPPED or MV_ERR. */
 int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t n);
+/* The end of every journaled step (move, chain mode, folder growth, copy):
+ * once its record is in the journal (journal_log), what the step wrote
+ * (FAT, bitmap, the data in vc) reaches the media and is read back, then
+ * the commit c is written.  MV_OK; MV_ERR or MV_STOPPED: nothing of the
+ * step is visible, undo it; MV_FATAL: the commit write failed and whether
+ * it reached the disk is unknown, so nothing more is written and the volume
+ * is left to 'xfdefrag recover'. */
+int step_commit(vol_t *v, const commit_t *c, const vchunk_t *vc, uint32_t nvc);
 /* Add the piece of len bytes written from buf at off to *vc (*n pieces,
  * room for *cap). */
 void vchunk_add(vchunk_t **vc, uint32_t *n, uint32_t *cap, uint64_t off, const void *buf,
@@ -662,6 +707,8 @@ void map_print(vol_t *v, FILE *f, int width, int rows);
 void ui_live_begin(vol_t *v, const dfstats_t *st);
 void ui_live_end(int r); /* r: defrag_run's result */
 void ui_clear_region(void);
+/* mark clusters on the live map (EV_*); does nothing when no map is live */
+void ui_cells(int ev, uint32_t start, uint32_t len);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 bool ui_live_active(void);
 
@@ -707,7 +754,6 @@ int journal_file_setup(vol_t *v, uint32_t keep);
  * was repaired by other tools since).  Call before marking the volume dirty. */
 int journal_file_invalidate(vol_t *v);
 /* Is there a journal file from a run on the volume? */
-bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one.  0, MV_ERR, or
  * MV_FATAL if the commit write failed (see do_commit in copy.c). */
 int journal_file_remove(vol_t *v);
@@ -721,11 +767,36 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
  * removed, the volume marked clean, the journal on this computer deleted.
  * MV_OK or MV_FATAL (said already). */
 int journal_finish(vol_t *v, journal_t *j);
+/* Something failed or was stopped after journal_start: keep the journal and
+ * let recovery undo the run now.  MV_ERR, or MV_FATAL if that failed too, or
+ * MV_UNRECOVERABLE if 'recover' cannot do it either (said already). */
+int journal_abort(vol_t *v, journal_t *j, const char *jdir);
+/* A commit write failed (do_commit): keep the journal and leave the volume
+ * to 'xfdefrag recover'.  MV_FATAL (said already). */
+int journal_fail(vol_t *v, journal_t *j);
+/* Between steps of a run: once the journal is long enough (or its copy on
+ * the volume half full), flush the volume and forget the steps logged so
+ * far.  0 or -1. */
+int journal_maybe_checkpoint(vol_t *v);
 /* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (the file
  * was not copied; a folder may have grown by one cluster), MV_FATAL (the
  * volume needs 'xfdefrag recover'), MV_UNRECOVERABLE (it needs fsck) or
  * MV_ERR. */
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
+
+/* args.c: what the arguments of a command name. */
+typedef struct {
+	const char *dev;    /* the DEVICE or image */
+	const char *src;    /* copy: the file to copy */
+	const char *dst;    /* copy: the path on the volume */
+	const char **files; /* in: the -f paths; out: those and the paths given as
+			     * arguments, as paths within the volume */
+	int nfiles;
+} targets_t;
+/* Resolve the arguments of cmd ("copy": FILE DEST; the others: a DEVICE and
+ * paths).  files has room for nfiles + nargs.  0, or EXIT_USAGE (said
+ * already).  The strings stay valid until the next call. */
+int resolve_targets(const char *cmd, const char **args, int nargs, targets_t *t);
 
 #endif /* XFDEFRAG_H */

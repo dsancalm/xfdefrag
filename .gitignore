@@ -1,5 +1,6 @@
 # build output
 /xfdefrag
+/tests/unit/run
 *.o
 *.dSYM/
 

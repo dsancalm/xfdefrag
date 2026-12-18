@@ -59,6 +59,66 @@ uint64_t vol_probe_bytes(const uint8_t *b, int fs)
 	return (uint64_t)(rd16(b + 19) ? rd16(b + 19) : rd32(b + 32)) * rd16(b + 11);
 }
 
+void boot_parse(const uint8_t *b, boot_t *g)
+{
+	memset(g, 0, sizeof *g);
+	g->fs = vol_probe(b);
+	g->nfats = 1;
+	if (g->fs == FS_EXFAT && (b[108] < 9 || b[108] > 12 || b[109] > 25 - b[108]))
+		g->fs = FS_UNKNOWN; /* exfat_load says why */
+	if (g->fs == FS_UNKNOWN)
+		return;
+	if (g->fs == FS_EXFAT) {
+		g->ss = 1u << b[108];
+		g->fat_start = (uint64_t)rd32(b + 80) * g->ss;
+		g->fat_bytes = (uint64_t)rd32(b + 84) * g->ss;
+		g->vol_bytes = vol_probe_bytes(b, g->fs);
+		g->ncl = rd32(b + 92);
+		g->cs = g->ss << b[109];
+		g->heap = (uint64_t)rd32(b + 88) * g->ss;
+		g->root_cl = rd32(b + 96);
+		g->serial = rd32(b + 100);
+		g->marked_dirty = rd16(b + 106) & EXFAT_VOLFLAG_DIRTY;
+		return;
+	}
+	uint32_t ss = rd16(b + 11), spc = b[13], rsvd = rd16(b + 14), nf = b[16];
+	uint32_t rootent = rd16(b + 17);
+	uint32_t tot = rd16(b + 19) ? rd16(b + 19) : rd32(b + 32);
+	uint32_t fatsz = rd16(b + 22) ? rd16(b + 22) : rd32(b + 36);
+	uint64_t first = rsvd + (uint64_t)nf * fatsz + (rootent * 32 + ss - 1) / ss;
+	g->ss = ss;
+	g->ncl = (uint32_t)((tot - first) / spc);
+	g->cs = ss * spc;
+	g->heap = first * ss;
+	g->fat_start = (uint64_t)rsvd * ss;
+	g->fat_bytes = (uint64_t)fatsz * ss;
+	g->vol_bytes = vol_probe_bytes(b, g->fs);
+	g->nfats = nf;
+	if (g->fs == FS_FAT32 && (rd16(b + 40) & 0x80)) {
+		g->active = rd16(b + 40) & 0x0F;
+		g->one_fat = true;
+	}
+	if (g->fs == FS_FAT32) {
+		g->root_cl = rd32(b + 44);
+	} else {
+		g->root_off = g->fat_start + (uint64_t)nf * g->fat_bytes;
+		g->root_len = (uint64_t)rootent * 32;
+	}
+	const uint8_t *ext = g->fs == FS_FAT32 ? b + 64 : b + 36;
+	bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
+	if (has_ext) {
+		g->serial = rd32(ext + 3);
+		g->marked_dirty = ext[1] & BOOT_STATE_DIRTY;
+	}
+	g->dirty_unknown = g->fs == FS_FAT12 && !has_ext;
+}
+
+bool fat1_dirty(int fs, uint32_t f1)
+{
+	return (fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT)) ||
+	       (fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT));
+}
+
 /* ------------------------------------------------------------------ */
 /* FAT access                                                         */
 /* ------------------------------------------------------------------ */
@@ -308,8 +368,7 @@ bool vol_dirty_mark_written(vol_t *v)
 	bool dirty = true;
 	if (v->fs == FS_FAT16 || v->fs == FS_FAT32) { /* FAT[1] of the active copy */
 		if (disk_read(v->d, v->fat_off + (uint64_t)v->fat_active * v->fat_bytes, b, v->ss) == 0)
-			dirty = v->fs == FS_FAT16 ? !(rd16(b + 2) & FAT16_CLEAN_BIT)
-						  : !(rd32(b + 4) & FAT32_CLEAN_BIT);
+			dirty = fat1_dirty(v->fs, v->fs == FS_FAT16 ? rd16(b + 2) : rd32(b + 4));
 	} else if (disk_read(v->d, 0, b, v->ss) == 0) { /* the boot sector */
 		dirty = v->fs == FS_EXFAT
 				? (rd16(b + 106) & EXFAT_VOLFLAG_DIRTY) != 0
@@ -883,12 +942,39 @@ void commit_free(commit_t *c)
 	c->n = 0;
 }
 
-int commit_write(vol_t *v, const commit_t *c)
+static int commit_write(vol_t *v, const commit_t *c)
 {
 	for (int i = 0; i < c->n; i++)
 		if (disk_write(v->d, c->s[i].off, c->s[i].after, c->s[i].len) < 0)
 			return -1;
 	return 0;
+}
+
+int step_commit(vol_t *v, const commit_t *c, const vchunk_t *vc, uint32_t nvc)
+{
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
+		return MV_ERR;
+	int rc;
+	if (nvc && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
+		return rc;
+	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
+		return MV_FATAL;
+	return MV_OK;
+}
+
+void fat_link_run(vol_t *v, uint32_t first, uint32_t n, uint32_t next)
+{
+	for (uint32_t k = 0; k < n; k++)
+		fat_set(v, first + k, k + 1 < n ? first + k + 1 : next);
+}
+
+void vol_free_extents(vol_t *v, const extent_t *e, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++)
+		for (uint32_t k = 0; k < e[i].len; k++) {
+			v->owner[e[i].pstart + k - 2] = OWNER_NONE;
+			vol_release(v, e[i].pstart + k);
+		}
 }
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)

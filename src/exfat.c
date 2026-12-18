@@ -305,7 +305,6 @@ int exfat_load(vol_t *v, const uint8_t *b)
 	uint32_t heap = rd32(b + 88), ncl = rd32(b + 92), root = rd32(b + 96);
 	uint16_t rev = rd16(b + 104), flags = rd16(b + 106);
 	uint8_t bps = b[108], spc = b[109], nfats = b[110];
-	v->serial = rd32(b + 100);
 
 	if (bps < 9 || bps > 12 || spc > 25 - bps || (rev >> 8) != 1 || rd16(b + 510) != 0xAA55) {
 		errmsg("unsupported or corrupt exFAT boot sector\n");
@@ -321,18 +320,21 @@ int exfat_load(vol_t *v, const uint8_t *b)
 		errmsg("exFAT volume uses the second FAT; not supported\n");
 		return -1;
 	}
-	v->was_dirty = flags & EXFAT_VOLFLAG_DIRTY;
 	if (flags & 4)
 		warnmsg("the volume reports media failures (bad sectors)\n");
-	v->ss = 1u << bps;
-	v->cs = v->ss << spc;
-	v->ncl = ncl;
-	v->nfats = 1;
+	boot_t g;
+	boot_parse(b, &g);
+	v->was_dirty = g.marked_dirty;
+	v->serial = g.serial;
+	v->ss = g.ss;
+	v->cs = g.cs;
+	v->ncl = g.ncl;
+	v->nfats = g.nfats;
 	v->fat_mirror = false;
-	v->fat_off = (uint64_t)fat_off * v->ss;
-	v->fat_bytes = fat_len * v->ss;
-	v->heap_off = (uint64_t)heap * v->ss;
-	v->vol_bytes = vol_len * v->ss;
+	v->fat_off = g.fat_start;
+	v->fat_bytes = (uint32_t)g.fat_bytes;
+	v->heap_off = g.heap;
+	v->vol_bytes = g.vol_bytes;
 
 	if (fat_off < 24 || (uint64_t)fat_len * v->ss < ((uint64_t)ncl + 2) * 4 ||
 	    heap < (uint64_t)fat_off + fat_len || ncl < 1 || ncl > 0xFFFFFFF5u ||

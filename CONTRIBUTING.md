@@ -91,7 +91,13 @@ fragmentan escribiendo con el controlador real del SO y comprueban, tras cada ej
 También simulan cortes de corriente en mitad de una escritura (incluidas escrituras "rotas") y
 verifican que `xfdefrag recover` deja el volumen sano.
 
+Las reglas que no necesitan disco (qué hace `recover` con cada diario, la lectura del sector de
+arranque y cómo se interpretan los argumentos) tienen además pruebas unitarias en C, en
+`tests/unit/`. Usan una plataforma falsa (`tests/unit/fake_plat.c`) en lugar de
+`platform_*.c`, así que no piden root ni montan nada.
+
 ```sh
+make check-unit                           # pruebas unitarias, en segundos
 make test                                 # batería completa
 python3 tests/run_tests.py --quick        # versión reducida, para iterar
 python3 tests/run_tests.py --short        # la mitad de --quick, lo que más depende del SO
