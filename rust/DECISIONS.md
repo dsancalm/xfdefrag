@@ -1,0 +1,167 @@
+# Decisiones del paso a Rust (v1.4)
+
+Registro de decisiones (ADR) del paso de XFDefrag de C a Rust, con el método de
+la skill [rust-anything](https://github.com/erkamyaman/rust-anything) en su modo
+«app completa». Numeradas en orden; una decisión que cambia se sustituye con
+otra nueva, nunca se renumera. Las tomó Dioni o, por delegación suya
+(18 dic 2026: «toma tú todas las decisiones que sigan las buenas prácticas»),
+Claude.
+
+## ADR-001: El motor pasa a Rust y la interfaz se queda
+Status: accepted (2026-12-18)
+Context: La v1.3 es un CLI en C (`src/`, ~11.500 líneas) más una app Tauri 2 +
+Svelte que lanza ese CLI con `--json`. Dioni pide «la app entera en Rust» y
+quitar el CLI. La parte Tauri ya es Rust; la interfaz Svelte está probada y
+sale en la web.
+Decision: Todo `src/` pasa a un crate de biblioteca, `rust/engine`
+(`xfdefrag-engine`), que la app enlaza directamente. La interfaz (Svelte) no
+cambia.
+Consequences: Ya no hay programa aparte ni sidecar. Un fallo del motor está en
+el mismo proceso que la ventana (ver ADR-006).
+
+## ADR-002: El motor conserva el contrato `--json`
+Status: accepted (2026-12-18)
+Context: La app habla con el CLI con argumentos y eventos JSON Lines
+(`docs/json.md` de la v1.3). La interfaz ya entiende esos eventos.
+Decision: La entrada del motor es
+`xfdefrag_engine::run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(serde_json::Value)) -> i32`:
+los mismos argumentos que el CLI con `--json` (sin el nombre del programa), los
+mismos eventos (mismos campos y valores) y el mismo código de salida, que
+también va en el último evento `done`. La app sigue construyendo los mismos
+argumentos y reenvía los eventos a la ventana tal cual.
+Consequences: `gui/src` no cambia. El contrato queda escrito en la
+documentación del crate (`rust/engine/src/lib.rs`) en lugar de `docs/json.md`.
+
+## ADR-003: Solo se porta el modo `--json`
+Status: accepted (2026-12-18)
+Context: Sin CLI, nadie usa la salida de texto, el mapa en vivo del terminal,
+los colores, el modo interactivo, la ayuda, ni el relanzado con pkexec. La app
+ya desmonta y monta (udisks2 en Linux, diskutil en macOS) y abre la unidad
+(udisks2 / authopen) antes de llamar al motor con `--fd`.
+Decision: Se portan todos los comandos y opciones válidos con `--json`
+(`list`, `check`/`analyze`/`status`, `map`, `defrag`/`run`, `copy`, `recover`,
+`-n -y -c -f --force --keep-chains --no-verify --overwrite --partition --fd
+--version`). No se portan: la salida de texto y el mapa de terminal
+(`report.c` salvo los eventos), el modo interactivo y `ask_yes_no`, `usage()`,
+`plat_authorize`/`plat_run_as_root`/pkexec y `--pkexec-*`, desmontar y volver a
+montar (`plat_unmount`, `plat_remount`, `disk_remount`, `run_cmd`). Con una
+unidad montada el motor responde lo mismo que el CLI con `--fd`: error
+`mounted`. Los textos para personas que el CLI escribía en la salida de error
+con `--json` van a `RunOpts::log` (opcional); no forman parte del contrato.
+Consequences: Menos código que mantener. Las pruebas que miraban frases del
+texto pasan a mirar eventos y códigos.
+
+## ADR-004: Qué cuenta como igual (equivalencia 1:1)
+Status: accepted (2026-12-18)
+Context: La v1.3.0 es la referencia. Su salida tiene partes que cambian de una
+ejecución a otra: tiempos (`elapsed`, velocidades), cuántos eventos `progress`
+salen (dependen del reloj) y el id aleatorio del diario en la unidad.
+Decision: Para cada escenario, Rust y C deben dar: el mismo código de salida;
+la misma lista de eventos, comparados como objetos JSON, sin los eventos
+`progress` y sin los campos de tiempo (`elapsed` y los que el banco declare);
+el mismo mensaje (`message`) y código (`code`) en `error` y `warning`; y la
+misma imagen byte a byte. Donde el diario en la unidad hace que dos ejecuciones
+del mismo binario ya difieran, se compara la disposición y el contenido de los
+archivos (`tests/fsinspect.py`) y `fsck`. La salida de error no se compara.
+Consequences: Una diferencia es un fallo del port, nunca del caso
+(regla de rust-anything). Cambiar un caso necesita a Dioni y un ADR.
+
+## ADR-005: El banco 1:1 es `rust/eq`, no `app record`
+Status: accepted (2026-12-18)
+Context: Las herramientas `app record`/`front-door`/`wire`/`lift` de
+rust-anything dan por hecho que el resultado es un CLI que sustituye al
+original. Aquí el producto es una biblioteca dentro de una app gráfica, el
+estado que importa es una imagen de disco y `analyze --whole-app` no entra en
+el C (ver `research/rust-anything.md`).
+Decision: Se sigue el método de la skill (preguntas y ADR, glosario, mapa con
+reservas, unidades por olas, traducción fiel primero, revisión por un agente
+distinto, `gate`) y el banco de pruebas es `rust/eq/eq.py`: ejecuta el CLI de
+C de la v1.3.0 (compilado desde la etiqueta `v1.3.0`) y `xfdefrag-json` (un
+binario de pruebas, ver ADR-007) sobre las mismas imágenes y escenarios, y
+compara según ADR-004. CI lo ejecuta en Linux.
+Consequences: El «gate» de cada unidad es: `cargo fmt --check`,
+`cargo clippy -D warnings`, `cargo test`, ningún `todo!`/`unimplemented!`,
+ningún `unwrap`/`expect`/`panic!` donde el C devuelve error (si el C lo da por
+imposible: `// INFALLIBLE: <por qué>`), cada `unsafe` con `// SAFETY:`, y los
+escenarios de `rust/eq` que la tocan, iguales.
+
+## ADR-006: Estado global por ejecución
+Status: accepted (2026-12-18)
+Context: El C usa globales: `g_stop`, `g_signalled`, `g_writing`,
+`g_changed`, `g_abort_msg`, `g_verbose`, `g_quiet`, `g_json`, `g_fd`, el
+código de error siguiente y el de ámbito (`errcode`, `errcode_scope`), el
+estado del mapa en vivo.
+Decision: Pasan a un contexto por ejecución (`out::Run`) guardado en un
+`thread_local!` que `run()` pone al empezar y quita al acabar (una ejecución
+por hilo). `g_stop` es un `Arc<AtomicBool>` que llega en `RunOpts::stop`: la
+app lo activa con «Parar»; `xfdefrag-json` lo activa al leer `stop` o el fin
+de la entrada estándar (como `json.c`). Si `sink` no puede entregar (la ventana
+se cerró), se para como `stdout_retry`. Un pánico dentro de `run()` se
+captura (`catch_unwind`) y cuenta como un CLI que murió: sin `done`, código 1,
+y la app deja la unidad desmontada (política de `cli.rs::keep_after`).
+Consequences: Las funciones portadas llaman a `out::msg`, `out::errmsg`,
+`out::errcode`… igual que en C, sin pasar un contexto por todas partes.
+
+## ADR-007: Binario de pruebas `xfdefrag-json`, que no se publica
+Status: accepted (2026-12-18)
+Context: Las pruebas 1:1 y las de extremo a extremo (`tests/run_tests.py`, con
+los controladores del sistema en Linux y macOS) necesitan lanzar el motor
+desde fuera.
+Decision: `rust/xfdefrag-json` es un binario mínimo: lee los argumentos,
+llama a `run()` con `--json` implícito, escribe cada evento como una línea en
+la salida estándar, los textos en la salida de error, y vigila la entrada
+estándar para `stop`. Solo se compila en CI y en local. No va en ningún
+paquete.
+Consequences: No es un CLI para usuarios: no tiene ayuda ni modo texto.
+
+## ADR-008: Ganchos de prueba por variables de entorno, como en C
+Status: accepted (2026-12-18)
+Decision: `XFDEFRAG_CRASH_AFTER`, `XFDEFRAG_CRASH_TORN`,
+`XFDEFRAG_FAIL_READ_AT`, `XFDEFRAG_FAIL_WRITE_AT`,
+`XFDEFRAG_CORRUPT_READBACK`, `XFDEFRAG_MEDIA` y `XFDEFRAG_STATE_DIR` se leen
+del entorno igual que en C. El corte simulado termina el proceso con 99
+(`std::process::exit`), como `_exit(99)`.
+Consequences: Mismo comportamiento que la v1.3 y mismas pruebas. La app nunca
+tiene esas variables.
+
+## ADR-009: Formatos en disco y del diario sin cambios
+Status: accepted (2026-12-18)
+Decision: El diario en el ordenador (ubicación, nombre y formato, incluidas las
+carpetas de versiones anteriores) y `XFDEFRAG.JNL` en la unidad son idénticos
+a los de la v1.3.0. La v1.4 recupera un corte de la v1.3 y al revés.
+Consequences: `journal.rs` es una traducción literal de `journal.c`.
+
+## ADR-010: FAT12 y FAT16 se portan tal cual
+Status: accepted (2026-12-18)
+Context: La v1.5 los quitará (Dioni lo eligió en el hilo de la v1.5).
+Decision: Se portan para poder comparar 1:1 con la v1.3, con lo propio de
+FAT12/16 (raíz fija, entradas de 12/16 bits, bit de limpio de FAT16) en ramas
+`match` o funciones aparte, sin mezclarlo con lo de FAT32/exFAT.
+Consequences: La v1.5 podrá quitarlo borrando ramas.
+
+## ADR-011: Plataformas, crates y `unsafe`
+Status: accepted (2026-12-18)
+Decision: Linux x86_64 y arm64, macOS universal (arm64 + x86_64). Rust estable
+(el que use la app). Dependencias: `libc`, `serde`, `serde_json`; en macOS las
+de FFI que diga `research/macos-ffi.md`. `unsafe` solo para llamadas al sistema
+y FFI, en funciones pequeñas de `plat`/`disk`, cada una con `// SAFETY:`.
+Consequences: El código de macOS se comprueba en local con
+`cargo check --target aarch64-apple-darwin` y se prueba de verdad en CI.
+
+## ADR-012: Entrega
+Status: accepted (2026-12-18)
+Decision: Solo se publican `xfdefrag-gui-linux-x86_64.AppImage`,
+`xfdefrag-gui-linux-arm64.AppImage` y `xfdefrag-gui-macos-universal.dmg` (los
+mismos nombres que ya enlaza la web). Primero `1.4.0-rc.1` como pre-release y,
+tras probarla, `1.4.0`. Los binarios del CLI dejan de publicarse; la v1.3.0
+queda como la última con CLI.
+Consequences: La web enlaza el CLI a la v1.3.0 con enlaces fijos y lo marca
+como obsoleto; el README lo dice en un aviso. `docs/json.md` se quita.
+
+## ADR-013: Corte
+Status: accepted (2026-12-18)
+Decision: El C (`src/`, `Makefile`, `tests/unit`) se quita en el mismo cambio
+que mete el motor en la app, cuando `rust/eq` da igual en todo. La etiqueta
+`v1.3.0` lo conserva. `tests/run_tests.py` pasa a lanzar `xfdefrag-json` y,
+como la app, abre la unidad y le da el descriptor con `--fd`.
+Consequences: Un solo PR de corte para la v1.4.0-rc.1.

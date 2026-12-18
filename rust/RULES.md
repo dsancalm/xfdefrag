@@ -1,0 +1,10 @@
+# Reglas del port
+
+Comportamientos que el port mantiene siempre (ver `DECISIONS.md`).
+
+1. Una diferencia con la v1.3.0 en `rust/eq` es un fallo del port, nunca del caso.
+2. Traducción fiel primero: misma estructura, mismos nombres en snake_case, mismos caminos de error y mismos textos de `message`. Se idiomatiza solo cuando `rust/eq` da igual, y se vuelve a pasar.
+3. Donde el C devuelve error, Rust devuelve error. `unwrap`/`expect`/`panic!` solo para lo que el C da por imposible, con `// INFALLIBLE: <por qué>`.
+4. Aritmética de enteros con el mismo ancho que el C (`u32`, `u64`); donde el C desborda a propósito, `wrapping_*`; donde no, que no pueda desbordar.
+5. Los códigos de error (`errcode`) y los textos de los mensajes, idénticos a los de C, incluidos los saltos de línea finales.
+6. Nada de FAT12/16 mezclado con FAT32/exFAT (ADR-010).
