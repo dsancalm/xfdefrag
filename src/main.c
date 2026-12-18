@@ -48,7 +48,7 @@ static void usage(FILE *f)
 "\n"
 "Files and folders can also be given as they appear on the mounted drive\n"
 "(macOS: /Volumes/MYDRIVE, Linux: /media/USER/MYDRIVE). XFDefrag finds the\n"
-"drive by itself, and you can drag them in from Finder or the file manager:\n"
+"drive by itself, and you can drag the files in from Finder or the file manager:\n"
 "  xfdefrag defrag /Volumes/MYDRIVE/disk.img\n"
 "  xfdefrag defrag -f /Volumes/MYDRIVE/a.img -f /Volumes/MYDRIVE/b.img\n"
 "  xfdefrag copy image.iso /Volumes/MYDRIVE/   (DEST may also be DEVICE:/PATH)\n"
@@ -76,7 +76,7 @@ static void usage(FILE *f)
 "      --journal-dir D where to keep the crash-recovery journal (~/.xfdefrag)\n"
 "      --json          output for programs: JSON Lines on stdout (docs/json.md);\n"
 "                      the line \"stop\" on stdin stops like Ctrl-C\n"
-"      --fd N          use the open descriptor N for DEVICE instead of opening it\n"
+"      --fd N          use open file descriptor N as DEVICE instead of opening it\n"
 "  -h, --help, -V, --version\n"
 "\n"
 "Make a backup first. XFDefrag never leaves a file half-moved, but drives fail.\n",

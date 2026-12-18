@@ -218,7 +218,7 @@
       <li><h3>Copy in one piece</h3><p><code>copy</code> copies a file to the drive and makes sure it ends up contiguous. Handy for <code>.img</code> or <code>.iso</code> images and virtual disks.</p></li>
       <li><h3>Only what you choose</h3><p>With <code>-f</code> it defragments only the files or folders you name.</p></li>
       <li><h3>Free space in one block</h3><p>With <code>-c</code> it also packs the files so the free space ends up together.</p></li>
-      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that the file is in one piece and there’s no need to follow the FAT.</p></li>
+      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that each file is in one piece and there’s no need to follow the FAT.</p></li>
       <li><h3>Dry run</h3><p>With <code>-n</code> it shows what it would do without touching anything.</p></li>
       <li><h3>Live map</h3><p>The volume map updates as it works and shows what’s in pieces, what it reads and what it writes.</p></li>
       <li><h3>Unmounts and remounts by itself</h3><p>It unmounts the drive while it works and mounts it again in the same place when it is done.</p></li>

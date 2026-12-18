@@ -50,7 +50,7 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   ventana. Cada ejecución del programa de terminal la recibe con `--fd`.
   Así la app nunca se ejecuta como root y la contraseña se pide una vez por
   unidad. Si el usuario cancela, no se toca nada y la ventana vuelve a la
-  lista. Solo la suelta antes (sin montarla) cuando el volumen está sucio y
+  lista. La app solo la suelta antes (sin montarla) cuando el volumen está sucio y
   hay que repararlo con las herramientas del sistema. Al volver a
   analizarlo, pide permiso otra vez.
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la

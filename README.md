@@ -24,10 +24,10 @@ Which one? [1-1, q to quit]
 ## Características
 
 - **exFAT, FAT12, FAT16 y FAT32**, en macOS y Linux.
-- **Aguanta los cortes de luz**: antes de mover nada lo apunta en un diario (*journal*), que
-  guarda en el ordenador y en un archivo oculto del propio volumen. Si algo lo corta, los archivos
-  quedan intactos y `xfdefrag recover` deja el volumen limpio, también si conectas la unidad a
-  otro ordenador.
+- **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
+  hacerlo, y lo guarda en el ordenador y en un archivo oculto del propio volumen. Si algo lo
+  corta, los archivos quedan intactos y `xfdefrag recover` deja el volumen limpio, también si
+  conectas la unidad a otro ordenador.
 - **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
   relee todo el volumen para ver que es coherente.
 - **Solo lo que elijas** (`-f`): desfragmenta los archivos o carpetas que indiques. Para hacerles
@@ -203,10 +203,10 @@ xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vue
 ```
 
 Si lo lanzas sin `sudo` y no puede abrir la unidad, XFDefrag se vuelve a lanzar como root con
-`pkexec`. El sistema enseña su ventana de contraseña (o la pide en la terminal si no hay
+`pkexec`. El sistema muestra su ventana de contraseña (o la pide en la terminal si no hay
 escritorio), una vez por orden. Si la cancelas, no toca nada. Con `sudo` funciona como siempre, y
 si no tienes `pkexec`, usa `sudo`. `xfdefrag list` también pide permiso cuando hay unidades que no
-puede leer. Si lo cancelas, enseña solo las que sí puede.
+puede leer. Si lo cancelas, muestra solo las que sí puede.
 
 ### Primeros pasos en macOS
 
