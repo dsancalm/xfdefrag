@@ -445,12 +445,11 @@ python3 tests/stress_full.py exfat     # prueba de estrés
 - **macOS**: funciona como usuario normal (usa `hdiutil` y `diskutil`).
 - **Linux**: necesita root (`losetup`, `mount`) y los paquetes `exfatprogs` y `dosfstools`.
 
-Cada *pull request* se compila automáticamente con GitHub Actions en Linux (gcc y clang) y en
-macOS (incluido el binario universal), y se prueba con `--quick` en Linux (gcc) y `--short` en
-macOS.
-Al fusionar en `main` un cambio de `XFDEFRAG_VERSION` (o al subir una etiqueta de versión
-`vX.Y.Z`), GitHub Actions compila los binarios y los publica
-en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
+Cada *pull request* que toca `src/`, `tests/` o el `Makefile` se compila automáticamente con
+GitHub Actions en Linux (gcc y clang) y en macOS (incluido el binario universal), y se prueba con
+`--quick` en Linux (gcc) y `--short` en macOS.
+Al fusionar en `main` un cambio de `XFDEFRAG_VERSION`, GitHub Actions compila los binarios y los
+publica en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 Más detalles en [CONTRIBUTING.md](CONTRIBUTING.md).
 

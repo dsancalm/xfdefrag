@@ -116,7 +116,8 @@ comparan a través de macOS y lo dicen en la salida; su contenido se sigue compr
 la imagen directamente.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
-`-Werror` y ejecuta en cada PR `--quick` en Linux y `--short` en macOS, donde `--quick` tarda
+`-Werror` y ejecuta en cada PR que toca `src/`, `tests/` o el `Makefile` `--quick` en Linux y
+`--short` en macOS, donde `--quick` tarda
 unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
 tienes. Al llegar a `main` y antes de publicar una versión ejecuta `--quick` también en macOS. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
 y `stress_full.py`.
@@ -194,8 +195,8 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`; normalmente las etiquetas
-las crea él:
+Las versiones las publica el workflow `.github/workflows/release.yml`, que crea también las
+etiquetas:
 
 1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
    `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
@@ -206,8 +207,7 @@ las crea él:
    solo compila.
 
 También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
-`main` (falla sin publicar nada si la etiqueta ya existe), o subiendo la etiqueta a mano:
-`git tag vX.Y.Z && git push origin vX.Y.Z` (debe coincidir con `XFDEFRAG_VERSION`).
+`main` (falla sin publicar nada si la etiqueta ya existe).
 
 Antes de publicar, el workflow comprueba que la versión de la app coincide con
 `XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
