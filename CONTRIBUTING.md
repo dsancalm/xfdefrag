@@ -1,11 +1,10 @@
 # Guía de contribución
 
-¡Gracias por querer mejorar XFDefrag! Este documento explica cómo preparar el entorno, qué
-se espera del código y cómo enviar cambios.
+Esta guía explica cómo preparar el entorno, cómo tiene que ser el código y cómo mandar cambios.
 
-XFDefrag escribe directamente sobre discos de otras personas. Por eso la prioridad absoluta
-es **no perder nunca datos**: cualquier cambio en la forma de mover clústeres, escribir la FAT o
-el diario debe venir acompañado de pruebas.
+XFDefrag escribe directamente en discos de otras personas. Por eso lo primero es **no perder
+nunca datos**, y cualquier cambio en cómo se mueven los clústeres o se escriben la FAT o el diario
+tiene que venir con pruebas.
 
 ## Índice
 
@@ -31,7 +30,7 @@ Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
   auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si `xfdefrag recover` lo arregló.
 
 Si puedes reproducirlo con una imagen pequeña (`dd`, `mkfs`, unos cuantos archivos), adjunta los
-pasos: es lo que más ayuda. **No subas imágenes con datos personales.**
+pasos. Es lo que más ayuda. **No subas imágenes con datos personales.**
 
 Si el fallo es de seguridad o puede corromper datos de forma silenciosa, dilo claramente en el
 título.
@@ -39,8 +38,8 @@ título.
 ## Proponer una mejora
 
 Abre un *issue* describiendo el problema que resuelve antes de escribir mucho código, sobre todo
-si afecta al motor (`defrag.c`), al diario (`journal.c`) o al formato en disco. Así podemos
-acordar el enfoque antes de que inviertas tiempo.
+si afecta al motor (`defrag.c`), al diario (`journal.c`) o al formato en disco. Así lo
+hablamos antes de que le dediques tiempo.
 
 ## Preparar el entorno
 
@@ -105,21 +104,22 @@ python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
   `sudo python3 tests/run_tests.py`.
 - **macOS**: funcionan como usuario normal (usan `hdiutil` y `diskutil`).
 
-En FAT12/16, macOS lee mal algunos archivos aunque el volumen esté sano: su controlador FAT
+En FAT12/16, macOS lee mal algunos archivos aunque el volumen esté sano. Su controlador FAT
 guarda en caché cada elemento según la posición de su entrada de directorio, pero en el
 directorio raíz de FAT12/16 cuenta esa posición desde 0, así que una entrada de una carpeta
 guardada en los primeros clústeres choca con una del raíz y macOS devuelve la que leyó antes
-(otro contenido, o una carpeta donde hay un archivo). Es un fallo de macOS: `fsck`, Linux y
-`fsinspect.py` leen bien esos volúmenes. Las pruebas calculan qué rutas chocan
+(otro contenido, o una carpeta donde hay un archivo). Es un fallo de macOS, porque `fsck`, Linux
+y `fsinspect.py` leen bien esos volúmenes. Las pruebas calculan qué rutas chocan
 (`macos_misread` en `tests/run_tests.py`, con las referencias al código de Apple), no las
-comparan a través de macOS y lo dicen en la salida; su contenido se sigue comprobando leyendo
+comparan a través de macOS y lo dicen en la salida. Su contenido se sigue comprobando leyendo
 la imagen directamente.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
 `-Werror` y ejecuta en cada PR `--quick` en Linux y `--short` en macOS, donde `--quick` tarda
 unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
-tienes. Al llegar a `main` y antes de publicar una versión ejecuta `--quick` también en macOS. Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa
-y `stress_full.py`.
+tienes. Al llegar a `main`, y antes de publicar una versión, ejecuta `--quick` también en macOS.
+Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa y
+`stress_full.py`.
 
 **Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
 
@@ -129,7 +129,7 @@ y `stress_full.py`.
 - Cada corrección de un error debería traer un caso que fallaba antes del arreglo.
 - Usa una semilla fija para que el caso sea reproducible.
 - Para comprobar el resultado usa `fsinspect.py` y el `fsck` del sistema, no el propio
-  `xfdefrag`: la verificación debe ser independiente.
+  `xfdefrag`, para que la comprobación sea independiente.
 
 ## Estilo de código
 
@@ -141,14 +141,14 @@ Sigue el estilo del código existente:
 - Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
   `journal_`, `plat_`…).
 - Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
-  `errmsg()`. Excepción: una función con más de un resultado de fallo devuelve un enum con nombre
-  de `xfdefrag.h`: las que escriben en el volumen, `MV_*` (`MV_STOPPED`, `MV_FATAL`…), que
-  distinguen parar de fallar a mitad; `journal_recover`, `JR_*`.
+  `errmsg()`. La excepción son las funciones con más de un tipo de fallo, que devuelven un enum
+  de `xfdefrag.h`. Las que escriben en el volumen usan `MV_*` (`MV_STOPPED`, `MV_FATAL`…) para
+  distinguir parar de fallar a mitad, y `journal_recover` usa `JR_*`.
 - Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
 - Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
-  programa están en inglés: mantenlo así por coherencia.
-- Antes de `errmsg`/`warnmsg`, fija el código con `errcode("...")`: es el `code` que la app
-  traduce. Un código nuevo va en [docs/json.md](docs/json.md) y en los archivos de idioma de la
+  programa están en inglés, y así se quedan.
+- Antes de `errmsg`/`warnmsg`, fija el código con `errcode("...")`, que es el `code` que
+  traduce la app. Un código nuevo va en [docs/json.md](docs/json.md) y en los archivos de idioma de la
   app (`gui/src/lib/i18n`).
 - Lee siempre valores del disco con `rd16`/`rd32`/`rd64` y escribe con `wr16`/`wr32`/`wr64`
   (little-endian), nunca con conversiones de puntero.
@@ -194,8 +194,8 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`; normalmente las etiquetas
-las crea él:
+Las versiones las publica el workflow `.github/workflows/release.yml`, que normalmente también
+crea las etiquetas:
 
 1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
    `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
@@ -221,7 +221,7 @@ como *pre-release*. Los PR que cambian `src/`, `gui/`, `tests/`, el `Makefile` o
 lo ejecutan también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
-una vez), usa *Re-run failed jobs* en esa misma ejecución: publica el mismo *commit*, con los
+una vez), usa *Re-run failed jobs* en esa misma ejecución. Así publica el mismo *commit*, con los
 workflows (y sus límites de tiempo) de ese *commit*. Si hay que corregir algo, también en los
 workflows, corrígelo en `main` y lánzala con *Run workflow*, que publica lo que haya en `main` en
 ese momento.

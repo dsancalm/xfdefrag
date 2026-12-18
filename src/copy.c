@@ -1023,7 +1023,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		while ((fs = find_slots(v, dir, count, &slot)) == 1) {
 			int gr = grow_dir(v, dir, keep);
 			if (gr == MV_STOPPED) {
-				msg("\nStopped; the file was not copied.\n");
+				msg("\nStopped. The file was not copied.\n");
 				stopped = true;
 			}
 			if (gr != MV_OK) {
@@ -1077,7 +1077,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 			if (g_stop) {
 				free(buf);
 				free(vc);
-				msg("\nStopped; the file was not copied.\n");
+				msg("\nStopped. The file was not copied.\n");
 				stopped = true;
 				goto out;
 			}
@@ -1123,7 +1123,7 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		int vr = step_commit(v, &c, vc, nvc);
 		free(vc);
 		if (vr == MV_STOPPED) {
-			msg("\nStopped; the file was not copied.\n");
+			msg("\nStopped. The file was not copied.\n");
 			stopped = true;
 		}
 		if (vr == MV_FATAL)

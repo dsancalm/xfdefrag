@@ -5,14 +5,14 @@ Tauri 2 (Rust) y Svelte 5, con componentes de shadcn-svelte y un tema propio.
 
 La app no desfragmenta nada por sí misma: lleva dentro el programa de
 terminal `xfdefrag` y lo ejecuta con `--json`, leyendo sus eventos línea a
-línea (el contrato está en [docs/json.md](../docs/json.md)). Así la lógica que
-mueve datos es una sola y está probada en un solo sitio.
+línea (el contrato está en [docs/json.md](../docs/json.md)). Así el código que
+mueve datos es uno solo y se prueba en un solo sitio.
 
 ## Compilar
 
 Hace falta Rust (stable), Node con pnpm 10 (se ha probado con Node 22) y un
 compilador de C para el programa de terminal. En Linux, además, las
-bibliotecas de sistema que pide Tauri: están en sus
+bibliotecas de sistema que pide Tauri, que están en sus
 [requisitos previos](https://v2.tauri.app/es/start/prerequisites/#linux).
 
 ```sh
@@ -26,8 +26,8 @@ Antes de compilar la app, `scripts/cli.sh` compila el programa de terminal
 desde la raíz del repositorio y lo deja en `src-tauri/binaries/` con el
 nombre que espera Tauri. En macOS, `pnpm tauri build --target
 universal-apple-darwin` saca una app universal (arm64 + x86_64). Con
-`XFDEFRAG_CLI=/ruta/al/xfdefrag` copia ese binario en vez de compilarlo: así
-lo hace el flujo de Release, que mete en la AppImage el binario estático de
+`XFDEFRAG_CLI=/ruta/al/xfdefrag` copia ese binario en vez de compilarlo. Es lo
+que hace el flujo de Release, que mete en la AppImage el binario estático de
 Linux y en el `.dmg` el universal.
 
 Comprobaciones rápidas:
@@ -44,15 +44,15 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   `src/lib/i18n/`.
 - **Tema**: claro u oscuro según el sistema. Los colores están en
   `src/lib/tokens.css`, que es el mismo archivo que usa la web
-  (`web/css/tokens.css`): si cambia uno, hay que copiar el otro.
+  (`web/css/tokens.css`). Si cambias uno, cópialo encima del otro.
 - **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
   (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
-  ventana; cada ejecución del programa de terminal la recibe con `--fd`.
+  ventana. Cada ejecución del programa de terminal la recibe con `--fd`.
   Así la app nunca se ejecuta como root y la contraseña se pide una vez por
   unidad. Si el usuario cancela, no se toca nada y la ventana vuelve a la
-  lista. Solo se suelta antes (sin montarla) cuando el volumen está sucio y
-  hay que repararlo con las herramientas del sistema: al volver a
-  analizarlo se pide permiso otra vez.
+  lista. La app solo la suelta antes (sin montarla) cuando el volumen está sucio y
+  hay que repararlo con las herramientas del sistema. Al volver a
+  analizarlo, pide permiso otra vez.
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
   app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
   la contraseña con polkit).
@@ -68,7 +68,7 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   resultado lo avisa. No se montan mientras el volumen esté sucio o
   incoherente, tenga un trabajo interrumpido que reparar, haya dado un
   error de lectura/escritura (`io`) o del diario (`journal`), o el programa
-  de terminal haya muerto a medias; eso lo decide la parte en
+  de terminal haya muerto a medias. Eso lo decide la parte en
   Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
   saltárselo. Es igual en Linux y en macOS.
 

@@ -119,7 +119,7 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="versiones-titulo">Con ventana o en el terminal</h2>
-      <p>Hay dos versiones y hacen el mismo trabajo: la app lleva dentro el programa de terminal y lo usa por debajo.</p>
+      <p>Las dos versiones hacen lo mismo. La app lleva dentro el programa de terminal y lo usa por debajo.</p>
     </div>
     <div class="versions">
       <div class="version">
@@ -180,7 +180,7 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="cortes-titulo">Si se va la luz a mitad</h2>
-      <p>Hasta que cambia la entrada, el archivo sigue apuntando a sus datos originales; después, a la copia ya comprobada. Un corte en cualquier momento deja todos los archivos enteros.</p>
+      <p>Hasta que cambia la entrada, el archivo sigue apuntando a sus datos originales. Después apunta a la copia, que ya está comprobada. Un corte en cualquier momento deja todos los archivos enteros.</p>
     </div>
     <ol class="flow">
       <li>
@@ -215,12 +215,12 @@
     </div>
     <ul class="features">
       <li><h3>exFAT, FAT12, FAT16 y FAT32</h3><p>En particiones, discos con una sola partición FAT o exFAT, e imágenes de disco.</p></li>
-      <li><h3>Copia en una pieza</h3><p><code>copy</code> copia un archivo a la unidad y garantiza que queda contiguo. Útil para imágenes <code>.img</code> o <code>.iso</code> y discos virtuales.</p></li>
+      <li><h3>Copia en una pieza</h3><p><code>copy</code> copia un archivo a la unidad y se asegura de que queda contiguo. Útil para imágenes <code>.img</code> o <code>.iso</code> y discos virtuales.</p></li>
       <li><h3>Solo lo que elijas</h3><p>Con <code>-f</code> desfragmenta solo los archivos o carpetas que indiques.</p></li>
       <li><h3>Espacio libre en un bloque</h3><p>Con <code>-c</code> agrupa además los archivos para que el espacio libre quede junto.</p></li>
-      <li><h3>Marca de contiguo en exFAT</h3><p>Marca los archivos contiguos con el indicador NoFatChain, que indica a quien los lee que están en una pieza y no hace falta seguir la FAT.</p></li>
+      <li><h3>Marca de contiguo en exFAT</h3><p>Marca los archivos contiguos con el indicador NoFatChain, que avisa a quien los lee de que están en una pieza y no hace falta seguir la FAT.</p></li>
       <li><h3>Modo de prueba</h3><p>Con <code>-n</code> enseña lo que haría sin tocar nada.</p></li>
-      <li><h3>Mapa en vivo</h3><p>El mapa del volumen se actualiza mientras trabaja: lo que está en piezas, lo que lee y lo que escribe.</p></li>
+      <li><h3>Mapa en vivo</h3><p>El mapa del volumen se actualiza mientras trabaja y muestra lo que está en piezas, lo que lee y lo que escribe.</p></li>
       <li><h3>Monta y desmonta solo</h3><p>Desmonta la unidad mientras trabaja y la vuelve a montar al acabar, en el mismo sitio.</p></li>
       <li><h3>Sin dependencias</h3><p>Escrito en C. Los binarios de Linux son estáticos y funcionan en cualquier distribución.</p></li>
     </ul>
@@ -234,12 +234,12 @@
       <p>La app sigue el tema claro u oscuro del sistema. Pulsa una captura para verla más grande.</p>
     </div>
     <ul class="shots">
-      <li><figure><a class="zoom" href="img/app-unidades-claro.png" data-big="img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-unidades-claro.avif"><source type="image/webp" srcset="img/app-unidades-claro.webp"><img src="img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="Lista de unidades conectadas, con el nombre, el tipo y la capacidad de cada una."></picture></span></a><figcaption><strong>Unidades.</strong> Solo los volúmenes extraíbles; los discos internos salen con «Mostrar también discos no extraíbles».</figcaption></figure></li>
+      <li><figure><a class="zoom" href="img/app-unidades-claro.png" data-big="img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-unidades-claro.avif"><source type="image/webp" srcset="img/app-unidades-claro.webp"><img src="img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="Lista de unidades conectadas, con el nombre, el tipo y la capacidad de cada una."></picture></span></a><figcaption><strong>Unidades.</strong> Solo salen los volúmenes extraíbles. Los discos internos aparecen con «Mostrar también discos no extraíbles».</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-progreso-oscuro.png" data-big="img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-progreso-oscuro.avif"><source type="image/webp" srcset="img/app-progreso-oscuro.webp"><img src="img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" alt="Progreso al 58 %: el mapa de la unidad mientras agrupa el espacio libre; a la derecha, archivos, pasos, velocidad y tiempo, y el botón Detener."></picture></span></a><figcaption><strong>Progreso.</strong> El archivo que mueve, la velocidad y un botón para detener sin dejar nada a medias.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-resultado-claro.png" data-big="img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-resultado-claro.avif"><source type="image/webp" srcset="img/app-resultado-claro.webp"><img src="img/app-resultado-claro.png" width="1040" height="680" loading="lazy" alt="Resultado: ningún archivo en piezas y una tabla que compara antes y ahora."></picture></span></a><figcaption><strong>Resultado.</strong> Ningún archivo en piezas, el antes y el ahora, y la comprobación que relee el volumen entero.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-recuperar-oscuro.png" data-big="img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption><strong>Recuperar.</strong> Tras un corte, deshace el último cambio a medias y deja el volumen limpio.</figcaption></figure></li>
       <li><figure><a class="zoom" href="img/app-copia-claro.png" data-big="img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif"><source type="image/webp" srcset="img/app-copia-claro.webp"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copia de una imagen ISO de 12,6 MB a la unidad, con el hueco libre más grande marcado en el mapa."></picture></span></a><figcaption><strong>Copia en una pieza.</strong> El mapa señala el hueco contiguo más grande, y ahí va el archivo entero.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="img/app-analisis-oscuro.png" data-big="img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-analisis-oscuro.avif"><source type="image/webp" srcset="img/app-analisis-oscuro.webp"><img src="img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Análisis en tema oscuro: el mapa de la unidad y la lista de los archivos más troceados."></picture></span></a><figcaption><strong>Análisis.</strong> Los archivos por número de piezas: por dónde empezar.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="img/app-analisis-oscuro.png" data-big="img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-analisis-oscuro.avif"><source type="image/webp" srcset="img/app-analisis-oscuro.webp"><img src="img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Análisis en tema oscuro: el mapa de la unidad y la lista de los archivos más troceados."></picture></span></a><figcaption><strong>Análisis.</strong> Los archivos ordenados por número de piezas, para ver por dónde empezar.</figcaption></figure></li>
     </ul>
 
     <figure class="terminal-shot">
@@ -283,7 +283,7 @@
           <tr><th scope="row">Hueco libre más grande</th><td>512 KiB</td><td>3,78 MiB</td></tr>
         </tbody>
       </table>
-      <p class="ba-source">Cifras de una ejecución real sin <code>-c</code>; con <code>-c</code> el espacio libre queda además en un bloque. <a href="datos/antes-despues.json">Datos</a> y <a href="datos/generar.py">script que los generó</a>.</p>
+      <p class="ba-source">Cifras de una ejecución real sin <code>-c</code>. Con <code>-c</code>, además, el espacio libre queda en un bloque. <a href="datos/antes-despues.json">Datos</a> y <a href="datos/generar.py">script que los generó</a>.</p>
     </div>
     <div>
       <table class="bars">
@@ -410,7 +410,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>Ver las descargas<small>App y versión de terminal, para macOS y Linux</small></span>
   </a>
-  <p class="get-note" data-note="linux-other">No hay versión para este procesador: XFDefrag funciona en Linux de 64 bits (x86_64 y ARM) y en macOS.</p>
+  <p class="get-note" data-note="linux-other">No hay versión para este procesador. XFDefrag funciona en Linux de 64 bits (x86_64 y ARM) y en macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">
