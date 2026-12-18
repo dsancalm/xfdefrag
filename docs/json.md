@@ -60,9 +60,10 @@ morir por `SIGPIPE`; no habrá `done`.
 ## `--fd N`: un descriptor ya abierto
 
 `--fd N` hace que XFDefrag use el descriptor `N`, heredado del proceso que lo
-lanza, en lugar de abrir `DEVICE`. Es lo que necesita la aplicación en Linux, que
-obtiene el descriptor de udisks2 (`OpenDevice`) y no tiene permiso para abrir el
-dispositivo por sí misma. `DEVICE` se sigue indicando:
+lanza, en lugar de abrir `DEVICE`. Es lo que usa la aplicación, que abre la unidad
+una sola vez al elegirla (en Linux con udisks2, `OpenDevice`; en macOS con el
+permiso que da la ventana del sistema y `authopen -extauth`) y no tiene permiso
+para abrir el dispositivo por sí misma. `DEVICE` se sigue indicando:
 
 ```
 xfdefrag defrag -y --json --fd 3 /dev/sdb1
@@ -79,6 +80,10 @@ xfdefrag defrag -y --json --fd 3 /dev/sdb1
   quien lanza XFDefrag.
 - XFDefrag usa una copia del descriptor y marca el original para que no lo
   hereden los procesos que lance.
+
+Sin `--fd`, en Linux y sin ser root, XFDefrag no se relanza con `pkexec` cuando
+lleva `--json` (la entrada es la de `stop`): da el error `permission`. Las
+opciones `--pkexec-cwd` y `--pkexec-env` son internas de ese relanzamiento.
 
 ## Códigos de salida
 
@@ -351,7 +356,7 @@ permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 | `several_partitions` | Hay varias particiones FAT/exFAT, o alguna que no se puede leer: elegir una con `--partition N` |
 | `mounted`            | Montado y no se puede desmontar aquí (imagen montada, o `--fd`)      |
 | `unmount_failed`     | No se pudo desmontar (algo lo está usando, o falta permiso con udisks) |
-| `permission`         | Sin permiso para abrir o desmontar el dispositivo (incluye cancelar el diálogo de contraseña de macOS) |
+| `permission`         | Sin permiso para abrir o desmontar el dispositivo (incluye cancelar la ventana de contraseña del sistema) |
 | `busy`               | El dispositivo está en uso                                           |
 | `dirty`              | El volumen está marcado como sucio: repararlo (o `--force`)          |
 | `inconsistent`       | La estructura del volumen tiene errores, o no los pasa al volver a comprobarlo |

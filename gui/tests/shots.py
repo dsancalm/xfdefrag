@@ -196,13 +196,15 @@ def main():
         expect(os.path.exists(e.opened) and open(e.opened).read() == "https://github.com/dsancalm/xfdefrag\n",
                "the GitHub button did not open the repository")
 
-        # Cancelled password: 02b
+        # Cancelled password: straight back to the list, nothing changed
         s.click_text(tx("Sin nombre", "No name"))
-        s.wait_text(tx("No se pudo leer la unidad", "The drive could not be read"))
+        for _ in range(100):
+            if e.calls():
+                break
+            time.sleep(0.1)
         expect(e.calls() == ["open rw flags=128 %s" % nol], e.calls())  # not mounted: no unmount
-        shot(s, args.out, "02b-analisis-error" + suffix)
-        s.click_text(tx("Unidades", "Drives"))
-        s.wait_text("PENDRIVE")
+        s.wait("return document.body.innerText.includes(arguments[0]) && !document.body.innerText.includes(arguments[1])",
+               30, "PENDRIVE", tx("No se pudo leer la unidad", "The drive could not be read"))
 
         # Analysis: 02
         open(e.log, "w").close()
@@ -223,10 +225,17 @@ def main():
         s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
                120, tx("Agrupando", "Gathering"))
         shot(s, args.out, "04-progreso" + suffix)
-        s.wait_text(tx("La unidad vuelve a estar montada", "The drive is mounted again"), 600)
-        expect(e.calls()[-1] == "mount " + pen, e.calls())
+        # held until going back to the list: the password was asked once
+        s.wait_text(tx("La unidad se volverá a montar al volver", "The drive will be mounted again when you go back"), 600)
+        expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
         expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
         shot(s, args.out, "05-resultado" + suffix)
+        # analyzing again asks for nothing
+        s.click_text(tx("Analizar otra vez", "Analyze again"))
+        # the analysis screen, once the new check is over (the old one shows meanwhile)
+        s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
+               120, tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
+        expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
 
         # Copy in one piece: 07 (the file is picked in the GTK dialog)
         # a home-like path, since it shows on the screen; removed in teardown
@@ -245,12 +254,13 @@ def main():
         shot(s, args.out, "07-copia" + suffix)
         s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
         s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
-        expect(e.calls()[-1] == "mount " + pen, e.calls())
+        expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         shot(s, args.out, "07b-copia-hecha" + suffix)
 
         # Stop half way on the other drive: 04b stopping, 05b stopped
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("SD_CAMARA")
+        expect(e.calls()[-1] == "mount " + pen, e.calls())  # mounted again on Back
         open(e.log, "w").close()
         s.click_text("SD_CAMARA")
         s.wait_text(tx("Los más troceados", "Most fragmented"))
@@ -267,7 +277,7 @@ def main():
         expect(tx("Deteniendo", "Stopping") in s.js("return document.body.innerText"), "stopped before the shot")
         os.remove(slower)
         s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
-        expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd, "mount " + sd], e.calls())
+        expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd], e.calls())
         shot(s, args.out, "05b-resultado-detenido" + suffix)
         # "Carry on" opens a fresh plan for what is left
         s.click_text(tx("Seguir desfragmentando", "Carry on defragmenting"))
@@ -293,8 +303,10 @@ def main():
         s.click_text("FOTOS")
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
+        opens = len([c for c in e.calls() if c.startswith("open")])
         s.click_text(tx("Reparar ahora", "Repair now"))
         s.wait_text(tx("Los más troceados", "Most fragmented"), 120)
+        expect(len([c for c in e.calls() if c.startswith("open")]) == opens, e.calls())  # still held
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
         expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again on Back

@@ -24,6 +24,8 @@
 
 bool g_json;
 int g_fd = -1;
+char **g_cmdline;
+bool g_ask_rw;
 
 static char *jb;
 static size_t jn, jcap;

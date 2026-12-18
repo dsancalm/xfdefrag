@@ -145,6 +145,11 @@ export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all
 // before that run has started, and never stops a later one.
 let runId = 0;
 export const stopCli = () => invoke<void>('stop_cli', { id: runId });
+/** Opens a real device once, asking the system for permission; rejects with
+ * "permission" if the user said no. */
+export const openDrive = (device: string) => invoke<void>('open_drive', { device });
+/** How going back to the list will leave the drive. */
+export const driveState = (device: string) => invoke<'later' | 'kept' | 'none'>('drive_state', { device });
 export const releaseDrive = (device: string, remount: boolean) =>
 	invoke<'ok' | 'none' | 'kept'>('release_drive', { device, remount });
 /** With `device`, a file on that drive is refused (source_on_dest). */
@@ -156,7 +161,7 @@ export const quit = () => invoke<void>('quit');
 export const openRepo = () => invoke<void>('open_repo');
 
 /** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
- * code (permission, busy, no_udisks…) if the app could not even start it. */
+ * code (not_open, busy_app…) if the app could not even start it. */
 export async function runCli(
 	args: string[],
 	device: string | null,

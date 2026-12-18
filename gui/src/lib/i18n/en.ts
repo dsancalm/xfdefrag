@@ -10,7 +10,7 @@ export const en: Record<keyof typeof es, string> = {
 	'drives.notMounted': 'not mounted',
 	'drives.openImage': 'Open a disk image…',
 	'drives.showAll': 'Also show non-removable disks',
-	'drives.password': 'When you choose a drive, the system will ask for your password to read it.',
+	'drives.password': 'When you choose a drive, the system will ask once for permission to use it.',
 	'drives.empty.title': 'No FAT or exFAT drive is connected',
 	'drives.empty.body':
 		'Connect a USB stick or an SD card and press Refresh. For an internal disk, turn on “Also show non-removable disks”.',
@@ -142,6 +142,7 @@ export const en: Record<keyof typeof es, string> = {
 	'result.lead': 'Finished in {a}.',
 	'result.mounted': 'The drive is mounted again.',
 	'result.notMounted': 'The drive could not be mounted again: mount it from the file manager.',
+	'result.mountLater': 'The drive will be mounted again when you go back to the list of drives.',
 	'result.kept': 'The drive was left unmounted because XFDefrag found a problem with it: analyze it again to see what it needs.',
 	'result.stoppedTitle': 'Stopped before finishing',
 	'result.stoppedLead': 'You stopped it at {a}. The files are whole.',
@@ -196,7 +197,7 @@ export const en: Record<keyof typeof es, string> = {
 	'dirty.mac': 'On macOS',
 	'dirty.macHow': 'Disk Utility, choose the drive and press First Aid.',
 	'dirty.title': 'Repair it with the system',
-	'dirty.lead': 'XFDefrag does not work on a dirty drive. Once it is repaired, analyze it again.',
+	'dirty.lead': 'XFDefrag does not work on a dirty drive. Once it is repaired, analyze it again: the system will ask for permission again.',
 	'fsck.p1':
 		'XFDefrag cannot finish the repair itself: the volume changed after the operation stopped or cannot be read, or the journal it needs is incomplete.',
 
@@ -255,6 +256,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.no_udisks': 'udisks2 is not available on this system.',
 	'err.cli_missing': 'The XFDefrag program is missing from the app. Download it again.',
 	'err.cli_failed': 'The XFDefrag program could not be started.',
+	'err.not_open': 'The drive was disconnected and could not be opened again.',
 	'err.open_failed': 'The drive could not be opened.',
 	'err.busy_app': 'A job is already running.',
 	'err.plan_changed':

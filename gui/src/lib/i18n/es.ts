@@ -10,7 +10,7 @@ export const es = {
 	'drives.notMounted': 'sin montar',
 	'drives.openImage': 'Abrir una imagen de disco…',
 	'drives.showAll': 'Mostrar también discos no extraíbles',
-	'drives.password': 'Al elegir una unidad, el sistema te pedirá tu contraseña para leerla.',
+	'drives.password': 'Al elegir una unidad, el sistema te pedirá permiso una vez para usarla.',
 	'drives.empty.title': 'No hay ninguna unidad FAT o exFAT conectada',
 	'drives.empty.body':
 		'Conecta un pendrive o una tarjeta SD y pulsa Actualizar. Si es un disco interno, activa «Mostrar también discos no extraíbles».',
@@ -149,6 +149,7 @@ export const es = {
 	'result.lead': 'Terminado en {a}.',
 	'result.mounted': 'La unidad vuelve a estar montada.',
 	'result.notMounted': 'No se pudo volver a montar la unidad: móntala desde el gestor de archivos.',
+	'result.mountLater': 'La unidad se volverá a montar al volver a la lista de unidades.',
 	'result.kept': 'La unidad se dejó sin montar porque XFDefrag encontró un problema en ella: vuelve a analizarla para ver qué necesita.',
 	'result.stoppedTitle': 'Detenido antes de terminar',
 	'result.stoppedLead': 'Lo detuviste a los {a}. Los archivos están enteros.',
@@ -204,7 +205,7 @@ export const es = {
 	'dirty.mac': 'En macOS',
 	'dirty.macHow': 'Utilidad de Discos, elige la unidad y pulsa Primeros auxilios.',
 	'dirty.title': 'Repárala con el sistema',
-	'dirty.lead': 'XFDefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla.',
+	'dirty.lead': 'XFDefrag no trabaja sobre una unidad sucia. Cuando esté reparada, vuelve a analizarla: el sistema te pedirá permiso otra vez.',
 	'fsck.p1':
 		'XFDefrag no puede terminar la reparación: el volumen cambió después de que se cortara la operación o no se puede leer, o el diario que necesita está incompleto.',
 
@@ -266,6 +267,7 @@ export const es = {
 	'err.no_udisks': 'udisks2 no está disponible en este sistema.',
 	'err.cli_missing': 'Falta el programa XFDefrag dentro de la app. Vuelve a descargarla.',
 	'err.cli_failed': 'No se pudo iniciar el programa XFDefrag.',
+	'err.not_open': 'La unidad se desconectó y no se pudo volver a abrir.',
 	'err.open_failed': 'No se pudo abrir la unidad.',
 	'err.busy_app': 'Ya hay un trabajo en marcha.',
 	'err.plan_changed':

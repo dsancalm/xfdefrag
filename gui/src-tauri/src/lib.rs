@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! xfdefrag's graphical app. The window only shows things: all the work is
 //! done by the xfdefrag command-line program, bundled next to this binary and
-//! run with --json (docs/json.md). On Linux the app gets the device from
-//! udisks2 (the user's password goes through polkit) and hands it to the CLI
-//! with --fd; on macOS the CLI asks for the password itself (authopen).
+//! run with --json (docs/json.md). When the user chooses a drive the app
+//! opens it once, asking the system for permission (Linux: udisks2 and
+//! polkit; macOS: Authorization Services and authopen), keeps it open until
+//! the user goes back to the list, and hands it to the CLI with --fd.
 
 mod cli;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "linux")]
 mod udisks;
+#[cfg(target_os = "macos")]
+use macos as drives;
+#[cfg(target_os = "linux")]
+use udisks as drives;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +24,7 @@ use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 #[derive(Default)]
 pub struct AppState {
     pub job: cli::JobSlot,
-    #[cfg(target_os = "linux")]
-    pub held: udisks::Held,
+    pub held: drives::Held,
     quitting: AtomicBool,
 }
 
@@ -60,10 +66,36 @@ async fn list_drives(all: bool) -> Result<Vec<cli::Drive>, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Opens the device `device` for the runs that follow, once: unmounts it
+/// and asks the system for permission (the password window). Nothing to do
+/// if it is open already. "permission" if the user said no; then nothing
+/// was changed. Takes the job slot, so that closing the window asks first.
+#[tauri::command]
+async fn open_drive(app: tauri::AppHandle, device: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        let _busy = st.job.begin()?;
+        if st.quitting.load(Ordering::SeqCst) {
+            return Err("closing".into()); // quit is letting the drives go
+        }
+        st.held.acquire(&device).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// How going back to the list will leave the drive: "later" (mounted again
+/// then), "kept" (left unmounted: it needs repair) or "none" (the app did
+/// not unmount it).
+#[tauri::command]
+fn drive_state(state: tauri::State<AppState>, device: String) -> &'static str {
+    state.held.state(&device)
+}
+
 /// Runs the CLI with `args` and sends each JSON event to `on_event`; returns
-/// when the CLI has exited. `device` is the DEVICE in `args`: on Linux a real
-/// device is unmounted and opened through udisks2 (once, then kept open
-/// until release_drive) and passed with --fd.
+/// when the CLI has exited. `device` is the DEVICE in `args`: a real device
+/// is the one open_drive opened, passed with --fd ("not_open" if it is not
+/// open, or no longer reads: then the window opens it again).
 #[tauri::command]
 async fn run_cli(
     app: tauri::AppHandle,
@@ -93,17 +125,7 @@ fn stop_cli(state: tauri::State<AppState>, id: u64) {
 /// problem: keep policy).
 #[tauri::command]
 async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<&'static str, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        {
-            app.state::<AppState>().held.release(&device, remount)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (app, device, remount);
-            Ok("none")
-        }
-    })
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().held.release(&device, remount))
     .await
     .map_err(|e| e.to_string())?
 }
@@ -150,7 +172,7 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
 }
 
 /// Whether the app treats `path` as a device, not an image file: on Linux a
-/// block device, which run_cli opens through udisks2; on macOS a block or
+/// block device, which open_drive opens through udisks2; on macOS a block or
 /// character device, as disk.c decides it.
 #[tauri::command]
 async fn is_device(path: String) -> Result<bool, String> {
@@ -159,7 +181,7 @@ async fn is_device(path: String) -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
-fn device_path(path: &str) -> bool {
+pub(crate) fn device_path(path: &str) -> bool {
     #[cfg(target_os = "linux")]
     {
         udisks::is_device(path)
@@ -229,9 +251,8 @@ fn quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-fn release_all(_st: &AppState) {
-    #[cfg(target_os = "linux")]
-    _st.held.release_all();
+fn release_all(st: &AppState) {
+    st.held.release_all();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -243,6 +264,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform,
             list_drives,
+            open_drive,
+            drive_state,
             run_cli,
             stop_cli,
             release_drive,

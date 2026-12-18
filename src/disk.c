@@ -104,6 +104,10 @@ int disk_open(disk_t *d, const char *spec, int mode, bool allow_unmount)
 		return -1;
 	}
 
+	/* asked before anything is unmounted, so that a refusal changes nothing */
+	if (plat_authorize(d, mode) < 0)
+		return -1;
+
 	/* image files too: check and dry runs read a mounted one live, as a device */
 	int mounted = plat_mountpoint(d, d->mountpoint, sizeof d->mountpoint);
 	if (mounted < 0 && mode == DISK_RW) { /* macOS: 'hdiutil info' failed */

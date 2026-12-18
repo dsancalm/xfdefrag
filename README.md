@@ -197,10 +197,16 @@ Se puede cambiar el destino con `make install PREFIX=$HOME/.local` y empaquetar 
 ### Primeros pasos en Linux
 
 ```sh
-sudo xfdefrag list                    # localiza la unidad, p. ej. /dev/sdb1
-sudo xfdefrag check /dev/sdb1 --map   # mira cómo está (se puede hacer montada)
-sudo xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vuelve a montar
+xfdefrag list                    # localiza la unidad, p. ej. /dev/sdb1
+xfdefrag check /dev/sdb1 --map   # mira cómo está (se puede hacer montada)
+xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vuelve a montar
 ```
+
+Sin `sudo`, cuando la unidad no se puede abrir, XFDefrag se vuelve a lanzar como root con
+`pkexec`: el sistema muestra su ventana de contraseña (o la pide en la terminal si no hay
+escritorio), una vez por orden. Si se cancela, no se toca nada. Con `sudo` funciona igual que
+siempre. Si `pkexec` no está instalado, ejecuta el comando con `sudo`. `xfdefrag list` también
+pide permiso cuando hay unidades que no puede leer; si se cancela, muestra solo las que sí puede.
 
 ### Primeros pasos en macOS
 
@@ -212,7 +218,9 @@ xfdefrag check disk4s1 --map
 xfdefrag defrag disk4s1             # desmonta, desfragmenta y vuelve a montar
 ```
 
-Si macOS deniega el acceso al dispositivo, ejecuta el comando con `sudo`.
+Cuando hace falta permiso para abrir la unidad, macOS muestra su ventana de contraseña con el
+nombre de XFDefrag, una vez por orden. Si no puede mostrarla (por ejemplo, por ssh), ejecuta el
+comando con `sudo`.
 
 ### Referencia de comandos
 
@@ -352,8 +360,8 @@ queda donde estaba; si ya estaba escribiendo el cambio, lo termina), así que na
 El diario se guarda en dos sitios:
 
 - **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Si se ejecuta con
-  `sudo`, es la carpeta personal del usuario que invocó `sudo` (no la de root), y los archivos
-  del diario quedan a su nombre. Se puede cambiar con `--journal-dir` o con la variable de
+  `sudo` (o se relanza con `pkexec`), es la carpeta personal del usuario que lo invocó (no la
+  de root), y los archivos del diario quedan a su nombre. Se puede cambiar con `--journal-dir` o con la variable de
   entorno `XFDEFRAG_STATE_DIR`.
 
   Con `sudo`, por seguridad, no se usa `~/.xfdefrag` si es un enlace simbólico, si es de otro

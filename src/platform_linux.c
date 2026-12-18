@@ -12,6 +12,8 @@
 #include <limits.h>
 #include <linux/magic.h>
 #include <mntent.h>
+#include <signal.h>
+#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -20,7 +22,10 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char **environ;
 
 void plat_resolve(disk_t *d)
 {
@@ -388,6 +393,119 @@ int plat_remount(disk_t *d)
 		}
 	}
 	return rc;
+}
+
+static const char *pkexec_path(void)
+{
+	static const char *const c[] = { "/usr/bin/pkexec", "/bin/pkexec", NULL };
+	return find_tool(c);
+}
+
+/* Variables the run as root keeps (pkexec starts it with almost none). */
+static const char *const kept_env[] = { "XFDEFRAG_STATE_DIR", "NO_COLOR", "TERM",
+					"LANG", "LC_ALL", "LC_CTYPE", NULL };
+
+void plat_set_kept_env(const char *name_value)
+{
+	const char *eq = strchr(name_value, '=');
+	if (!eq)
+		return;
+	for (int i = 0; kept_env[i]; i++)
+		if (strlen(kept_env[i]) == (size_t)(eq - name_value) &&
+		    !strncmp(kept_env[i], name_value, (size_t)(eq - name_value)))
+			setenv(kept_env[i], eq + 1, 1);
+}
+
+/* Run this same command (g_cmdline) again as root with pkexec, which shows
+ * polkit's password window (or asks on the terminal when there is no
+ * desktop), and exit with its code; `what` names what needs it.  Not with
+ * --json (stdin carries "stop" for this process; the app passes --fd) nor
+ * as root.  pkexec starts the command in root's home with a bare
+ * environment: the folder and the variables that matter go along as
+ * --pkexec-cwd and --pkexec-env (main.c).  0 if it cannot be done (no
+ * pkexec): the caller goes on as before; -1 if refused, reported. */
+int plat_run_as_root(const char *what)
+{
+	if (geteuid() == 0 || g_fd >= 0 || g_json || !g_cmdline)
+		return 0;
+	const char *pk = pkexec_path();
+	char self[PATH_MAX], cwd[PATH_MAX];
+	ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+	if (!pk || n <= 0 || !getcwd(cwd, sizeof cwd))
+		return 0; /* then the open fails as before, with the sudo hint */
+	self[n] = 0;
+
+	int nargs = 0;
+	while (g_cmdline[nargs])
+		nargs++;
+	const char **argv = xcalloc((size_t)nargs + 2 * 7 + 5, sizeof *argv);
+	char envs[7][PATH_MAX + 32];
+	int k = 0, ne = 0;
+	argv[k++] = pk;
+	argv[k++] = self;
+	argv[k++] = "--pkexec-cwd";
+	argv[k++] = cwd;
+	for (int i = 0; kept_env[i]; i++) {
+		const char *v = getenv(kept_env[i]);
+		if (!v || (size_t)snprintf(envs[ne], sizeof envs[ne], "%s=%s", kept_env[i], v) >=
+				  sizeof envs[ne])
+			continue;
+		argv[k++] = "--pkexec-env";
+		argv[k++] = envs[ne++];
+	}
+	for (int i = 1; i < nargs; i++)
+		argv[k++] = g_cmdline[i];
+	argv[k] = NULL;
+
+	msg("Asking for permission to open %s...\n", what);
+	fflush(stdout);
+	fflush(stderr);
+	posix_spawnattr_t attr;
+	posix_spawnattr_init(&attr);
+	sigset_t def;
+	sigemptyset(&def);
+	sigaddset(&def, SIGPIPE);
+	sigaddset(&def, SIGINT);
+	sigaddset(&def, SIGTERM);
+	sigaddset(&def, SIGHUP);
+	sigaddset(&def, SIGQUIT);
+	posix_spawnattr_setsigdefault(&attr, &def);
+	posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF);
+	pid_t pid;
+	int rc = posix_spawn(&pid, pk, NULL, &attr, (char *const *)argv, environ);
+	posix_spawnattr_destroy(&attr);
+	free(argv);
+	if (rc != 0)
+		return 0;
+	/* A Ctrl-C on the terminal reaches the run as root too, which stops
+	 * cleanly; this process only waits for it (it may not signal root). */
+	signal(SIGINT, SIG_IGN);
+	signal(SIGQUIT, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	int st;
+	while (waitpid(pid, &st, 0) < 0)
+		if (errno != EINTR)
+			exit(EXIT_ERR);
+	if (WIFEXITED(st) && (WEXITSTATUS(st) == 126 || WEXITSTATUS(st) == 127)) {
+		/* pkexec: 126 the window was dismissed, 127 not authorized (or failed) */
+		errcode("permission");
+		errmsg("not allowed to open %s (the password request was cancelled or "
+		       "refused, or pkexec could not run xfdefrag)\n", what);
+		return -1;
+	}
+	if (WIFSIGNALED(st))
+		errmsg("the run as root was stopped (signal %d)\n", WTERMSIG(st));
+	exit(WIFEXITED(st) ? WEXITSTATUS(st) : EXIT_ERR);
+}
+
+/* A user who cannot open the device: the same command as root (above). */
+int plat_authorize(const disk_t *d, int mode)
+{
+	if (geteuid() == 0 || !d->is_dev || g_fd >= 0)
+		return 0;
+	if (access(d->path, mode == DISK_RW ? R_OK | W_OK : R_OK) == 0)
+		return 0;
+	return plat_run_as_root(d->path);
 }
 
 int plat_open(disk_t *d, int mode)
@@ -787,11 +905,19 @@ static void label_for(const char *name, char *out, size_t n)
 	closedir(d);
 }
 
+static bool list_denied;
+
+bool plat_list_denied(void)
+{
+	return list_denied;
+}
+
 int list_volumes(volinfo_t **out, bool all)
 {
 	volinfo_t *arr = NULL;
 	int n = 0, cap = 0;
 	*out = NULL;
+	list_denied = false;
 	DIR *d = opendir("/sys/class/block");
 	if (!d)
 		return 0;
@@ -828,6 +954,9 @@ int list_volumes(volinfo_t **out, bool all)
 			vi.removable = true;
 		vi.internal = !vi.removable;
 		int fs = probe_fs(vi.dev);
+		if (fs == FS_UNKNOWN && (all || vi.removable) && access(vi.dev, R_OK) != 0 &&
+		    (errno == EACCES || errno == EPERM))
+			list_denied = true;
 		if (fs == FS_UNKNOWN || is_esp(name))
 			continue;
 		snprintf(vi.fstype, sizeof vi.fstype, "%s", fs == FS_EXFAT ? "exFAT" : "FAT");

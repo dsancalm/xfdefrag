@@ -45,29 +45,32 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
 - **Tema**: claro u oscuro según el sistema. Los colores están en
   `src/lib/tokens.css`, que es el mismo archivo que usa la web
   (`web/css/tokens.css`): si cambia uno, hay que copiar el otro.
-- **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al elegir una,
-  la app la desmonta, pide a udisks2 que la abra (`OpenDevice`, que pregunta
-  la contraseña con polkit) y pasa ese descriptor al programa de terminal
-  con `--fd`. Así la app nunca se ejecuta como root. Al terminar la vuelve
-  a montar, si estaba montada.
-- **macOS**: la lista sale de `xfdefrag list --json`; el propio programa de
-  terminal pide la contraseña (authopen) y desmonta y vuelve a montar.
+- **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
+  (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
+  ventana; cada ejecución del programa de terminal la recibe con `--fd`.
+  Así la app nunca se ejecuta como root y la contraseña se pide una vez por
+  unidad. Si el usuario cancela, no se toca nada y la ventana vuelve a la
+  lista. Solo se suelta antes (sin montarla) cuando el volumen está sucio y
+  hay que repararlo con las herramientas del sistema: al volver a
+  analizarlo se pide permiso otra vez.
+- **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
+  app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
+  la contraseña con polkit).
+- **macOS**: la lista sale de `xfdefrag list --json`. Al abrirla, la app
+  pide el permiso con la ventana del sistema (Authorization Services, con el
+  nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
+  abre con ese permiso, sin preguntar nada más (`src-tauri/src/macos.rs`).
 - **Parar**: el botón Detener escribe `stop` en la entrada del programa, que
   termina el movimiento en curso y sale. Si cierras la ventana mientras
   trabaja, la app pregunta antes y espera a que el programa acabe.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
-  suelta: al volver a la lista, al cerrar la ventana, al acabar de
-  desfragmentar o copiar (también si falló) y tras un análisis que dio error.
-  Tras reparar no se monta enseguida: la app la vuelve a analizar sin
-  soltarla. En Linux no se montan mientras el volumen esté sucio o
+  suelta: al volver a la lista o al cerrar la ventana. La pantalla de
+  resultado lo avisa. No se montan mientras el volumen esté sucio o
   incoherente, tenga un trabajo interrumpido que reparar, haya dado un
   error de lectura/escritura (`io`) o del diario (`journal`), o el programa
   de terminal haya muerto a medias; eso lo decide la parte en
   Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
-  saltárselo. En macOS lo decide el propio programa de terminal, con la regla
-  de «Montaje» del README principal: solo deja sin montar lo que está
-  pendiente de `xfdefrag recover` o falla la comprobación final, y lo dice
-  con el aviso `left_unmounted`, que la ventana muestra.
+  saltárselo. Es igual en Linux y en macOS.
 
 ## Pruebas de extremo a extremo
 

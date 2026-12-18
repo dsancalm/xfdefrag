@@ -32,9 +32,10 @@ pub struct RunEnd {
     pub done: bool,
 }
 
-/// The one CLI run the window may have going. `busy` is taken before the
-/// drive is opened (polkit may be asking for the password then), so closing
-/// the window always asks while a run is starting or running. `stdin` is
+/// The one CLI run (or opening of a drive) the window may have going. `busy`
+/// is taken while the drive is opened (the system may be asking for the
+/// password then), so closing the window always asks while a drive is being
+/// opened or a run is starting or running. `stdin` is
 /// the CLI's, to send "stop", with the id of its run: the pipe stays open
 /// while it runs (a closed stdin means stop). Each run has an id from the
 /// window; `stop` holds the id of the run asked to stop, so a stop asked
@@ -48,6 +49,13 @@ pub struct JobSlot {
 }
 
 impl JobSlot {
+    /// Takes the slot until the guard is dropped; "busy_app" if taken.
+    pub fn begin(&self) -> Result<Busy<'_>, String> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err("busy_app".into());
+        }
+        Ok(Busy(self))
+    }
     pub fn running(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
@@ -62,8 +70,8 @@ impl JobSlot {
     }
 }
 
-/// Frees the slot however `run` ends.
-struct Busy<'a>(&'a JobSlot);
+/// Frees the slot however the run (or the opening) ends.
+pub struct Busy<'a>(&'a JobSlot);
 
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
@@ -107,25 +115,24 @@ fn command() -> Result<Command, String> {
 pub fn run(
     st: &AppState,
     id: u64,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))] mut args: Vec<String>,
+    mut args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
 ) -> Result<RunEnd, String> {
-    // Only one at a time: the slot is taken before the drive is opened.
-    if st.job.busy.swap(true, Ordering::SeqCst) {
-        return Err("busy_app".into());
+    // Only one at a time.
+    let _busy = st.job.begin()?;
+    if st.quitting.load(Ordering::SeqCst) {
+        return Err("closing".into()); // quit is letting the drives go
     }
-    let _busy = Busy(&st.job);
 
     let mut cmd = command()?;
-    #[cfg(target_os = "linux")]
     let held = match device.as_deref() {
-        Some(dev) if crate::udisks::is_device(dev) => Some(dev.to_string()),
+        Some(dev) if crate::device_path(dev) => Some(dev.to_string()),
         _ => None,
     };
-    #[cfg(target_os = "linux")]
     if let Some(dev) = held.as_deref() {
-        let fd = st.held.acquire(dev)?;
+        // Opened by open_drive when the drive was chosen.
+        let fd = st.held.fd(dev)?;
         // The child inherits the descriptor under the same number (--fd N).
         use std::os::unix::process::CommandExt;
         unsafe {
@@ -139,11 +146,9 @@ pub fn run(
         args.insert(1, "--fd".into());
         args.insert(2, fd.to_string());
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = &device;
 
     if st.job.stop.load(Ordering::SeqCst) == id {
-        // Stopped while the password was being asked: nothing was started.
+        // Stopped before the CLI was started: nothing was started.
         // "done" as the CLI would send it, so the window need not wait for it.
         let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd { exit: 3, stderr: String::new(), done: true });
@@ -184,12 +189,9 @@ pub fn run(
     // Before the slot is freed (closing the window then remounts what is
     // safe to mount).
     let keep = keep_after(unsafe_to_mount, saw_done, exit);
-    #[cfg(target_os = "linux")]
     if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
         st.held.keep_unmounted(dev, keep);
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = keep;
     let stderr = err_thread.join().unwrap_or_default();
     Ok(RunEnd { exit, stderr, done: saw_done })
 }
