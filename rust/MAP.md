@@ -18,7 +18,7 @@ unidad para no pisarse.
 | 1 | U2 Volumen: árbol, FAT, exFAT | vol.c, fat.c, exfat.c | `rust/engine/src/{vol,fat,exfat}.rs` | open |
 | 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | open |
 | 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | open |
-| 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | open |
+| 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | done 2026-12-18: gate en verde (fmt, clippy, check macOS ×2, test); planificador igual al C en 3000 volúmenes (ver nota U5) |
 | 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | open |
 | 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | open |
 | 4 | U8 App: motor dentro de Tauri, sin sidecar ni pkexec | — | `gui/src-tauri/` | open |
@@ -77,6 +77,13 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `ui_status`, `ui_live_active`, `ui_phase`.
 - U5: `defrag.rs` `verify_chunks`, `vchunk_add`, `move_range`,
   `defrag_run`, `node_needs_flag`, `free_runs`.
+  Nota U5 (hecho): `engine/testdata/defrag_plan.c` saca del C de la v1.3.0
+  los valores esperados (`defrag_plan.txt`) para 3000 volúmenes aleatorios
+  en memoria. `planning_functions_choose_as_the_c` ya pasa; la prueba
+  `dry_runs_leave_every_file_where_the_c_does` (`defrag_run` en seco: totales,
+  extents y FAT finales) está en `#[ignore]` hasta que U2/U3/U4 rellenen
+  sus `todo!`; con sustitutos mínimos de esas funciones pasó igual que el C.
+  Quitad el `#[ignore]` en U7.
 - U6: `copy.rs` `journal_file_setup`, `journal_file_invalidate`,
   `journal_file_remove`, `copy_into`.
 

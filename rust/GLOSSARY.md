@@ -21,6 +21,8 @@ corresponde a su archivo `.c`.
 | `dfopts_t` / `dfstats_t` | Opciones y totales de defrag | `defrag::DfOpts` / `defrag::DfStats` |
 | `run_t` | Hueco libre (inicio, largo) | `defrag::FreeRun` |
 | `vchunk_t` | Trozo copiado y su hash, para releerlo | `defrag::VChunk` |
+| `planner_t` / `mvrun_t` (defrag.c) | Estado del planificador / trozo lógico a mover | `defrag::Planner` / `defrag::MvRun` (privados; el `Vol` va aparte) |
+| `v->iobuf` + `iobuf_sz` (`xmalloc_aligned`) | Búfer de copia de datos alineado a 4096 | `Vol::iobuf: Vec<u8>` con 4095 bytes de holgura; `defrag::chunk_buf` da el rango alineado |
 | `MV_*` | Resultado de un paso del motor | constantes `i32` con el mismo nombre en `defrag` |
 | `targets_t` | Qué nombran los argumentos | `args::Targets` |
 | `sortkey_t` | Clave de orden | `util::SortKey` |
