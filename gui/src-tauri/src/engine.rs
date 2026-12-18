@@ -1,0 +1,544 @@
+// SPDX-License-Identifier: MIT
+//! Running the engine (`xfdefrag_engine`, linked into the app) and passing
+//! its JSON events to the window.
+
+use serde::Serialize;
+use serde_json::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::ipc::Channel;
+use xfdefrag_engine::RunOpts;
+
+use crate::AppState;
+
+#[derive(Serialize, Clone, Debug)]
+pub struct Drive {
+    pub device: String,
+    /// FAT12, FAT16, FAT32, FAT (exact type not known yet) or exFAT
+    pub fs: String,
+    pub label: String,
+    pub mounted_at: String,
+    pub size: u64,
+    pub removable: bool,
+}
+
+#[derive(Serialize)]
+pub struct RunEnd {
+    /// The engine's exit code (the one in its "done"); 1 if it crashed.
+    pub exit: i32,
+    /// Its last texts for people (for the log, "Details"); the name is the
+    /// one the window reads.
+    pub stderr: String,
+    /// It sent "done" (always its last event): false if it crashed.
+    pub done: bool,
+}
+
+/// The one engine run (or opening of a drive) the window may have going.
+/// `busy` is taken while the drive is opened (the system may be asking for
+/// the password then), so closing the window always asks while a drive is
+/// being opened or a run is starting or running. `flag` is the stop of the
+/// run in progress, with the id of its run. Each run has an id from the
+/// window; `stop` holds the id of the run asked to stop, so a stop asked
+/// before the run has started is kept, and a late one for a finished run
+/// does not stop the next.
+#[derive(Default)]
+pub struct JobSlot {
+    busy: AtomicBool,
+    stop: AtomicU64,
+    flag: Mutex<Option<(u64, Arc<AtomicBool>)>>,
+}
+
+impl JobSlot {
+    /// Takes the slot until the guard is dropped; "busy_app" if taken.
+    pub fn begin(&self) -> Result<Busy<'_>, String> {
+        if self.busy.swap(true, Ordering::SeqCst) {
+            return Err("busy_app".into());
+        }
+        Ok(Busy(self))
+    }
+    pub fn running(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
+    }
+    pub fn stop(&self, id: u64) {
+        self.stop.store(id, Ordering::SeqCst);
+        if let Some((run, flag)) = self.flag.lock().unwrap().as_ref() {
+            if *run == id {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
+/// Frees the slot however the run (or the opening) ends.
+pub struct Busy<'a>(&'a JobSlot);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.flag.lock().unwrap().take();
+        self.0.busy.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn run(
+    st: &AppState,
+    id: u64,
+    mut args: Vec<String>,
+    device: Option<String>,
+    on_event: Channel<Value>,
+) -> Result<RunEnd, String> {
+    // Only one at a time.
+    let _busy = st.job.begin()?;
+    if st.quitting.load(Ordering::SeqCst) {
+        return Err("closing".into()); // quit is letting the drives go
+    }
+
+    let held = match device.as_deref() {
+        Some(dev) if crate::device_path(dev) => Some(dev.to_string()),
+        _ => None,
+    };
+    if let Some(dev) = held.as_deref() {
+        // Opened by open_drive when the drive was chosen; the engine checks
+        // that it is DEVICE and works on a copy of it.
+        let fd = st.held.fd(dev)?;
+        args.insert(1, "--fd".into());
+        args.insert(2, fd.to_string());
+    }
+
+    let stop = Arc::new(AtomicBool::new(false));
+    *st.job.flag.lock().unwrap() = Some((id, Arc::clone(&stop)));
+    if st.job.stop.load(Ordering::SeqCst) == id {
+        // Stopped before the engine was started: nothing was started.
+        // "done" as the engine would send it, so the window need not wait.
+        let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
+        return Ok(RunEnd {
+            exit: 3,
+            stderr: String::new(),
+            done: true,
+        });
+    }
+    // A closed window: the run goes on (closing asks to stop first).
+    let end = run_engine(xfdefrag_engine::run, &args, stop, &mut |v| {
+        let _ = on_event.send(v);
+    });
+    // Before the slot is freed (closing the window then remounts what is
+    // safe to mount).
+    let keep = keep_after(end.unsafe_to_mount, end.done, end.exit);
+    if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
+        st.held.keep_unmounted(dev, keep);
+    }
+    Ok(RunEnd {
+        exit: end.exit,
+        stderr: end.log,
+        done: end.done,
+    })
+}
+
+/// `xfdefrag_engine::run`, or a fake one in the tests.
+type Engine = fn(&[String], RunOpts, &mut dyn FnMut(Value)) -> i32;
+
+/// How a run ended, as the app needs it.
+struct Outcome {
+    exit: i32,
+    /// The last LOG_TAIL lines of text for people.
+    log: String,
+    /// It sent an event after which the app must not mount the volume.
+    unsafe_to_mount: bool,
+    done: bool,
+}
+
+/// Runs `engine` with `args` on this thread (it does the work on one of its
+/// own) and hands each event to `send`. A panic in the engine is a run
+/// without "done", exit 1 (ADR-006 in rust/DECISIONS.md).
+fn run_engine(
+    engine: Engine,
+    args: &[String],
+    stop: Arc<AtomicBool>,
+    send: &mut dyn FnMut(Value),
+) -> Outcome {
+    let log = Rc::new(RefCell::new(String::new()));
+    let l2 = Rc::clone(&log);
+    let opts = RunOpts {
+        stop,
+        log: Some(Box::new(move |t: &str| l2.borrow_mut().push_str(t))),
+    };
+    let mut unsafe_to_mount = false;
+    let mut done = false;
+    let exit = engine(args, opts, &mut |v| {
+        unsafe_to_mount |= unsafe_event(&v);
+        done |= v["event"] == "done";
+        send(v);
+    });
+    let log = tail(&log.borrow());
+    Outcome {
+        exit,
+        log,
+        unsafe_to_mount,
+        done,
+    }
+}
+
+/// How many of the last lines of text for people are kept (for the log,
+/// "Details").
+const LOG_TAIL: usize = 40;
+
+/// The last LOG_TAIL lines of `s`.
+fn tail(s: &str) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    lines[lines.len().saturating_sub(LOG_TAIL)..].join("\n")
+}
+
+/// Warnings and errors after which the volume must not be mounted by the app.
+const KEEP_UNMOUNTED: &[&str] = &[
+    "interrupted_run",
+    "interrupted_clean",
+    "dirty",
+    "inconsistent",
+    "io",
+    "journal",
+    "left_unmounted",
+];
+
+/// An event after which the volume must not be mounted by the app. `recover`
+/// that leaves the volume dirty (no journal, or the volume was dirty before
+/// the run) exits 0 with no such code.
+fn unsafe_event(v: &Value) -> bool {
+    (matches!(v["event"].as_str(), Some("warning" | "error"))
+        && v["code"]
+            .as_str()
+            .is_some_and(|c| KEEP_UNMOUNTED.contains(&c)))
+        || (v["event"] == "recover" && v["dirty"] == true)
+}
+
+/// Whether the app must keep the volume unmounted after a run: `Some(true)`
+/// if the run crashed (no "done": it may have been cut off mid-run, whatever
+/// its exit code), needs `recover` or found the volume dirty or
+/// inconsistent, until a clean check or recover; `Some(false)` after a clean
+/// run (0 or 3); `None` leaves it as it was (an error that found nothing
+/// wrong).
+fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> {
+    if unsafe_to_mount || exit == 4 || !saw_done {
+        Some(true)
+    } else if exit == 0 || exit == 3 {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// macOS: the engine's `list` (no root needed there). Linux lists with
+/// udisks2.
+#[cfg(any(test, not(target_os = "linux")))]
+pub fn list(all: bool) -> Result<Vec<Drive>, String> {
+    let mut args = vec!["list".to_string(), "--json".to_string()];
+    if all {
+        args.push("--all".into());
+    }
+    let mut events = Vec::new();
+    let end = run_engine(xfdefrag_engine::run, &args, Arc::default(), &mut |v| {
+        events.push(v)
+    });
+    drives_of(&end, &events)
+}
+
+/// The drives in the `volume` events of a `list` run; an error if it failed
+/// (a crash, or the code of its last "error"): not "no drives".
+#[cfg(any(test, not(target_os = "linux")))]
+fn drives_of(end: &Outcome, events: &[Value]) -> Result<Vec<Drive>, String> {
+    if end.exit != 0 || !end.done {
+        let code = if !end.done {
+            "crashed".to_string()
+        } else {
+            events
+                .iter()
+                .rev()
+                .find(|v| v["event"] == "error")
+                .and_then(|v| v["code"].as_str().map(str::to_string))
+                .unwrap_or_else(|| "error".to_string())
+        };
+        let tail = if end.log.is_empty() {
+            format!("exit {}", end.exit)
+        } else {
+            end.log.clone()
+        };
+        return Err(format!("{code}: {tail}"));
+    }
+    Ok(events
+        .iter()
+        .filter(|v| v["event"] == "volume")
+        .map(|v| {
+            let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+            Drive {
+                device: s("device"),
+                fs: s("fs"),
+                label: s("label"),
+                mounted_at: s("mounted_at"),
+                size: v["size"].as_u64().unwrap_or(0),
+                removable: v["removable"].as_bool().unwrap_or(false),
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::os::fd::AsRawFd;
+
+    fn strings(args: &[&str]) -> Vec<String> {
+        args.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The real engine, its events collected.
+    fn engine(args: &[&str]) -> (Outcome, Vec<Value>) {
+        let mut ev = Vec::new();
+        let end = run_engine(
+            xfdefrag_engine::run,
+            &strings(args),
+            Arc::default(),
+            &mut |v| ev.push(v),
+        );
+        (end, ev)
+    }
+
+    #[test]
+    fn keeps_unmounted_what_may_need_repair() {
+        // Crashed (a panic: exit 1, no "done"): may be cut off mid-run.
+        assert_eq!(keep_after(false, false, 1), Some(true));
+        assert_eq!(keep_after(false, false, 0), Some(true));
+        // A write failed half-way: needs `recover`.
+        assert_eq!(keep_after(false, true, 4), Some(true));
+        // Finished or stopped, but reported the volume dirty, inconsistent...
+        assert_eq!(keep_after(true, true, 0), Some(true));
+        assert_eq!(keep_after(true, true, 1), Some(true));
+    }
+
+    #[test]
+    fn clean_runs_may_be_mounted_again() {
+        assert_eq!(keep_after(false, true, 0), Some(false));
+        assert_eq!(keep_after(false, true, 3), Some(false));
+        // An ordinary error (a usage error, no room) says nothing new.
+        assert_eq!(keep_after(false, true, 1), None);
+        assert_eq!(keep_after(false, true, 2), None);
+    }
+
+    #[test]
+    fn events_that_forbid_mounting() {
+        for code in KEEP_UNMOUNTED {
+            assert!(unsafe_event(&json!({ "event": "error", "code": code })));
+            assert!(unsafe_event(&json!({ "event": "warning", "code": code })));
+        }
+        assert!(unsafe_event(
+            &json!({ "event": "recover", "found": false, "dirty": true })
+        ));
+        assert!(!unsafe_event(
+            &json!({ "event": "recover", "found": true, "dirty": false })
+        ));
+        assert!(!unsafe_event(
+            &json!({ "event": "warning", "code": "dirty_kept" })
+        ));
+        assert!(!unsafe_event(
+            &json!({ "event": "error", "code": "no_space" })
+        ));
+        assert!(!unsafe_event(&json!({ "event": "done", "exit": 0 })));
+    }
+
+    /// A stop for another run (a late one for a finished run) must not reach
+    /// the engine of this one; one for this run does.
+    #[test]
+    fn stop_reaches_only_its_run() {
+        let slot = JobSlot::default();
+        let flag = Arc::new(AtomicBool::new(false));
+        *slot.flag.lock().unwrap() = Some((2, Arc::clone(&flag)));
+        slot.stop(1);
+        assert!(!flag.load(Ordering::SeqCst));
+        slot.stop(2);
+        assert!(flag.load(Ordering::SeqCst));
+        assert_eq!(slot.stop.load(Ordering::SeqCst), 2);
+        // Once the run has ended, the slot no longer holds its stop.
+        drop(slot.begin().unwrap());
+        assert!(slot.flag.lock().unwrap().is_none());
+    }
+
+    /// The stop the window sets is the one the engine reads: the run ends
+    /// with what the engine says then, whatever it is.
+    #[test]
+    fn the_stop_flag_reaches_the_engine() {
+        fn fake(_: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+            let rc = if opts.stop.load(Ordering::SeqCst) {
+                3
+            } else {
+                0
+            };
+            sink(json!({ "v": 1, "event": "done", "exit": rc }));
+            rc
+        }
+        let end = run_engine(fake, &[], Arc::new(AtomicBool::new(true)), &mut |_| {});
+        assert_eq!((end.exit, end.done), (3, true));
+        assert_eq!(
+            keep_after(end.unsafe_to_mount, end.done, end.exit),
+            Some(false)
+        );
+    }
+
+    /// Every event reaches the window as the engine sent it, in order; the
+    /// app only looks at them to decide about mounting.
+    #[test]
+    fn events_pass_through_and_decide_mounting() {
+        fn fake(_: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+            let mut log = opts.log.unwrap();
+            log("warning: the volume is dirty\n");
+            sink(json!({ "v": 1, "event": "warning", "code": "dirty", "message": "dirty" }));
+            sink(json!({ "v": 1, "event": "done", "exit": 0 }));
+            0
+        }
+        let mut ev = Vec::new();
+        let end = run_engine(fake, &[], Arc::default(), &mut |v| ev.push(v));
+        assert_eq!(
+            ev,
+            vec![
+                json!({ "v": 1, "event": "warning", "code": "dirty", "message": "dirty" }),
+                json!({ "v": 1, "event": "done", "exit": 0 }),
+            ]
+        );
+        assert_eq!(end.log, "warning: the volume is dirty");
+        // A clean exit, but the volume needs repair: it stays unmounted.
+        assert_eq!(
+            keep_after(end.unsafe_to_mount, end.done, end.exit),
+            Some(true)
+        );
+    }
+
+    /// A panic inside the engine ends the run with no "done", exit 1: the
+    /// drive is kept unmounted, as after a CLI that died.
+    #[test]
+    fn a_crash_is_a_run_without_done() {
+        fn fake(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+            sink(json!({ "v": 1, "event": "phase", "name": "defrag" }));
+            1 // what xfdefrag_engine::run returns after a panic
+        }
+        let end = run_engine(fake, &[], Arc::default(), &mut |_| {});
+        assert!(!end.done);
+        assert_eq!(
+            keep_after(end.unsafe_to_mount, end.done, end.exit),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn the_engine_runs_in_this_process() {
+        let (end, ev) = engine(&["--version"]);
+        assert_eq!((end.exit, end.done), (0, true));
+        assert_eq!(ev[0]["event"], "version");
+        assert_eq!(
+            ev.last(),
+            Some(&json!({ "v": 1, "event": "done", "exit": 0 }))
+        );
+
+        let (end, ev) = engine(&["--bogus", "check"]);
+        assert_eq!((end.exit, end.done), (2, true));
+        assert_eq!(ev[0]["code"], "usage");
+        assert_eq!(end.log, "error: invalid option (try --help)");
+        assert_eq!(keep_after(end.unsafe_to_mount, end.done, end.exit), None);
+    }
+
+    /// The descriptor the app holds (open_drive) reaches the engine by its
+    /// number: the engine checks it in this same process, and the app's
+    /// own stays open for the next run.
+    #[test]
+    fn the_engine_adopts_the_held_descriptor() {
+        let dir = std::env::temp_dir();
+        let img = dir.join(format!("xfdefrag-fd-{}.img", std::process::id()));
+        let other = dir.join(format!("xfdefrag-fd-other-{}.img", std::process::id()));
+        // An empty partition table: the engine takes the file for an image.
+        let mut mbr = vec![0u8; 1 << 20];
+        mbr[510..512].copy_from_slice(&[0x55, 0xAA]);
+        std::fs::write(&img, mbr).unwrap();
+        std::fs::write(&other, vec![0u8; 4096]).unwrap();
+        let rw = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&img)
+            .unwrap();
+        let wrong = std::fs::File::open(&other).unwrap();
+        let path = img.to_str().unwrap();
+
+        let fd = wrong.as_raw_fd().to_string();
+        let (end, ev) = engine(&["check", "--fd", &fd, path]);
+        assert_eq!((end.exit, end.done), (1, true), "{ev:?}");
+        assert_eq!(ev[0]["code"], "fd_mismatch");
+        assert_eq!(ev[0]["message"], format!("--fd {fd} is not {path}"));
+
+        // The right one is taken and read: the engine finds no volume on it.
+        let fd = rw.as_raw_fd().to_string();
+        let (end, ev) = engine(&["check", "--fd", &fd, path]);
+        assert_eq!((end.exit, end.done), (1, true), "{ev:?}");
+        assert_eq!(ev[0]["code"], "not_fat");
+        // Still the app's: it reads.
+        let mut b = [0u8; 16];
+        assert_eq!(
+            std::os::unix::fs::FileExt::read_at(&rw, &mut b, 0).unwrap(),
+            16
+        );
+
+        std::fs::remove_file(&img).unwrap();
+        std::fs::remove_file(&other).unwrap();
+    }
+
+    #[test]
+    fn listed_volumes_become_drives() {
+        let ok = Outcome {
+            exit: 0,
+            log: String::new(),
+            unsafe_to_mount: false,
+            done: true,
+        };
+        let ev = [
+            json!({ "v": 1, "event": "volume", "device": "/dev/disk4s1", "fs": "exFAT", "label": "USB",
+                    "mounted_at": "/Volumes/USB", "size": 1024, "removable": true }),
+            json!({ "v": 1, "event": "done", "exit": 0 }),
+        ];
+        let d = drives_of(&ok, &ev).unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(
+            (
+                d[0].device.as_str(),
+                d[0].fs.as_str(),
+                d[0].size,
+                d[0].removable
+            ),
+            ("/dev/disk4s1", "exFAT", 1024, true)
+        );
+
+        // A failed list is an error, not "no drives".
+        let failed = Outcome {
+            exit: 1,
+            log: "error: no access".into(),
+            unsafe_to_mount: false,
+            done: true,
+        };
+        let ev =
+            [json!({ "v": 1, "event": "error", "code": "permission", "message": "no access" })];
+        assert_eq!(
+            drives_of(&failed, &ev).unwrap_err(),
+            "permission: error: no access"
+        );
+        let crashed = Outcome {
+            exit: 1,
+            log: String::new(),
+            unsafe_to_mount: false,
+            done: false,
+        };
+        assert_eq!(drives_of(&crashed, &[]).unwrap_err(), "crashed: exit 1");
+    }
+
+    /// The engine's own list runs in the app (macOS uses it): it always
+    /// ends with exit 0, also with no drives (a build host has none).
+    #[test]
+    fn the_engine_lists_in_this_process() {
+        assert!(list(false).is_ok());
+        assert!(list(true).is_ok());
+    }
+}

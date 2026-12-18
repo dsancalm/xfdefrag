@@ -1,4 +1,2 @@
 /target/
 /gen/
-# the CLI that goes inside the app; scripts/cli.sh puts it here
-/binaries/

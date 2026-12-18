@@ -3,16 +3,18 @@
 Ventana para usar XFDefrag sin terminal, en Linux y macOS. Está hecha con
 Tauri 2 (Rust) y Svelte 5, con componentes de shadcn-svelte y un tema propio.
 
-La app no desfragmenta nada por sí misma: lleva dentro el programa de
-terminal `xfdefrag` y lo ejecuta con `--json`, leyendo sus eventos línea a
-línea (el contrato está en [docs/json.md](../docs/json.md)). Así el código que
-mueve datos es uno solo y se prueba en un solo sitio.
+El trabajo lo hace el motor en Rust ([rust/engine](../rust/engine),
+`xfdefrag-engine`), que la app lleva enlazado y ejecuta en su mismo proceso:
+recibe los mismos argumentos que el antiguo programa de terminal con
+`--json` y devuelve los mismos eventos, que la app pasa a la ventana tal
+cual (el contrato está en la documentación del crate,
+`rust/engine/src/lib.rs`). Así el código que mueve datos es uno solo y se
+prueba en un solo sitio.
 
 ## Compilar
 
-Hace falta Rust (stable), Node con pnpm 10 (se ha probado con Node 22) y un
-compilador de C para el programa de terminal. En Linux, además, las
-bibliotecas de sistema que pide Tauri, que están en sus
+Hace falta Rust (stable) y Node con pnpm 10 (se ha probado con Node 22). En
+Linux, además, las bibliotecas de sistema que pide Tauri, que están en sus
 [requisitos previos](https://v2.tauri.app/es/start/prerequisites/#linux).
 
 ```sh
@@ -22,19 +24,16 @@ pnpm tauri dev        # ventana con recarga en caliente
 pnpm tauri build      # AppImage en Linux; .app y .dmg en macOS
 ```
 
-Antes de compilar la app, `scripts/cli.sh` compila el programa de terminal
-desde la raíz del repositorio y lo deja en `src-tauri/binaries/` con el
-nombre que espera Tauri. En macOS, `pnpm tauri build --target
-universal-apple-darwin` saca una app universal (arm64 + x86_64). Con
-`XFDEFRAG_CLI=/ruta/al/xfdefrag` copia ese binario en vez de compilarlo. Es lo
-que hace el flujo de Release, que mete en la AppImage el binario estático de
-Linux y en el `.dmg` el universal.
+El motor se compila con la app, como una dependencia más. En macOS,
+`pnpm tauri build --target universal-apple-darwin` saca una app universal
+(arm64 + x86_64).
 
 Comprobaciones rápidas:
 
 ```sh
-pnpm check                                   # Svelte y TypeScript
-cd src-tauri && cargo clippy -- -D warnings  # Rust
+pnpm check                                                 # Svelte y TypeScript
+cd src-tauri && cargo clippy --all-targets -- -D warnings  # Rust
+cargo test
 ```
 
 ## Cómo funciona
@@ -47,8 +46,8 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
   (`web/css/tokens.css`). Si cambias uno, cópialo encima del otro.
 - **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
   (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
-  ventana. Cada ejecución del programa de terminal la recibe con `--fd`.
-  Así la app nunca se ejecuta como root y la contraseña se pide una vez por
+  ventana. Cada ejecución del motor la recibe con `--fd` y trabaja con una
+  copia del descriptor. Así la app nunca se ejecuta como root y la contraseña se pide una vez por
   unidad. Si el usuario cancela, no se toca nada y la ventana vuelve a la
   lista. La app solo la suelta antes (sin montarla) cuando el volumen está sucio y
   hay que repararlo con las herramientas del sistema. Al volver a
@@ -56,20 +55,20 @@ cd src-tauri && cargo clippy -- -D warnings  # Rust
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
   app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
   la contraseña con polkit).
-- **macOS**: la lista sale de `xfdefrag list --json`. Al abrirla, la app
+- **macOS**: la lista sale de la orden `list` del motor. Al abrirla, la app
   pide el permiso con la ventana del sistema (Authorization Services, con el
   nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
   abre con ese permiso, sin preguntar nada más (`src-tauri/src/macos.rs`).
-- **Parar**: el botón Detener escribe `stop` en la entrada del programa, que
-  termina el movimiento en curso y sale. Si cierras la ventana mientras
-  trabaja, la app pregunta antes y espera a que el programa acabe.
+- **Parar**: el botón Detener activa la parada del motor (`RunOpts::stop`),
+  que termina el movimiento en curso y acaba. Si cierras la ventana mientras
+  trabaja, la app pregunta antes y espera a que el motor acabe.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
   suelta: al volver a la lista o al cerrar la ventana. La pantalla de
   resultado lo avisa. No se montan mientras el volumen esté sucio o
   incoherente, tenga un trabajo interrumpido que reparar, haya dado un
-  error de lectura/escritura (`io`) o del diario (`journal`), o el programa
-  de terminal haya muerto a medias. Eso lo decide la parte en
-  Rust (`src-tauri/src/cli.rs`), así que ningún botón de la ventana puede
+  error de lectura/escritura (`io`) o del diario (`journal`), o el motor
+  haya fallado a medias (un pánico: acaba sin el evento `done`). Eso lo
+  decide `src-tauri/src/engine.rs`, así que ningún botón de la ventana puede
   saltárselo. Es igual en Linux y en macOS.
 
 ## Pruebas de extremo a extremo
@@ -88,5 +87,5 @@ pnpm tauri build --debug --no-bundle
 sudo python3 tests/shots.py src-tauri/target/debug/xfdefrag-gui IMÁGENES SALIDA --lang es --theme light
 ```
 
-`tests/slow_writes.c` frena las escrituras del programa de terminal para que
-dé tiempo a ver el progreso y a detenerlo.
+`tests/slow_writes.c` frena las escrituras de la app (las del motor) para
+que dé tiempo a ver el progreso y a detenerlo.
