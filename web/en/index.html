@@ -119,7 +119,7 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="versiones-titulo">In a window or in the terminal</h2>
-      <p>There are two versions and they do the same job: the app carries the terminal program inside and runs it underneath.</p>
+      <p>Both versions do the same job. The app carries the terminal program inside and runs it underneath.</p>
     </div>
     <div class="versions">
       <div class="version">
@@ -154,7 +154,7 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="como-titulo">How it works</h2>
-      <p>It reads the file system straight from the device and moves each file with an operation that cannot stop halfway.</p>
+      <p>It reads the file system straight from the device and moves each file with an operation that can’t stop halfway.</p>
     </div>
     <ol class="steps">
       <li>
@@ -180,7 +180,7 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="cortes-titulo">If the power goes halfway</h2>
-      <p>Until the entry changes, the file still points to its original data; after that, to the verified copy. A cut at any moment leaves every file whole.</p>
+      <p>Until the entry changes, the file still points to its original data. After that it points to the copy, which has already been checked. A cut at any moment leaves every file whole.</p>
     </div>
     <ol class="flow">
       <li>
@@ -188,7 +188,7 @@
         <p>Every move is recorded in a journal:</p>
         <dl>
           <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-          <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it does not fit)</dd></div>
+          <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it doesn’t fit)</dd></div>
         </dl>
       </li>
       <li class="cut">
@@ -218,9 +218,9 @@
       <li><h3>Copy in one piece</h3><p><code>copy</code> copies a file to the drive and makes sure it ends up contiguous. Handy for <code>.img</code> or <code>.iso</code> images and virtual disks.</p></li>
       <li><h3>Only what you choose</h3><p>With <code>-f</code> it defragments only the files or folders you name.</p></li>
       <li><h3>Free space in one block</h3><p>With <code>-c</code> it also packs the files so the free space ends up together.</p></li>
-      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells readers the file is in one piece and they need not follow the FAT.</p></li>
+      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that each file is in one piece and there’s no need to follow the FAT.</p></li>
       <li><h3>Dry run</h3><p>With <code>-n</code> it shows what it would do without touching anything.</p></li>
-      <li><h3>Live map</h3><p>The volume map updates as it works: what is in pieces, what it reads and what it writes.</p></li>
+      <li><h3>Live map</h3><p>The volume map updates as it works and shows what’s in pieces, what it reads and what it writes.</p></li>
       <li><h3>Unmounts and remounts by itself</h3><p>It unmounts the drive while it works and mounts it again in the same place when it is done.</p></li>
       <li><h3>No dependencies</h3><p>Written in C. The Linux binaries are static and run on any distribution.</p></li>
     </ul>
@@ -231,15 +231,15 @@
   <div class="wrap">
     <div class="section-head">
       <h2 id="capturas-titulo">Screenshots</h2>
-      <p>The app follows the system’s light or dark theme and speaks English or Spanish; these screenshots are in Spanish. Select one to see it larger.</p>
+      <p>The app follows the system’s light or dark theme and speaks English or Spanish. These screenshots are in Spanish. Select one to see it larger.</p>
     </div>
     <ul class="shots">
-      <li><figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif"><source type="image/webp" srcset="../img/app-unidades-claro.webp"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="List of connected drives, with the name, type and size of each one."></picture></span></a><figcaption><strong>Drives.</strong> Only removable volumes; internal disks need “Also show non-removable disks”.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif"><source type="image/webp" srcset="../img/app-unidades-claro.webp"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="List of connected drives, with the name, type and size of each one."></picture></span></a><figcaption><strong>Drives.</strong> Only removable volumes show up. Internal disks appear with “Also show non-removable disks”.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-progreso-oscuro.png" data-big="../img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro.avif"><source type="image/webp" srcset="../img/app-progreso-oscuro.webp"><img src="../img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" alt="Progress at 58%: the drive map while it gathers the free space; on the right, files, steps, speed and time, and the Stop button."></picture></span></a><figcaption><strong>Progress.</strong> The file it is moving, the speed and a button to stop without leaving anything half done.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-resultado-claro.png" data-big="../img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro.avif"><source type="image/webp" srcset="../img/app-resultado-claro.webp"><img src="../img/app-resultado-claro.png" width="1040" height="680" loading="lazy" alt="Result: no file in pieces and a table comparing before and now."></picture></span></a><figcaption><strong>Result.</strong> No file in pieces, before and after, and the check that reads the whole volume back.</figcaption></figure></li>
       <li><figure><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Screen to recover a drive after a cut, with the steps it will take and the “Reparar ahora” (Repair now) button."></picture></span></a><figcaption><strong>Recover.</strong> After a cut, it undoes the last half-finished change and leaves the volume clean.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif"><source type="image/webp" srcset="../img/app-copia-claro.webp"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copy of a 12.6 MB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption><strong>Copy in one piece.</strong> The map points to the largest free run; the file goes there whole.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-analisis-oscuro.png" data-big="../img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-analisis-oscuro.avif"><source type="image/webp" srcset="../img/app-analisis-oscuro.webp"><img src="../img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Analysis in the dark theme: the drive map and the list of the most fragmented files."></picture></span></a><figcaption><strong>Analysis.</strong> The files by number of pieces: where to start.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif"><source type="image/webp" srcset="../img/app-copia-claro.webp"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copy of a 12.6 MB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption><strong>Copy in one piece.</strong> The map marks the largest free gap, and the whole file goes there.</figcaption></figure></li>
+      <li><figure><a class="zoom" href="../img/app-analisis-oscuro.png" data-big="../img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-analisis-oscuro.avif"><source type="image/webp" srcset="../img/app-analisis-oscuro.webp"><img src="../img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Analysis in the dark theme: the drive map and the list of the most fragmented files."></picture></span></a><figcaption><strong>Analysis.</strong> The files sorted by number of pieces, so you can see where to start.</figcaption></figure></li>
     </ul>
 
     <figure class="terminal-shot">
@@ -283,7 +283,7 @@
           <tr><th scope="row">Largest free gap</th><td>512 KiB</td><td>3.78 MiB</td></tr>
         </tbody>
       </table>
-      <p class="ba-source">Figures from a real run without <code>-c</code>; with <code>-c</code> the free space also ends up in one block. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script that produced them</a>.</p>
+      <p class="ba-source">Figures from a real run without <code>-c</code>. With <code>-c</code>, the free space also ends up in one block. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script that produced them</a>.</p>
     </div>
     <div>
       <table class="bars">
@@ -355,8 +355,8 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
       <div>
         <h3>Opening the app the first time</h3>
         <ul>
-          <li><strong>macOS.</strong> The app is not signed with an Apple certificate, so macOS will not open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</li>
-          <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it does not start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</li>
+          <li><strong>macOS.</strong> The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</li>
+          <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</li>
           <li><strong>Terminal on macOS.</strong> If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code>sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
@@ -410,14 +410,14 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
   </a>
-  <p class="get-note" data-note="linux-other">There is no build for this processor: XFDefrag runs on 64-bit Linux (x86_64 and ARM) and on macOS.</p>
+  <p class="get-note" data-note="linux-other">There’s no build for this processor. XFDefrag runs on 64-bit Linux (x86_64 and ARM) and on macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
   </a>
-  <p class="get-note">XFDefrag runs on macOS and Linux. You can browse the files from this device, but you will need a Mac or a Linux computer to use it.</p>
+  <p class="get-note">XFDefrag runs on macOS and Linux. You can browse the files from this device, but you’ll need a Mac or a Linux computer to use it.</p>
 </template>
 
 <dialog class="viewer" id="viewer" aria-label="Enlarged screenshot">

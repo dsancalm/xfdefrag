@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "xfdefrag-gui"
-version = "1.2.0-rc.4"
+version = "1.2.0-rc.5"
 description = "xfdefrag: defragment FAT and exFAT drives (graphical app)"
 authors = ["xfdefrag"]
 license = "MIT"
