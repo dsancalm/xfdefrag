@@ -18,8 +18,8 @@ xfdefrag defrag -y -c --json /dev/sdb1        # ejecución
   pueden añadir en versiones futuras sin cambiar `"v"`. Un cambio incompatible sí
   sube `"v"`.
 - La última línea es siempre `done`, con el código de salida. Si falta, el
-  proceso murió (por ejemplo, tres Ctrl-C seguidos o un fallo grave): usar el
-  código de salida del proceso.
+  proceso murió (por ejemplo, tres Ctrl-C seguidos o un fallo grave). En ese caso,
+  usa el código de salida del proceso.
 - Los textos para personas (los mismos que sin `--json`) van a la salida de
   error. Sirven de registro; no forman parte del contrato.
 - Todas las cadenas son UTF-8 válido. Los nombres que no lo son en el volumen
@@ -217,16 +217,21 @@ no, `3` si alguno es del sistema; si no, `0`.
 
 Orden: `recover` (solo si había una ejecución interrumpida y se repara), `info`,
 `fragmentation` o `selection` con sus `file`, `plan`, y si hay algo que hacer:
-`map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Si falla
-la escritura que confirma un paso (también la que crea el diario en el volumen) o
-el cierre, no hay `result`: un `error` y salida `4`. Si falla al copiar los datos, el paso se deshace: hay `result`, `recheck` y
-salida `1`. Si no se puede preparar el diario (después de `plan`), no hay `map` ni
-`result`: un `error` (`journal`/`io`), quizá un `recover` que deshace la marca de
-sucio, y salida `1`; si esa reparación falla, salida `4` (o `1` si solo fsck puede
-repararlo). Si se para antes
-de escribir nada: `plan`, `result` (`stopped: true`, totales a 0), `done`; salida
-`3`. Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
-permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
+`map`, `progress`…, `result`, `recheck` (solo si se escribió), `done`. Los casos
+que se salen de ese orden:
+
+- Si falla la escritura que confirma un paso (también la que crea el diario en el
+  volumen) o el cierre, no hay `result`. Sale un `error` y la salida es `4`.
+- Si falla la copia de los datos, el paso se deshace. Hay `result` y `recheck`, y
+  la salida es `1`.
+- Si no se puede preparar el diario (después de `plan`), no hay `map` ni `result`.
+  Sale un `error` (`journal`/`io`), quizá un `recover` que deshace la marca de
+  sucio, y la salida es `1`. Si esa reparación falla, la salida es `4` (o `1` si
+  solo fsck puede repararlo).
+- Si se para antes de escribir nada, salen `plan`, `result` (`stopped: true`,
+  totales a 0) y `done`, con salida `3`.
+- Un Ctrl-C o `SIGTERM` mientras se abre el volumen (al desmontarlo o al pedir
+  permiso) termina solo con `done` (salida `3`), quizá tras un `error`.
 
 **`plan`**, siempre, también si no hay nada que hacer:
 
