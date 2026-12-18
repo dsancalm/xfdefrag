@@ -27,6 +27,8 @@ jobs:
           sudo apt-get install -y dosfstools exfatprogs
       - name: Build (warnings are errors)
         run: make CC=${{ matrix.cc }} CFLAGS="-O2 -g -Werror"
+      - name: Unit tests (no disk, no root)
+        run: make CC=${{ matrix.cc }} CFLAGS="-O2 -g -Werror" check-unit
       - name: Tests (real kernel drivers, needs root for losetup/mount)
         if: matrix.cc == 'gcc'
         run: sudo python3 tests/run_tests.py --quick
@@ -46,6 +48,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build (warnings are errors)
         run: make CFLAGS="-O2 -g -Werror"
+      - name: Unit tests (no disk, no root)
+        run: make CFLAGS="-O2 -g -Werror" check-unit
       - name: Universal binary (arm64 + x86_64)
         run: |
           make universal UNIVERSAL_EXTRA=-Werror
