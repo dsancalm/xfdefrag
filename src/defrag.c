@@ -189,15 +189,6 @@ int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t nvc)
 /* Atomic operations                                                  */
 /* ------------------------------------------------------------------ */
 
-static int maybe_checkpoint(vol_t *v)
-{
-	if (!v->j || !journal_wants_checkpoint(v->j))
-		return 0;
-	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
-		return -1;
-	return journal_checkpoint(v->j);
-}
-
 /* exFAT: switch a contiguous file between "NoFatChain" and FAT-chain mode.
  * The FAT chain is always written first, so either state is valid. */
 static int set_chain_mode(vol_t *v, uint32_t ni, bool nofat)
@@ -227,7 +218,7 @@ static int set_chain_mode(vol_t *v, uint32_t ni, bool nofat)
 		f->flags |= NF_NOFATCHAIN;
 	else
 		f->flags &= (uint8_t)~NF_NOFATCHAIN;
-	if (maybe_checkpoint(v) < 0)
+	if (journal_maybe_checkpoint(v) < 0)
 		return MV_FATAL;
 	return MV_OK;
 }
@@ -330,7 +321,7 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 	ui_cells(EV_DONE, dst, n);
 	if (v->stats)
 		v->stats->moves++;
-	rc = maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
+	rc = journal_maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
 	goto out;
 
 rollback:

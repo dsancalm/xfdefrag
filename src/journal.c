@@ -340,7 +340,7 @@ static void encode_header(uint8_t *h, const ident_t *id, uint32_t gen, uint32_t 
 
 
 /* On failure nothing is left open, and no file of this run behind. */
-int journal_begin(journal_t *j, vol_t *v, const char *dir)
+static int journal_begin(journal_t *j, vol_t *v, const char *dir)
 {
 	memset(j, 0, sizeof *j);
 	j->fd = -1;
@@ -541,13 +541,13 @@ void journal_detach_disk(journal_t *j)
 }
 
 /* Checkpoint early when the on-volume copy is half full. */
-bool journal_wants_checkpoint(const journal_t *j)
+static bool journal_wants_checkpoint(const journal_t *j)
 {
 	return j->since_reset >= 64 || (j->doff && (j->doverflow || j->dused > j->dcap / 2));
 }
 
 /* All logged moves are complete on disk: forget them. */
-int journal_checkpoint(journal_t *j)
+static int journal_checkpoint(journal_t *j)
 {
 	if (j->fd < 0)
 		return 0;
@@ -1455,4 +1455,102 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 void journal_status(disk_t *d, const char *dir, jstatus_t *st)
 {
 	recover(d, dir, false, true, st);
+}
+
+/* ------------------------------------------------------------------ */
+/* A journaled run, start to end                                      */
+/* ------------------------------------------------------------------ */
+
+/* Something failed or was stopped after the volume may have been marked
+ * dirty: keep the journal, and let recovery undo what was done and mark the
+ * volume clean again.  MV_ERR, or MV_FATAL if that failed too, or
+ * MV_UNRECOVERABLE if 'recover' cannot do it either (said already). */
+int journal_abort(vol_t *v, journal_t *j, const char *jdir)
+{
+	v->j = NULL;
+	journal_end(j, false);
+	int r = journal_recover(v->d, jdir, false);
+	if (r == JR_NEEDS_FSCK)
+		return MV_UNRECOVERABLE;
+	if (r < 0) {
+		errcode("io");
+		errmsg("automatic recovery failed; " NEEDS_RECOVER, v->d->spec);
+		return MV_FATAL;
+	}
+	g_writing = 0;
+	return MV_ERR;
+}
+
+/* A commit write failed (do_commit): keep the journal and leave the volume
+ * to 'xfdefrag recover', as defrag does (main.c).  MV_FATAL. */
+int journal_fail(vol_t *v, journal_t *j)
+{
+	errcode("io");
+	errmsg("failed while committing; " NEEDS_RECOVER, v->d->spec);
+	v->j = NULL;
+	journal_end(j, false);
+	return MV_FATAL;
+}
+
+int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep)
+{
+	if (journal_begin(j, v, jdir) < 0)
+		return MV_ERR;
+	g_writing = 1;
+	g_changed = 1;
+	if (journal_file_invalidate(v) < 0) {
+		/* the volume was not marked dirty yet: nothing to recover */
+		g_writing = 0;
+		v->j = NULL;
+		journal_end(j, true);
+		return MV_ERR;
+	}
+	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
+		if (!v->was_dirty && !vol_dirty_mark_written(v)) {
+			/* the mark never reached the disk: nothing to recover */
+			g_writing = 0;
+			v->j = NULL;
+			journal_end(j, true);
+			return MV_ERR;
+		}
+		return journal_abort(v, j, jdir);
+	}
+	int r = on_volume ? journal_file_setup(v, keep) : MV_OK;
+	if (r == MV_FATAL)
+		return journal_fail(v, j);
+	if (r < 0) {
+		errcode("journal");
+		errmsg("could not set up the recovery journal on the volume\n");
+		return journal_abort(v, j, jdir);
+	}
+	return MV_OK;
+}
+
+int journal_finish(vol_t *v, journal_t *j)
+{
+	int rc = MV_OK;
+	/* the journal here stops claiming a copy on the drive before that copy
+	 * goes: cut off after its removal, recovery must still accept it */
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_note_disk(j, false) < 0 ||
+	    journal_file_remove(v) < 0 ||
+	    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
+	    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
+		errcode("io");
+		errmsg("could not finish writing; " NEEDS_RECOVER, v->d->spec);
+		rc = MV_FATAL;
+	}
+	v->j = NULL;
+	journal_end(j, rc == MV_OK);
+	if (rc == MV_OK)
+		g_writing = 0;
+	return rc;
+}
+
+int journal_maybe_checkpoint(vol_t *v)
+{
+	if (!v->j || !journal_wants_checkpoint(v->j))
+		return 0;
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
+		return -1;
+	return journal_checkpoint(v->j);
 }

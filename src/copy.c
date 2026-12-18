@@ -18,7 +18,7 @@
 
 /* Journal one step whose data is already written, then step_commit it.
  * MV_FATAL (the commit write failed) is left to 'xfdefrag recover'
- * (commit_failed) instead of recovered right away. */
+ * (journal_fail) instead of recovered right away. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
 		     const extent_t *old, uint32_t nold, const vchunk_t *vc, uint32_t nvc)
 {
@@ -810,91 +810,6 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	return journal_note_disk(j, true);
 }
 
-/* Something failed or was stopped after the volume may have been marked
- * dirty: keep the journal, and let recovery undo what was done and mark the
- * volume clean again.  MV_ERR, or MV_FATAL if that failed too, or
- * MV_UNRECOVERABLE if 'recover' cannot do it either (said already). */
-static int recover_now(vol_t *v, journal_t *j, const char *jdir)
-{
-	v->j = NULL;
-	journal_end(j, false);
-	int r = journal_recover(v->d, jdir, false);
-	if (r == JR_NEEDS_FSCK)
-		return MV_UNRECOVERABLE;
-	if (r < 0) {
-		errcode("io");
-		errmsg("automatic recovery failed; " NEEDS_RECOVER, v->d->spec);
-		return MV_FATAL;
-	}
-	g_writing = 0;
-	return MV_ERR;
-}
-
-/* A commit write failed (do_commit): keep the journal and leave the volume
- * to 'xfdefrag recover', as defrag does (main.c).  MV_FATAL. */
-static int commit_failed(vol_t *v, journal_t *j)
-{
-	errcode("io");
-	errmsg("failed while committing; " NEEDS_RECOVER, v->d->spec);
-	v->j = NULL;
-	journal_end(j, false);
-	return MV_FATAL;
-}
-
-int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint32_t keep)
-{
-	if (journal_begin(j, v, jdir) < 0)
-		return MV_ERR;
-	g_writing = 1;
-	g_changed = 1;
-	if (journal_file_invalidate(v) < 0) {
-		/* the volume was not marked dirty yet: nothing to recover */
-		g_writing = 0;
-		v->j = NULL;
-		journal_end(j, true);
-		return MV_ERR;
-	}
-	if (vol_set_dirty(v, true) < 0 || disk_sync(v->d) < 0) {
-		if (!v->was_dirty && !vol_dirty_mark_written(v)) {
-			/* the mark never reached the disk: nothing to recover */
-			g_writing = 0;
-			v->j = NULL;
-			journal_end(j, true);
-			return MV_ERR;
-		}
-		return recover_now(v, j, jdir);
-	}
-	int r = on_volume ? journal_file_setup(v, keep) : MV_OK;
-	if (r == MV_FATAL)
-		return commit_failed(v, j);
-	if (r < 0) {
-		errcode("journal");
-		errmsg("could not set up the recovery journal on the volume\n");
-		return recover_now(v, j, jdir);
-	}
-	return MV_OK;
-}
-
-int journal_finish(vol_t *v, journal_t *j)
-{
-	int rc = MV_OK;
-	/* the journal here stops claiming a copy on the drive before that copy
-	 * goes: cut off after its removal, recovery must still accept it */
-	if (vol_flush(v) < 0 || disk_sync(v->d) < 0 || journal_note_disk(j, false) < 0 ||
-	    journal_file_remove(v) < 0 ||
-	    vol_flush(v) < 0 || disk_sync(v->d) < 0 ||
-	    vol_mark_clean(v, v->was_dirty) < 0 || disk_sync(v->d) < 0) {
-		errcode("io");
-		errmsg("could not finish writing; " NEEDS_RECOVER, v->d->spec);
-		rc = MV_FATAL;
-	}
-	v->j = NULL;
-	journal_end(j, rc == MV_OK);
-	if (rc == MV_OK)
-		g_writing = 0;
-	return rc;
-}
-
 /* ------------------------------------------------------------------ */
 /* copy                                                               */
 /* ------------------------------------------------------------------ */
@@ -1234,8 +1149,8 @@ out:
 		return MV_OK;
 	}
 	if (rc == MV_FATAL)
-		return commit_failed(v, &j);
+		return journal_fail(v, &j);
 	/* undo in-memory allocations and finish cleanly via recovery */
-	rc = recover_now(v, &j, jdir);
+	rc = journal_abort(v, &j, jdir);
 	return rc == MV_ERR && stopped ? MV_STOPPED : rc;
 }

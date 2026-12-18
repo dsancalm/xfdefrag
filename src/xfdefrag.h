@@ -578,11 +578,8 @@ typedef struct journal {
 #define JOURNAL_FILE_MAX ((uint64_t)16 << 20) /* its size cap; recovery looks no further */
 #define JOURNAL_FILE_MIN 4096 /* its smallest usable size */
 
-int journal_begin(journal_t *j, vol_t *v, const char *dir);
 int journal_log(journal_t *j, const commit_t *c, uint32_t new_start, uint32_t new_len,
 		const extent_t *old, uint32_t nold);
-int journal_checkpoint(journal_t *j);
-bool journal_wants_checkpoint(const journal_t *j);
 /* Start keeping the copy on the volume, in cap bytes at offset off. */
 int journal_attach_disk(journal_t *j, vol_t *v, uint64_t off, uint32_t cap);
 void journal_detach_disk(journal_t *j);
@@ -770,6 +767,17 @@ int journal_start(vol_t *v, journal_t *j, const char *jdir, bool on_volume, uint
  * removed, the volume marked clean, the journal on this computer deleted.
  * MV_OK or MV_FATAL (said already). */
 int journal_finish(vol_t *v, journal_t *j);
+/* Something failed or was stopped after journal_start: keep the journal and
+ * let recovery undo the run now.  MV_ERR, or MV_FATAL if that failed too, or
+ * MV_UNRECOVERABLE if 'recover' cannot do it either (said already). */
+int journal_abort(vol_t *v, journal_t *j, const char *jdir);
+/* A commit write failed (do_commit): keep the journal and leave the volume
+ * to 'xfdefrag recover'.  MV_FATAL (said already). */
+int journal_fail(vol_t *v, journal_t *j);
+/* Between steps of a run: once the journal is long enough (or its copy on
+ * the volume half full), flush the volume and forget the steps logged so
+ * far.  0 or -1. */
+int journal_maybe_checkpoint(vol_t *v);
 /* Copy a file onto the volume in one piece.  MV_OK, MV_STOPPED (the file
  * was not copied; a folder may have grown by one cluster), MV_FATAL (the
  * volume needs 'xfdefrag recover'), MV_UNRECOVERABLE (it needs fsck) or
