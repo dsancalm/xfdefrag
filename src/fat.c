@@ -214,27 +214,24 @@ out:
 
 int fat_load(vol_t *v, const uint8_t *b)
 {
-	uint32_t ss = rd16(b + 11), spc = b[13], rsvd = rd16(b + 14), nfats = b[16];
+	uint32_t ss = rd16(b + 11), rsvd = rd16(b + 14), nfats = b[16];
 	uint32_t rootent = rd16(b + 17), fatsz16 = rd16(b + 22);
-	uint32_t tot = rd16(b + 19) ? rd16(b + 19) : rd32(b + 32);
-	uint32_t fatsz = fatsz16 ? fatsz16 : rd32(b + 36);
-	uint32_t rootsec = (rootent * 32 + ss - 1) / ss;
-	uint64_t first = rsvd + (uint64_t)nfats * fatsz + rootsec;
-
-	v->fs = vol_probe(b);
-	if ((uint64_t)fatsz * ss > UINT32_MAX) {
+	boot_t g;
+	boot_parse(b, &g);
+	v->fs = g.fs;
+	if (g.fat_bytes > UINT32_MAX) {
 		errmsg("FAT size in the boot sector is out of range\n");
 		return -1;
 	}
 	v->fsname = v->fs == FS_FAT12 ? "FAT12" : v->fs == FS_FAT16 ? "FAT16" : "FAT32";
-	v->ss = ss;
-	v->cs = ss * spc;
-	v->ncl = (uint32_t)((tot - first) / spc);
-	v->nfats = nfats;
-	v->fat_off = (uint64_t)rsvd * ss;
-	v->fat_bytes = fatsz * ss;
-	v->heap_off = first * ss;
-	v->vol_bytes = (uint64_t)tot * ss;
+	v->ss = g.ss;
+	v->cs = g.cs;
+	v->ncl = g.ncl;
+	v->nfats = g.nfats;
+	v->fat_off = g.fat_start;
+	v->fat_bytes = (uint32_t)g.fat_bytes;
+	v->heap_off = g.heap;
+	v->vol_bytes = g.vol_bytes;
 	v->fat_mirror = true;
 	v->fat_active = 0;
 
@@ -261,8 +258,8 @@ int fat_load(vol_t *v, const uint8_t *b)
 			v->fsinfo_sec = fsi;
 		ext = b + 64;
 	} else {
-		v->root_off = (rsvd + (uint64_t)nfats * fatsz) * ss;
-		v->root_bytes = rootent * 32;
+		v->root_off = g.root_off;
+		v->root_bytes = (uint32_t)g.root_len;
 		if (!rootent) {
 			if (!fatsz16) { /* FAT32 layout, but FAT type is set by the cluster count */
 				errcode("unsupported");
@@ -280,9 +277,7 @@ int fat_load(vol_t *v, const uint8_t *b)
 		errmsg("volumes with more than %d FAT copies are not supported\n", MAX_SPANS);
 		return -1;
 	}
-	bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
-	if (has_ext)
-		v->serial = rd32(ext + 3);
+	v->serial = g.serial;
 	if (ext[2] == 0x29)
 		label_to_utf8(ext + 7, v->label, sizeof v->label);
 
@@ -313,14 +308,8 @@ int fat_load(vol_t *v, const uint8_t *b)
 	/* dirty state: FAT[1] "clean shutdown" bit (FAT16/32) and the boot
 	 * sector state byte that Linux sets while mounted */
 	uint32_t f1 = fat_get(v, 1);
-	if (v->fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT))
-		v->was_dirty = true;
-	if (v->fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
-		v->was_dirty = true;
-	if (has_ext && (ext[1] & BOOT_STATE_DIRTY))
-		v->was_dirty = true;
-	if (v->fs == FS_FAT12 && !has_ext)
-		v->dirty_unknown = true;
+	v->was_dirty = g.marked_dirty || fat1_dirty(v->fs, f1);
+	v->dirty_unknown = g.dirty_unknown;
 	if ((v->fs == FS_FAT16 && !(f1 & 0x4000)) || (v->fs == FS_FAT32 && !(f1 & 0x04000000)))
 		warnmsg("the volume reports disk I/O errors from a previous mount\n");
 

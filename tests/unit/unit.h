@@ -24,5 +24,6 @@ extern int unit_failed, unit_run;
 	} while (0)
 
 void test_journal_decide(void);
+void test_boot_parse(void);
 
 #endif

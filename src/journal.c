@@ -715,19 +715,9 @@ static void free_cluster_range(vol_t *v, uint32_t start, uint32_t len, uint32_t 
 /* The copy of the journal kept on the volume                         */
 /* ------------------------------------------------------------------ */
 
-/* Where things are on the volume, from its boot sector alone (journal_recover). */
-typedef struct geom {
-	uint32_t cs, ncl;
-	uint32_t nfats, active; /* FAT copies; the one in use */
-	uint32_t root_cl;            /* first cluster of the root folder (exFAT, FAT32) */
-	uint64_t root_off, root_len; /* else (FAT12/16): where the fixed root folder is */
-	uint64_t heap, fat_start, fat_bytes, vol_bytes;
-	bool one_fat; /* FAT32 with mirroring off: only the active copy is used */
-} geom_t;
-
 /* Mark the volume dirty straight on the disk, where vol_set_dirty would
  * (the FAT copies' FAT[1], else the boot sector). */
-static int raw_set_dirty(disk_t *d, const geom_t *g, int fs)
+static int raw_set_dirty(disk_t *d, const boot_t *g, int fs)
 {
 	uint8_t e[4];
 	if (fs == FS_EXFAT) {
@@ -802,7 +792,7 @@ static bool name_is_journal(const uint16_t *u, size_t n)
 /* Find the on-volume journal by reading the root folder directly (a full
  * scan of the volume may fail while a step is half done) and read it.
  * *rerr: a read failed, so a NULL result does not tell that there is none. */
-static uint8_t *read_disk_journal(disk_t *d, const geom_t *g, int fs, size_t *outlen, bool *rerr)
+static uint8_t *read_disk_journal(disk_t *d, const boot_t *g, int fs, size_t *outlen, bool *rerr)
 {
 	if (g->active >= g->nfats)
 		return NULL;
@@ -1083,73 +1073,25 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry, jstat
 		free(b);
 		return JR_ERR;
 	}
-	int fs = vol_probe(b);
+	boot_t g;
+	boot_parse(b, &g);
+	int fs = g.fs;
 	ident_t id;
 	memset(&id, 0, sizeof id);
-	geom_t g;
-	memset(&g, 0, sizeof g);
-	g.nfats = 1;
-	bool dirty = false;
-	if (fs == FS_EXFAT && (b[108] < 9 || b[108] > 12 || b[109] > 25 - b[108]))
-		fs = FS_UNKNOWN; /* not a usable exFAT boot sector (exfat_load says why) */
-	if (fs == FS_EXFAT) {
-		uint32_t ss = 1u << b[108];
-		g.fat_start = (uint64_t)rd32(b + 80) * ss;
-		g.fat_bytes = (uint64_t)rd32(b + 84) * ss;
-		g.vol_bytes = vol_probe_bytes(b, fs);
-		g.ncl = rd32(b + 92);
-		g.cs = ss << b[109];
-		g.heap = (uint64_t)rd32(b + 88) * ss;
-		g.root_cl = rd32(b + 96);
-		id.serial = rd32(b + 100);
-		dirty = rd16(b + 106) & EXFAT_VOLFLAG_DIRTY;
-	} else if (fs != FS_UNKNOWN) {
-		/* geometry, serial number and dirty bits only */
-		uint32_t ss = rd16(b + 11), spc = b[13], rsvd = rd16(b + 14), nf = b[16];
-		uint32_t rootent = rd16(b + 17);
-		uint32_t tot = rd16(b + 19) ? rd16(b + 19) : rd32(b + 32);
-		uint32_t fatsz = rd16(b + 22) ? rd16(b + 22) : rd32(b + 36);
-		uint64_t first = rsvd + (uint64_t)nf * fatsz + (rootent * 32 + ss - 1) / ss;
-		g.ncl = (uint32_t)((tot - first) / spc);
-		g.cs = ss * spc;
-		g.heap = first * ss;
-		g.fat_start = (uint64_t)rsvd * ss;
-		g.fat_bytes = (uint64_t)fatsz * ss;
-		g.vol_bytes = vol_probe_bytes(b, fs);
-		g.nfats = nf;
-		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80)) {
-			g.active = rd16(b + 40) & 0x0F;
-			g.one_fat = true;
-		}
-		if (fs == FS_FAT32) {
-			g.root_cl = rd32(b + 44);
-		} else {
-			g.root_off = g.fat_start + (uint64_t)nf * g.fat_bytes;
-			g.root_len = (uint64_t)rootent * 32;
-		}
-		const uint8_t *ext = fs == FS_FAT32 ? b + 64 : b + 36;
-		bool has_ext = ext[2] == 0x29 || ext[2] == 0x28;
-		if (has_ext) {
-			id.serial = rd32(ext + 3);
-			if (ext[1] & BOOT_STATE_DIRTY)
-				dirty = true;
-		}
-		if (g.active >= nf) {
+	id.serial = g.serial;
+	bool dirty = g.marked_dirty;
+	if (fs == FS_FAT12) {
+		dirty |= g.dirty_unknown; /* cannot tell */
+	} else if (fs == FS_FAT16 || fs == FS_FAT32) {
+		if (g.active >= g.nfats) {
 			dirty = true; /* damaged: keep the journal, never discard it */
-		} else if (fs != FS_FAT12) {
-			uint8_t *fsec = xmalloc_aligned(ss);
-			if (disk_read(d, g.fat_start + (uint64_t)g.active * g.fat_bytes, fsec, ss) == 0) {
-				uint32_t f1 = fs == FS_FAT32 ? rd32(fsec + 4) & 0x0FFFFFFF : rd16(fsec + 2);
-				if (fs == FS_FAT16 && !(f1 & FAT16_CLEAN_BIT))
-					dirty = true;
-				if (fs == FS_FAT32 && !(f1 & FAT32_CLEAN_BIT))
-					dirty = true;
-			} else {
+		} else {
+			uint8_t *fsec = xmalloc_aligned(g.ss);
+			if (disk_read(d, g.fat_start + (uint64_t)g.active * g.fat_bytes, fsec, g.ss) == 0)
+				dirty |= fat1_dirty(fs, fs == FS_FAT32 ? rd32(fsec + 4) : rd16(fsec + 2));
+			else
 				dirty = true; /* cannot tell: keep the journal */
-			}
 			free(fsec);
-		} else if (!has_ext) {
-			dirty = true; /* FAT12 without a state byte: cannot tell */
 		}
 	}
 	if (fs == FS_UNKNOWN) {

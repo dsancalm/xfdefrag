@@ -428,6 +428,25 @@ int vol_probe(const uint8_t *sec0); /* returns FS_* type of a boot sector */
 /* The volume size in bytes that a boot sector of type 'fs' (not FS_UNKNOWN)
  * claims; UINT64_MAX if out of range */
 uint64_t vol_probe_bytes(const uint8_t *sec0, int fs);
+/* Where things are on a volume, and its dirty marks, from its boot sector
+ * alone (boot_parse).  Offsets and sizes in bytes. */
+typedef struct boot {
+	int fs;                 /* FS_*; FS_UNKNOWN: not a usable boot sector */
+	uint32_t ss, cs, ncl;
+	uint32_t nfats, active; /* FAT copies (1 on exFAT); the one in use */
+	bool one_fat;           /* FAT32 with mirroring off: only the active copy is used */
+	uint32_t root_cl;            /* first cluster of the root folder (exFAT, FAT32) */
+	uint64_t root_off, root_len; /* else (FAT12/16): where the fixed root folder is */
+	uint64_t heap, fat_start, fat_bytes, vol_bytes;
+	uint32_t serial;        /* 0 on a FAT volume without an extended boot record */
+	bool marked_dirty;      /* exFAT VolumeFlags, or the FAT state byte Linux sets */
+	bool dirty_unknown;     /* FAT12 without a state byte: it cannot tell */
+} boot_t;
+/* Pure: reads nothing but the sector (4096 bytes).  The loaders still
+ * check the rest (fat_load, exfat_load) and say what is wrong. */
+void boot_parse(const uint8_t *sec0, boot_t *g);
+/* FAT16/32: whether a FAT[1] entry has its "clean shutdown" bit cleared */
+bool fat1_dirty(int fs, uint32_t fat1);
 
 uint32_t fat_get(const vol_t *v, uint32_t c);
 void fat_set(vol_t *v, uint32_t c, uint32_t val);
