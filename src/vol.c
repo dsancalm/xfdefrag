@@ -942,12 +942,39 @@ void commit_free(commit_t *c)
 	c->n = 0;
 }
 
-int commit_write(vol_t *v, const commit_t *c)
+static int commit_write(vol_t *v, const commit_t *c)
 {
 	for (int i = 0; i < c->n; i++)
 		if (disk_write(v->d, c->s[i].off, c->s[i].after, c->s[i].len) < 0)
 			return -1;
 	return 0;
+}
+
+int step_commit(vol_t *v, const commit_t *c, const vchunk_t *vc, uint32_t nvc)
+{
+	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
+		return MV_ERR;
+	int rc;
+	if (nvc && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
+		return rc;
+	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
+		return MV_FATAL;
+	return MV_OK;
+}
+
+void fat_link_run(vol_t *v, uint32_t first, uint32_t n, uint32_t next)
+{
+	for (uint32_t k = 0; k < n; k++)
+		fat_set(v, first + k, k + 1 < n ? first + k + 1 : next);
+}
+
+void vol_free_extents(vol_t *v, const extent_t *e, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++)
+		for (uint32_t k = 0; k < e[i].len; k++) {
+			v->owner[e[i].pstart + k - 2] = OWNER_NONE;
+			vol_release(v, e[i].pstart + k);
+		}
 }
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c)

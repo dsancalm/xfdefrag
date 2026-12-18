@@ -461,6 +461,11 @@ int fat_read_copy(vol_t *v, uint32_t copy, uint8_t *buf);
 
 void vol_alloc(vol_t *v, uint32_t c);
 void vol_release(vol_t *v, uint32_t c);
+/* Link clusters first..first+n-1 into one chain that ends in 'next' (in
+ * memory, like fat_set) */
+void fat_link_run(vol_t *v, uint32_t first, uint32_t n, uint32_t next);
+/* Release the clusters of n extents, which no file owns any more */
+void vol_free_extents(vol_t *v, const extent_t *e, uint32_t n);
 int vol_flush(vol_t *v);
 int vol_set_dirty(vol_t *v, bool dirty);
 /* Did the mark vol_set_dirty(v, true) writes reach the disk?  Checks only
@@ -515,7 +520,6 @@ int vol_claim_dir(vol_t *v, uint32_t ni, const char *what);
 
 int dirent_prepare(vol_t *v, uint32_t ni, uint32_t first, bool nofatchain, commit_t *c);
 int fatlink_prepare(vol_t *v, uint32_t cl, uint32_t val, commit_t *c);
-int commit_write(vol_t *v, const commit_t *c);
 void commit_free(commit_t *c);
 int commit_add_span(commit_t *c, uint64_t off, uint32_t len, const uint8_t *before,
 		    const uint8_t *after);
@@ -671,6 +675,14 @@ typedef struct vchunk {
 } vchunk_t;
 /* Read the pieces back and compare.  MV_OK, MV_STOPPED or MV_ERR. */
 int verify_chunks(vol_t *v, const vchunk_t *vc, uint32_t n);
+/* The end of every journaled step (move, chain mode, folder growth, copy):
+ * once its record is in the journal (journal_log), what the step wrote
+ * (FAT, bitmap, the data in vc) reaches the media and is read back, then
+ * the commit c is written.  MV_OK; MV_ERR or MV_STOPPED: nothing of the
+ * step is visible, undo it; MV_FATAL: the commit write failed and whether
+ * it reached the disk is unknown, so nothing more is written and the volume
+ * is left to 'xfdefrag recover'. */
+int step_commit(vol_t *v, const commit_t *c, const vchunk_t *vc, uint32_t nvc);
 /* Add the piece of len bytes written from buf at off to *vc (*n pieces,
  * room for *cap). */
 void vchunk_add(vchunk_t **vc, uint32_t *n, uint32_t *cap, uint64_t off, const void *buf,

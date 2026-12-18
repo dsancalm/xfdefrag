@@ -16,27 +16,15 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Run one journaled commit and wait for it to reach the media.  The data
- * written for it (vc: nvc pieces, if any) is read back before the commit.
- * MV_OK, MV_STOPPED (while reading back), MV_ERR, or MV_FATAL if the commit
- * write itself failed: whether it reached the disk is unknown, so, as in
- * defrag (move_range), nothing more is written and the volume is left to
- * 'xfdefrag recover' (commit_failed) instead of recovered right away. */
+/* Journal one step whose data is already written, then step_commit it.
+ * MV_FATAL (the commit write failed) is left to 'xfdefrag recover'
+ * (commit_failed) instead of recovered right away. */
 static int do_commit(vol_t *v, commit_t *c, uint32_t new_start, uint32_t new_len,
 		     const extent_t *old, uint32_t nold, const vchunk_t *vc, uint32_t nvc)
 {
 	int rc = MV_ERR;
-	if (v->j && journal_log(v->j, c, new_start, new_len, old, nold) < 0)
-		goto out;
-	if (vol_flush(v) < 0 || disk_sync(v->d) < 0)
-		goto out;
-	if (nvc && (rc = verify_chunks(v, vc, nvc)) != MV_OK)
-		goto out;
-	rc = MV_FATAL;
-	if (commit_write(v, c) < 0 || disk_sync(v->d) < 0)
-		goto out;
-	rc = MV_OK;
-out:
+	if (!v->j || journal_log(v->j, c, new_start, new_len, old, nold) == 0)
+		rc = step_commit(v, c, vc, nvc);
 	commit_free(c);
 	return rc;
 }
@@ -412,9 +400,8 @@ static int grow_chain(vol_t *v, uint32_t dir, uint32_t last, run_t keep)
 	vol_alloc(v, nc);
 	fat_set(v, nc, fat_eoc(v));
 	/* a NoFatChain folder's FAT chain is ignored until the commit */
-	for (uint32_t k = 0; (d->flags & NF_NOFATCHAIN) && k < d->nclusters; k++)
-		fat_set(v, d->ext[0].pstart + k,
-			k + 1 < d->nclusters ? d->ext[0].pstart + k + 1 : fat_eoc(v));
+	if (d->flags & NF_NOFATCHAIN)
+		fat_link_run(v, d->ext[0].pstart, d->nclusters, fat_eoc(v));
 	repl_t r = { d->ext[0].pstart, (uint64_t)(d->nclusters + 1) * v->cs, 0, true, false };
 	if (fatlink_prepare(v, last, nc, &c) < 0 ||
 	    (v->fs == FS_EXFAT && d->type != N_ROOT &&
@@ -534,11 +521,7 @@ static int grow_dir(vol_t *v, uint32_t dir, run_t keep)
 		fat_entry_clean(v, last);
 	}
 	d = &v->nodes[dir];
-	for (uint32_t i = 0; i < nold; i++)
-		for (uint32_t k = 0; k < old[i].len; k++) {
-			v->owner[old[i].pstart + k - 2] = OWNER_NONE;
-			vol_release(v, old[i].pstart + k);
-		}
+	vol_free_extents(v, old, nold);
 	free(old);
 	d->next = 0;
 	d->nclusters = 0;
@@ -783,10 +766,9 @@ int journal_file_setup(vol_t *v, uint32_t keep)
 	if (!first)
 		return host_journal_only("no suitable free space on the volume");
 
-	for (uint32_t k = 0; k < ncl; k++) {
+	for (uint32_t k = 0; k < ncl; k++)
 		vol_alloc(v, first + k);
-		fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
-	}
+	fat_link_run(v, first, ncl, fat_eoc(v));
 	newent_t ne;
 	if (v->fs == FS_EXFAT) {
 		build_exfat(v, &ne, u, n, first, cap, time(NULL), !v->keep_chains);
@@ -1219,31 +1201,25 @@ int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, boo
 		free(buf);
 		if (g_json)
 			copy_progress(done, size, now_seconds() - t0);
-		for (uint32_t k = 0; k < ncl; k++) {
+		for (uint32_t k = 0; k < ncl; k++)
 			vol_alloc(v, first + k);
-			fat_set(v, first + k, k + 1 < ncl ? first + k + 1 : fat_eoc(v));
-		}
-		int vr = vol_flush(v) < 0 || disk_sync(v->d) < 0 ? MV_ERR
-			 : v->verify ? verify_chunks(v, vc, nvc) : MV_OK; /* read back */
+		fat_link_run(v, first, ncl, fat_eoc(v));
+		/* 3. commit: the entry now points at the data */
+		int vr = step_commit(v, &c, vc, nvc);
 		free(vc);
 		if (vr == MV_STOPPED) {
 			msg("\nStopped; the file was not copied.\n");
 			stopped = true;
 		}
+		if (vr == MV_FATAL)
+			rc = MV_FATAL;
 		if (vr != MV_OK)
 			goto out;
 	}
 
-	/* 3. commit: the entry now points at the data */
-	if (commit_write(v, &c) < 0 || disk_sync(v->d) < 0) {
-		rc = MV_FATAL;
-		goto out;
-	}
 	if (existing != OWNER_NONE) {
 		node_t *e = &v->nodes[existing];
-		for (uint32_t i = 0; i < e->next; i++)
-			for (uint32_t k = 0; k < e->ext[i].len; k++)
-				vol_release(v, e->ext[i].pstart + k);
+		vol_free_extents(v, e->ext, e->next);
 	}
 	rc = MV_OK;
 out:
