@@ -599,13 +599,6 @@ static uint32_t journal_node(const vol_t *v)
 	return 0;
 }
 
-bool journal_file_present(const vol_t *v)
-{
-	/* one journal_file_invalidate wiped (but left in place) records no run */
-	uint32_t ni = journal_node(v);
-	return ni && journal_header_valid_at(v->d, cl_off(v, v->nodes[ni].ext[0].pstart));
-}
-
 static void patch_delete(vol_t *v, uint8_t *e, size_t len, void *ctx)
 {
 	(void)ctx;

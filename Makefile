@@ -3,7 +3,8 @@
 #
 #   make                 build ./xfdefrag for this machine
 #   make universal       macOS: build an arm64 + x86_64 binary
-#   make test            run the test suite (needs root on Linux)
+#   make check-unit      run the unit tests (no disk, no root)
+#   make test            run the unit tests and the test suite (needs root on Linux)
 #   make install         install to $(PREFIX)/bin (default /usr/local)
 
 PREFIX  ?= /usr/local
@@ -42,7 +43,17 @@ src/%.o: src/%.c src/xfdefrag.h
 universal: clean
 	$(MAKE) CFLAGS="-O2 $(UNIVERSAL_EXTRA) -arch arm64 -arch x86_64" xfdefrag
 
-test: xfdefrag
+# Unit tests of the pure modules: no disk, no root (tests/unit).
+UNIT_SRCS := $(wildcard tests/unit/*.c)
+UNIT_OBJS := $(filter-out src/main.o,$(OBJS))
+
+tests/unit/run: $(UNIT_SRCS) tests/unit/unit.h $(UNIT_OBJS)
+	$(CC) $(TD_CFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(UNIT_SRCS) $(UNIT_OBJS) $(TD_LDLIBS) $(LDLIBS)
+
+check-unit: tests/unit/run
+	tests/unit/run
+
+test: xfdefrag check-unit
 	python3 tests/run_tests.py
 
 install: xfdefrag
@@ -50,6 +61,6 @@ install: xfdefrag
 	install -m 755 xfdefrag $(DESTDIR)$(PREFIX)/bin/xfdefrag
 
 clean:
-	rm -f xfdefrag src/*.o
+	rm -f xfdefrag src/*.o tests/unit/run
 
-.PHONY: universal test install clean
+.PHONY: universal check-unit test install clean

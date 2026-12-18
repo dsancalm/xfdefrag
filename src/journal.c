@@ -300,10 +300,6 @@ static int write_all(int fd, const void *buf, size_t len, off_t off)
 	return 0;
 }
 
-#define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
-#define JH_FLAG_KEEP_DIRTY 0x02 /* the volume was dirty before the run (--force) */
-#define JH_FLAG_HAD_DISK   0x04 /* journal on this computer: the run keeps the copy on the
-				 * volume (set once it exists, cleared before its removal) */
 
 /* Header: magic, version, volume identity, generation, flags, CRC.  Only
  * records carrying the header's generation belong to it, so leftovers of
@@ -906,14 +902,6 @@ static bool header_ok(const uint8_t *b)
 	return !memcmp(b, J_MAGIC, 8) && crc32_update(0, b, 60) == rd32(b + 60);
 }
 
-bool journal_header_valid_at(disk_t *d, uint64_t off)
-{
-	uint8_t *b = xmalloc_aligned(512);
-	bool ok = disk_read(d, off, b, 512) == 0 && header_ok(b);
-	free(b);
-	return ok;
-}
-
 /* Header valid and for this volume?  Returns its generation, -1 if not. */
 static int64_t check_header(const uint8_t *jb, size_t jlen, const ident_t *id, uint32_t *flags)
 {
@@ -1008,24 +996,6 @@ static int restart_journal(journal_t *j, vol_t *v, const char *dir, const ident_
 	return 0;
 }
 
-int journal_pending(const vol_t *v, const char *dir)
-{
-	ident_t id;
-	ident_of(v, &id);
-	char path[1024];
-	find_journal(&id, dir, path, sizeof path);
-	size_t len = 0;
-	uint32_t flags = 0;
-	uint8_t *jb = read_journal(dir, path, &len);
-	bool here = jb && check_header(jb, len, &id, &flags) >= 0;
-	free(jb);
-	if (here && !(flags & JH_FLAG_HAD_DISK))
-		return JP_PENDING;
-	if (journal_file_present(v))
-		return JP_PENDING;
-	return here ? JP_STALE : JP_NONE;
-}
-
 /* Rewrite the header of a journal file find_journal found, in place. */
 static int rewrite_header(const char *dir, const char *path, const ident_t *id, uint32_t gen,
 			  uint32_t flags)
@@ -1057,11 +1027,55 @@ static bool same_sector(const uint8_t *a, const uint8_t *b, uint32_t len, int at
 	return true;
 }
 
-/* journal_recover; dry: only tells whether it would apply a journal
- * (JR_DONE; *was_dirty: whether the volume is marked dirty), without a word
- * or a write */
-static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool *was_dirty)
+int journal_decide(const jfacts_t *f, bool *older_host)
 {
+	*older_host = false;
+	if (!f->drive) {
+		/* a read failed: the copy may still be there */
+		if (f->drive_unreadable && f->host && (f->hflags & JH_FLAG_HAD_DISK))
+			return JD_UNREADABLE;
+		/* marked clean since, and the run's copy on the drive is gone: it
+		 * was recovered elsewhere (a run that never had a copy cannot be
+		 * told apart, and is applied: see step 1 of recover) */
+		if (!f->dirty && (!f->host || (f->hflags & JH_FLAG_HAD_DISK)))
+			return f->host ? JD_DISCARD : JD_NONE;
+		/* The run that wrote the journal here kept a copy on the drive
+		 * until it finished, and that copy is gone: the run was recovered
+		 * elsewhere, and the volume (dirty) was written again since, by a
+		 * run that only the other computer can recover.  Applying the old
+		 * journal would mark that run's half-done step clean.  A run that
+		 * had no copy on the drive (FAT12, root folder full, no space)
+		 * cannot be told apart this way. */
+		if (f->host && (f->hflags & JH_FLAG_HAD_DISK))
+			return JD_STALE;
+		return f->host ? JD_APPLY_HOST : JD_NONE;
+	}
+	/* Both copies of the same run carry the same generation: then the
+	 * host copy is used (it is never incomplete).  A different one on
+	 * the drive means the host journal is from an older run that was
+	 * recovered elsewhere: the drive's copy is the current one.  One
+	 * generation ahead, it is the same run, cut off in a checkpoint
+	 * (journal_checkpoint): its empty copy on the drive is used. */
+	if (f->host && f->dgen == f->hgen)
+		return JD_APPLY_HOST;
+	*older_host = f->host && f->dgen != f->hgen + 1;
+	/* A record did not fit in the drive's copy.  Marked clean since:
+	 * whoever did it (First Aid, fsck) may have repaired it, which cannot
+	 * be told apart; asking for a repair again and again would not help. */
+	if (f->dflags & JH_FLAG_INCOMPLETE)
+		return f->dirty ? JD_INCOMPLETE : JD_INCOMPLETE_CLEAN;
+	return JD_APPLY_DRIVE;
+}
+
+/* journal_recover; dry: only decides, without a word or a write.  *st, if
+ * not NULL, gets journal_decide's answer and whether the volume is marked
+ * dirty (JD_NONE when no volume or journal is found). */
+static int recover(disk_t *d, const char *dir, bool interactive, bool dry, jstatus_t *st)
+{
+	if (st) {
+		st->act = JD_NONE;
+		st->dirty = false;
+	}
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
 	uint8_t *b = xmalloc_aligned(4096);
@@ -1161,92 +1175,79 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool 
 		free(jb);
 		jb = NULL;
 	}
-	bool on_disk = false;
-	{
-		size_t dlen = 0;
-		uint32_t dflags = 0;
-		int64_t dgen = -1;
-		bool rerr = false;
-		uint8_t *db = read_disk_journal(d, &g, fs, &dlen, &rerr);
-		if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
-			free(db);
-			db = NULL;
-		}
+	/* The copy on the drive: read here, judged with the host's by
+	 * journal_decide (the single place that says what is applied). */
+	jfacts_t f = { .host = jb != NULL, .dirty = dirty };
+	if (jb) {
+		f.hflags = jflags;
+		f.hgen = (uint32_t)gen;
+	}
+	size_t dlen = 0;
+	uint32_t dflags = 0;
+	int64_t dgen = -1;
+	uint8_t *db = read_disk_journal(d, &g, fs, &dlen, &f.drive_unreadable);
+	if (db && (dgen = check_header(db, dlen, &id, &dflags)) < 0) {
+		free(db);
+		db = NULL;
+	}
+	if (db) {
+		f.drive = true;
+		f.dflags = dflags;
+		f.dgen = (uint32_t)dgen;
+	}
+	free(b);
+	bool older_host = false;
+	int act = journal_decide(&f, &older_host);
+	if (older_host && !dry)
+		warnmsg("the journal on this computer is from an older run; using the "
+			"one on the drive\n");
+	bool on_disk = act == JD_APPLY_DRIVE || act == JD_INCOMPLETE || act == JD_INCOMPLETE_CLEAN;
+	if (on_disk) {
+		free(jb);
+		jb = db;
+		jlen = dlen;
+		gen = dgen;
+		jflags = dflags;
+	} else {
+		free(db);
+	}
+	if (st) {
+		st->act = act;
+		st->dirty = dirty;
+	}
+	switch (act) {
+	case JD_UNREADABLE:
 		/* a read failed: the copy may still be there, so the journal here
 		 * is neither refused nor applied ('recover' may succeed later) */
-		if (!db && rerr && jb && (jflags & JH_FLAG_HAD_DISK)) {
-			free(jb);
-			free(b);
-			return JR_ERR;
+		free(jb);
+		return JR_ERR;
+	case JD_DISCARD:
+		if (!dry) {
+			warnmsg("found an old journal for this volume, but the volume has been "
+				"cleanly\n         unmounted since; discarding it (%s)\n", path);
+			remove_journal(dir, path);
 		}
-		/* marked clean since, and the run's copy on the drive is gone: it
-		 * was recovered elsewhere (a run that never had a copy cannot be
-		 * told apart, and is applied: see step 1) */
-		if (!db && !dirty && (!jb || (jflags & JH_FLAG_HAD_DISK))) {
-			if (jb && !dry) {
-				warnmsg("found an old journal for this volume, but the volume has been "
-					"cleanly\n         unmounted since; discarding it (%s)\n", path);
-				remove_journal(dir, path);
-			}
-			free(jb);
-			free(b);
-			return JR_NONE;
-		}
-		/* The run that wrote the journal here kept a copy on the drive
-		 * until it finished, and that copy is gone: the run was recovered
-		 * elsewhere, and the volume (dirty) was written again since, by a
-		 * run that only the other computer can recover.  Applying the old
-		 * journal would mark that run's half-done step clean.  A run that
-		 * had no copy on the drive (FAT12, root folder full, no space)
-		 * cannot be told apart this way. */
-		if (!db && jb && (jflags & JH_FLAG_HAD_DISK)) {
-			if (!dry) {
-				errcode("inconsistent");
-				errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+		free(jb);
+		return JR_NONE;
+	case JD_STALE:
+		if (!dry) {
+			errcode("inconsistent");
+			errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			       "       and the volume was changed since, so the journal cannot be applied\n"
 			       "       safely. Run xfdefrag recover on the computer that last ran it on this\n"
 			       "       volume, or repair the volume (" REPAIR_HINT "). Journal: %s\n",
 			       path);
-			}
-			free(jb);
-			free(b);
-			return JR_NEEDS_FSCK;
 		}
-		/* Both copies of the same run carry the same generation: then the
-		 * host copy is used (it is never incomplete).  A different one on
-		 * the drive means the host journal is from an older run that was
-		 * recovered elsewhere: the drive's copy is the current one.  One
-		 * generation ahead, it is the same run, cut off in a checkpoint
-		 * (journal_checkpoint): its empty copy on the drive is used. */
-		if (db && (!jb || dgen != gen)) {
-			if (jb && (uint32_t)dgen != (uint32_t)gen + 1 && !dry)
-				warnmsg("the journal on this computer is from an older run; using the "
-					"one on the drive\n");
-			free(jb);
-			jb = db;
-			jlen = dlen;
-			gen = dgen;
-			jflags = dflags;
-			on_disk = true;
-		} else {
-			free(db);
-		}
-	}
-	free(b);
-	if (!jb)
-		return JR_NONE;
-	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
 		free(jb);
-		/* marked clean since: whoever did it (First Aid, fsck) may have
-		 * repaired it, which cannot be told apart; asking for a repair
-		 * again and again would not help */
-		if (!dirty) {
-			if (!dry)
-				warnmsg("the journal kept on the drive is incomplete, and the volume has been\n"
-					"         marked clean since; it is not applied. If files look wrong,\n"
-					"         repair the volume (" REPAIR_HINT ").\n");
-			return JR_NONE;
-		}
+		return JR_NEEDS_FSCK;
+	case JD_INCOMPLETE_CLEAN:
+		if (!dry)
+			warnmsg("the journal kept on the drive is incomplete, and the volume has been\n"
+				"         marked clean since; it is not applied. If files look wrong,\n"
+				"         repair the volume (" REPAIR_HINT ").\n");
+		free(jb);
+		return JR_NONE;
+	case JD_INCOMPLETE:
 		if (!dry) {
 			errcode("journal");
 			errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
@@ -1254,11 +1255,14 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool 
 			       "       Run XFDefrag on that computer, or repair the volume\n"
 			       "       (" REPAIR_HINT ").\n");
 		}
+		free(jb);
 		return JR_NEEDS_FSCK;
+	case JD_NONE:
+		free(jb);
+		return JR_NONE;
 	}
 	if (dry) {
 		free(jb);
-		*was_dirty = dirty;
 		return JR_DONE;
 	}
 	if (on_disk)
@@ -1506,10 +1510,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	return recover(d, dir, interactive, false, NULL);
 }
 
-int journal_applies(disk_t *d, const char *dir)
+void journal_status(disk_t *d, const char *dir, jstatus_t *st)
 {
-	bool dirty = false;
-	if (recover(d, dir, false, true, &dirty) != JR_DONE)
-		return JA_NO;
-	return dirty ? JA_DIRTY : JA_CLEAN;
+	recover(d, dir, false, true, st);
 }

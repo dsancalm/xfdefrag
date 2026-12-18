@@ -569,9 +569,6 @@ int journal_note_disk(journal_t *j, bool on);
 /* Does the data at 'off' start with the journal magic (ours, not a user's
  * file)?  Wiping a journal keeps the magic, so it stays recognisable. */
 bool journal_header_at(disk_t *d, uint64_t off);
-/* Is there a whole, valid journal header (magic and checksum) at 'off', not
- * one wiped by journal_file_invalidate? */
-bool journal_header_valid_at(disk_t *d, uint64_t off);
 void journal_end(journal_t *j, bool remove_file);
 /* Results of journal_recover: JR_NONE: nothing to do; JR_DONE: recovered;
  * JR_ERR: error ('recover' may succeed later); JR_UNCONFIRMED: not confirmed
@@ -579,16 +576,40 @@ void journal_end(journal_t *j, bool remove_file);
  * 'recover' cannot do it: the volume needs fsck (said already). */
 enum { JR_NONE = 0, JR_DONE = 1, JR_ERR = -1, JR_UNCONFIRMED = -2, JR_NEEDS_FSCK = -3 };
 int journal_recover(disk_t *d, const char *dir, bool interactive);
-/* Would journal_recover apply a journal to this volume?  JA_NO, or yes on a
- * volume marked dirty (JA_DIRTY) or clean (JA_CLEAN).  Read-only, silent. */
-enum { JA_NO, JA_DIRTY, JA_CLEAN };
-int journal_applies(disk_t *d, const char *dir);
-/* What journal_recover would find for this volume, if dirty: JP_NONE;
- * JP_PENDING: a journal it applies; JP_STALE: only this computer's journal
- * of a run whose copy on the drive is gone, which it refuses (the run was
- * recovered elsewhere).  Read-only. */
-enum { JP_NONE, JP_PENDING, JP_STALE };
-int journal_pending(const vol_t *v, const char *dir);
+
+/* Journal header flags */
+#define JH_FLAG_INCOMPLETE 0x01 /* on-volume copy: a record did not fit */
+#define JH_FLAG_KEEP_DIRTY 0x02 /* the volume was dirty before the run (--force) */
+#define JH_FLAG_HAD_DISK   0x04 /* journal on this computer: the run keeps the copy on the
+				 * volume (set once it exists, cleared before its removal) */
+
+/* What journal_recover finds for a volume: the journal on this computer
+ * (host) and the copy on the drive, each when valid and for this volume. */
+typedef struct jfacts {
+	bool host, drive;
+	uint32_t hflags, dflags;
+	uint32_t hgen, dgen;
+	bool drive_unreadable; /* reading the drive's copy failed */
+	bool dirty;            /* the volume is marked dirty, or cannot tell */
+} jfacts_t;
+/* What it does with them.  JD_NONE: nothing to do; JD_DISCARD: the host's
+ * journal is of a run recovered elsewhere, and the volume is clean: removed;
+ * JD_UNREADABLE: the drive's copy could not be read (try again later);
+ * JD_STALE: the host's journal is of a run recovered elsewhere, and the
+ * volume was changed since: refused, it needs a repair; JD_INCOMPLETE(_CLEAN):
+ * only the drive's copy, which misses the last step: refused (a repair on a
+ * dirty volume, nothing on a clean one); JD_APPLY_HOST/DRIVE: applied. */
+enum { JD_NONE, JD_DISCARD, JD_UNREADABLE, JD_STALE, JD_INCOMPLETE, JD_INCOMPLETE_CLEAN,
+       JD_APPLY_HOST, JD_APPLY_DRIVE };
+/* The one decision: pure.  *older_host: the host's journal is of an older
+ * run than the drive's copy (said when applying). */
+int journal_decide(const jfacts_t *f, bool *older_host);
+typedef struct jstatus {
+	int act;    /* journal_decide's answer */
+	bool dirty; /* the volume is marked dirty, or cannot tell */
+} jstatus_t;
+/* What journal_recover would do with this volume, without a word or a write. */
+void journal_status(disk_t *d, const char *dir, jstatus_t *st);
 
 /* ------------------------------------------------------------------ */
 /* defrag.c                                                           */
@@ -705,7 +726,6 @@ int journal_file_setup(vol_t *v, uint32_t keep);
  * was repaired by other tools since).  Call before marking the volume dirty. */
 int journal_file_invalidate(vol_t *v);
 /* Is there a journal file from a run on the volume? */
-bool journal_file_present(const vol_t *v);
 /* Delete the journal file from the volume, if there is one.  0, MV_ERR, or
  * MV_FATAL if the commit write failed (see do_commit in copy.c). */
 int journal_file_remove(vol_t *v);

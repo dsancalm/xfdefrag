@@ -313,45 +313,50 @@ static void report_selected(vol_t *v)
 	}
 }
 
-/* true when it warned that 'recover' is due */
+/* true when it warned that 'recover' is due.  Asked of recover itself
+ * (journal_status), so that both always agree: this computer's journal, or
+ * the copy on the volume (a run cut short on another computer), on a volume
+ * still marked dirty (or that cannot tell) or marked clean since
+ * (interrupted_clean: macOS does that when it mounts the drive again and
+ * the drive is unmounted).  One that recover refuses asks for a repair. */
 static bool journal_hint(vol_t *v, const opts_t *o)
 {
-	/* this computer's journal, or the copy on the volume (a run cut short
-	 * on another computer), while the volume is still marked dirty (or
-	 * cannot tell); on a clean volume too (interrupted_clean), as recover
-	 * applies it then as well.  Mounted,
-	 * it is always marked dirty, so a journal here left by a volume that
-	 * was repaired some other way warns too; recover then discards it.
-	 * One that recover refuses (journal_pending) asks for a repair instead. */
-	bool dirty = v->was_dirty || v->dirty_unknown;
-	int p = dirty ? journal_pending(v, o->jdir) : JP_NONE;
-	if (dirty && p == JP_STALE) {
+	jstatus_t st;
+	journal_status(v->d, o->jdir, &st);
+	switch (st.act) {
+	case JD_STALE:
 		errcode("inconsistent");
 		warnmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			"         and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
 			"         Run it on the computer that last ran XFDefrag on this volume, or\n"
 			"         repair the volume (" REPAIR_HINT ").\n");
 		return false;
+	case JD_INCOMPLETE:
+		errcode("journal");
+		warnmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
+			"         large for it) and the one on the computer that ran it is not here:\n"
+			"         'xfdefrag recover' cannot apply it. Run XFDefrag on that computer, or\n"
+			"         repair the volume (" REPAIR_HINT ").\n");
+		return false;
+	case JD_APPLY_HOST:
+	case JD_APPLY_DRIVE:
+		break;
+	default:
+		return false;
 	}
-	if (dirty && p == JP_PENDING) {
+	if (st.dirty) {
 		errcode("interrupted_run");
 		warnmsg("an interrupted XFDefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
 			o->dev);
-		return true;
-	}
-	if (!dirty && journal_applies(v->d, o->jdir) != JA_NO) {
-		/* macOS marks the volume clean when it mounts the drive again and
-		 * the drive is unmounted: recover applies the journal all the same
-		 * (asked of recover itself, so that both always agree) */
+	} else {
 		errcode("interrupted_clean");
 		warnmsg("an XFDefrag run on this volume was interrupted, and the volume has been\n"
 			"         marked clean since (the system checked or mounted it). Run\n"
 			"         'xfdefrag recover %s' to finish tidying up.\n",
 			o->dev);
-		return true;
 	}
-	return false;
+	return true;
 }
 
 /* The volume could not be read (open_fs said why).  A step torn by an
@@ -359,10 +364,11 @@ static bool journal_hint(vol_t *v, const opts_t *o)
  * journal_hint would (the app goes to its repair screen on these codes). */
 static void journal_hint_unreadable(disk_t *d, const opts_t *o)
 {
-	int a = journal_applies(d, o->jdir);
-	if (a == JA_NO)
+	jstatus_t st;
+	journal_status(d, o->jdir, &st);
+	if (st.act != JD_APPLY_HOST && st.act != JD_APPLY_DRIVE)
 		return;
-	errcode(a == JA_DIRTY ? "interrupted_run" : "interrupted_clean");
+	errcode(st.dirty ? "interrupted_run" : "interrupted_clean");
 	warnmsg("an interrupted XFDefrag run was recorded for this volume, which may be\n"
 		"         why it cannot be read. Run 'xfdefrag recover %s' first.\n",
 		o->dev);
