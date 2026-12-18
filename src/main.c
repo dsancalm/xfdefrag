@@ -318,7 +318,8 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 {
 	/* this computer's journal, or the copy on the volume (a run cut short
 	 * on another computer), while the volume is still marked dirty (or
-	 * cannot tell): recover discards a journal on a clean volume.  Mounted,
+	 * cannot tell); on a clean volume too (interrupted_clean), as recover
+	 * applies it then as well.  Mounted,
 	 * it is always marked dirty, so a journal here left by a volume that
 	 * was repaired some other way warns too; recover then discards it.
 	 * One that recover refuses (journal_pending) asks for a repair instead. */
@@ -336,6 +337,16 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 		errcode("interrupted_run");
 		warnmsg("an interrupted XFDefrag run was recorded for this volume.\n"
 			"         Your files are intact; run 'xfdefrag recover %s' to tidy up.\n",
+			o->dev);
+		return true;
+	}
+	if (p == JP_PENDING) {
+		/* macOS marks the volume clean when it mounts the drive again and
+		 * the drive is unmounted: recover applies the journal all the same */
+		errcode("interrupted_clean");
+		warnmsg("an XFDefrag run on this volume was interrupted, and the volume has been\n"
+			"         marked clean since (the system checked or mounted it). Run\n"
+			"         'xfdefrag recover %s' to finish tidying up.\n",
 			o->dev);
 		return true;
 	}

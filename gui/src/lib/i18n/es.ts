@@ -178,6 +178,8 @@ export const es = {
 	'recover.headline': 'La última operación de XFDefrag en esta unidad no terminó',
 	'recover.p1':
 		'Una desfragmentación o una copia se cortó antes de acabar: un corte de luz, la unidad desconectada o el programa cerrado a la fuerza.',
+	'recover.clean':
+		'Después, el sistema la marcó como correcta al conectarla, pero el diario de XFDefrag muestra que el trabajo no terminó.',
 	'recover.p2strong': 'Tus archivos están enteros.',
 	'recover.p2': 'Cada uno sigue en su sitio antiguo o ya está completo en el nuevo; ninguno quedó a medias.',
 	'recover.what': 'Qué hace la reparación',
@@ -192,6 +194,11 @@ export const es = {
 	'recover.go': 'Reparar ahora',
 	'recover.going': 'Reparando…',
 	'recover.failed': 'No se pudo reparar',
+	'repaired.title': 'Unidad reparada',
+	'repaired.undone': 'Se deshizo el último paso, que quedó a medio escribir.',
+	'repaired.kept': 'El sistema ya había cambiado la unidad, así que el último paso se dejó como estaba y se comprobó que todo está en orden.',
+	'repaired.done': 'El último paso ya estaba completo o no había empezado.',
+	'repaired.freed': 'Se liberó el espacio que la operación cortada dejó reservado.',
 	'dirty.badge': 'Marcada como sucia',
 	'dirty.headline': 'La unidad no se cerró bien la última vez',
 	'dirty.p1':

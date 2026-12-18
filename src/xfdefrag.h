@@ -16,7 +16,7 @@
 #include <sys/types.h>
 
 #define XFDEFRAG_NAME    "xfdefrag"
-#define XFDEFRAG_VERSION "1.2.0-rc.3"
+#define XFDEFRAG_VERSION "1.2.0-rc.4"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */

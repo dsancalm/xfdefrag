@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Info from '@lucide/svelte/icons/info';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '$lib/components/ui/alert';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
@@ -19,6 +20,7 @@
 	const list = $derived((a?.files ?? []).filter((f) => f.pieces > 1));
 	const shown = $derived(all ? list : list.slice(0, 5));
 	const mountNote = $derived(releasedNote(app.released));
+	const fixed = $derived(app.repaired);
 </script>
 
 <Frame>
@@ -62,6 +64,17 @@
 				{/if}
 				{#if frag?.folders}{' '}{tn(frag.folders, 'analysis.folders1', 'analysis.folders')}{/if}
 			</p>
+
+			{#if fixed}
+				<Alert.Root class="mt-4">
+					<CircleCheck />
+					<Alert.Title>{t('repaired.title')}</Alert.Title>
+					<Alert.Description>
+						{fixed.system_changed ? t('repaired.kept') : fixed.rolled_back ? t('repaired.undone') : t('repaired.done')}
+						{#if fixed.released_clusters}{' '}{t('repaired.freed')}{/if}
+					</Alert.Description>
+				</Alert.Root>
+			{/if}
 
 			{#if a.info.media === 'solid'}
 				<Alert.Root class="mt-4">

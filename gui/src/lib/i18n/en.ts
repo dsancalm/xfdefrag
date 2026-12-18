@@ -170,6 +170,8 @@ export const en: Record<keyof typeof es, string> = {
 	'recover.headline': 'XFDefrag’s last operation on this drive did not finish',
 	'recover.p1':
 		'A defragmentation or a copy was cut short: a power cut, the drive unplugged or the program force-closed.',
+	'recover.clean':
+		'The system then marked it as fine when it was plugged in, but the XFDefrag journal shows the work did not finish.',
 	'recover.p2strong': 'Your files are whole.',
 	'recover.p2': 'Each one is still in its old place or already complete in the new one; none was left half-done.',
 	'recover.what': 'What the repair does',
@@ -184,6 +186,11 @@ export const en: Record<keyof typeof es, string> = {
 	'recover.go': 'Repair now',
 	'recover.going': 'Repairing…',
 	'recover.failed': 'The repair failed',
+	'repaired.title': 'Drive repaired',
+	'repaired.undone': 'The last step, which was half-written, was undone.',
+	'repaired.kept': 'The system had already changed the drive, so the last step was left as it was and everything was checked to be in order.',
+	'repaired.done': 'The last step had already completed or had not started.',
+	'repaired.freed': 'The space the cut-off operation left reserved was freed.',
 	'dirty.badge': 'Marked as dirty',
 	'dirty.headline': 'The drive was not closed properly last time',
 	'dirty.p1':
