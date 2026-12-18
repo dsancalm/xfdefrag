@@ -241,9 +241,10 @@ struct Open {
     path: OwnedObjectPath,
 }
 
-/// Devices the app holds open (and unmounted) between the analysis, the
-/// plan and the work, so the password is asked once; those it unmounted and
-/// has not mounted again yet (`ours`), and those it must not mount (`keep`).
+/// Devices the app holds open (and unmounted) from choosing the drive until
+/// going back to the list, so the password is asked once; those it
+/// unmounted and has not mounted again yet (`ours`), and those it must not
+/// mount (`keep`).
 /// Each under the device's own name (`key`), not the link it was given as.
 #[derive(Default)]
 pub struct Held {
@@ -254,18 +255,14 @@ pub struct Held {
 
 impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
-    /// returns the raw descriptor (kept open here).
+    /// returns the raw descriptor (kept open here). Nothing to do if it is
+    /// open already and still reads.
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
-            // A drive unplugged and plugged in again keeps its name, but the
-            // old descriptor fails every read: open the new one.
-            let mut sector = [0u8; 512];
-            let fd = h.fd.as_raw_fd();
-            let n = unsafe { libc::pread(fd, sector.as_mut_ptr().cast(), sector.len(), 0) };
-            if n == sector.len() as isize {
-                return Ok(fd);
+            if reads(h.fd.as_raw_fd()) {
+                return Ok(h.fd.as_raw_fd());
             }
             held.remove(dev);
         }
@@ -305,6 +302,34 @@ impl Held {
         let fd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
         held.insert(dev.to_string(), Open { fd, path: path.clone() });
         Ok(raw)
+    }
+
+    /// The descriptor of `dev` for a run of the CLI; "not_open" if the app
+    /// does not hold it or it no longer reads (the window opens it again).
+    pub fn fd(&self, dev: &str) -> Result<i32, String> {
+        let dev = &key(dev);
+        let mut held = self.open.lock().unwrap();
+        match held.get(dev) {
+            Some(h) if reads(h.fd.as_raw_fd()) => Ok(h.fd.as_raw_fd()),
+            Some(_) => {
+                held.remove(dev);
+                Err("not_open".into())
+            }
+            None => Err("not_open".into()),
+        }
+    }
+
+    /// How letting go of `dev` would leave it: "later" (the app unmounted
+    /// it and will mount it again), "kept" (it stays unmounted) or "none".
+    pub fn state(&self, dev: &str) -> &'static str {
+        let dev = &key(dev);
+        if !self.ours.lock().unwrap().contains(dev) {
+            "none"
+        } else if self.keep.lock().unwrap().contains(dev) {
+            "kept"
+        } else {
+            "later"
+        }
     }
 
     /// After a run that needs `recover`, died, or found the volume dirty or
@@ -367,6 +392,14 @@ impl Held {
             let _ = self.release(&d, true);
         }
     }
+}
+
+/// Whether the descriptor still reads: a drive unplugged and plugged in
+/// again keeps its name, but the old descriptor fails every read.
+fn reads(fd: i32) -> bool {
+    let mut sector = [0u8; 512];
+    let n = unsafe { libc::pread(fd, sector.as_mut_ptr().cast(), sector.len(), 0) };
+    n == sector.len() as isize
 }
 
 /// The device a name stands for: a link such as /dev/disk/by-id/... names

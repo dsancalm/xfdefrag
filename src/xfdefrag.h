@@ -16,7 +16,7 @@
 #include <sys/types.h>
 
 #define XFDEFRAG_NAME    "xfdefrag"
-#define XFDEFRAG_VERSION "1.2.0-rc.2"
+#define XFDEFRAG_VERSION "1.2.0-rc.3"
 
 /* ------------------------------------------------------------------ */
 /* Little-endian helpers                                              */
@@ -203,6 +203,19 @@ void plat_resolve(disk_t *d);            /* map user spec to the node to open */
 int plat_mountpoint(const disk_t *d, char *mnt, size_t n); /* -1: cannot tell (a write) */
 int plat_unmount(disk_t *d);
 int plat_remount(disk_t *d);
+/* Before a device that this user cannot open is touched (not even unmounted):
+ * ask the system for permission, once.  macOS asks for the right to open it
+ * (then plat_open hands that to authopen); Linux runs this command again as
+ * root through pkexec and exits with its code.  0: go on (also when the
+ * device can be opened, or there is no way to ask); -1: refused, reported. */
+int plat_authorize(const disk_t *d, int mode);
+/* --pkexec-env NAME=VALUE: set NAME if it is one the run as root keeps (Linux). */
+void plat_set_kept_env(const char *name_value);
+/* Linux: run this command again as root through pkexec and exit with its
+ * code; 0 if that cannot be done, -1 if refused (reported).  macOS: 0. */
+int plat_run_as_root(const char *what);
+/* The last list_volumes() skipped devices this user cannot read (Linux). */
+bool plat_list_denied(void);
 int plat_open(disk_t *d, int mode);
 const char *plat_access_hint(void);
 void plat_geometry(disk_t *d);           /* block size and device size */
@@ -661,6 +674,9 @@ void json_file(vol_t *v, uint32_t ni);
 
 extern bool g_json;
 extern int g_fd; /* --fd N, or -1 */
+/* The command line to run again as root (plat_authorize on Linux): main()'s
+ * arguments, or what the interactive mode chose; NULL-terminated. */
+extern char **g_cmdline;
 
 /* read "stop" from stdin in a thread; -1 if it cannot (main() ignores SIGPIPE) */
 int json_start(void);

@@ -763,6 +763,11 @@ static int cmd_list(const opts_t *o)
 {
 	volinfo_t *vi;
 	int n = list_volumes(&vi, o->all);
+	/* drives this user cannot read are missing: list them as root */
+	if (plat_list_denied() && plat_run_as_root("the drives") < 0) {
+		free(vi);
+		return EXIT_ERR;
+	}
 	if (n == 0) {
 		msg("No %sFAT or exFAT volumes found.\n", o->all ? "" : "removable ");
 		if (geteuid() != 0 && plat_list_hint())
@@ -799,6 +804,12 @@ static int interactive(opts_t *o)
 {
 	volinfo_t *vi;
 	int n = list_volumes(&vi, false);
+	/* drives this user cannot read are missing: start again as root, which
+	 * then needs no more permission for the drive chosen */
+	if (plat_list_denied() && plat_run_as_root("the drives") < 0) {
+		free(vi);
+		return EXIT_ERR;
+	}
 	printf("XFDefrag %s - defragment FAT and exFAT drives\n\n", XFDEFRAG_VERSION);
 	if (n == 0) {
 		printf("No removable FAT or exFAT volume found. Connect the drive and run xfdefrag "
@@ -829,6 +840,10 @@ static int interactive(opts_t *o)
 	free(vi);
 	o->dev = dev;
 	o->map = true;
+	/* run again as root (plat_authorize): the same steps, as one command */
+	static char *again[] = { "xfdefrag", "defrag", "--map", NULL, NULL };
+	again[3] = dev;
+	g_cmdline = again;
 	printf("\n");
 	int rc = cmd_check(o, false);
 	if (rc != EXIT_OK)
@@ -985,6 +1000,8 @@ static void reorder_file_args(int argc, char **argv)
 		       access(argv[k], F_OK) != 0) {
 			bool takes_arg = !strcmp(argv[k], "--partition") ||
 					 !strcmp(argv[k], "--journal-dir") || !strcmp(argv[k], "--fd") ||
+					 !strcmp(argv[k], "--pkexec-cwd") ||
+					 !strcmp(argv[k], "--pkexec-env") ||
 					 !strcmp(argv[k], "-f") || !strcmp(argv[k], "--file");
 			k += takes_arg && k + 1 < argc ? 2 : 1;
 		}
@@ -1007,7 +1024,7 @@ static int main_cmd(int argc, char **argv)
 	o.files = xcalloc((size_t)argc + 1, sizeof(char *));
 
 	enum { O_MAP = 1000, O_NOMAP, O_KEEP, O_NOVERIFY, O_NOREMOUNT, O_PART, O_FORCE, O_JDIR,
-	       O_ALL, O_OVERWRITE, O_JSON, O_FD };
+	       O_ALL, O_OVERWRITE, O_JSON, O_FD, O_PKCWD, O_PKENV };
 	static const struct option lo[] = {
 		{ "file", required_argument, 0, 'f' },
 		{ "dry-run", no_argument, 0, 'n' },
@@ -1029,6 +1046,9 @@ static int main_cmd(int argc, char **argv)
 		{ "overwrite", no_argument, 0, O_OVERWRITE },
 		{ "json", no_argument, 0, O_JSON },
 		{ "fd", required_argument, 0, O_FD },
+		/* internal: the run as root that plat_authorize starts (Linux) */
+		{ "pkexec-cwd", required_argument, 0, O_PKCWD },
+		{ "pkexec-env", required_argument, 0, O_PKENV },
 		{ 0, 0, 0, 0 },
 	};
 	reorder_file_args(argc, argv);
@@ -1038,6 +1058,7 @@ static int main_cmd(int argc, char **argv)
 	/* -h, -V and errors end the parsing, the first one met wins; they are
 	 * dealt with after the loop, once --json is known */
 	enum { GO, HELP, VERSION, BAD_OPT, BAD_FD, BAD_PART } first = GO;
+	const char *pkcwd = NULL;
 	for (;;) {
 		int c = getopt_long(argc, argv, "-f:nycvqhV", lo, NULL);
 		if (c == -1)
@@ -1086,8 +1107,16 @@ static int main_cmd(int argc, char **argv)
 				g_fd = (int)fd;
 			break;
 		}
+		case O_PKCWD: pkcwd = optarg; break;
+		case O_PKENV: plat_set_kept_env(optarg); break;
 		default: first = first == GO ? BAD_OPT : first; break;
 		}
+	}
+	/* before any path is looked at: relative ones are the user's */
+	if (pkcwd && chdir(pkcwd) != 0) {
+		errcode("error");
+		errmsg("cannot go to %s: %s\n", pkcwd, strerror(errno));
+		return EXIT_ERR;
 	}
 	/* as early as possible: "stop" may come at any time */
 	if (g_json && json_start() < 0) {
@@ -1308,6 +1337,7 @@ int main(int argc, char **argv)
 		if (fcntl(fd, F_GETFD) < 0 && errno == EBADF && open("/dev/null", O_RDWR) < 0)
 			return EXIT_ERR;
 	signal(SIGPIPE, SIG_IGN); /* a closed stdout then stops the run cleanly (util.c vout) */
+	g_cmdline = argv;
 	int rc = main_cmd(argc, argv);
 	if (g_json) { /* always the last line */
 		json_begin("done");

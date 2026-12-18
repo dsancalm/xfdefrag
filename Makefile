@@ -23,7 +23,8 @@ TD_LDLIBS :=
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
   PLATFORM := src/platform_macos.c
-  TD_LDLIBS += -framework CoreFoundation -framework DiskArbitration -framework IOKit
+  TD_LDLIBS += -framework CoreFoundation -framework DiskArbitration -framework IOKit \
+               -framework Security
   TD_CFLAGS += -mmacosx-version-min=10.13
 else
   PLATFORM := src/platform_linux.c

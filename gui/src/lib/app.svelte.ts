@@ -1,11 +1,13 @@
 // What the window shows and the work behind it. Every action runs the CLI
 // (api.runCli) and turns its JSON events into state; the screens only read.
 //
-// Linux, real devices: the first run opens the device through udisks2
-// (unmounts it; polkit asks for the password) and the app keeps it open
-// between analysis, plan and work. It lets go and mounts it again after any
-// work that wrote (defrag ending with 0 or 3, copy), and when the user goes
-// back to the drive list or closes the window.
+// Real devices (Linux and macOS): the analysis opens the device once
+// (api.openDrive: unmounts it and the system asks for the password) and the
+// app keeps it open through plan, work, repair and re-analysis. It lets go,
+// and mounts it again, only when the user goes back to the drive list or
+// closes the window; and, unmounted, when the volume must be repaired with
+// the system's own tools. If the user refuses the password, the window goes
+// back to the drive list.
 
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
@@ -58,8 +60,8 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	/** mounted again, nothing to mount, kept unmounted (the app found a
-	 * problem), or mounting failed */
+	/** mounted again when going back to the list ('later'), nothing to
+	 * mount, kept unmounted (the app found a problem), or mounting failed */
 	remount: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
@@ -68,14 +70,16 @@ export interface WorkResult {
 
 /** How release() left the drive: 'ok' (mounted again), 'none' (nothing to
  * mount: the app did not unmount it, or an image), 'kept' unmounted after a
- * run that found a problem, or mounting 'failed'. */
-export type Released = 'ok' | 'none' | 'kept' | 'failed';
+ * run that found a problem, or mounting 'failed'; 'later': still held, it
+ * is mounted again when going back to the list. */
+export type Released = 'ok' | 'none' | 'kept' | 'failed' | 'later';
 
 /** The line that says how the drive was left; with `mounted`, also that it
  * was mounted again. */
 export function releasedNote(r: Released, mounted = false) {
 	if (r === 'kept') return t('result.kept');
 	if (r === 'failed') return t('result.notMounted');
+	if (r === 'later') return t('result.mountLater');
 	return mounted && r === 'ok' ? t('result.mounted') : '';
 }
 
@@ -170,7 +174,7 @@ class App {
 	}
 
 	get isDevice() {
-		return !!this.drive && !this.drive.image && this.os === 'linux';
+		return !!this.drive && !this.drive.image;
 	}
 
 	/** The drive's name as shown in the header and in messages: its label
@@ -189,11 +193,19 @@ class App {
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
 		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
 		const dev = this.drive!.device;
-		const run = api.runCli(args, dev, (e) => {
-			c.events.push(e);
-			if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
-			if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
-			onEvent?.(e);
+		const start = () =>
+			api.runCli(args, dev, (e) => {
+				c.events.push(e);
+				if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
+				if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
+				onEvent?.(e);
+			});
+		// The drive was unplugged and plugged in again (the old descriptor no
+		// longer reads): open it again, which asks for the password again.
+		const run = start().catch(async (e) => {
+			if (api.codeOf(e).code !== 'not_open') throw e;
+			await api.openDrive(dev);
+			return start();
 		});
 		this.current = run.catch(() => null);
 		const end = await run;
@@ -215,10 +227,14 @@ class App {
 		return c.exit < 0 || !c.done;
 	}
 
-	/** The CLI unmounted the drive itself (macOS) and left it unmounted on
-	 * purpose: it needs repair. */
-	private cliKept(c: Collected) {
-		return c.warnings.some((w) => w.code === 'left_unmounted');
+	/** How going back to the list will leave the held drive. */
+	private async heldState(): Promise<Released> {
+		if (!this.isDevice) return 'none';
+		try {
+			return await api.driveState(this.drive!.device);
+		} catch {
+			return 'none';
+		}
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
@@ -233,13 +249,40 @@ class App {
 	 * unmounted it, unless it keeps it unmounted after a run that found a
 	 * problem ('kept'). */
 	private async release(remount: boolean): Promise<Released> {
-		// On macOS the CLI mounts again what it unmounted, and says only if
-		// that failed (afterWork).
-		if (!this.isDevice) return this.drive?.image || !this.drive?.mounted_at ? 'none' : 'ok';
+		if (!this.isDevice) return 'none';
 		try {
 			return await api.releaseDrive(this.drive!.device, remount);
 		} catch {
 			return 'failed';
+		}
+	}
+
+	/** Opens the drive for the runs that follow, once (nothing to do if it
+	 * is open): the system asks for the password. If the user says no,
+	 * nothing was changed and the window goes back to the drive list. */
+	private async openDrive(): Promise<boolean> {
+		if (!this.isDevice) return true;
+		const run = api.openDrive(this.drive!.device);
+		this.current = run.then(
+			() => null,
+			() => null
+		);
+		try {
+			await run;
+			return true;
+		} catch (e) {
+			const p = api.codeOf(e);
+			if (p.code === 'permission' && !this.closing) {
+				this.drive = null;
+				this.analysis = null;
+				this.problem = null;
+				this.screen = 'drives';
+			} else {
+				this.fail(p);
+			}
+			return false;
+		} finally {
+			this.current = null;
 		}
 	}
 
@@ -346,6 +389,10 @@ class App {
 				return;
 			}
 		}
+		if (!(await this.openDrive())) {
+			this.busy = false;
+			return;
+		}
 		// busy until the drive is let go, so that no Retry or Back runs
 		// while it is being mounted again
 		const c = await this.check();
@@ -355,8 +402,7 @@ class App {
 		}
 		const codes = c.warnings.map((w) => w.code);
 		if (codes.includes('interrupted_run')) {
-			// Not mounted again until it is repaired.
-			await this.release(false);
+			// Kept open (and unmounted) for the repair.
 			this.busy = false;
 			this.recoverKind = 'interrupted';
 			this.screen = 'recover';
@@ -370,7 +416,6 @@ class App {
 		const a = analysisFrom(c.events);
 		if (c.exit !== 0 || !a) {
 			this.analysis = null;
-			this.released = await this.release(true);
 			this.busy = false;
 			this.failFrom(c);
 			return;
@@ -489,8 +534,7 @@ class App {
 		const last = this.progress;
 
 		if (c.exit === 4) {
-			// A write failed half-way: recover first, unmounted.
-			await this.release(false);
+			// A write failed half-way: recover first, still held, unmounted.
 			this.finishing = false;
 			this.recoverKind = 'interrupted';
 			this.screen = 'recover';
@@ -520,10 +564,8 @@ class App {
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
 			if (after) this.analysis = after;
 		}
-		// On macOS the CLI mounts it again itself and warns if it could not.
-		let remount = await this.release(true);
-		if (this.cliKept(c)) remount = 'kept';
-		else if (remount !== 'kept' && c.warnings.some((w) => w.code === 'remount_failed')) remount = 'failed';
+		// Still held: mounted again when going back to the list.
+		const remount = await this.heldState();
 		this.released = remount;
 		this.finishing = false;
 

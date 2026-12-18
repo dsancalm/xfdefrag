@@ -48,29 +48,41 @@ static void ident_of(const vol_t *v, ident_t *id)
 	id->heap_off = v->heap_off;
 }
 
-/* When running under sudo, keep files owned by the invoking user so that
- * later runs without sudo can still use them.  The state directory is
- * in that user's home, so never follow symbolic links here: a
- * planted link must not make root chown (or truncate) another file. */
+/* When running under sudo (or pkexec, see plat_authorize), keep files
+ * owned by the invoking user so that later runs without sudo can still use
+ * them.  The state directory is in that user's home, so never follow
+ * symbolic links here: a planted link must not make root chown (or
+ * truncate) another file. */
 static bool sudo_ids(uid_t *uid, gid_t *gid)
 {
 	if (geteuid() != 0)
 		return false;
 	const char *u = getenv("SUDO_UID"), *g = getenv("SUDO_GID");
-	if (!u || !g || !*u || !*g)
-		return false;
 	char *e1, *e2;
-	unsigned long a = strtoul(u, &e1, 10), b = strtoul(g, &e2, 10);
-	if (*e1 || *e2)
+	if (u && g && *u && *g) {
+		unsigned long a = strtoul(u, &e1, 10), b = strtoul(g, &e2, 10);
+		if (*e1 || *e2)
+			return false;
+		*uid = (uid_t)a;
+		*gid = (gid_t)b;
+		return true;
+	}
+	/* pkexec gives only the user; the group is that user's own */
+	u = getenv("PKEXEC_UID");
+	if (!u || !*u)
+		return false;
+	unsigned long a = strtoul(u, &e1, 10);
+	struct passwd *pw = *e1 ? NULL : getpwuid((uid_t)a);
+	if (!pw)
 		return false;
 	*uid = (uid_t)a;
-	*gid = (gid_t)b;
+	*gid = pw->pw_gid;
 	return true;
 }
 
 /* The journal lives in ~/.xfdefrag on Linux and macOS alike.  Under sudo
- * that is the home of the user who ran sudo, not root's: sudo may or may
- * not reset HOME, and either way the journal stays in one place. */
+ * (or pkexec) that is the home of the user who ran it, not root's: sudo may
+ * or may not reset HOME, and either way the journal stays in one place. */
 static void default_dir(char *out, size_t n)
 {
 	const char *e = getenv("XFDEFRAG_STATE_DIR");

@@ -30,6 +30,11 @@ jobs:
       - name: Tests (real kernel drivers, needs root for losetup/mount)
         if: matrix.cc == 'gcc'
         run: sudo python3 tests/run_tests.py --quick
+      - name: Permission once, as a normal user (pkexec; a polkit rule stands in for the password)
+        if: matrix.cc == 'gcc'
+        run: |
+          sudo apt-get install -y pkexec polkitd
+          python3 tests/permission_test.py ./xfdefrag
 
   macos:
     name: macOS
@@ -47,6 +52,8 @@ jobs:
           lipo -archs xfdefrag
           make clean
           make
+      - name: Permission once, as a normal user (Authorization Services + authopen -extauth)
+        run: python3 tests/permission_test.py ./xfdefrag
       # Pull requests run --short; pushes to main and the Release workflow
       # (whose github.event_name is never pull_request) run --quick.
       - name: Tests (hdiutil disk images, no root needed)

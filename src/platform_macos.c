@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT
  *
  * macOS specifics: device names, unmount/remount through diskutil,
- * privilege escalation through authopen(1), disk ioctls and volume
- * discovery through DiskArbitration.
+ * privilege escalation through Authorization Services and authopen(1),
+ * disk ioctls and volume discovery through DiskArbitration.
  */
 #include "xfdefrag.h"
 
@@ -27,6 +27,8 @@
 #include <IOKit/IOBSD.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOMedia.h>
+#include <Security/Authorization.h>
+#include <Security/AuthorizationTags.h>
 
 /* "disk4s1", "/dev/disk4s1", "/dev/rdisk4s1" -> "disk4s1" */
 static bool bsd_name(const char *spec, char *bsd, size_t n)
@@ -259,30 +261,120 @@ int plat_remount(disk_t *d)
 	return rc;
 }
 
-/* Ask authopen(1) to open the device for us.  It shows the standard
- * administrator dialog and hands back the descriptor over a socket. */
+/* The right to open the device, granted by plat_authorize: authopen is
+ * handed it (-extauth) and so asks nothing itself. */
+static AuthorizationRef g_auth;
+
+void plat_set_kept_env(const char *name_value)
+{
+	(void)name_value; /* only the Linux run as root needs it */
+}
+
+int plat_run_as_root(const char *what)
+{
+	(void)what; /* Linux only: here the right to open is asked for instead */
+	return 0;
+}
+
+bool plat_list_denied(void)
+{
+	return false; /* DiskArbitration lists without opening the devices */
+}
+
+/* The system's administrator window, with this program's name, once,
+ * before the device is unmounted: a refusal then changes nothing.  When no
+ * window can be shown (ssh), authopen is left to try as before. */
+int plat_authorize(const disk_t *d, int mode)
+{
+	if (geteuid() == 0 || !d->is_dev || g_fd >= 0 || g_auth)
+		return 0;
+	if (access(d->path, mode == DISK_RW ? R_OK | W_OK : R_OK) == 0)
+		return 0;
+	char right[PATH_MAX + 32], prompt[PATH_MAX + 96];
+	snprintf(right, sizeof right, "sys.openfile.%s.%s",
+		 mode == DISK_RW ? "readwrite" : "readonly", d->path);
+	snprintf(prompt, sizeof prompt, "XFDefrag needs to open %s to %s it.", d->spec,
+		 mode == DISK_RW ? "defragment" : "read");
+	AuthorizationItem item = { right, 0, NULL, 0 };
+	AuthorizationRights rights = { 1, &item };
+	AuthorizationItem pitem = { kAuthorizationEnvironmentPrompt, strlen(prompt), prompt, 0 };
+	AuthorizationEnvironment env = { 1, &pitem };
+	AuthorizationRef a;
+	if (AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment, kAuthorizationFlagDefaults,
+				&a) != errAuthorizationSuccess)
+		return 0;
+	msg("Requesting access to %s (you may be asked for an administrator password)...\n",
+	    d->path);
+	OSStatus st = AuthorizationCopyRights(
+		a, &rights, &env,
+		kAuthorizationFlagInteractionAllowed | kAuthorizationFlagExtendRights, NULL);
+	if (st == errAuthorizationSuccess) {
+		g_auth = a;
+		return 0;
+	}
+	AuthorizationFree(a, kAuthorizationFlagDefaults);
+	if (st != errAuthorizationCanceled && st != errAuthorizationDenied)
+		return 0;
+	errcode("permission");
+	errmsg("not allowed to open %s (the password request was cancelled or refused)\n",
+	       d->path);
+	return -1;
+}
+
+/* Ask authopen(1) to open the device for us and hand back the descriptor
+ * over a socket.  With the right from plat_authorize it gets that through
+ * its stdin (-extauth); without, it shows its own administrator window. */
 static int authopen_fd(const char *path, int flags)
 {
-	int sv[2];
+	AuthorizationExternalForm ext;
+	bool extauth = g_auth && AuthorizationMakeExternalForm(g_auth, &ext) ==
+					 errAuthorizationSuccess;
+	int sv[2], in[2] = { -1, -1 };
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) < 0)
 		return -1;
+	if (extauth && pipe(in) < 0) {
+		close(sv[0]);
+		close(sv[1]);
+		return -1;
+	}
 	char fl[16];
 	snprintf(fl, sizeof fl, "%d", flags);
 	pid_t pid = fork();
 	if (pid < 0) {
 		close(sv[0]);
 		close(sv[1]);
+		if (extauth) {
+			close(in[0]);
+			close(in[1]);
+		}
 		return -1;
 	}
 	if (pid == 0) {
 		close(sv[0]);
 		dup2(sv[1], STDOUT_FILENO);
 		close(sv[1]);
-		execl("/usr/libexec/authopen", "authopen", "-stdoutpipe", "-o", fl, path,
-		      (char *)NULL);
+		if (extauth) {
+			close(in[1]);
+			dup2(in[0], STDIN_FILENO);
+			close(in[0]);
+			execl("/usr/libexec/authopen", "authopen", "-stdoutpipe", "-extauth", "-o",
+			      fl, path, (char *)NULL);
+		} else {
+			execl("/usr/libexec/authopen", "authopen", "-stdoutpipe", "-o", fl, path,
+			      (char *)NULL);
+		}
 		_exit(127);
 	}
 	close(sv[1]);
+	if (extauth) {
+		close(in[0]);
+		/* 32 bytes: far below a pipe's buffer, so this never blocks */
+		ssize_t w;
+		do {
+			w = write(in[1], &ext, sizeof ext);
+		} while (w < 0 && errno == EINTR);
+		close(in[1]);
+	}
 	int fd = -1;
 	char data[64];
 	struct iovec iov = { data, sizeof data };
@@ -321,8 +413,9 @@ int plat_open(disk_t *d, int mode)
 	int flags = (mode == DISK_RW ? O_RDWR : O_RDONLY) | O_CLOEXEC;
 	int fd = open(d->path, flags);
 	if (fd < 0 && (errno == EACCES || errno == EPERM) && d->is_dev) {
-		msg("Requesting access to %s (you may be asked for an administrator "
-		    "password)...\n", d->path);
+		if (!g_auth) /* else plat_authorize said it */
+			msg("Requesting access to %s (you may be asked for an administrator "
+			    "password)...\n", d->path);
 		fd = authopen_fd(d->path, mode == DISK_RW ? O_RDWR : O_RDONLY);
 	}
 	if (fd >= 0 && !d->is_dev)
