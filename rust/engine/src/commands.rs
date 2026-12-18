@@ -438,8 +438,7 @@ fn ljust(s: &str, w: usize) -> String {
 
 /// `geteuid() == 0`
 fn is_root() -> bool {
-    // SAFETY: geteuid takes no arguments, cannot fail and touches no memory.
-    unsafe { libc::geteuid() == 0 }
+    crate::plat::plat_is_root()
 }
 
 /// "s" unless n is 1.
