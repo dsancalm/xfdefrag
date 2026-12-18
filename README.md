@@ -124,7 +124,7 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-## Cómo compilarlo
+## How to build
 
 El programa de terminal se compila igual en Linux y en macOS. Solo cambian las herramientas que
 tienes que instalar antes.

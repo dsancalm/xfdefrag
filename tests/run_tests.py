@@ -2636,8 +2636,11 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 1 and codes(ev) == ["no_such_file"], ev
     rc, ev, _ = xjson(ctx, "-V")
     assert rc == 0 and ev1(ev, "version")["version"], ev
-    rc, ev, _ = xjson(ctx, "-h")  # the help text goes to stderr
+    rc, ev, helptext = xjson(ctx, "-h")  # the help text goes to stderr
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
+    # the help is read in a terminal: an 81st column wraps the line in a default 80x24 one
+    wide = [l for l in helptext.splitlines() if len(l) > 80]
+    assert "Usage:" in helptext and not wide, wide
     assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
     # a closed stdin is a stop, which recover ignores: a failed open stays exit 1
     # with its own error, not exit 3 "stopped" (only a signal kills the helpers)
