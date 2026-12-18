@@ -24,19 +24,19 @@ Which one? [1-1, q to quit]
 ## Características
 
 - **exFAT, FAT12, FAT16 y FAT32**, en macOS y Linux.
-- **Seguro ante cortes de corriente**: cada movimiento se registra antes en un diario (*journal*)
-  guardado en el ordenador y, además, en un archivo oculto del propio volumen. Si el proceso se
-  interrumpe, los archivos quedan intactos y `xfdefrag recover` deja el volumen limpio, también
-  si conectas la unidad a otro ordenador.
-- **Verificación**: los datos copiados se vuelven a leer y comparar, y al terminar se relee todo
-  el volumen para comprobar que es coherente.
-- **Desfragmentación selectiva**: los archivos o carpetas que indiques (`-f`); para hacerles
-  sitio se pueden mover otros archivos (los fragmentados, además, se desfragmentan).
+- **Aguanta los cortes de luz**: antes de mover nada lo apunta en un diario (*journal*), que
+  guarda en el ordenador y en un archivo oculto del propio volumen. Si algo lo corta, los archivos
+  quedan intactos y `xfdefrag recover` deja el volumen limpio, también si conectas la unidad a
+  otro ordenador.
+- **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
+  relee todo el volumen para ver que es coherente.
+- **Solo lo que elijas** (`-f`): desfragmenta los archivos o carpetas que indiques. Para hacerles
+  sitio puede mover otros archivos, y si alguno de esos está en piezas, también lo junta.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
-- **Consolidación del espacio libre** opcional (`-c`).
+- **Espacio libre en un bloque**, si lo pides (`-c`).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
-- **Copia contigua** (`copy`): copia un archivo al volumen garantizando que queda en una pieza.
+- **Copia contigua** (`copy`): copia un archivo al volumen y se asegura de que queda en una pieza.
 - **Mapa en vivo** del volumen mientras trabaja, y modo interactivo sin argumentos.
 - **Modo de prueba** (`-n`) que muestra lo que haría sin tocar nada.
 - **Aviso en SSD y tarjetas**: si sabe con seguridad que la unidad no tiene piezas móviles (SSD,
@@ -58,7 +58,7 @@ con ventana y el programa de terminal, listos para usar.
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
 
-La app lleva dentro el programa de terminal; no hace falta instalarlo aparte. Cómo funciona y
+La app lleva dentro el programa de terminal, así que no hace falta instalarlo aparte. Cómo funciona y
 cómo se compila: [gui/README.md](gui/README.md).
 
 **macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
@@ -124,10 +124,10 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-## How to build
+## Cómo compilarlo
 
-XFDefrag es un programa de terminal. Se compila desde el código fuente igual en Linux y en
-macOS; solo cambian las herramientas que necesitas tener instaladas.
+El programa de terminal se compila igual en Linux y en macOS. Solo cambian las herramientas que
+tienes que instalar antes.
 
 ### Linux
 
@@ -202,11 +202,11 @@ xfdefrag check /dev/sdb1 --map   # mira cómo está (se puede hacer montada)
 xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vuelve a montar
 ```
 
-Sin `sudo`, cuando la unidad no se puede abrir, XFDefrag se vuelve a lanzar como root con
-`pkexec`: el sistema muestra su ventana de contraseña (o la pide en la terminal si no hay
-escritorio), una vez por orden. Si se cancela, no se toca nada. Con `sudo` funciona igual que
-siempre. Si `pkexec` no está instalado, ejecuta el comando con `sudo`. `xfdefrag list` también
-pide permiso cuando hay unidades que no puede leer; si se cancela, muestra solo las que sí puede.
+Si lo lanzas sin `sudo` y no puede abrir la unidad, XFDefrag se vuelve a lanzar como root con
+`pkexec`. El sistema enseña su ventana de contraseña (o la pide en la terminal si no hay
+escritorio), una vez por orden. Si la cancelas, no toca nada. Con `sudo` funciona como siempre, y
+si no tienes `pkexec`, usa `sudo`. `xfdefrag list` también pide permiso cuando hay unidades que no
+puede leer. Si lo cancelas, enseña solo las que sí puede.
 
 ### Primeros pasos en macOS
 
@@ -313,8 +313,8 @@ con las mismas opciones si lo montaba el controlador del núcleo; con un control
 (`exfat-fuse`) solo conserva `ro`/`rw`. Sin `sudo` se lo pide a udisks (el automontador del
 escritorio), que lo permite en unidades extraíbles y lo monta con sus opciones por defecto. Si
 `defrag`, `copy` o `recover` terminan con el volumen pendiente de `xfdefrag recover`, o falla la
-comprobación que `defrag` y `copy` hacen al terminar, dejan desmontado lo que desmontaron, para
-que el sistema no lo revise ni escriba en ello antes de repararlo. En macOS, la reparación
+comprobación que `defrag` y `copy` hacen al terminar, dejan desmontado lo que desmontaron. Así el
+sistema no lo revisa ni escribe en él antes de repararlo. En macOS, la reparación
 (`recover`, o `defrag`/`copy`, que la hacen solos al empezar)
 lo vuelve a montar al terminar; en Linux hay que montarlo a mano (o desconectar y conectar la
 unidad). Escribir en un dispositivo de bloque requiere permisos de root o
@@ -335,8 +335,9 @@ escribir) y solo cambia la ubicación de los datos mediante una operación atóm
 5. Barrera.
 6. Libera los clústeres antiguos.
 
-Antes del paso 4 los datos originales siguen intactos y referenciados; después, lo está la copia.
-Una interrupción en cualquier momento deja todos los archivos íntegros.
+Hasta el paso 4, el archivo apunta a sus datos originales, que siguen intactos. A partir de ahí
+apunta a la copia, que ya está escrita entera. Un corte en cualquier momento deja todos los
+archivos enteros.
 
 Sobre esa operación, el planificador coloca cada archivo fragmentado en el hueco más barato que
 contenga solo clústeres libres o del propio archivo. Si no existe, saca de la zona más barata
@@ -348,15 +349,15 @@ archivos contiguos para juntar el espacio libre (consolidación).
 
 El volumen se marca como *sucio* durante toda la ejecución. Si se interrumpe (Ctrl-C tres veces,
 corte de luz, cable desconectado), al volver a ejecutar `xfdefrag` sobre esa unidad, o con
-`xfdefrag recover DEVICE`, se:
+`xfdefrag recover DEVICE`, XFDefrag:
 
 1. deshace el último *commit* si quedó a medio escribir,
-2. liberan los clústeres del diario que ya no pertenecen a ningún archivo,
-3. resincronizan las copias de la FAT y se marca el volumen como limpio.
+2. libera los clústeres del diario que ya no son de ningún archivo,
+3. resincroniza las copias de la FAT y marca el volumen como limpio.
 
 Si después del corte el sistema dejó la unidad marcada como limpia (macOS lo hace al volver a
 conectarla, porque la monta), el diario se aplica igual. El último paso solo se deshace si sigue
-tal como lo dejó la ejecución; si el sistema ya lo cambió, se deja como está y se comprueba el
+tal como lo dejó la ejecución. Si el sistema ya lo cambió, lo deja como está y comprueba el
 volumen entero. Mientras repara, la unidad vuelve a estar marcada como sucia, por si hay otro corte.
 
 Con un Ctrl-C, el programa se detiene limpiamente: abandona el movimiento en curso (el archivo se
@@ -456,10 +457,10 @@ Más detalles en [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contribuir
 
-Las contribuciones son bienvenidas. Lee la [guía de contribución](CONTRIBUTING.md) antes de abrir
-un *issue* o un *pull request*.
+Si quieres ayudar, lee antes la [guía de contribución](CONTRIBUTING.md) y luego abre un *issue* o
+un *pull request*.
 
 ## Licencia
 
-Distribuido bajo la licencia MIT. Consulta el archivo [LICENSE](LICENSE). Cada archivo de código
-lo indica con `SPDX-License-Identifier: MIT`.
+Licencia MIT. El texto completo está en [LICENSE](LICENSE), y cada archivo de código lo indica con
+`SPDX-License-Identifier: MIT`.
