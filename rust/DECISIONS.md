@@ -165,3 +165,19 @@ que mete el motor en la app, cuando `rust/eq` da igual en todo. La etiqueta
 `v1.3.0` lo conserva. `tests/run_tests.py` pasa a lanzar `xfdefrag-json` y,
 como la app, abre la unidad y le da el descriptor con `--fd`.
 Consequences: Un solo PR de corte para la v1.4.0-rc.1.
+
+## ADR-014: El corte simulado sale con `_exit(99)`
+Status: accepted (2026-12-18); sustituye la última frase de ADR-008
+Context: `std::process::exit` vacía la salida estándar y ejecuta los `atexit`;
+el C usa `_exit(99)`, que no hace nada de eso (`research/linux-sys.md`).
+Decision: El corte simulado llama a `libc::_exit(99)`.
+Consequences: Igual que el C: lo que no se haya escrito ya no sale.
+
+## ADR-015: `plat_open` de macOS sin authopen
+Status: accepted (2026-12-18)
+Context: En C, `plat_open` de macOS recurre a authopen (`authopen_fd`) si no
+puede abrir. La app ya abre la unidad con authopen y pasa `--fd`
+(`gui/src-tauri/src/macos.rs`).
+Decision: En el motor, `plat_open` de macOS solo hace `open()`; si falla, el
+error de permiso de siempre.
+Consequences: Sin ventanas de permiso dentro del motor; las da la app.
