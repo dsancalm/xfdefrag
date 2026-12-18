@@ -123,6 +123,8 @@ export interface RecoverEv {
 	rolled_back?: boolean;
 	released_clusters?: number;
 	resynced?: boolean;
+	/** the volume was changed since the cut (marked clean): the step was left as it was */
+	system_changed?: boolean;
 }
 export interface Problem {
 	code: string;

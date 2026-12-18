@@ -28,7 +28,10 @@
 			<TriangleAlert class="size-3.5" />{dirty && !fsck ? t('dirty.badge') : t('recover.badge')}
 		</span>
 		<h1 class="mt-3.5 text-2xl leading-8 font-semibold">{dirty && !fsck ? t('dirty.headline') : t('recover.headline')}</h1>
-		<p class="mt-3 text-base leading-6 text-muted-foreground">{fsck ? t('fsck.p1') : dirty ? t('dirty.p1') : t('recover.p1')}</p>
+		<p class="mt-3 text-base leading-6 text-muted-foreground">
+			{fsck ? t('fsck.p1') : dirty ? t('dirty.p1') : t('recover.p1')}
+			{#if !dirty && app.recoverClean}{' '}{t('recover.clean')}{/if}
+		</p>
 		<p class="mt-3 text-base leading-6 text-muted-foreground">
 			<b class="font-semibold text-foreground">{dirty ? t('dirty.p2strong') : t('recover.p2strong')}</b>
 			{dirty ? t('dirty.p2') : t('recover.p2')}

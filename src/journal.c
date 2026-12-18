@@ -16,8 +16,11 @@
  *   3. re-syncs FAT mirrors and marks the volume clean.
  *
  * The volume's dirty flag is set for the whole run.  If the volume has been
- * repaired and mounted since (flag clear), the journal is stale and is
- * discarded rather than applied.
+ * repaired and mounted since (flag clear), the journal is applied all the
+ * same (macOS clears the flag when it mounts the drive again and the drive
+ * is unmounted), unless it is of a run recovered elsewhere (its copy on the
+ * volume is gone).  The step cut short is then rolled back only if its
+ * sectors are exactly as the run left them.
  */
 #include "xfdefrag.h"
 
@@ -723,7 +726,48 @@ typedef struct geom {
 	uint32_t root_cl;            /* first cluster of the root folder (exFAT, FAT32) */
 	uint64_t root_off, root_len; /* else (FAT12/16): where the fixed root folder is */
 	uint64_t heap, fat_start, fat_bytes, vol_bytes;
+	bool one_fat; /* FAT32 with mirroring off: only the active copy is used */
 } geom_t;
+
+/* Mark the volume dirty straight on the disk, where vol_set_dirty would
+ * (the FAT copies' FAT[1], else the boot sector). */
+static int raw_set_dirty(disk_t *d, const geom_t *g, int fs)
+{
+	uint8_t e[4];
+	if (fs == FS_EXFAT) {
+		if (disk_read(d, 106, e, 2) < 0)
+			return -1;
+		wr16(e, (uint16_t)(rd16(e) | EXFAT_VOLFLAG_DIRTY));
+		return disk_write(d, 106, e, 2);
+	}
+	if (fs == FS_FAT12) { /* the boot sector state byte, if there is one */
+		if (disk_read(d, 37, e, 2) < 0)
+			return -1;
+		if (e[1] != 0x29 && e[1] != 0x28)
+			return 0;
+		e[0] |= BOOT_STATE_DIRTY;
+		return disk_write(d, 37, e, 1);
+	}
+	for (uint32_t c = 0; c < g->nfats; c++) {
+		if (g->one_fat && c != g->active)
+			continue;
+		uint64_t off = g->fat_start + (uint64_t)c * g->fat_bytes;
+		if (fs == FS_FAT32) {
+			if (disk_read(d, off + 4, e, 4) < 0)
+				return -1;
+			wr32(e, rd32(e) & ~(uint32_t)FAT32_CLEAN_BIT);
+			if (disk_write(d, off + 4, e, 4) < 0)
+				return -1;
+		} else {
+			if (disk_read(d, off + 2, e, 2) < 0)
+				return -1;
+			wr16(e, (uint16_t)(rd16(e) & ~FAT16_CLEAN_BIT));
+			if (disk_write(d, off + 2, e, 2) < 0)
+				return -1;
+		}
+	}
+	return 0;
+}
 
 /* Next cluster in a FAT chain, read straight from the active FAT. */
 static int raw_fat_next(disk_t *d, int fs, uint64_t fat0, uint32_t c, uint32_t *nx)
@@ -1004,7 +1048,19 @@ static int rewrite_header(const char *dir, const char *path, const ident_t *id, 
 	return r;
 }
 
-int journal_recover(disk_t *d, const char *dir, bool interactive)
+/* Whether sector a equals b, but for the 'mask' bits of byte 'at' (-1: none). */
+static bool same_sector(const uint8_t *a, const uint8_t *b, uint32_t len, int at, uint8_t mask)
+{
+	for (uint32_t k = 0; k < len; k++)
+		if ((a[k] ^ b[k]) & ((int)k == at ? (uint8_t)~mask : 0xFF))
+			return false;
+	return true;
+}
+
+/* journal_recover; dry: only tells whether it would apply a journal
+ * (JR_DONE; *was_dirty: whether the volume is marked dirty), without a word
+ * or a write */
+static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool *was_dirty)
 {
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
@@ -1047,8 +1103,10 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		g.fat_bytes = (uint64_t)fatsz * ss;
 		g.vol_bytes = vol_probe_bytes(b, fs);
 		g.nfats = nf;
-		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80))
+		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80)) {
 			g.active = rd16(b + 40) & 0x0F;
+			g.one_fat = true;
+		}
 		if (fs == FS_FAT32) {
 			g.root_cl = rd32(b + 44);
 		} else {
@@ -1098,12 +1156,13 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	int64_t gen = -1;
 	uint8_t *jb = read_journal(dir, path, &jlen);
 	if (jb && (gen = check_header(jb, jlen, &id, &jflags)) < 0) {
-		warnmsg("ignoring unreadable or foreign journal %s\n", path);
+		if (!dry)
+			warnmsg("ignoring unreadable or foreign journal %s\n", path);
 		free(jb);
 		jb = NULL;
 	}
 	bool on_disk = false;
-	if (dirty) {
+	{
 		size_t dlen = 0;
 		uint32_t dflags = 0;
 		int64_t dgen = -1;
@@ -1120,6 +1179,19 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free(b);
 			return JR_ERR;
 		}
+		/* marked clean since, and the run's copy on the drive is gone: it
+		 * was recovered elsewhere (a run that never had a copy cannot be
+		 * told apart, and is applied: see step 1) */
+		if (!db && !dirty && (!jb || (jflags & JH_FLAG_HAD_DISK))) {
+			if (jb && !dry) {
+				warnmsg("found an old journal for this volume, but the volume has been "
+					"cleanly\n         unmounted since; discarding it (%s)\n", path);
+				remove_journal(dir, path);
+			}
+			free(jb);
+			free(b);
+			return JR_NONE;
+		}
 		/* The run that wrote the journal here kept a copy on the drive
 		 * until it finished, and that copy is gone: the run was recovered
 		 * elsewhere, and the volume (dirty) was written again since, by a
@@ -1128,12 +1200,14 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		 * had no copy on the drive (FAT12, root folder full, no space)
 		 * cannot be told apart this way. */
 		if (!db && jb && (jflags & JH_FLAG_HAD_DISK)) {
-			errcode("inconsistent");
-			errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+			if (!dry) {
+				errcode("inconsistent");
+				errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			       "       and the volume was changed since, so the journal cannot be applied\n"
 			       "       safely. Run xfdefrag recover on the computer that last ran it on this\n"
 			       "       volume, or repair the volume (" REPAIR_HINT "). Journal: %s\n",
 			       path);
+			}
 			free(jb);
 			free(b);
 			return JR_NEEDS_FSCK;
@@ -1145,7 +1219,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		 * generation ahead, it is the same run, cut off in a checkpoint
 		 * (journal_checkpoint): its empty copy on the drive is used. */
 		if (db && (!jb || dgen != gen)) {
-			if (jb && (uint32_t)dgen != (uint32_t)gen + 1)
+			if (jb && (uint32_t)dgen != (uint32_t)gen + 1 && !dry)
 				warnmsg("the journal on this computer is from an older run; using the "
 					"one on the drive\n");
 			free(jb);
@@ -1162,13 +1236,30 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	if (!jb)
 		return JR_NONE;
 	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
-		errcode("journal");
-		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
-		       "       large for it) and the one on the computer that ran it is not here.\n"
-		       "       Run XFDefrag on that computer, or repair the volume\n"
-		       "       (" REPAIR_HINT ").\n");
 		free(jb);
+		/* marked clean since: whoever did it (First Aid, fsck) may have
+		 * repaired it, which cannot be told apart; asking for a repair
+		 * again and again would not help */
+		if (!dirty) {
+			if (!dry)
+				warnmsg("the journal kept on the drive is incomplete, and the volume has been\n"
+					"         marked clean since; it is not applied. If files look wrong,\n"
+					"         repair the volume (" REPAIR_HINT ").\n");
+			return JR_NONE;
+		}
+		if (!dry) {
+			errcode("journal");
+			errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
+			       "       large for it) and the one on the computer that ran it is not here.\n"
+			       "       Run XFDefrag on that computer, or repair the volume\n"
+			       "       (" REPAIR_HINT ").\n");
+		}
 		return JR_NEEDS_FSCK;
+	}
+	if (dry) {
+		free(jb);
+		*was_dirty = dirty;
+		return JR_DONE;
 	}
 	if (on_disk)
 		msg("Using the recovery journal stored on the drive.\n");
@@ -1176,20 +1267,10 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	rec_t *recs = NULL;
 	int nrec = parse_records(jb, jlen, (uint32_t)gen, &recs);
 
-	/* a journal is never applied to a volume that was cleanly unmounted */
-	if (!dirty) {
-		warnmsg("found an old journal for this volume, but the volume has been cleanly\n"
-			"         unmounted since; discarding it (%s)\n", path);
-		remove_journal(dir, path);
-		for (int i = 0; i < nrec; i++)
-			free(recs[i].old);
-		free(recs);
-		free(jb);
-		return JR_NONE;
-	}
-
 	msg("An interrupted XFDefrag run was found for this volume (%d pending step%s).\n",
 	    nrec, nrec == 1 ? "" : "s");
+	if (!dirty)
+		msg("The volume has been marked clean since (the system checked or mounted it).\n");
 	if (interactive && !ask_yes_no("Repair it now?", true)) {
 		bool tty = !g_json && isatty(STDIN_FILENO); /* as ask_yes_no */
 		if (!tty) {
@@ -1204,19 +1285,25 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	}
 
 	int rc = JR_ERR;
-	bool rolled_back = false, any_after = false;
+	bool rolled_back = false, any_after = false, system_changed = false;
+	/* marked clean since: dirty again before anything is written (a cut
+	 * then leaves it to a check; marked clean at the end) */
+	if (!dirty && (raw_set_dirty(d, &g, fs) < 0 || disk_sync(d) < 0))
+		goto out;
 	/* 1. The last commit may be torn (partly written): then undo it.
 	 *
 	 *    Directory sectors do not change between journaling and commit, so
 	 *    each must match its before- or after-image; anything else means the
-	 *    volume was modified since and the journal must not be applied.
+	 *    volume was modified since and the journal must not be applied
+	 *    (on a volume marked clean since, the system did it: the step is
+	 *    then left as it is, see below).
 	 *    FAT sectors are judged on the active FAT copy only (mirrors are
 	 *    re-synchronised from it below); before the commit they may also be
 	 *    in a not-yet-flushed state, which is harmless: the old link is
 	 *    still in place and the new clusters are freed as orphans. */
 	if (nrec > 0) {
 		rec_t *r = &recs[nrec - 1];
-		bool all_after = true, foreign = false;
+		bool all_after = true, foreign = false, fat_changed = false;
 		const uint32_t ss = 512;
 		for (int i = 0; i < r->nspans && !foreign; i++) {
 			uint64_t off = r->s[i].off;
@@ -1240,6 +1327,23 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 				 * sector may change right after it (old clusters freed) */
 				for (uint32_t o = 0; o < r->s[i].len; o += ss) {
 					uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
+					/* On a volume marked clean since, the system may also
+					 * have written there (taken other clusters of the
+					 * sector, which a rollback would undo): it is rolled
+					 * back only as a whole before- or after-image.  FAT[1]'s
+					 * clean and error bits are left out: whoever marked the
+					 * volume clean changed them. */
+					if (!dirty) {
+						int at = -1;
+						uint8_t mask = 0;
+						if (off + o == g.fat_start + (uint64_t)g.active * g.fat_bytes) {
+							at = fs == FS_FAT32 ? 7 : fs == FS_FAT16 ? 3 : -1;
+							mask = fs == FS_FAT32 ? 0x0C : 0xC0; /* bits 27-26, 15-14 */
+						}
+						if (!same_sector(cur + o, r->s[i].after + o, l, at, mask) &&
+						    !same_sector(cur + o, r->s[i].before + o, l, at, mask))
+							fat_changed = true;
+					}
 					bool ch = false, is_after = true;
 					for (uint32_t k = o; k < o + l; k++) {
 						uint8_t m = r->s[i].before[k] ^ r->s[i].after[k];
@@ -1260,6 +1364,13 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 				uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
 				bool is_after = !memcmp(cur + o, r->s[i].after + o, l);
 				bool is_before = !memcmp(cur + o, r->s[i].before + o, l);
+				/* one the step does not change tells nothing about
+				 * whether it was written (4 KiB sectors: most of a
+				 * folder span), only whether someone else did */
+				if (!memcmp(r->s[i].before + o, r->s[i].after + o, l)) {
+					foreign |= !is_after;
+					continue;
+				}
 				if (is_after)
 					any_after = true;
 				else
@@ -1269,7 +1380,12 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			}
 			free(cur);
 		}
-		if (foreign) {
+		if (!dirty && (foreign || (fat_changed && any_after && !all_after))) {
+			/* changed by the system since, where the step would be rolled
+			 * back: it is left as it is (the full scan below checks the
+			 * volume) */
+			system_changed = true;
+		} else if (foreign) {
 			errcode("inconsistent");
 			errmsg("the volume was changed after the interrupted run, so the journal\n"
 			       "       cannot be applied safely. Repair the volume\n"
@@ -1278,7 +1394,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			rc = JR_NEEDS_FSCK;
 			goto out;
 		}
-		if (any_after && !all_after) {
+		if (!system_changed && any_after && !all_after) {
 			for (int i = 0; i < r->nspans; i++)
 				if (disk_write(d, r->s[i].off, r->s[i].before, r->s[i].len) < 0)
 					goto out;
@@ -1292,8 +1408,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	vol_t v;
 	if (vol_open(&v, d, true) < 0) {
 		errcode("inconsistent");
-		errmsg("the volume could not be read after rolling back the last step.\n"
-		       "       Repair it (" REPAIR_HINT ").\n");
+		errmsg("the volume could not be read%s.\n"
+		       "       Repair it (" REPAIR_HINT ").\n",
+		       rolled_back ? " after rolling back the last step" : "");
 		rc = JR_NEEDS_FSCK;
 		goto out;
 	}
@@ -1307,7 +1424,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 			free_cluster_range(&v, recs[i].old[k].pstart, recs[i].old[k].len, &freed);
 	}
 
-	bool keep_dirty = jflags & JH_FLAG_KEEP_DIRTY;
+	/* dirty before the run, but marked clean since: it stays clean */
+	bool keep_dirty = (jflags & JH_FLAG_KEEP_DIRTY) && dirty;
 	/* 3. the journal file goes last: cut off before that, recovery runs
 	 *    again from the same journal (freeing only takes clusters no file
 	 *    owns); its removal is journaled (restart_journal; without that
@@ -1352,7 +1470,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		    keep_dirty ? "" : "; the volume is marked clean again");
 	else
 		msg("Recovered: %s; released %u orphaned cluster%s%s.\n",
-		    rolled_back ? "rolled back the interrupted step"
+		    system_changed ? "the system had changed the volume since the interruption, so "
+				     "the interrupted step was left as it is (the volume checks out)"
+		    : rolled_back ? "rolled back the interrupted step"
 		    : nrec && !any_after ? "discarded the interrupted step (it had not been committed)"
 		    : nrec ? "the last step had completed" : "no step had been started",
 		    freed, freed == 1 ? "" : "s",
@@ -1364,6 +1484,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		json_bool("rolled_back", rolled_back);
 		json_u64("released_clusters", freed);
 		json_bool("resynced", resynced != 0);
+		json_bool("system_changed", system_changed);
 		json_bool("dirty", keep_dirty);
 		json_end();
 	}
@@ -1378,4 +1499,17 @@ out:
 	free(recs);
 	free(jb);
 	return rc;
+}
+
+int journal_recover(disk_t *d, const char *dir, bool interactive)
+{
+	return recover(d, dir, interactive, false, NULL);
+}
+
+int journal_applies(disk_t *d, const char *dir)
+{
+	bool dirty = false;
+	if (recover(d, dir, false, true, &dirty) != JR_DONE)
+		return JA_NO;
+	return dirty ? JA_DIRTY : JA_CLEAN;
 }

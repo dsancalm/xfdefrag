@@ -81,9 +81,15 @@ class Env:
         os.chmod(os.path.join(bin_dir, "xdg-open"), 0o755)
         self.env["PATH"] = bin_dir + os.pathsep + self.env["PATH"]
 
-    def loop(self, name):
-        img = os.path.join(self.tmp, name)
+    def loop(self, name, clean=False):
+        """A loop device on a copy of the image; with clean, marked clean
+        (as macOS leaves a drive cut off mid-run once it is plugged in)."""
+        img = os.path.join(self.tmp, ("clean-" if clean else "") + name)
         shutil.copy(os.path.join(self.args.images, name), img)
+        if clean:
+            sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
+            from run_tests import mark_clean
+            mark_clean(img)
         dev = subprocess.run(["losetup", "-f", "--show", img], capture_output=True, text=True, check=True).stdout.strip()
         self.loops.append(dev)
         return dev
@@ -305,7 +311,8 @@ def main():
         expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
         opens = len([c for c in e.calls() if c.startswith("open")])
         s.click_text(tx("Reparar ahora", "Repair now"))
-        s.wait_text(tx("Los más troceados", "Most fragmented"), 120)
+        s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
+        s.wait_text(tx("Los más troceados", "Most fragmented"))
         expect(len([c for c in e.calls() if c.startswith("open")]) == opens, e.calls())  # still held
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
@@ -313,6 +320,23 @@ def main():
         s.click_text("CAMARA2")
         s.wait_text(tx("Repárala con el sistema", "Repair it with the system"))
         shot(s, args.out, "06b-recuperar-sucia" + suffix)
+        e.stop_app(s)
+
+        # ---- cut off, then marked clean by the system (macOS, plugged in
+        # again): the same repair screen, and the repair still runs
+        shutil.rmtree(e.env["XFDEFRAG_STATE_DIR"])
+        shutil.copytree(os.path.join(args.images, "journal"), e.env["XFDEFRAG_STATE_DIR"])
+        clean = e.loop("interrupted.img", clean=True)
+        e.udisks([{"device": clean, "removable": True, "mounted_at": "/media/usuario/FOTOS"}])
+        s = e.app()
+        s.wait_text("FOTOS")
+        s.click_text("FOTOS")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"))
+        s.wait_text(tx("el sistema la marcó como correcta", "system then marked it as fine"))
+        shot(s, args.out, "06c-recuperar-limpia" + suffix)
+        s.click_text(tx("Reparar ahora", "Repair now"))
+        s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
+        shot(s, args.out, "06d-reparada" + suffix)
         e.stop_app(s)
 
         # ---- a drive without moving parts (the CLI is told so: testing only)

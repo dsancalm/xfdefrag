@@ -354,6 +354,11 @@ corte de luz, cable desconectado), al volver a ejecutar `xfdefrag` sobre esa uni
 2. liberan los clústeres del diario que ya no pertenecen a ningún archivo,
 3. resincronizan las copias de la FAT y se marca el volumen como limpio.
 
+Si después del corte el sistema dejó la unidad marcada como limpia (macOS lo hace al volver a
+conectarla, porque la monta), el diario se aplica igual. El último paso solo se deshace si sigue
+tal como lo dejó la ejecución; si el sistema ya lo cambió, se deja como está y se comprueba el
+volumen entero. Mientras repara, la unidad vuelve a estar marcada como sucia, por si hay otro corte.
+
 Con un Ctrl-C, el programa se detiene limpiamente: abandona el movimiento en curso (el archivo se
 queda donde estaba; si ya estaba escribiendo el cambio, lo termina), así que nada queda a medias.
 

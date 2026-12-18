@@ -148,6 +148,11 @@ class App {
 
 	// 6 · recover; 'fsck': a repair only the system's repair can finish
 	recoverKind = $state<'interrupted' | 'dirty' | 'fsck'>('interrupted');
+	// the interrupted run's volume was marked clean since (macOS does so
+	// when the drive is plugged in again)
+	recoverClean = $state(false);
+	// what the last repair did, shown on the analysis that follows it
+	repaired = $state<RecoverEv | null>(null);
 
 	// 7 · copy
 	copySource = $state<CopySource | null>(null);
@@ -337,6 +342,7 @@ class App {
 	async backToDrives() {
 		if (this.busy) return;
 		await this.release(true);
+		this.repaired = null;
 		this.drive = null;
 		this.analysis = null;
 		this.problem = null;
@@ -369,6 +375,7 @@ class App {
 
 	async analyze() {
 		this.screen = 'analysis';
+		this.repaired = null;
 		this.problem = null;
 		this.released = 'ok';
 		this.work = null;
@@ -402,10 +409,11 @@ class App {
 			return;
 		}
 		const codes = c.warnings.map((w) => w.code);
-		if (codes.includes('interrupted_run')) {
+		if (codes.includes('interrupted_run') || codes.includes('interrupted_clean')) {
 			// Kept open (and unmounted) for the repair.
 			this.busy = false;
 			this.recoverKind = 'interrupted';
+			this.recoverClean = !codes.includes('interrupted_run');
 			this.screen = 'recover';
 			return;
 		}
@@ -432,6 +440,7 @@ class App {
 	}
 
 	async makePlan() {
+		this.repaired = null;
 		this.screen = 'plan';
 		this.problem = null;
 		this.released = 'ok';
@@ -538,6 +547,7 @@ class App {
 			// A write failed half-way: recover first, still held, unmounted.
 			this.finishing = false;
 			this.recoverKind = 'interrupted';
+			this.recoverClean = false;
 			this.screen = 'recover';
 			return;
 		}
@@ -646,11 +656,13 @@ class App {
 		this.busy = false;
 		// Kept open: analyze() reads it again without a mount in between.
 		await this.analyze();
+		if (r?.found && this.screen === 'analysis' && this.analysis) this.repaired = r;
 	}
 
 	// ---- 7 · copy -------------------------------------------------------
 
 	openCopy() {
+		this.repaired = null;
 		this.copyProblem = null;
 		this.copyOverwrite = false;
 		if (!this.analysis?.folders.includes(this.copyDest)) this.copyDest = '/';
