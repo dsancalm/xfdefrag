@@ -50,3 +50,7 @@ corresponde a su archivo `.c`.
 | `L` (estado `static` de report.c) | Estado del progreso; sin punteros a `vol_t`/`dfstats_t`: las funciones `ui_*` reciben `&Vol` y leen `Vol::stats` | `report::Live` en `out::Run::live` |
 | `disk_t.fd` | Descriptor abierto | `Disk::fd: Option<File>` |
 | `vol->j` / `vol->stats` | Diario y totales del motor | `Vol::j: Option<Journal>`, `Vol::stats: Option<DfStats>` |
+| `static bool list_denied` (platform_linux.c) | `list` se saltó unidades que este usuario no puede leer | `thread_local` `LIST_DENIED` en `plat/linux.rs` (un hilo por ejecución, ADR-006) |
+| `geteuid() == 0` | Se ejecuta como root | `plat::plat_is_root` |
+| `minfo_t` (platform_linux.c) | Un montaje de /proc/self/mountinfo | `MInfo` (privado de `plat/linux.rs`) |
+| `fake_plat.c` (tests/unit) | Plataforma falsa de las pruebas de `args` | módulo `args::fake` (solo en pruebas) |

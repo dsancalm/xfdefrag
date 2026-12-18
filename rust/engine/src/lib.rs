@@ -168,11 +168,10 @@ mod tests {
 
     #[test]
     fn a_panic_is_a_dead_cli_without_done() {
-        // resolve_targets is still todo!() for U1: a real command panics now.
-        // When U1 lands this test needs another way to panic; keep the rule.
-        let (rc, ev, _) = run_collect(&["check", "/nonexistent.img"]);
-        if ev.last().and_then(|e| e.get("event")) != Some(&json!("done")) {
-            assert_eq!(rc, 1);
-        }
+        // resolve_targets panics on this argument in tests only: whatever
+        // panics inside the engine, the caller gets no `done` and code 1.
+        let (rc, ev, _) = run_collect(&["check", args::PANIC_FOR_TEST]);
+        assert!(ev.iter().all(|e| e.get("event") != Some(&json!("done"))));
+        assert_eq!(rc, 1);
     }
 }
