@@ -1364,6 +1364,13 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool 
 				uint32_t l = r->s[i].len - o < ss ? r->s[i].len - o : ss;
 				bool is_after = !memcmp(cur + o, r->s[i].after + o, l);
 				bool is_before = !memcmp(cur + o, r->s[i].before + o, l);
+				/* one the step does not change tells nothing about
+				 * whether it was written (4 KiB sectors: most of a
+				 * folder span), only whether someone else did */
+				if (!memcmp(r->s[i].before + o, r->s[i].after + o, l)) {
+					foreign |= !is_after;
+					continue;
+				}
 				if (is_after)
 					any_after = true;
 				else

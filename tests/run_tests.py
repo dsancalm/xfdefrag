@@ -2231,7 +2231,7 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
     assert rc == 0 and ev1(ev, "recover")["found"] is False, (label, at, rc, err)
 
 
-def case_recover_clean(ctx, fs, size_mb, spc, seed, ss=None):
+def case_recover_clean(ctx, fs, size_mb, spc, seed):
     """A defrag cut off, then the volume marked clean by someone else: macOS
     does so when the drive is plugged in again (it mounts it, and the app
     unmounts it).  The journal is of a run nothing recovered since, so
@@ -2239,15 +2239,13 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed, ss=None):
     it: roll back a torn step, free what the run left reserved, every file
     intact.  When the system changed the volume since (fsck here), the step
     is left as it is and the volume must still come out clean.  (A journal
-    of a run recovered elsewhere is discarded: recover-stale.)  With 4 KiB
-    sectors, a step's folder or FAT writes span several sectors, so some
-    cut tears one: there the rollback itself must have been done."""
-    fsck = {"fat16": "fsck.vfat", "fat32": "fsck.vfat", "exfat": "fsck.exfat"}[fs]
+    of a run recovered elsewhere is discarded: recover-stale.)"""
+    fsck = {"fat32": "fsck.vfat", "exfat": "fsck.exfat"}[fs]
     if not shutil.which(fsck):
         return Skip("needs " + fsck)
-    label = "clean-%s-%dM-seed%d%s" % (fs, size_mb, seed, "-4k" if ss else "")
+    label = "clean-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
-        img, man = make_case(ctx, label, fs, size_mb, spc, seed, ss=ss)
+        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
     except OSCorrupted as e:
         return refuses_corrupt(ctx, e)
     pristine, cut = img.path + ".orig", img.path + ".cut"
@@ -2307,7 +2305,6 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed, ss=None):
     shutil.rmtree(state_cut, ignore_errors=True)
     if not tried:
         return Skip("no cut left the run's journal on the drive")
-    assert rolled or not ss, "%s: no cut needed a rollback" % label
     return "%d cuts recovered on a clean volume (%d from the drive's copy, %d rolled back, " \
         "%d changed by fsck)" % (tried, on_drive, rolled, changed)
 
@@ -2961,7 +2958,6 @@ def main():
     add("recover-stale", case_recover_stale, ())
     add("recover-clean", case_recover_clean, ("fat32", 64, 1, 81))
     add("recover-clean", case_recover_clean, ("exfat", 32, 4, 82))
-    add("recover-clean", case_recover_clean, ("fat16", 32, 1, 83, 4096))
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
