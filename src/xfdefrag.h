@@ -785,4 +785,18 @@ int journal_maybe_checkpoint(vol_t *v);
 int copy_into(vol_t *v, const char *src, const char *dst_path, bool dry_run, bool overwrite,
 	      const char *jdir);
 
+/* args.c: what the arguments of a command name. */
+typedef struct {
+	const char *dev;    /* the DEVICE or image */
+	const char *src;    /* copy: the file to copy */
+	const char *dst;    /* copy: the path on the volume */
+	const char **files; /* in: the -f paths; out: those and the paths given as
+			     * arguments, as paths within the volume */
+	int nfiles;
+} targets_t;
+/* Resolve the arguments of cmd ("copy": FILE DEST; the others: a DEVICE and
+ * paths).  files has room for nfiles + nargs.  0, or EXIT_USAGE (said
+ * already).  The strings stay valid until the next call. */
+int resolve_targets(const char *cmd, const char **args, int nargs, targets_t *t);
+
 #endif /* XFDEFRAG_H */

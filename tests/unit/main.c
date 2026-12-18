@@ -7,6 +7,7 @@ int main(void)
 {
 	test_journal_decide();
 	test_boot_parse();
+	test_args();
 	printf("%d checks, %d failed\n", unit_run, unit_failed);
 	return unit_failed ? 1 : 0;
 }

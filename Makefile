@@ -45,7 +45,7 @@ universal: clean
 
 # Unit tests of the pure modules: no disk, no root (tests/unit).
 UNIT_SRCS := $(wildcard tests/unit/*.c)
-UNIT_OBJS := $(filter-out src/main.o,$(OBJS))
+UNIT_OBJS := $(filter-out src/main.o $(PLATFORM:.c=.o),$(OBJS)) # tests/unit/fake_plat.c instead
 
 tests/unit/run: $(UNIT_SRCS) tests/unit/unit.h $(UNIT_OBJS)
 	$(CC) $(TD_CFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(UNIT_SRCS) $(UNIT_OBJS) $(TD_LDLIBS) $(LDLIBS)

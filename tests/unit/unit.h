@@ -25,5 +25,9 @@ extern int unit_failed, unit_run;
 
 void test_journal_decide(void);
 void test_boot_parse(void);
+void test_args(void);
+
+/* fake_plat.c: a mounted volume, for plat_volume_of and the like */
+void fake_mount(const char *mnt, const char *dev, const char *fstype);
 
 #endif
