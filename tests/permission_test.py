@@ -113,9 +113,18 @@ def linux(xf):
 
 # ---------------------------------------------------------------- macOS
 
+# "allow" names a rule of the database; a refusal is written as a definition
+# (on stdin), since writing "deny" is refused on the runners (-60005).
+DENY = '<plist version="1.0"><dict><key>class</key><string>deny</string></dict></plist>'
+
+
 def rights(raw, rule):
     for kind in ("readonly", "readwrite"):
-        run(["sudo", "security", "authorizationdb", "write", "sys.openfile.%s.%s" % (kind, raw), rule])
+        cmd = ["sudo", "security", "authorizationdb", "write", "sys.openfile.%s.%s" % (kind, raw)]
+        if rule == "allow":
+            run(cmd + ["allow"])
+        else:
+            run(cmd, input=DENY)
 
 
 def attach(tmp, name):
@@ -144,8 +153,7 @@ def macos(xf):
         r = run([xf, "defrag", "-y", "--no-map", dev[5:]], check=False)
         expect(r.returncode == 0, "defrag opens the device read-write with the right", r.stdout)
 
-        # A right, once written, can't be changed from a session with no
-        # user logged in (errAuthorizationDenied): refuse on a new device.
+        # Each device gets its rights written once: refuse on a new one.
         dev = attach(tmp, "DENYTEST")
         devs.append(dev)
         rights(dev.replace("/dev/disk", "/dev/rdisk"), "deny")

@@ -71,9 +71,9 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: gui/src-tauri
         run: |
-          # A right, once written, can't be changed with no user logged in,
-          # so the refusal is tried on a second image (both stay attached, so
-          # that the second one gets a new number).
+          # Each device gets its right written once, so the refusal is tried
+          # on a second image (both stay attached, so that it gets a new
+          # number). A refusal is written as a definition on stdin.
           devs=
           for name in ok deny; do
             dd if=/dev/zero of=$RUNNER_TEMP/$name.img bs=1m count=16
@@ -87,7 +87,8 @@ jobs:
               sudo security authorizationdb write sys.openfile.readwrite.$raw allow
               XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
             else
-              sudo security authorizationdb write sys.openfile.readwrite.$raw deny
+              echo '<plist version="1.0"><dict><key>class</key><string>deny</string></dict></plist>' |
+                sudo security authorizationdb write sys.openfile.readwrite.$raw
               XFDEFRAG_TEST_DENIED=1 XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
             fi
             sudo security authorizationdb remove sys.openfile.readwrite.$raw || true
