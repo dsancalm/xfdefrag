@@ -16,7 +16,7 @@ unidad para no pisarse.
 | 0 | U0 Cimientos: espacio de trabajo, `util`, `out` (mensajes y eventos), todos los tipos y firmas públicas, E/S de imágenes en `disk`, `xfdefrag-json`, banco `rust/eq` | util.c, json.c, xfdefrag.h, disk.c (E/S) | `rust/Cargo.toml`, `rust/engine/src/{lib,util,out,disk}.rs`, firmas en el resto, `rust/xfdefrag-json/`, `rust/eq/` | done 2026-12-18 (ver «Resultado de U0») |
 | 1 | U1 Plataformas, particiones, medio, `list`, argumentos | platform_linux.c, platform_macos.c, disk.c (particiones, medio), args.c | `rust/engine/src/{plat/,args.rs}`, partes marcadas de `disk.rs` | done 2026-12-18: gate en verde (fmt, clippy Linux y los dos macOS, check macOS, test); `resolve_targets` igual al C en 44 casos reales (Linux) |
 | 1 | U2 Volumen: árbol, FAT, exFAT | vol.c, fat.c, exfat.c | `rust/engine/src/{vol,fat,exfat}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, `cargo test`, check de los dos macOS); 12 imágenes de mkimg.py iguales a fsinspect y al C (ver «Resultado de U0») |
-| 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | open |
+| 1 | U3 Diario | journal.c | `rust/engine/src/journal.rs` | done 2026-12-18: gate en verde (fmt, clippy -D warnings, check macOS arm64/x86_64, test); 278 casos de corte de la v1.3: decide como su `check` y `recover`, y reescribe sus 280 diarios byte a byte |
 | 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, test, check macOS ×2); `rust/eq` pendiente de U7 |
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | done 2026-12-18: gate en verde (fmt, clippy, check macOS ×2, test); planificador igual al C en 3000 volúmenes (ver nota U5) |
 | 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | done 2026-12-18: fmt, clippy `-D warnings`, `cargo test` (13 pruebas de copy, 1 `#[ignore]` hasta U2) y `cargo check` macOS arm64/x86_64 en verde; `rust/eq` pendiente de U7 |
@@ -83,6 +83,9 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `journal_end`, `journal_recover`, `journal_decide`, `journal_status`,
   `journal_start`, `journal_finish`, `journal_abort`, `journal_fail`,
   `journal_maybe_checkpoint`.
+  Hecho (U3). `journal_recover`/`journal_status` no se han podido ejecutar
+  enteros: usan `boot_parse`, `fat1_dirty`, `vol_open`… (U2) y
+  `journal_file_remove`/`_invalidate` (U6); quedan para `rust/eq` (U7).
 - U4: `commands.rs` `cmd_check`, `cmd_defrag`, `cmd_recover`, `cmd_copy`,
   `cmd_list`. `report.rs` `report_volume`, `report_fragmentation`,
   `map_print`, `json_file`, `ui_live_begin`, `ui_live_end`, `ui_cells`,

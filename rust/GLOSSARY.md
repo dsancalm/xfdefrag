@@ -59,3 +59,4 @@ corresponde a su archivo `.c`.
 | `geteuid() == 0` | Se ejecuta como root | `plat::plat_is_root` |
 | `minfo_t` (platform_linux.c) | Un montaje de /proc/self/mountinfo | `MInfo` (privado de `plat/linux.rs`) |
 | `fake_plat.c` (tests/unit) | Plataforma falsa de las pruebas de `args` | módulo `args::fake` (solo en pruebas) |
+| `ident_t`, `rec_t` (journal.c) | Volumen que dice la cabecera del diario; un registro leído | privados: `journal::Ident`, `journal::Rec` (sus tramos `RSpan` apuntan a los bytes del diario) |
