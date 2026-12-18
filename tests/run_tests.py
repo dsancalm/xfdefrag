@@ -2195,6 +2195,42 @@ def drive_journal(path):
     return bool(jf) and insp.read(insp.heap + (jf[0][3][0] - 2) * insp.cs, 8) == b"TDFRAGJ1"
 
 
+def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
+    """For case_recover_clean, on a cut that left the journal on the drive.
+    A repair cut off in turn must leave the volume marked dirty: else, once
+    marked clean, it would look fine with the step half undone.  And a copy
+    on the drive too small for the last step (flagged incomplete), read on
+    another computer, cannot be applied; on a clean volume, which may be
+    repaired already, check and recover must agree there is nothing to do,
+    or the app would ask for a repair forever."""
+    shutil.copyfile(cut, img.path)
+    shutil.rmtree(ctx.state)
+    shutil.copytree(state_cut, ctx.state)
+    mark_clean(img.path)
+    r = ctx.xfdefrag("recover", img.path, "-y", check=False, XFDEFRAG_CRASH_AFTER=1)
+    assert r.returncode == 99 and is_dirty(img.path), (label, at, r.returncode, r.stdout)
+    rc, ev, err = xjson(ctx, "recover", img.path)
+    assert rc == 0 and ev1(ev, "recover")["found"] is True and not is_dirty(img.path), (label, at, err)
+    shutil.copyfile(cut, img.path)
+    shutil.rmtree(ctx.state)
+    os.makedirs(ctx.state)
+    insp = fsinspect.FS(img.path)
+    jf = [f for f in insp.files() if f[0] == "/XFDEFRAG.JNL"][0]
+    off = insp.heap + (jf[3][0] - 2) * insp.cs
+    with open(img.path, "r+b") as f:
+        f.seek(off)
+        h = bytearray(f.read(64))
+        struct.pack_into("<I", h, 40, struct.unpack_from("<I", h, 40)[0] | 1)  # incomplete
+        struct.pack_into("<I", h, 60, zlib.crc32(bytes(h[:60])) & 0xFFFFFFFF)
+        f.seek(off)
+        f.write(h)
+    mark_clean(img.path)
+    rc, ev, err = xjson(ctx, "check", img.path)
+    assert not {"interrupted_clean", "interrupted_run"} & set(codes(ev, "warning")), (label, at, err)
+    rc, ev, err = xjson(ctx, "recover", img.path)
+    assert rc == 0 and ev1(ev, "recover")["found"] is False, (label, at, rc, err)
+
+
 def case_recover_clean(ctx, fs, size_mb, spc, seed):
     """A defrag cut off, then the volume marked clean by someone else: macOS
     does so when the drive is plugged in again (it mounts it, and the app
@@ -2249,6 +2285,8 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
         rolled += e["rolled_back"]
         verify(ctx, img, fs, man, "%s recovered on a clean volume after write %d" % (label, at))
         tried += 1
+        if drive_journal(cut) and on_drive == 1:
+            clean_drive_copy_cases(ctx, img, cut, state_cut, label, at)
         # the system repaired it first: recover leaves the step as it is
         # if it was changed, and the volume comes out clean all the same
         shutil.copyfile(cut, img.path)

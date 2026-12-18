@@ -1016,7 +1016,9 @@ static bool same_sector(const uint8_t *a, const uint8_t *b, uint32_t len, int at
 	return true;
 }
 
-int journal_recover(disk_t *d, const char *dir, bool interactive)
+/* journal_recover; dry: only tells whether it would apply a journal
+ * (JR_DONE), without a word or a write */
+static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
 {
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
@@ -1110,7 +1112,8 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	int64_t gen = -1;
 	uint8_t *jb = read_journal(dir, path, &jlen);
 	if (jb && (gen = check_header(jb, jlen, &id, &jflags)) < 0) {
-		warnmsg("ignoring unreadable or foreign journal %s\n", path);
+		if (!dry)
+			warnmsg("ignoring unreadable or foreign journal %s\n", path);
 		free(jb);
 		jb = NULL;
 	}
@@ -1136,12 +1139,12 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		 * was recovered elsewhere (a run that never had a copy cannot be
 		 * told apart, and is applied: see step 1) */
 		if (!db && !dirty && (!jb || (jflags & JH_FLAG_HAD_DISK))) {
-			if (jb) {
+			if (jb && !dry) {
 				warnmsg("found an old journal for this volume, but the volume has been "
 					"cleanly\n         unmounted since; discarding it (%s)\n", path);
 				remove_journal(dir, path);
-				free(jb);
 			}
+			free(jb);
 			free(b);
 			return JR_NONE;
 		}
@@ -1153,12 +1156,14 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		 * had no copy on the drive (FAT12, root folder full, no space)
 		 * cannot be told apart this way. */
 		if (!db && jb && (jflags & JH_FLAG_HAD_DISK)) {
-			errcode("inconsistent");
-			errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
+			if (!dry) {
+				errcode("inconsistent");
+				errmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
 			       "       and the volume was changed since, so the journal cannot be applied\n"
 			       "       safely. Run xfdefrag recover on the computer that last ran it on this\n"
 			       "       volume, or repair the volume (" REPAIR_HINT "). Journal: %s\n",
 			       path);
+			}
 			free(jb);
 			free(b);
 			return JR_NEEDS_FSCK;
@@ -1170,7 +1175,7 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 		 * generation ahead, it is the same run, cut off in a checkpoint
 		 * (journal_checkpoint): its empty copy on the drive is used. */
 		if (db && (!jb || dgen != gen)) {
-			if (jb && (uint32_t)dgen != (uint32_t)gen + 1)
+			if (jb && (uint32_t)dgen != (uint32_t)gen + 1 && !dry)
 				warnmsg("the journal on this computer is from an older run; using the "
 					"one on the drive\n");
 			free(jb);
@@ -1187,13 +1192,29 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	if (!jb)
 		return JR_NONE;
 	if (on_disk && (jflags & JH_FLAG_INCOMPLETE)) {
-		errcode("journal");
-		errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
-		       "       large for it) and the one on the computer that ran it is not here.\n"
-		       "       Run XFDefrag on that computer, or repair the volume\n"
-		       "       (" REPAIR_HINT ").\n");
 		free(jb);
+		/* marked clean since: whoever did it (First Aid, fsck) may have
+		 * repaired it, which cannot be told apart; asking for a repair
+		 * again and again would not help */
+		if (!dirty) {
+			if (!dry)
+				warnmsg("the journal kept on the drive is incomplete, and the volume has been\n"
+					"         marked clean since; it is not applied. If files look wrong,\n"
+					"         repair the volume (" REPAIR_HINT ").\n");
+			return JR_NONE;
+		}
+		if (!dry) {
+			errcode("journal");
+			errmsg("the journal kept on the drive is incomplete (the interrupted step was too\n"
+			       "       large for it) and the one on the computer that ran it is not here.\n"
+			       "       Run XFDefrag on that computer, or repair the volume\n"
+			       "       (" REPAIR_HINT ").\n");
+		}
 		return JR_NEEDS_FSCK;
+	}
+	if (dry) {
+		free(jb);
+		return JR_DONE;
 	}
 	if (on_disk)
 		msg("Using the recovery journal stored on the drive.\n");
@@ -1224,7 +1245,9 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	 *
 	 *    Directory sectors do not change between journaling and commit, so
 	 *    each must match its before- or after-image; anything else means the
-	 *    volume was modified since and the journal must not be applied.
+	 *    volume was modified since and the journal must not be applied
+	 *    (on a volume marked clean since, the system did it: the step is
+	 *    then left as it is, see below).
 	 *    FAT sectors are judged on the active FAT copy only (mirrors are
 	 *    re-synchronised from it below); before the commit they may also be
 	 *    in a not-yet-flushed state, which is harmless: the old link is
@@ -1329,14 +1352,21 @@ int journal_recover(disk_t *d, const char *dir, bool interactive)
 	vol_t v;
 	if (vol_open(&v, d, true) < 0) {
 		errcode("inconsistent");
-		errmsg("the volume could not be read after rolling back the last step.\n"
-		       "       Repair it (" REPAIR_HINT ").\n");
+		errmsg("the volume could not be read%s.\n"
+		       "       Repair it (" REPAIR_HINT ").\n",
+		       rolled_back ? " after rolling back the last step" : "");
 		rc = JR_NEEDS_FSCK;
 		goto out;
 	}
 	/* FAT mirrors may be one write behind the active FAT: compared first,
 	 * while the FAT in memory still equals the active copy on disk */
 	uint32_t resynced = resync_mirrors(&v);
+	/* marked clean since: dirty again while this writes (a cut leaves it
+	 * to a check; marked clean at the end) */
+	if (!dirty && (vol_set_dirty(&v, true) < 0 || disk_sync(d) < 0)) {
+		vol_close(&v);
+		goto out;
+	}
 	uint32_t freed = 0;
 	for (int i = 0; i < nrec; i++) {
 		free_cluster_range(&v, recs[i].new_start, recs[i].new_len, &freed);
@@ -1419,4 +1449,14 @@ out:
 	free(recs);
 	free(jb);
 	return rc;
+}
+
+int journal_recover(disk_t *d, const char *dir, bool interactive)
+{
+	return recover(d, dir, interactive, false);
+}
+
+bool journal_applies(disk_t *d, const char *dir)
+{
+	return recover(d, dir, false, true) == JR_DONE;
 }

@@ -581,7 +581,9 @@ void journal_end(journal_t *j, bool remove_file);
  * 'recover' cannot do it: the volume needs fsck (said already). */
 enum { JR_NONE = 0, JR_DONE = 1, JR_ERR = -1, JR_UNCONFIRMED = -2, JR_NEEDS_FSCK = -3 };
 int journal_recover(disk_t *d, const char *dir, bool interactive);
-/* What journal_recover would find for this (dirty) volume: JP_NONE;
+/* Would journal_recover apply a journal to this volume?  Read-only, silent. */
+bool journal_applies(disk_t *d, const char *dir);
+/* What journal_recover would find for this volume, if dirty: JP_NONE;
  * JP_PENDING: a journal it applies; JP_STALE: only this computer's journal
  * of a run whose copy on the drive is gone, which it refuses (the run was
  * recovered elsewhere).  Read-only. */

@@ -324,7 +324,7 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 	 * was repaired some other way warns too; recover then discards it.
 	 * One that recover refuses (journal_pending) asks for a repair instead. */
 	bool dirty = v->was_dirty || v->dirty_unknown;
-	int p = journal_pending(v, o->jdir);
+	int p = dirty ? journal_pending(v, o->jdir) : JP_NONE;
 	if (dirty && p == JP_STALE) {
 		errcode("inconsistent");
 		warnmsg("the journal on this computer is from a run that was recovered elsewhere,\n"
@@ -340,9 +340,10 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 			o->dev);
 		return true;
 	}
-	if (p == JP_PENDING) {
+	if (!dirty && journal_applies(v->d, o->jdir)) {
 		/* macOS marks the volume clean when it mounts the drive again and
-		 * the drive is unmounted: recover applies the journal all the same */
+		 * the drive is unmounted: recover applies the journal all the same
+		 * (asked of recover itself, so that both always agree) */
 		errcode("interrupted_clean");
 		warnmsg("an XFDefrag run on this volume was interrupted, and the volume has been\n"
 			"         marked clean since (the system checked or mounted it). Run\n"
