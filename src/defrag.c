@@ -89,12 +89,6 @@ bool node_needs_flag(const vol_t *v, const node_t *n)
 	       !(n->flags & NF_NOFATCHAIN);
 }
 
-static void ui(vol_t *v, int ev, uint32_t start, uint32_t len)
-{
-	if (v->ui)
-		v->ui(v, ev, start, len);
-}
-
 /* ------------------------------------------------------------------ */
 /* Data copy and verification                                         */
 /* ------------------------------------------------------------------ */
@@ -137,12 +131,12 @@ static int copy_data(vol_t *v, uint32_t ni, const extent_t *old, uint32_t nold, 
 			if (k > left)
 				k = left;
 			size_t bytes = (size_t)k * v->cs;
-			ui(v, EV_READ, sc, k);
+			ui_cells(EV_READ, sc, k);
 			if (disk_read(v->d, cl_off(v, sc), iobuf, bytes) < 0) {
 				free(vc);
 				return MV_ERR;
 			}
-			ui(v, EV_WRITE, dc, k);
+			ui_cells(EV_WRITE, dc, k);
 			if (disk_write(v->d, cl_off(v, dc), iobuf, bytes) < 0) {
 				free(vc);
 				return MV_ERR;
@@ -350,7 +344,7 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 			vol_release(v, cl);
 		}
 	}
-	ui(v, EV_DONE, dst, n);
+	ui_cells(EV_DONE, dst, n);
 	if (v->stats)
 		v->stats->moves++;
 	rc = maybe_checkpoint(v) < 0 ? MV_FATAL : MV_OK;
@@ -359,7 +353,7 @@ int move_range(vol_t *v, uint32_t ni, uint32_t lidx, uint32_t n, uint32_t dst)
 rollback:
 	for (uint32_t k = 0; k < n; k++)
 		vol_release(v, dst + k);
-	ui(v, EV_DONE, dst, n);
+	ui_cells(EV_DONE, dst, n);
 out:
 	commit_free(&c);
 	free(old);
@@ -1033,7 +1027,7 @@ int defrag_run(vol_t *v, const dfopts_t *o, dfstats_t *st)
 		ui_status("Consolidating free space");
 		rc = consolidate(v);
 	}
-	if (rc == MV_OK && o->set_contig_flag && v->fs == FS_EXFAT) {
+	if (rc == MV_OK && !v->keep_chains && v->fs == FS_EXFAT) {
 		ui_phase("mark_contiguous", NULL, 0, 0);
 		for (uint32_t i = 1; i < v->nnodes && rc == MV_OK; i++) {
 			node_t *n = &v->nodes[i];

@@ -340,9 +340,8 @@ struct journal;
 struct vol;
 struct dfstats;
 
-/* UI callback events */
+/* live map events (ui_cells) */
 enum { EV_READ = 1, EV_WRITE = 2, EV_DONE = 3 };
-typedef void (*ui_cb)(struct vol *v, int ev, uint32_t start, uint32_t len);
 
 typedef struct vol {
 	disk_t *d;
@@ -404,7 +403,6 @@ typedef struct vol {
 	struct dfstats *stats; /* defrag statistics, or NULL */
 	uint8_t *iobuf;       /* data copy buffer (defrag) */
 	size_t iobuf_sz;
-	ui_cb ui;
 	bool verify;          /* read back moved data */
 	bool keep_chains;     /* exFAT: never set NoFatChain (--keep-chains) */
 } vol_t;
@@ -597,9 +595,7 @@ int journal_pending(const vol_t *v, const char *dir);
 /* ------------------------------------------------------------------ */
 
 typedef struct dfopts {
-	bool dry_run;
 	bool consolidate;     /* also pack files to consolidate free space */
-	bool set_contig_flag; /* exFAT: mark contiguous files NoFatChain */
 	bool only_selected;   /* restrict to NF_SELECTED nodes */
 } dfopts_t;
 
@@ -662,6 +658,8 @@ void map_print(vol_t *v, FILE *f, int width, int rows);
 void ui_live_begin(vol_t *v, const dfstats_t *st);
 void ui_live_end(int r); /* r: defrag_run's result */
 void ui_clear_region(void);
+/* mark clusters on the live map (EV_*); does nothing when no map is live */
+void ui_cells(int ev, uint32_t start, uint32_t len);
 void ui_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 bool ui_live_active(void);
 

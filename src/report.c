@@ -477,9 +477,10 @@ static void draw(bool force)
 	L.drawn = true;
 }
 
-static void live_cb(vol_t *v, int ev, uint32_t start, uint32_t len)
+void ui_cells(int ev, uint32_t start, uint32_t len)
 {
-	(void)v;
+	if (!L.active)
+		return;
 	if (ev == EV_READ)
 		mark(start, len, C_READ);
 	else if (ev == EV_WRITE)
@@ -503,7 +504,6 @@ void ui_live_begin(vol_t *v, const dfstats_t *st)
 		L.t0 = now_seconds();
 		L.interval = 0.25;
 		L.active = true;
-		v->ui = live_cb;
 		json_map(v);
 		draw(true);
 		return;
@@ -525,7 +525,6 @@ void ui_live_begin(vol_t *v, const dfstats_t *st)
 	L.interval = v->ncl > 4000000 ? 0.5 : v->ncl > 1000000 ? 0.25 : 0.1;
 	L.active = true;
 	g_ui_live = 1;
-	v->ui = live_cb;
 	fputs("\033[?25l", stderr);
 	fputc('\n', stderr);
 	draw(true);
@@ -553,7 +552,6 @@ void ui_live_end(int r)
 		fputs("\033[?25h", stderr);
 		fflush(stderr);
 	}
-	L.v->ui = NULL;
 	free(L.hl);
 	L.hl = NULL;
 	L.active = false;

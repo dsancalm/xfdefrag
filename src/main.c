@@ -613,9 +613,7 @@ static int cmd_defrag(const opts_t *o)
 		}
 	}
 	dfopts_t dfo = {
-		.dry_run = o->dry_run,
 		.consolidate = o->consolidate,
-		.set_contig_flag = !o->keep_chains,
 		.only_selected = o->nfiles > 0,
 	};
 	dfstats_t st;
