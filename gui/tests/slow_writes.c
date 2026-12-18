@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT
- * Test helper: LD_PRELOAD into the (glibc-built) xfdefrag CLI to make every
- * write to the device a little slow, so the screenshots can catch the work
- * in progress. Only the program called "xfdefrag" is slowed down.
+ * Test helper: LD_PRELOAD into the app, whose engine runs in its own process,
+ * to make every write to the device a little slow, so the screenshots can
+ * catch the work in progress. Only the program called "xfdefrag-gui" is
+ * slowed down (not the webview's processes).
  *   cc -shared -fPIC -O2 -o slow_writes.so slow_writes.c -ldl
  *   XFDEFRAG_SLOW_US=3000 LD_PRELOAD=$PWD/slow_writes.so ...
  * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 200 ms
@@ -22,7 +23,7 @@ static void wait_a_bit(void)
 		ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
 		const char *b = n > 0 ? strrchr(exe, '/') : NULL;
 		const char *us = getenv("XFDEFRAG_SLOW_US");
-		slow = (b && !strcmp(b + 1, "xfdefrag") && us) ? atoi(us) : 0;
+		slow = (b && !strcmp(b + 1, "xfdefrag-gui") && us) ? atoi(us) : 0;
 	}
 	if (slow <= 0)
 		return;

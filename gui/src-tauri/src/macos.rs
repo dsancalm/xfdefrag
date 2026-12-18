@@ -3,7 +3,7 @@
 //! system for the right to open the device (Authorization Services: the
 //! administrator window, with the app's name), unmounts it with diskutil and
 //! has authopen open it with that right (-extauth), so authopen asks nothing
-//! of its own. The descriptor goes to the CLI with --fd, and the app mounts
+//! of its own. The descriptor goes to the engine with --fd, and the app mounts
 //! the drive again when it lets go of it. Same interface as udisks::Held.
 
 use std::collections::{HashMap, HashSet};
@@ -329,8 +329,8 @@ impl Held {
                 return Err(e);
             }
         };
-        // Above 2 and close-on-exec: it reaches only the CLI (run_cli
-        // clears close-on-exec in the child).
+        // Above 2 and close-on-exec: no program the app starts gets it; the
+        // engine, in this process, works on a copy of it (--fd).
         let raw_fd = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
         if raw_fd < 0 {
             return Err(std::io::Error::last_os_error().to_string());
@@ -341,7 +341,7 @@ impl Held {
         Ok(raw_fd)
     }
 
-    /// The descriptor of `dev` for a run of the CLI; "not_open" if the app
+    /// The descriptor of `dev` for a run of the engine; "not_open" if the app
     /// does not hold it or it no longer reads (the window opens it again).
     pub fn fd(&self, dev: &str) -> Result<i32, String> {
         let bsd = bsd_name(dev).ok_or_else(|| "not_open".to_string())?;

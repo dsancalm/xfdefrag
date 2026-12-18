@@ -2,7 +2,7 @@
 //! Linux: drives through udisks2 over D-Bus. The app runs as the user, so it
 //! cannot open /dev/sdX itself: udisks2 lists the volumes, unmounts them and
 //! opens the device (OpenDevice; polkit asks for the administrator password)
-//! and the descriptor goes to the CLI with --fd. Only AppImage is published
+//! and the descriptor goes to the engine with --fd. Only AppImage is published
 //! for Linux, so there is no pkexec helper to install.
 
 use std::collections::{HashMap, HashSet};
@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
-use crate::cli::Drive;
+use crate::engine::Drive;
 
 const DEST: &str = "org.freedesktop.UDisks2";
 const BLOCK: &str = "org.freedesktop.UDisks2.Block";
@@ -47,7 +47,7 @@ pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
 /// for a driver on a block device, "fuseblk" (exfat-fuse as ntfs-3g). For
 /// fuseblk udev tells what the device holds, as udev_fstype in
 /// src/platform_linux.c reads it; udisks2 if udev does not know; true if
-/// neither tells, so that the CLI is never given a file it would take for
+/// neither tells, so that the engine is never given a file it would take for
 /// the drive.
 fn fuse_on_fat(path: &str) -> Result<bool, String> {
     use std::os::unix::fs::MetadataExt;
@@ -164,7 +164,7 @@ fn device_of(block: &Props) -> String {
 /// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
 /// own view (`HintSystem` off, which loop devices also are), or the drive's
 /// removable flags or USB bus. Not the same as list_volumes in
-/// src/platform_linux.c (and so the macOS app): the CLI goes by the sysfs
+/// src/platform_linux.c (and so the macOS app): the engine goes by the sysfs
 /// `removable` bit, a `/usb` sysfs path or an `mmcblk` name and skips loop
 /// devices without --all, and its fs is only "FAT" or "exFAT", where this
 /// gives FAT12/FAT16/FAT32 when udisks knows it.
@@ -292,8 +292,8 @@ impl Held {
             })?;
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
         let fd: OwnedFd = fd.into();
-        // Above 2 and close-on-exec: it reaches only the CLI (run_cli
-        // clears close-on-exec in the child).
+        // Above 2 and close-on-exec: no program the app starts gets it; the
+        // engine, in this process, works on a copy of it (--fd).
         let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
         if raw < 0 {
             return Err(std::io::Error::last_os_error().to_string());
@@ -304,7 +304,7 @@ impl Held {
         Ok(raw)
     }
 
-    /// The descriptor of `dev` for a run of the CLI; "not_open" if the app
+    /// The descriptor of `dev` for a run of the engine; "not_open" if the app
     /// does not hold it or it no longer reads (the window opens it again).
     pub fn fd(&self, dev: &str) -> Result<i32, String> {
         let dev = &key(dev);

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! xfdefrag's graphical app. The window only shows things: all the work is
-//! done by the xfdefrag command-line program, bundled next to this binary and
-//! run with --json (docs/json.md). When the user chooses a drive the app
-//! opens it once, asking the system for permission (Linux: udisks2 and
-//! polkit; macOS: Authorization Services and authopen), keeps it open until
-//! the user goes back to the list, and hands it to the CLI with --fd.
+//! done by the engine (`xfdefrag_engine`, rust/engine), linked into the app
+//! and run in this process with the arguments and JSON events the CLI had
+//! with --json. When the user chooses a drive the app opens it once, asking
+//! the system for permission (Linux: udisks2 and polkit; macOS:
+//! Authorization Services and authopen), keeps it open until the user goes
+//! back to the list, and hands it to the engine with --fd.
 
-mod cli;
+mod engine;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
@@ -23,7 +24,7 @@ use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 #[derive(Default)]
 pub struct AppState {
-    pub job: cli::JobSlot,
+    pub job: engine::JobSlot,
     pub held: drives::Held,
     quitting: AtomicBool,
 }
@@ -48,10 +49,10 @@ fn platform() -> Platform {
     }
 }
 
-/// FAT and exFAT volumes. On Linux from udisks2 (the CLI's `list` would need
-/// root to read the devices); on macOS from `xfdefrag list --json`.
+/// FAT and exFAT volumes. On Linux from udisks2 (the engine's `list` would
+/// need root to read the devices); on macOS from the engine's `list`.
 #[tauri::command]
-async fn list_drives(all: bool) -> Result<Vec<cli::Drive>, String> {
+async fn list_drives(all: bool) -> Result<Vec<engine::Drive>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "linux")]
         {
@@ -59,7 +60,7 @@ async fn list_drives(all: bool) -> Result<Vec<cli::Drive>, String> {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            cli::list(all)
+            engine::list(all)
         }
     })
     .await
@@ -92,8 +93,8 @@ fn drive_state(state: tauri::State<AppState>, device: String) -> &'static str {
     state.held.state(&device)
 }
 
-/// Runs the CLI with `args` and sends each JSON event to `on_event`; returns
-/// when the CLI has exited. `device` is the DEVICE in `args`: a real device
+/// Runs the engine with `args` and sends each JSON event to `on_event`;
+/// returns when the run has ended. `device` is the DEVICE in `args`: a real device
 /// is the one open_drive opened, passed with --fd ("not_open" if it is not
 /// open, or no longer reads: then the window opens it again).
 #[tauri::command]
@@ -103,17 +104,17 @@ async fn run_cli(
     args: Vec<String>,
     device: Option<String>,
     on_event: Channel<serde_json::Value>,
-) -> Result<cli::RunEnd, String> {
+) -> Result<engine::RunEnd, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
-        cli::run(&st, id, args, device, on_event)
+        engine::run(&st, id, args, device, on_event)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-/// Asks run `id` of the CLI to stop (the line "stop" on its stdin): it
-/// abandons the move in progress and exits with 3.
+/// Asks run `id` of the engine to stop (its `RunOpts::stop`): it abandons
+/// the move in progress and ends with 3.
 #[tauri::command]
 fn stop_cli(state: tauri::State<AppState>, id: u64) {
     state.job.stop(id);
@@ -134,7 +135,7 @@ async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> 
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
 /// only a regular file, as src/copy.c requires. With `device`, a file on
 /// that same volume is refused now ("source_on_dest"), while the drive is
-/// still mounted: an early hint only. The CLI does the full check (also a
+/// still mounted: an early hint only. The engine does the full check (also a
 /// file on another partition of a whole disk) and refuses with the same
 /// code; on Linux, once run_cli has unmounted the drive, such a file may
 /// also show as one that does not exist.
@@ -194,8 +195,8 @@ pub(crate) fn device_path(path: &str) -> bool {
     }
 }
 
-/// Whether `path` is a file on a mounted FAT or exFAT volume, which the CLI
-/// takes for that file on the drive, not for an image (on_mounted_volume in
+/// Whether `path` is a file on a mounted FAT or exFAT volume, which the
+/// engine takes for that file on the drive, not for an image (on_mounted_volume in
 /// src/main.c): on Linux as plat_volume_of in src/platform_linux.c decides
 /// it, on macOS as plat_volume_of in src/platform_macos.c does. A path that
 /// statfs cannot look at is an error ("no_such_file" if it is not there), on
@@ -282,7 +283,7 @@ pub fn run() {
                     return;
                 }
                 if st.job.running() {
-                    // The window asks first, then stops the CLI and waits.
+                    // The window asks first, then stops the run and waits.
                     api.prevent_close();
                     let _ = win.emit("close-requested", ());
                 } else {
@@ -318,7 +319,7 @@ mod tests {
     #[test]
     fn images_off_fat_pass_and_missing_ones_are_errors() {
         // A file on the build host's own disk is an image, not a file on a
-        // FAT drive that the CLI would take for the drive.
+        // FAT drive that the engine would take for the drive.
         let f = std::env::temp_dir().join(format!("xfdefrag-test-{}.img", std::process::id()));
         std::fs::write(&f, b"").unwrap();
         let image = on_fat(f.to_str().unwrap());
