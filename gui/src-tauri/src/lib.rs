@@ -125,8 +125,14 @@ fn stop_cli(state: tauri::State<AppState>, id: u64) {
 /// not unmount it) or "kept" (left unmounted because the run found a
 /// problem: keep policy).
 #[tauri::command]
-async fn release_drive(app: tauri::AppHandle, device: String, remount: bool) -> Result<&'static str, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().held.release(&device, remount))
+async fn release_drive(
+    app: tauri::AppHandle,
+    device: String,
+    remount: bool,
+) -> Result<&'static str, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppState>().held.release(&device, remount)
+    })
     .await
     .map_err(|e| e.to_string())?
 }
@@ -163,9 +169,12 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
         return Err("no_such_file".into());
     }
     // A file on a mounted volume has the volume's device as its st_dev.
-    let on_drive = device.and_then(|d| std::fs::metadata(d).ok()).is_some_and(|d| {
-        (d.file_type().is_block_device() || d.file_type().is_char_device()) && d.rdev() == m.dev()
-    });
+    let on_drive = device
+        .and_then(|d| std::fs::metadata(d).ok())
+        .is_some_and(|d| {
+            (d.file_type().is_block_device() || d.file_type().is_char_device())
+                && d.rdev() == m.dev()
+        });
     if on_drive {
         return Err("source_on_dest".into());
     }
@@ -327,6 +336,9 @@ mod tests {
         assert_eq!(image, Ok(false));
         // An image that is gone (renamed, its drive unplugged) is not said
         // to be on a FAT drive: the window shows the usual error and Retry.
-        assert_eq!(on_fat("/nonexistent/xfdefrag/x.img"), Err("no_such_file".to_string()));
+        assert_eq!(
+            on_fat("/nonexistent/xfdefrag/x.img"),
+            Err("no_such_file".to_string())
+        );
     }
 }

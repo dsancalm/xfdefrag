@@ -18,7 +18,10 @@ use std::sync::Mutex;
 /// bsd_name in src/platform_macos.c reads them; None for anything else.
 pub fn bsd_name(dev: &str) -> Option<String> {
     let p = dev.strip_prefix("/dev/").unwrap_or(dev);
-    let p = p.strip_prefix('r').filter(|q| q.starts_with("disk")).unwrap_or(p);
+    let p = p
+        .strip_prefix('r')
+        .filter(|q| q.starts_with("disk"))
+        .unwrap_or(p);
     let rest = p.strip_prefix("disk")?;
     let (n, tail) = split_digits(rest);
     if n.is_empty() {
@@ -150,24 +153,39 @@ impl Drop for Auth {
 /// `man authopen` names it). "permission" if the user cancels or is refused.
 fn authorize(raw: &str) -> Result<Auth, String> {
     let right = CString::new(format!("sys.openfile.readwrite.{raw}")).map_err(|e| e.to_string())?;
-    let spanish = sys_locale::get_locale().unwrap_or_default().to_lowercase().starts_with("es");
+    let spanish = sys_locale::get_locale()
+        .unwrap_or_default()
+        .to_lowercase()
+        .starts_with("es");
     let text = if spanish {
         format!("XFDefrag necesita permiso para leer y escribir en la unidad {raw}.")
     } else {
         format!("XFDefrag needs permission to read and write the drive {raw}.")
     };
     let mut prompt = CString::new(text).map_err(|e| e.to_string())?.into_bytes();
-    let mut item = AuthItem { name: right.as_ptr(), value_length: 0, value: std::ptr::null_mut(), flags: 0 };
-    let rights = AuthItemSet { count: 1, items: &mut item };
+    let mut item = AuthItem {
+        name: right.as_ptr(),
+        value_length: 0,
+        value: std::ptr::null_mut(),
+        flags: 0,
+    };
+    let rights = AuthItemSet {
+        count: 1,
+        items: &mut item,
+    };
     let mut pitem = AuthItem {
         name: c"prompt".as_ptr(), // kAuthorizationEnvironmentPrompt
         value_length: prompt.len(),
         value: prompt.as_mut_ptr().cast(),
         flags: 0,
     };
-    let env = AuthItemSet { count: 1, items: &mut pitem };
+    let env = AuthItemSet {
+        count: 1,
+        items: &mut pitem,
+    };
     let mut a: *mut c_void = std::ptr::null_mut();
-    let st = unsafe { AuthorizationCreate(std::ptr::null(), std::ptr::null(), FLAG_DEFAULTS, &mut a) };
+    let st =
+        unsafe { AuthorizationCreate(std::ptr::null(), std::ptr::null(), FLAG_DEFAULTS, &mut a) };
     if st != ERR_SUCCESS {
         return Err(format!("open_failed: AuthorizationCreate {st}"));
     }
@@ -190,7 +208,13 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     }
     let (mine, theirs) = UnixStream::pair().map_err(|e| e.to_string())?;
     let mut child = Command::new("/usr/libexec/authopen")
-        .args(["-stdoutpipe", "-extauth", "-o", &libc::O_RDWR.to_string(), raw])
+        .args([
+            "-stdoutpipe",
+            "-extauth",
+            "-o",
+            &libc::O_RDWR.to_string(),
+            raw,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::from(OwnedFd::from(theirs)))
         .stderr(Stdio::piped())
@@ -205,14 +229,21 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     fd.ok_or_else(|| {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
         // authopen refuses when the right was not granted after all
-        if why.is_empty() { "permission".to_string() } else { format!("open_failed: {why}") }
+        if why.is_empty() {
+            "permission".to_string()
+        } else {
+            format!("open_failed: {why}")
+        }
     })
 }
 
 /// One descriptor sent with SCM_RIGHTS, as authopen_fd in src/platform_macos.c reads it.
 fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     let mut data = [0u8; 64];
-    let mut iov = libc::iovec { iov_base: data.as_mut_ptr().cast(), iov_len: data.len() };
+    let mut iov = libc::iovec {
+        iov_base: data.as_mut_ptr().cast(),
+        iov_len: data.len(),
+    };
     let space = unsafe { libc::CMSG_SPACE(std::mem::size_of::<libc::c_int>() as u32) } as usize;
     let mut cbuf = vec![0u64; space.div_ceil(8)];
     let mut m: libc::msghdr = unsafe { std::mem::zeroed() };
@@ -230,11 +261,15 @@ fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
         return None;
     }
     let c = unsafe { libc::CMSG_FIRSTHDR(&m) };
-    if c.is_null() || unsafe { (*c).cmsg_level != libc::SOL_SOCKET || (*c).cmsg_type != libc::SCM_RIGHTS } {
+    if c.is_null()
+        || unsafe { (*c).cmsg_level != libc::SOL_SOCKET || (*c).cmsg_type != libc::SCM_RIGHTS }
+    {
         return None;
     }
     let mut fd: libc::c_int = -1;
-    unsafe { std::ptr::copy_nonoverlapping(libc::CMSG_DATA(c), (&mut fd as *mut libc::c_int).cast(), 4) };
+    unsafe {
+        std::ptr::copy_nonoverlapping(libc::CMSG_DATA(c), (&mut fd as *mut libc::c_int).cast(), 4)
+    };
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
@@ -295,7 +330,11 @@ impl Held {
         };
         let vols = mounted(&bsd);
         if !vols.is_empty() {
-            let verb = if whole(&bsd) { "unmountDisk" } else { "unmount" };
+            let verb = if whole(&bsd) {
+                "unmountDisk"
+            } else {
+                "unmount"
+            };
             if let Err(e) = diskutil(verb, &bsd) {
                 // unmountDisk can fail halfway: mount again what did go
                 let _ = mount_again(&vols);
@@ -371,7 +410,9 @@ impl Held {
     /// How letting go of `dev` would leave it: "later" (the app unmounted
     /// it and will mount it again), "kept" (it stays unmounted) or "none".
     pub fn state(&self, dev: &str) -> &'static str {
-        let Some(bsd) = bsd_name(dev) else { return "none" };
+        let Some(bsd) = bsd_name(dev) else {
+            return "none";
+        };
         if !self.ours.lock().unwrap().contains_key(&bsd) {
             "none"
         } else if self.keep.lock().unwrap().contains(&bsd) {
@@ -385,7 +426,9 @@ impl Held {
     /// unmounted, unless it must stay unmounted. "ok", "none" or "kept", as
     /// udisks::Held::release.
     pub fn release(&self, dev: &str, mount_it: bool) -> Result<&'static str, String> {
-        let Some(bsd) = bsd_name(dev) else { return Ok("none") };
+        let Some(bsd) = bsd_name(dev) else {
+            return Ok("none");
+        };
         self.open.lock().unwrap().remove(&bsd); // the descriptor closes here
         let vols = match self.ours.lock().unwrap().get(&bsd) {
             Some(v) => v.clone(),

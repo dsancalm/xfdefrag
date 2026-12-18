@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  xfdefrag_gui_lib::run();
+    xfdefrag_gui_lib::run();
 }

@@ -58,7 +58,11 @@ fn fuse_on_fat(path: &str) -> Result<bool, String> {
         return Ok(false);
     }
     let udev = std::fs::read_to_string(format!("/run/udev/data/b{mm}")).unwrap_or_default();
-    match udev.lines().filter_map(|l| l.strip_prefix("E:ID_FS_TYPE=")).next_back() {
+    match udev
+        .lines()
+        .filter_map(|l| l.strip_prefix("E:ID_FS_TYPE="))
+        .next_back()
+    {
         Some(t) if !t.is_empty() => Ok(matches!(t, "vfat" | "exfat")),
         _ => Ok(udisks_on_fat(path)),
     }
@@ -83,9 +87,13 @@ fn udisks_on_fat(path: &str) -> bool {
     let (Ok(real), Ok(m)) = (std::fs::canonicalize(path), std::fs::metadata(path)) else {
         return true;
     };
-    let Ok(objs) = connect().and_then(|c| objects(&c)) else { return true };
+    let Ok(objs) = connect().and_then(|c| objects(&c)) else {
+        return true;
+    };
     objs.values().any(|ifaces| {
-        ifaces.get(BLOCK).is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
+        ifaces
+            .get(BLOCK)
+            .is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
             && mount_points(ifaces.get(FS)).iter().any(|mp| {
                 real.starts_with(mp) && std::fs::metadata(mp).is_ok_and(|d| d.dev() == m.dev())
             })
@@ -106,7 +114,10 @@ fn objects(c: &Connection) -> Result<Objects, String> {
             &(),
         )
         .map_err(|_| "no_udisks".to_string())?;
-    reply.body().deserialize::<Objects>().map_err(|e| e.to_string())
+    reply
+        .body()
+        .deserialize::<Objects>()
+        .map_err(|e| e.to_string())
 }
 
 fn s(p: &Props, k: &str) -> String {
@@ -152,7 +163,10 @@ fn mount_points(p: Option<&Props>) -> Vec<String> {
     }
 }
 fn device_of(block: &Props) -> String {
-    let pref = block.get("PreferredDevice").map(|v| bytes_of(v)).unwrap_or_default();
+    let pref = block
+        .get("PreferredDevice")
+        .map(|v| bytes_of(v))
+        .unwrap_or_default();
     if pref.is_empty() {
         block.get("Device").map(|v| bytes_of(v)).unwrap_or_default()
     } else {
@@ -173,7 +187,9 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let objs = objects(&c)?;
     let mut out = Vec::new();
     for ifaces in objs.values() {
-        let Some(block) = ifaces.get(BLOCK) else { continue };
+        let Some(block) = ifaces.get(BLOCK) else {
+            continue;
+        };
         let ty = s(block, "IdType");
         if s(block, "IdUsage") != "filesystem" || (ty != "vfat" && ty != "exfat") {
             continue;
@@ -210,7 +226,10 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
             device: device_of(block),
             fs,
             label: s(block, "IdLabel"),
-            mounted_at: mount_points(ifaces.get(FS)).into_iter().next().unwrap_or_default(),
+            mounted_at: mount_points(ifaces.get(FS))
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
             size: t(block, "Size"),
             removable,
         });
@@ -300,7 +319,13 @@ impl Held {
         }
         drop(fd);
         let fd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
-        held.insert(dev.to_string(), Open { fd, path: path.clone() });
+        held.insert(
+            dev.to_string(),
+            Open {
+                fd,
+                path: path.clone(),
+            },
+        );
         Ok(raw)
     }
 
@@ -362,7 +387,11 @@ impl Held {
         let c = connect()?;
         let path = match path {
             Some(p) => p,
-            None => find(&objects(&c)?, dev).ok_or_else(|| "not_found".to_string())?.0,
+            None => {
+                find(&objects(&c)?, dev)
+                    .ok_or_else(|| "not_found".to_string())?
+                    .0
+            }
         };
         // Closing a device opened read-write makes udev probe it again; a
         // mount right then may fail, so try a few times.
@@ -370,7 +399,11 @@ impl Held {
         loop {
             match mount(&c, &path) {
                 Ok(()) => break,
-                Err(zbus::Error::MethodError(n, _, _)) if n.as_str().ends_with(".AlreadyMounted") => break,
+                Err(zbus::Error::MethodError(n, _, _))
+                    if n.as_str().ends_with(".AlreadyMounted") =>
+                {
+                    break
+                }
                 Err(e) if tries == 4 => return Err(code(e, "remount_failed")),
                 Err(_) => {
                     tries += 1;
@@ -405,7 +438,8 @@ fn reads(fd: i32) -> bool {
 /// The device a name stands for: a link such as /dev/disk/by-id/... names
 /// the device it points to.
 fn key(dev: &str) -> String {
-    std::fs::canonicalize(dev).map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned())
+    std::fs::canonicalize(dev)
+        .map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned())
 }
 
 fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, Props>)> {
@@ -425,7 +459,8 @@ fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, P
 
 fn mount(c: &Connection, path: &OwnedObjectPath) -> Result<(), zbus::Error> {
     let opts: HashMap<&str, Value> = HashMap::new();
-    c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,)).map(|_| ())
+    c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,))
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -451,8 +486,12 @@ mod tests {
         let fd: OwnedFd = std::fs::File::open(&f).unwrap().into();
         std::fs::remove_file(&f).unwrap();
         let raw = fd.as_raw_fd();
-        let path = OwnedObjectPath::try_from("/org/freedesktop/UDisks2/block_devices/test").unwrap();
-        h.open.lock().unwrap().insert(dev.to_string(), Open { fd, path });
+        let path =
+            OwnedObjectPath::try_from("/org/freedesktop/UDisks2/block_devices/test").unwrap();
+        h.open
+            .lock()
+            .unwrap()
+            .insert(dev.to_string(), Open { fd, path });
         h.ours.lock().unwrap().insert(dev.to_string());
         raw
     }
