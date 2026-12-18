@@ -12,3 +12,8 @@ name = "xfdefrag_engine"
 [dependencies]
 libc = "0.2"
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# CoreFoundation for hdiutil's plist, names, IOKit and DiskArbitration
+# (research/macos-ffi.md); IOKit and DiskArbitration are declared in plat/macos.rs.
+core-foundation-sys = "0.8"
