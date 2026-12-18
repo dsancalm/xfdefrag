@@ -161,21 +161,6 @@ static int repair(const opts_t *o, disk_t *d, bool ask)
 	return r;
 }
 
-/* For defrag and copy: did repair() (its result rr) fail?  Then sets how the
- * command ends: *rc, and *recover or *bad as remount_unless_recover takes them. */
-static bool repair_failed(int rr, int *rc, bool *recover, bool *bad)
-{
-	if (rr >= 0)
-		return false;
-	if (rr == JR_NEEDS_FSCK) {
-		*bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
-	} else {
-		*recover = true;
-		*rc = rr == JR_UNCONFIRMED ? EXIT_USAGE : EXIT_RECOVER;
-	}
-	return true;
-}
-
 /* Mounts again what this command unmounted, except a volume that needs
  * 'recover' or failed its re-check after writing (bad): mounting it could
  * let the OS check or write it first.  How to repair a bad one was said
@@ -216,6 +201,63 @@ static int stopped_at_open(void)
 {
 	msg(NOTHING_MORE_CHANGED("Stopped"));
 	return EXIT_STOPPED;
+}
+
+/* A command that may write (defrag, copy, recover): the device it opened,
+ * and how the command ends.  rc is its exit code; recover and bad keep the
+ * volume unmounted (remount_unless_recover). */
+typedef struct {
+	disk_t d;
+	int rc;
+	bool recover, bad;
+} session_t;
+
+/* Releases the device, then mounts the volume again unless it needs
+ * 'recover' or fsck.  s->rc. */
+static int session_close(session_t *s, const opts_t *o)
+{
+	disk_close(&s->d); /* release the device before asking the OS to mount it */
+	remount_unless_recover(o, &s->d, s->recover || s->rc == EXIT_RECOVER, s->bad);
+	return s->rc;
+}
+
+/* Opens the device, read-write if write (unmounted either way), and with
+ * fix finishes an interrupted run on it first (repair).  false: the command
+ * ends now with s->rc, the device closed already. */
+static bool session_open(session_t *s, const opts_t *o, bool write, bool fix)
+{
+	s->rc = EXIT_ERR;
+	s->recover = s->bad = false;
+	install_signals(false, o->dev);
+	if (open_volume(o, &s->d, write ? DISK_RW : DISK_RO, true) < 0) {
+		s->rc = g_signalled ? stopped_at_open() : EXIT_ERR;
+		return false;
+	}
+	s->d.dry_run = !write;
+	install_signals(s->d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
+	if (!fix)
+		return true;
+	int rr = repair(o, &s->d, !o->yes);
+	if (rr >= 0)
+		return true;
+	if (rr == JR_NEEDS_FSCK) {
+		s->bad = true; /* 'recover' cannot do it: rc stays EXIT_ERR */
+	} else {
+		s->recover = true;
+		s->rc = rr == JR_UNCONFIRMED ? EXIT_USAGE : EXIT_RECOVER;
+	}
+	session_close(s, o);
+	return false;
+}
+
+/* An engine result (MV_*) that ends the run early: MV_FATAL needs
+ * 'recover', MV_UNRECOVERABLE needs fsck; otherwise rc stays EXIT_ERR. */
+static void session_failed(session_t *s, int mv)
+{
+	if (mv == MV_FATAL)
+		s->rc = EXIT_RECOVER;
+	else if (mv == MV_UNRECOVERABLE)
+		s->bad = true;
 }
 
 /* Mark the given paths and everything below them.  Children lists are
@@ -514,25 +556,18 @@ static void result_event(bool dry_run, bool stopped, const dfstats_t *st, double
 
 static int cmd_defrag(const opts_t *o)
 {
-	disk_t d;
-	int rc = EXIT_ERR;
-	bool write = !o->dry_run, recover = false, bad = false;
-	install_signals(false, o->dev);
-	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return g_signalled ? stopped_at_open() : EXIT_ERR;
-	d.dry_run = o->dry_run;
-	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
-
-	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
-		goto out_disk;
+	session_t s;
+	bool write = !o->dry_run;
+	if (!session_open(&s, o, write, write))
+		return s.rc;
 
 	/* a dry run reads the volume while mounted, where "dirty" is normal */
-	bool live = !write && d.mountpoint[0];
+	bool live = !write && s.d.mountpoint[0];
 	if (live)
 		msg("Note: %s is mounted at %s; reading it live for the dry run.\n", o->dev,
-		    d.mountpoint);
+		    s.d.mountpoint);
 	vol_t v;
-	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
+	if ((write ? open_fs(&v, &s.d, o->force) : open_dry(&v, &s.d, o)) < 0)
 		goto out_disk;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
@@ -561,7 +596,7 @@ static int cmd_defrag(const opts_t *o)
 	}
 	if (!frag && !flags && !pack) {
 		msg("\nNothing to do.\n");
-		rc = EXIT_OK;
+		s.rc = EXIT_OK;
 		goto out_vol;
 	}
 	msg("\nPlan: ");
@@ -578,13 +613,13 @@ static int cmd_defrag(const opts_t *o)
 		if (!isatty(STDIN_FILENO)) {
 			errcode("usage");
 			errmsg("not running interactively; add --yes to confirm\n");
-			rc = EXIT_USAGE;
+			s.rc = EXIT_USAGE;
 			goto out_vol;
 		}
 		fprintf(stderr, "\nThis will modify %s. Make sure you have a backup.\n", o->dev);
 		if (!ask_yes_no("Defragment now?", false) && !g_stop) { /* Ctrl-C there stops */
 			msg(NOTHING_MORE_CHANGED("Cancelled"));
-			rc = EXIT_OK;
+			s.rc = EXIT_OK;
 			goto out_vol;
 		}
 	}
@@ -594,7 +629,7 @@ static int cmd_defrag(const opts_t *o)
 		dfstats_t none;
 		memset(&none, 0, sizeof none);
 		result_event(false, true, &none, 0);
-		rc = EXIT_STOPPED;
+		s.rc = EXIT_STOPPED;
 		goto out_vol;
 	}
 	journal_t j;
@@ -611,10 +646,7 @@ static int cmd_defrag(const opts_t *o)
 		}
 		int jr = journal_start(&v, &j, o->jdir, true, keep);
 		if (jr != MV_OK) {
-			if (jr == MV_FATAL)
-				rc = EXIT_RECOVER;
-			else if (jr == MV_UNRECOVERABLE)
-				bad = true; /* rc stays EXIT_ERR */
+			session_failed(&s, jr);
 			goto out_vol;
 		}
 	}
@@ -635,11 +667,11 @@ static int cmd_defrag(const opts_t *o)
 		errmsg("stopped because of a write error; " NEEDS_RECOVER, o->dev);
 		v.j = NULL;
 		journal_end(&j, false);
-		rc = EXIT_RECOVER;
+		s.rc = EXIT_RECOVER;
 		goto out_vol;
 	}
 	if (write && journal_finish(&v, &j) != MV_OK) {
-		rc = EXIT_RECOVER;
+		s.rc = EXIT_RECOVER;
 		goto out_vol;
 	}
 
@@ -659,19 +691,19 @@ static int cmd_defrag(const opts_t *o)
 		msg("%u item%s could not be defragmented (see above).\n", st.files_failed,
 		    st.files_failed == 1 ? "" : "s");
 	result_event(o->dry_run, r == MV_STOPPED, &st, el);
-	rc = r == MV_OK ? EXIT_OK : r == MV_STOPPED ? EXIT_STOPPED : EXIT_ERR;
+	s.rc = r == MV_OK ? EXIT_OK : r == MV_STOPPED ? EXIT_STOPPED : EXIT_ERR;
 
 	if (write) {
 		/* Re-read everything from disk and check it again. */
 		bool was_dirty = v.was_dirty;
 		vol_close(&v);
-		if (open_fs(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &s.d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
 			errmsg("the volume failed its consistency check after defragmenting!\n"
 			       "       Repair it (" REPAIR_HINT ").\n");
-			rc = EXIT_ERR;
-			bad = true;
+			s.rc = EXIT_ERR;
+			s.bad = true;
 			goto out_disk;
 		}
 		/* open_fs rebuilt the nodes; defragmenting renames and removes
@@ -683,8 +715,8 @@ static int cmd_defrag(const opts_t *o)
 			errmsg("the volume failed its consistency check after defragmenting!\n"
 			       "       %s is no longer on it. Repair it (" REPAIR_HINT ").\n",
 			       gone);
-			rc = EXIT_ERR;
-			bad = true;
+			s.rc = EXIT_ERR;
+			s.bad = true;
 			goto out_vol;
 		}
 		msg("Re-checked the volume: consistent.");
@@ -701,23 +733,20 @@ static int cmd_defrag(const opts_t *o)
 out_vol:
 	vol_close(&v);
 out_disk:
-	disk_close(&d); /* release the device before asking the OS to mount it */
-	remount_unless_recover(o, &d, recover || rc == EXIT_RECOVER, bad);
-	return rc;
+	return session_close(&s, o);
 }
 
 static int cmd_recover(const opts_t *o)
 {
-	disk_t d;
-	install_signals(false, o->dev);
-	if (open_volume(o, &d, DISK_RW, true) < 0)
-		return g_signalled ? stopped_at_open() : EXIT_ERR;
-	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
-	int r = repair(o, &d, false);
-	bool recover = r < 0 && r != JR_NEEDS_FSCK, bad = r == JR_NEEDS_FSCK;
+	session_t s;
+	if (!session_open(&s, o, true, false))
+		return s.rc;
+	int r = repair(o, &s.d, false);
+	s.recover = r < 0 && r != JR_NEEDS_FSCK;
+	s.bad = r == JR_NEEDS_FSCK;
 	if (r == JR_NONE) {
 		vol_t v;
-		if (vol_open(&v, &d, true) == 0) {
+		if (vol_open(&v, &s.d, true) == 0) {
 			if (g_json) {
 				json_begin("recover");
 				json_bool("found", false);
@@ -734,48 +763,39 @@ static int cmd_recover(const opts_t *o)
 			r = JR_ERR;
 		}
 	}
-	disk_close(&d); /* release the device before asking the OS to mount it */
-	remount_unless_recover(o, &d, recover, bad);
-	return recover ? EXIT_RECOVER : r < 0 ? EXIT_ERR : EXIT_OK;
+	s.rc = s.recover ? EXIT_RECOVER : r < 0 ? EXIT_ERR : EXIT_OK;
+	return session_close(&s, o);
 }
 
 static int cmd_copy(const opts_t *o)
 {
-	disk_t d;
-	int rc = EXIT_ERR;
-	bool write = !o->dry_run, recover = false, bad = false;
-	install_signals(false, o->dev);
-	if (open_volume(o, &d, write ? DISK_RW : DISK_RO, true) < 0)
-		return g_signalled ? stopped_at_open() : EXIT_ERR;
-	d.dry_run = o->dry_run;
-	install_signals(d.we_unmounted, o->dev); /* a stop from here on still mounts the volume again */
-	if (write && repair_failed(repair(o, &d, !o->yes), &rc, &recover, &bad))
-		goto out;
+	session_t s;
+	bool write = !o->dry_run;
+	if (!session_open(&s, o, write, write))
+		return s.rc;
 	vol_t v;
-	if ((write ? open_fs(&v, &d, o->force) : open_dry(&v, &d, o)) < 0)
+	if ((write ? open_fs(&v, &s.d, o->force) : open_dry(&v, &s.d, o)) < 0)
 		goto out;
 	v.verify = !o->no_verify;
 	v.keep_chains = o->keep_chains;
 	int r = copy_into(&v, o->src, o->dst, o->dry_run, o->overwrite, o->jdir);
 	if (r == MV_OK)
-		rc = EXIT_OK;
+		s.rc = EXIT_OK;
 	else if (r == MV_STOPPED)
-		rc = EXIT_STOPPED; /* the file was not copied */
-	else if (r == MV_FATAL)
-		rc = EXIT_RECOVER;
-	else if (r == MV_UNRECOVERABLE)
-		bad = true; /* rc stays EXIT_ERR */
+		s.rc = EXIT_STOPPED; /* the file was not copied */
+	else
+		session_failed(&s, r);
 	bool was_dirty = v.was_dirty;
 	vol_close(&v);
-	if (rc == EXIT_OK && write) {
+	if (s.rc == EXIT_OK && write) {
 		/* re-read everything from disk and check it again */
-		if (open_fs(&v, &d, was_dirty) < 0) {
+		if (open_fs(&v, &s.d, was_dirty) < 0) {
 			recheck_event(false, 0);
 			errcode("inconsistent");
 			errmsg("the volume failed its consistency check after copying!\n"
 			       "       Repair it (" REPAIR_HINT ").\n");
-			rc = EXIT_ERR;
-			bad = true;
+			s.rc = EXIT_ERR;
+			s.bad = true;
 		} else {
 			msg("Re-checked the volume: consistent.\n");
 			recheck_event(true, 0);
@@ -787,9 +807,7 @@ static int cmd_copy(const opts_t *o)
 		}
 	}
 out:
-	disk_close(&d); /* release the device before asking the OS to mount it */
-	remount_unless_recover(o, &d, recover || rc == EXIT_RECOVER, bad);
-	return rc;
+	return session_close(&s, o);
 }
 
 static int cmd_list(const opts_t *o)
