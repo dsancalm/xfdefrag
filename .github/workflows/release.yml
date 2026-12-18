@@ -10,9 +10,9 @@
 # The app's version in gui/package.json, gui/src-tauri/tauri.conf.json,
 # Cargo.toml and Cargo.lock must match XFDEFRAG_VERSION in src/xfdefrag.h;
 # a version with a "-" (1.2.0-rc.1) is published as a pre-release.
-# Pull requests that
-# change the code, the app, the tests, the Makefile or this file build the
-# packages too (Actions > the run > Artifacts), but publish nothing.
+# Pull requests that change the code, the app, the tests, the Makefile or
+# this file build the packages too (Actions > the run > Artifacts), but
+# publish nothing.
 name: Release
 
 on:
@@ -42,7 +42,7 @@ jobs:
       publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
-      - name: Read the version and check it against the tag
+      - name: Read the version, check the app's and look for its tag
         id: v
         run: |
           version=$(sed -n 's/^#define XFDEFRAG_VERSION "\(.*\)"$/\1/p' src/xfdefrag.h)
