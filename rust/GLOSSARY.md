@@ -32,3 +32,21 @@ corresponde a su archivo `.c`.
 | `FS_FAT12`…`FS_EXFAT` | Tipo de sistema de archivos | constantes `i32` en `vol` |
 | `N_ROOT`…`N_SYS`, `NF_*` | Tipo y marcas de nodo | constantes en `vol` |
 | `OWNER_NONE` | Clúster sin dueño | `vol::OWNER_NONE` |
+| `node_t.type` | Tipo de nodo (`type` es palabra reservada) | `vol::Node::ntype` (`u8`) |
+| `v->nnodes`, `v->nodes` | Nodos del árbol | `Vol::nodes: Vec<Node>`, `Vol::nnodes()` |
+| `vol_t` recién puesto a cero | Volumen sin abrir con su disco | `Vol::new(disk)` |
+| `xmalloc_aligned` | Búfer alineado a 4096 para E/S directa | `util::AlignedBuf` |
+| `utf16_to_utf8` + fin en NUL | Conserva los NUL; córtalo tú | `util::utf16_to_utf8` + `util::until_nul` |
+| `NEEDS_RECOVER(dev)`, `NOTHING_MORE_CHANGED(verb)` | Textos con parámetro | `vol::needs_recover`, `vol::nothing_more_changed` |
+| `REPAIR_HINT`, `DIRTY_KEPT`, `DIRTY_REFUSED` | Textos fijos | `vol::REPAIR_HINT` (y macro `repair_hint!` para `concat!`), `vol::DIRTY_KEPT`, `vol::DIRTY_REFUSED` |
+| `json_message` | `message` de un evento: ≤ 2047 bytes, sin `\n` final | `out::json_message` |
+| `put_string` (json.c) sobre bytes no UTF-8 | U+FFFD por cada byte inválido | `out::json_text` |
+| salida JSON Lines de json.c | Formato de bytes exacto de una línea | `xfdefrag-json` (`CFormatter`) |
+| estado global + `stdout` del CLI | Contexto de una ejecución; eventos al llamante por canal con acuse | `out::Run` (hilo del motor), `out::Out` |
+| `main()` del CLI | Una ejecución | `xfdefrag_engine::run(args, RunOpts, sink)` |
+| `g_stop` | Parar | `RunOpts::stop: Arc<AtomicBool>` |
+| stderr del CLI | Texto para personas | `RunOpts::log: Option<LogFn>` |
+| `main()` tras `parse_args` | Opciones y despacho | `commands::main_cmd`, `commands::Opts` |
+| `L` (estado `static` de report.c) | Estado del progreso; sin punteros a `vol_t`/`dfstats_t`: las funciones `ui_*` reciben `&Vol` y leen `Vol::stats` | `report::Live` en `out::Run::live` |
+| `disk_t.fd` | Descriptor abierto | `Disk::fd: Option<File>` |
+| `vol->j` / `vol->stats` | Diario y totales del motor | `Vol::j: Option<Journal>`, `Vol::stats: Option<DfStats>` |

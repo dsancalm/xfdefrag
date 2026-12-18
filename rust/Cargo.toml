@@ -1,0 +1,13 @@
+[workspace]
+members = ["engine", "xfdefrag-json"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+
+[profile.release]
+# The engine runs inside the app: keep panics unwinding (ADR-006 catches them).
+panic = "unwind"
+lto = "thin"
+codegen-units = 1

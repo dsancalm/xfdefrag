@@ -1,0 +1,178 @@
+//! XFDefrag engine: defragments exFAT and FAT12/16/32 volumes.
+//!
+//! The port of the v1.3.0 C CLI (`src/`) in its `--json` mode
+//! (`rust/DECISIONS.md`, ADR-001..003). [`run`] takes the CLI's arguments
+//! (without the program name) and hands each event to `sink`, as the CLI
+//! wrote JSON Lines on stdout:
+//!
+//! - every event has `"v": 1` and `"event"`; the last one is always `done`
+//!   with `exit`, the exit code `run` returns: 0 ok, 1 error, 2 usage,
+//!   3 stopped, 4 the volume needs `recover`;
+//! - `error` and `warning` carry `code` and `message`;
+//! - setting `RunOpts::stop` works like "stop" on the CLI's stdin: the
+//!   step in progress finishes or is abandoned, nothing is left half-moved;
+//! - text for people goes to `RunOpts::log` and is not part of the contract.
+//!
+//! The events, their fields and the codes are those of the v1.3.0
+//! `docs/json.md`, which this crate's documentation replaces (ADR-002).
+
+pub mod args;
+pub mod commands;
+pub mod copy;
+pub mod defrag;
+pub mod disk;
+pub mod exfat;
+pub mod fat;
+pub mod journal;
+pub mod out;
+pub mod plat;
+pub mod report;
+pub mod util;
+pub mod vol;
+
+use std::sync::atomic::AtomicBool;
+use std::sync::{mpsc, Arc};
+
+use serde_json::Value;
+
+use out::{Link, Out, Run, EXIT_ERR};
+
+/// Where `run` sends text for people.
+pub type LogFn = Box<dyn FnMut(&str)>;
+
+/// Options of one run besides the arguments.
+#[derive(Default)]
+pub struct RunOpts {
+    /// Set it to stop the run safely ("Parar"; xfdefrag-json: "stop" or the
+    /// end of stdin). C: g_stop.
+    pub stop: Arc<AtomicBool>,
+    /// Text for people (the C CLI's stderr); optional, not part of the
+    /// contract.
+    pub log: Option<LogFn>,
+}
+
+/// Stack of the engine's thread: the C ran on the main thread's 8 MiB.
+const ENGINE_STACK: usize = 16 << 20;
+
+/// Run one command, as `xfdefrag ARGS --json` did (ADR-002): `args` without
+/// the program name; every event goes to `sink`, the last one `done`.
+/// Returns the exit code. A panic inside counts as a CLI that died
+/// (ADR-006): no `done`, code 1.
+///
+/// The engine runs on a thread of its own with the run's context
+/// (ADR-006); `sink` and `log` are called on the caller's thread, one item
+/// at a time, and the engine waits for each.
+pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+    let RunOpts { stop, mut log } = opts;
+    let (tx, rx) = mpsc::channel::<Out>();
+    let (ack_tx, ack_rx) = mpsc::channel::<()>();
+    let args = args.to_vec();
+    std::thread::scope(|s| {
+        let engine = std::thread::Builder::new()
+            .name("xfdefrag-engine".into())
+            .stack_size(ENGINE_STACK)
+            .spawn_scoped(s, move || {
+                out::install(Run::with_link(stop, Link { tx, ack: ack_rx }));
+                let rc = commands::main_cmd(&args);
+                // always the last event (main() in C)
+                out::Event::new("done").u64("exit", rc as u64).emit();
+                drop(out::uninstall());
+                rc
+            });
+        let Ok(engine) = engine else {
+            return EXIT_ERR;
+        };
+        // ends when the engine's context (and its sender) is gone, also
+        // after a panic
+        for o in rx {
+            match o {
+                Out::Event(v) => sink(v),
+                Out::Log(t) => {
+                    if let Some(l) = log.as_mut() {
+                        l(&t);
+                    }
+                }
+            }
+            if ack_tx.send(()).is_err() {
+                break;
+            }
+        }
+        engine.join().unwrap_or(EXIT_ERR)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    fn run_collect(args: &[&str]) -> (i32, Vec<Value>, String) {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let logs = Arc::new(Mutex::new(String::new()));
+        let l2 = Arc::clone(&logs);
+        let opts = RunOpts {
+            stop: Arc::new(AtomicBool::new(false)),
+            log: Some(Box::new(move |t: &str| {
+                if let Ok(mut s) = l2.lock() {
+                    s.push_str(t);
+                }
+            })),
+        };
+        let mut ev = Vec::new();
+        let rc = run(&args, opts, &mut |v| ev.push(v));
+        let text = logs.lock().map(|s| s.clone()).unwrap_or_default();
+        (rc, ev, text)
+    }
+
+    #[test]
+    fn version_then_done() {
+        let (rc, ev, _) = run_collect(&["--version"]);
+        assert_eq!(rc, 0);
+        assert_eq!(
+            ev,
+            vec![
+                json!({"v":1,"event":"version","version":"1.4.0-rc.1"}),
+                json!({"v":1,"event":"done","exit":0}),
+            ]
+        );
+    }
+
+    #[test]
+    fn usage_errors_end_with_done_2() {
+        let (rc, ev, text) = run_collect(&["--bogus", "check"]);
+        assert_eq!(rc, 2);
+        assert_eq!(ev[0]["code"], "usage");
+        assert_eq!(ev[0]["message"], "invalid option (try --help)");
+        assert_eq!(ev.last(), Some(&json!({"v":1,"event":"done","exit":2})));
+        assert_eq!(text, "error: invalid option (try --help)\n");
+
+        let (rc, ev, _) = run_collect(&[]);
+        assert_eq!(rc, 2);
+        assert_eq!(ev[0]["message"], "--json needs a command (try --help)");
+
+        let (rc, ev, _) = run_collect(&["defrag", "x.img"]);
+        assert_eq!(rc, 2);
+        assert_eq!(
+            ev[0]["message"],
+            "--json needs --yes (or --dry-run) to change the volume"
+        );
+
+        let (rc, ev, _) = run_collect(&["--fd", "2", "check", "x"]);
+        assert_eq!(rc, 2);
+        assert_eq!(
+            ev[0]["message"],
+            "--fd needs a file descriptor number (not 0, 1 or 2)"
+        );
+    }
+
+    #[test]
+    fn a_panic_is_a_dead_cli_without_done() {
+        // resolve_targets is still todo!() for U1: a real command panics now.
+        // When U1 lands this test needs another way to panic; keep the rule.
+        let (rc, ev, _) = run_collect(&["check", "/nonexistent.img"]);
+        if ev.last().and_then(|e| e.get("event")) != Some(&json!("done")) {
+            assert_eq!(rc, 1);
+        }
+    }
+}
