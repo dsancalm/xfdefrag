@@ -726,7 +726,48 @@ typedef struct geom {
 	uint32_t root_cl;            /* first cluster of the root folder (exFAT, FAT32) */
 	uint64_t root_off, root_len; /* else (FAT12/16): where the fixed root folder is */
 	uint64_t heap, fat_start, fat_bytes, vol_bytes;
+	bool one_fat; /* FAT32 with mirroring off: only the active copy is used */
 } geom_t;
+
+/* Mark the volume dirty straight on the disk, where vol_set_dirty would
+ * (the FAT copies' FAT[1], else the boot sector). */
+static int raw_set_dirty(disk_t *d, const geom_t *g, int fs)
+{
+	uint8_t e[4];
+	if (fs == FS_EXFAT) {
+		if (disk_read(d, 106, e, 2) < 0)
+			return -1;
+		wr16(e, (uint16_t)(rd16(e) | EXFAT_VOLFLAG_DIRTY));
+		return disk_write(d, 106, e, 2);
+	}
+	if (fs == FS_FAT12) { /* the boot sector state byte, if there is one */
+		if (disk_read(d, 37, e, 2) < 0)
+			return -1;
+		if (e[1] != 0x29 && e[1] != 0x28)
+			return 0;
+		e[0] |= BOOT_STATE_DIRTY;
+		return disk_write(d, 37, e, 1);
+	}
+	for (uint32_t c = 0; c < g->nfats; c++) {
+		if (g->one_fat && c != g->active)
+			continue;
+		uint64_t off = g->fat_start + (uint64_t)c * g->fat_bytes;
+		if (fs == FS_FAT32) {
+			if (disk_read(d, off + 4, e, 4) < 0)
+				return -1;
+			wr32(e, rd32(e) & ~(uint32_t)FAT32_CLEAN_BIT);
+			if (disk_write(d, off + 4, e, 4) < 0)
+				return -1;
+		} else {
+			if (disk_read(d, off + 2, e, 2) < 0)
+				return -1;
+			wr16(e, (uint16_t)(rd16(e) & ~FAT16_CLEAN_BIT));
+			if (disk_write(d, off + 2, e, 2) < 0)
+				return -1;
+		}
+	}
+	return 0;
+}
 
 /* Next cluster in a FAT chain, read straight from the active FAT. */
 static int raw_fat_next(disk_t *d, int fs, uint64_t fat0, uint32_t c, uint32_t *nx)
@@ -1017,8 +1058,9 @@ static bool same_sector(const uint8_t *a, const uint8_t *b, uint32_t len, int at
 }
 
 /* journal_recover; dry: only tells whether it would apply a journal
- * (JR_DONE), without a word or a write */
-static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
+ * (JR_DONE; *was_dirty: whether the volume is marked dirty), without a word
+ * or a write */
+static int recover(disk_t *d, const char *dir, bool interactive, bool dry, bool *was_dirty)
 {
 	/* Identify the volume from its boot sector only: a torn directory
 	 * entry would make a full scan fail. */
@@ -1061,8 +1103,10 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
 		g.fat_bytes = (uint64_t)fatsz * ss;
 		g.vol_bytes = vol_probe_bytes(b, fs);
 		g.nfats = nf;
-		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80))
+		if (fs == FS_FAT32 && (rd16(b + 40) & 0x80)) {
 			g.active = rd16(b + 40) & 0x0F;
+			g.one_fat = true;
+		}
 		if (fs == FS_FAT32) {
 			g.root_cl = rd32(b + 44);
 		} else {
@@ -1214,6 +1258,7 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
 	}
 	if (dry) {
 		free(jb);
+		*was_dirty = dirty;
 		return JR_DONE;
 	}
 	if (on_disk)
@@ -1241,6 +1286,10 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
 
 	int rc = JR_ERR;
 	bool rolled_back = false, any_after = false, system_changed = false;
+	/* marked clean since: dirty again before anything is written (a cut
+	 * then leaves it to a check; marked clean at the end) */
+	if (!dirty && (raw_set_dirty(d, &g, fs) < 0 || disk_sync(d) < 0))
+		goto out;
 	/* 1. The last commit may be torn (partly written): then undo it.
 	 *
 	 *    Directory sectors do not change between journaling and commit, so
@@ -1361,12 +1410,6 @@ static int recover(disk_t *d, const char *dir, bool interactive, bool dry)
 	/* FAT mirrors may be one write behind the active FAT: compared first,
 	 * while the FAT in memory still equals the active copy on disk */
 	uint32_t resynced = resync_mirrors(&v);
-	/* marked clean since: dirty again while this writes (a cut leaves it
-	 * to a check; marked clean at the end) */
-	if (!dirty && (vol_set_dirty(&v, true) < 0 || disk_sync(d) < 0)) {
-		vol_close(&v);
-		goto out;
-	}
 	uint32_t freed = 0;
 	for (int i = 0; i < nrec; i++) {
 		free_cluster_range(&v, recs[i].new_start, recs[i].new_len, &freed);
@@ -1453,10 +1496,13 @@ out:
 
 int journal_recover(disk_t *d, const char *dir, bool interactive)
 {
-	return recover(d, dir, interactive, false);
+	return recover(d, dir, interactive, false, NULL);
 }
 
-bool journal_applies(disk_t *d, const char *dir)
+int journal_applies(disk_t *d, const char *dir)
 {
-	return recover(d, dir, false, true) == JR_DONE;
+	bool dirty = false;
+	if (recover(d, dir, false, true, &dirty) != JR_DONE)
+		return JA_NO;
+	return dirty ? JA_DIRTY : JA_CLEAN;
 }

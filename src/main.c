@@ -340,7 +340,7 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 			o->dev);
 		return true;
 	}
-	if (!dirty && journal_applies(v->d, o->jdir)) {
+	if (!dirty && journal_applies(v->d, o->jdir) != JA_NO) {
 		/* macOS marks the volume clean when it mounts the drive again and
 		 * the drive is unmounted: recover applies the journal all the same
 		 * (asked of recover itself, so that both always agree) */
@@ -352,6 +352,20 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 		return true;
 	}
 	return false;
+}
+
+/* The volume could not be read (open_fs said why).  A step torn by an
+ * interrupted run can do that, and recover rolls it back: then say so as
+ * journal_hint would (the app goes to its repair screen on these codes). */
+static void journal_hint_unreadable(disk_t *d, const opts_t *o)
+{
+	int a = journal_applies(d, o->jdir);
+	if (a == JA_NO)
+		return;
+	errcode(a == JA_DIRTY ? "interrupted_run" : "interrupted_clean");
+	warnmsg("an interrupted XFDefrag run was recorded for this volume, which may be\n"
+		"         why it cannot be read. Run 'xfdefrag recover %s' first.\n",
+		o->dev);
 }
 
 /* ------------------------------------------------------------------ */
@@ -376,8 +390,10 @@ static int open_fs(vol_t *v, disk_t *d, bool force)
  * then refuses it unmounted without --force (mounted, "dirty" is normal). */
 static int open_dry(vol_t *v, disk_t *d, const opts_t *o)
 {
-	if (open_fs(v, d, true) < 0)
+	if (open_fs(v, d, true) < 0) {
+		journal_hint_unreadable(d, o);
 		return -1;
+	}
 	bool pending = journal_hint(v, o);
 	if (v->was_dirty && !o->force && !d->mountpoint[0]) {
 		errcode("dirty");
@@ -401,6 +417,7 @@ static int cmd_check(const opts_t *o, bool map_only)
 		    o->dev, d.mountpoint);
 	vol_t v;
 	if (open_fs(&v, &d, true) < 0) {
+		journal_hint_unreadable(&d, o);
 		disk_close(&d);
 		return EXIT_ERR;
 	}
