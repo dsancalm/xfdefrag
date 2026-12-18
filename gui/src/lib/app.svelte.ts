@@ -203,7 +203,7 @@ class App {
 		// The drive was unplugged and plugged in again (the old descriptor no
 		// longer reads): open it again, which asks for the password again.
 		const run = start().catch(async (e) => {
-			if (api.codeOf(e).code !== 'not_open') throw e;
+			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
 			return start();
 		});
@@ -389,7 +389,8 @@ class App {
 				return;
 			}
 		}
-		if (!(await this.openDrive())) {
+		// closing the window while the system asked: quit lets the drive go
+		if (!(await this.openDrive()) || this.closing) {
 			this.busy = false;
 			return;
 		}

@@ -490,9 +490,11 @@ int plat_run_as_root(const char *what)
 		/* pkexec: 126 the window was dismissed, 127 not authorized (or failed) */
 		errcode("permission");
 		errmsg("not allowed to open %s (the password request was cancelled or "
-		       "refused)\n", what);
+		       "refused, or pkexec could not run xfdefrag)\n", what);
 		return -1;
 	}
+	if (WIFSIGNALED(st))
+		errmsg("the run as root was stopped (signal %d)\n", WTERMSIG(st));
 	exit(WIFEXITED(st) ? WEXITSTATUS(st) : EXIT_ERR);
 }
 

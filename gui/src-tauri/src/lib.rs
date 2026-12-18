@@ -75,6 +75,9 @@ async fn open_drive(app: tauri::AppHandle, device: String) -> Result<(), String>
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<AppState>();
         let _busy = st.job.begin()?;
+        if st.quitting.load(Ordering::SeqCst) {
+            return Err("closing".into()); // quit is letting the drives go
+        }
         st.held.acquire(&device).map(|_| ())
     })
     .await

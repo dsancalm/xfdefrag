@@ -121,6 +121,9 @@ pub fn run(
 ) -> Result<RunEnd, String> {
     // Only one at a time.
     let _busy = st.job.begin()?;
+    if st.quitting.load(Ordering::SeqCst) {
+        return Err("closing".into()); // quit is letting the drives go
+    }
 
     let mut cmd = command()?;
     let held = match device.as_deref() {

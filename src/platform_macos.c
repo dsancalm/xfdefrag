@@ -264,6 +264,7 @@ int plat_remount(disk_t *d)
 /* The right to open the device, granted by plat_authorize: authopen is
  * handed it (-extauth) and so asks nothing itself. */
 static AuthorizationRef g_auth;
+static bool g_auth_rw; /* g_auth holds the readwrite right too */
 
 void plat_set_kept_env(const char *name_value)
 {
@@ -286,22 +287,24 @@ bool plat_list_denied(void)
  * window can be shown (ssh), authopen is left to try as before. */
 int plat_authorize(const disk_t *d, int mode)
 {
-	if (geteuid() == 0 || !d->is_dev || g_fd >= 0 || g_auth)
+	bool rw = mode == DISK_RW || g_ask_rw;
+	if (geteuid() == 0 || !d->is_dev || g_fd >= 0 || (g_auth && (g_auth_rw || !rw)))
 		return 0;
-	if (access(d->path, mode == DISK_RW ? R_OK | W_OK : R_OK) == 0)
+	if (access(d->path, rw ? R_OK | W_OK : R_OK) == 0)
 		return 0;
-	char right[PATH_MAX + 32], prompt[PATH_MAX + 96];
-	snprintf(right, sizeof right, "sys.openfile.%s.%s",
-		 mode == DISK_RW ? "readwrite" : "readonly", d->path);
+	/* readonly and readwrite are separate rights (authopen(1)) */
+	char ro_right[PATH_MAX + 32], rw_right[PATH_MAX + 32], prompt[PATH_MAX + 96];
+	snprintf(ro_right, sizeof ro_right, "sys.openfile.readonly.%s", d->path);
+	snprintf(rw_right, sizeof rw_right, "sys.openfile.readwrite.%s", d->path);
 	snprintf(prompt, sizeof prompt, "XFDefrag needs to open %s to %s it.", d->spec,
-		 mode == DISK_RW ? "defragment" : "read");
-	AuthorizationItem item = { right, 0, NULL, 0 };
-	AuthorizationRights rights = { 1, &item };
+		 rw ? "defragment" : "read");
+	AuthorizationItem items[2] = { { ro_right, 0, NULL, 0 }, { rw_right, 0, NULL, 0 } };
+	AuthorizationRights rights = { rw ? 2 : 1, items };
 	AuthorizationItem pitem = { kAuthorizationEnvironmentPrompt, strlen(prompt), prompt, 0 };
 	AuthorizationEnvironment env = { 1, &pitem };
-	AuthorizationRef a;
-	if (AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment, kAuthorizationFlagDefaults,
-				&a) != errAuthorizationSuccess)
+	AuthorizationRef a = g_auth; /* read only so far: extend it */
+	if (!a && AuthorizationCreate(NULL, kAuthorizationEmptyEnvironment,
+				      kAuthorizationFlagDefaults, &a) != errAuthorizationSuccess)
 		return 0;
 	msg("Requesting access to %s (you may be asked for an administrator password)...\n",
 	    d->path);
@@ -310,9 +313,11 @@ int plat_authorize(const disk_t *d, int mode)
 		kAuthorizationFlagInteractionAllowed | kAuthorizationFlagExtendRights, NULL);
 	if (st == errAuthorizationSuccess) {
 		g_auth = a;
+		g_auth_rw = rw;
 		return 0;
 	}
-	AuthorizationFree(a, kAuthorizationFlagDefaults);
+	if (a != g_auth)
+		AuthorizationFree(a, kAuthorizationFlagDefaults);
 	if (st != errAuthorizationCanceled && st != errAuthorizationDenied)
 		return 0;
 	errcode("permission");

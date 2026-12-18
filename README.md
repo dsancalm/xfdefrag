@@ -205,8 +205,8 @@ xfdefrag defrag /dev/sdb1        # desmonta, muestra el plan, desfragmenta y vue
 Sin `sudo`, cuando la unidad no se puede abrir, XFDefrag se vuelve a lanzar como root con
 `pkexec`: el sistema muestra su ventana de contraseña (o la pide en la terminal si no hay
 escritorio), una vez por orden. Si se cancela, no se toca nada. Con `sudo` funciona igual que
-siempre. Si `pkexec` no está instalado, ejecuta el comando con `sudo`. `xfdefrag list` sin
-`sudo` puede no ver las unidades que no se pueden leer.
+siempre. Si `pkexec` no está instalado, ejecuta el comando con `sudo`. `xfdefrag list` también
+pide permiso cuando hay unidades que no puede leer; si se cancela, muestra solo las que sí puede.
 
 ### Primeros pasos en macOS
 

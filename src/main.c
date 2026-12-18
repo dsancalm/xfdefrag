@@ -763,11 +763,10 @@ static int cmd_list(const opts_t *o)
 {
 	volinfo_t *vi;
 	int n = list_volumes(&vi, o->all);
-	/* drives this user cannot read are missing: list them as root */
-	if (plat_list_denied() && plat_run_as_root("the drives") < 0) {
-		free(vi);
-		return EXIT_ERR;
-	}
+	/* drives this user cannot read are missing: list them as root; if that
+	 * is refused, list what this user can read */
+	if (plat_list_denied())
+		plat_run_as_root("the drives");
 	if (n == 0) {
 		msg("No %sFAT or exFAT volumes found.\n", o->all ? "" : "removable ");
 		if (geteuid() != 0 && plat_list_hint())
@@ -844,6 +843,7 @@ static int interactive(opts_t *o)
 	static char *again[] = { "xfdefrag", "defrag", "--map", NULL, NULL };
 	again[3] = dev;
 	g_cmdline = again;
+	g_ask_rw = true;
 	printf("\n");
 	int rc = cmd_check(o, false);
 	if (rc != EXIT_OK)

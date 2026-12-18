@@ -677,6 +677,9 @@ extern int g_fd; /* --fd N, or -1 */
 /* The command line to run again as root (plat_authorize on Linux): main()'s
  * arguments, or what the interactive mode chose; NULL-terminated. */
 extern char **g_cmdline;
+/* The interactive mode reads, then may write: the one permission request
+ * (plat_authorize on macOS) covers both. */
+extern bool g_ask_rw;
 
 /* read "stop" from stdin in a thread; -1 if it cannot (main() ignores SIGPIPE) */
 int json_start(void);

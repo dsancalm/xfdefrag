@@ -442,4 +442,56 @@ mod tests {
         assert_eq!(mount_type(info, "8:17"), Some("fuseblk"));
         assert_eq!(mount_type(info, "8:18"), None);
     }
+
+    fn held_file(h: &Held, dev: &str, bytes: usize) -> i32 {
+        let f = std::env::temp_dir().join(format!("xfdefrag-held-{}-{bytes}", std::process::id()));
+        std::fs::write(&f, vec![0u8; bytes]).unwrap();
+        let fd: OwnedFd = std::fs::File::open(&f).unwrap().into();
+        std::fs::remove_file(&f).unwrap();
+        let raw = fd.as_raw_fd();
+        let path = OwnedObjectPath::try_from("/org/freedesktop/UDisks2/block_devices/test").unwrap();
+        h.open.lock().unwrap().insert(dev.to_string(), Open { fd, path });
+        h.ours.lock().unwrap().insert(dev.to_string());
+        raw
+    }
+
+    // The password is asked for once: every run reuses the descriptor
+    // opened when the drive was chosen.
+    #[test]
+    fn a_held_drive_gives_the_same_descriptor_to_every_run() {
+        let h = Held::default();
+        let fd = held_file(&h, "/dev/xfdtest1", 4096);
+        assert_eq!(h.fd("/dev/xfdtest1"), Ok(fd));
+        assert_eq!(h.fd("/dev/xfdtest1"), Ok(fd));
+        assert_eq!(h.state("/dev/xfdtest1"), "later");
+    }
+
+    // Unplugged and plugged in again: the old descriptor no longer reads,
+    // so the window must open the drive again (and ask again).
+    #[test]
+    fn a_descriptor_that_no_longer_reads_is_not_open() {
+        let h = Held::default();
+        held_file(&h, "/dev/xfdtest2", 0);
+        assert_eq!(h.fd("/dev/xfdtest2"), Err("not_open".to_string()));
+        assert!(h.open.lock().unwrap().is_empty());
+    }
+
+    // What needs repair stays unmounted: letting it go closes it, no mount.
+    #[test]
+    fn a_kept_drive_is_closed_and_left_unmounted() {
+        let h = Held::default();
+        held_file(&h, "/dev/xfdtest3", 4096);
+        h.keep_unmounted("/dev/xfdtest3", true);
+        assert_eq!(h.state("/dev/xfdtest3"), "kept");
+        assert_eq!(h.release("/dev/xfdtest3", true), Ok("kept"));
+        assert_eq!(h.fd("/dev/xfdtest3"), Err("not_open".to_string()));
+    }
+
+    #[test]
+    fn a_drive_not_held_is_not_open() {
+        let h = Held::default();
+        assert_eq!(h.fd("/dev/xfdtest4"), Err("not_open".to_string()));
+        assert_eq!(h.state("/dev/xfdtest4"), "none");
+        assert_eq!(h.release("/dev/xfdtest4", true), Ok("none"));
+    }
 }
