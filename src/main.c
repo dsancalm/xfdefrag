@@ -379,6 +379,10 @@ static bool journal_hint(vol_t *v, const opts_t *o)
 			"         'xfdefrag recover' cannot apply it. Run XFDefrag on that computer, or\n"
 			"         repair the volume (" REPAIR_HINT ").\n");
 		return false;
+	case JD_UNREADABLE: /* recover tries again to read the drive's copy */
+		if (!st.dirty)
+			return false;
+		break;
 	case JD_APPLY_HOST:
 	case JD_APPLY_DRIVE:
 		break;
