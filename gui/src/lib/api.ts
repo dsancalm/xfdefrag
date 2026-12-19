@@ -3,9 +3,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
 	device: string;
-	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it; FAT12/16 are
-	 * listed but cannot be chosen), FAT (macOS, or not known: the check gives
-	 * it) or exFAT; '' for an image not yet read */
+	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or
+	 * not known: the check gives it) or exFAT; '' for an image not yet read */
 	fs: string;
 	label: string;
 	mounted_at: string;
@@ -163,7 +162,7 @@ export type Ev = { v: number; event: string } & Record<string, any>;
 export interface RunEnd {
 	exit: number;
 	stderr: string;
-	/** the CLI sent "done": false if it died */
+	/** the engine sent "done": false if it died */
 	done: boolean;
 }
 
@@ -188,7 +187,7 @@ export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { 
 export const quit = () => invoke<void>('quit');
 export const openRepo = () => invoke<void>('open_repo');
 
-/** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
+/** Runs the engine; `onEvent` gets each JSON line as it comes. Rejects with a
  * code (not_open, busy_app…) if the app could not even start it. */
 export async function runCli(
 	args: string[],
@@ -197,8 +196,8 @@ export async function runCli(
 ): Promise<RunEnd> {
 	const ch = new Channel<Ev>();
 	// The channel's last messages can arrive after the command has
-	// returned: wait for "done" (always the CLI's last line), or a moment
-	// if it never comes (the CLI died: end.done says so).
+	// returned: wait for "done" (always the engine's last event), or a
+	// moment if it never comes (it died: end.done says so).
 	let gotDone: () => void = () => {};
 	const done = new Promise<void>((r) => (gotDone = r));
 	ch.onmessage = (e) => {
