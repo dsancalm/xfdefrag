@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(
             ev,
             vec![
-                json!({"v":1,"event":"version","version":"1.4.0-rc.1"}),
+                json!({"v":1,"event":"version","version":env!("CARGO_PKG_VERSION")}),
                 json!({"v":1,"event":"done","exit":0}),
             ]
         );
