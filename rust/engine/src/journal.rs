@@ -32,9 +32,9 @@ use crate::util::{crc32_update, rd16, rd32, rd64, strerror, wr16, wr32, wr64, Al
 use crate::vol::{
     boot_parse, cl_busy, cl_valid, fat1_dirty, fat_bad, fat_get, fat_read_copy, is_journal_attr,
     needs_recover, vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open,
-    vol_release, vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, BOOT_STATE_DIRTY, DIRTY_KEPT,
-    EXFAT_VOLFLAG_DIRTY, EX_FILE, EX_NAME, EX_STREAM, FAT16_CLEAN_BIT, FAT32_CLEAN_BIT, FS_EXFAT,
-    FS_FAT12, FS_FAT16, FS_FAT32, FS_UNKNOWN, MAX_SPANS, OWNER_NONE, REPAIR_HINT,
+    vol_release, vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT,
+    EXFAT_VOLFLAG_DIRTY, EX_FILE, EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32,
+    MAX_SPANS, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -1146,40 +1146,18 @@ fn raw_set_dirty(d: &mut Disk, g: &Boot, fs: i32) -> i32 {
         wr16(&mut e, w);
         return disk_write(d, 106, &e[..2]);
     }
-    if fs == FS_FAT12 {
-        // the boot sector state byte, if there is one
-        if disk_read(d, 37, &mut e[..2]) < 0 {
-            return -1;
-        }
-        if e[1] != 0x29 && e[1] != 0x28 {
-            return 0;
-        }
-        e[0] |= BOOT_STATE_DIRTY;
-        return disk_write(d, 37, &e[..1]);
-    }
     for c in 0..g.nfats {
         if g.one_fat && c != g.active {
             continue;
         }
         let off = g.fat_start + u64::from(c) * g.fat_bytes;
-        if fs == FS_FAT32 {
-            if disk_read(d, off + 4, &mut e) < 0 {
-                return -1;
-            }
-            let w = rd32(&e) & !FAT32_CLEAN_BIT;
-            wr32(&mut e, w);
-            if disk_write(d, off + 4, &e) < 0 {
-                return -1;
-            }
-        } else {
-            if disk_read(d, off + 2, &mut e[..2]) < 0 {
-                return -1;
-            }
-            let w = rd16(&e) & !(FAT16_CLEAN_BIT as u16);
-            wr16(&mut e, w);
-            if disk_write(d, off + 2, &e[..2]) < 0 {
-                return -1;
-            }
+        if disk_read(d, off + 4, &mut e) < 0 {
+            return -1;
+        }
+        let w = rd32(&e) & !FAT32_CLEAN_BIT;
+        wr32(&mut e, w);
+        if disk_write(d, off + 4, &e) < 0 {
+            return -1;
         }
     }
     0
@@ -1188,14 +1166,6 @@ fn raw_set_dirty(d: &mut Disk, g: &Boot, fs: i32) -> i32 {
 /// Next cluster in a FAT chain, read straight from the active FAT.
 fn raw_fat_next(d: &mut Disk, fs: i32, fat0: u64, c: u32, nx: &mut u32) -> i32 {
     let mut e = [0u8; 4];
-    if fs == FS_FAT16 {
-        if disk_read(d, fat0 + u64::from(c) * 2, &mut e[..2]) < 0 {
-            return -1;
-        }
-        *nx = u32::from(rd16(&e));
-        *nx = if *nx >= 0xFFF8 { 0xFFFF_FFFF } else { *nx };
-        return 0;
-    }
     if disk_read(d, fat0 + u64::from(c) * 4, &mut e) < 0 {
         return -1;
     }
@@ -1228,9 +1198,6 @@ fn name_is_journal(u: &[u16]) -> bool {
 fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option<Vec<u8>> {
     if g.active >= g.nfats {
         return None;
-    }
-    if fs == FS_FAT12 {
-        return None; // FAT12 volumes are too small to get a journal file
     }
     let (cs, ncl) = (g.cs, g.ncl);
     let fat0 = g.fat_start + u64::from(g.active) * g.fat_bytes;
@@ -1268,13 +1235,6 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
                 break;
             }
             k += 1;
-        }
-    } else if g.root_len != 0 && g.root_len <= JOURNAL_FILE_MAX {
-        rd = vec![0u8; g.root_len as usize];
-        if disk_read(d, g.root_off, &mut rd) == 0 {
-            rlen = g.root_len as usize;
-        } else {
-            *rerr = true;
         }
     }
 
@@ -1318,12 +1278,7 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
                 && is_journal_attr(u16::from(e[11]))
                 && &e[..11] == JOURNAL_FILE_SFN
             {
-                fc = u32::from(rd16(&e[26..]))
-                    | if fs == FS_FAT32 {
-                        u32::from(rd16(&e[20..])) << 16
-                    } else {
-                        0
-                    };
+                fc = u32::from(rd16(&e[26..])) | u32::from(rd16(&e[20..])) << 16;
                 size = u64::from(rd32(&e[28..]));
             }
             o += 32;
@@ -1563,10 +1518,11 @@ fn recover(
         serial: g.serial,
         ..Ident::default()
     };
+    if fs != FS_FAT32 && fs != FS_EXFAT {
+        return JR_NONE; // FAT12/16: refused before (old_fat_refused)
+    }
     let mut dirty = g.marked_dirty;
-    if fs == FS_FAT12 {
-        dirty |= g.dirty_unknown; // cannot tell
-    } else if fs == FS_FAT16 || fs == FS_FAT32 {
+    if fs == FS_FAT32 {
         if g.active >= g.nfats {
             dirty = true; // damaged: keep the journal, never discard it
         } else {
@@ -1577,22 +1533,11 @@ fn recover(
                 fsec.as_mut_slice(),
             ) == 0
             {
-                let f = fsec.as_slice();
-                dirty |= fat1_dirty(
-                    fs,
-                    if fs == FS_FAT32 {
-                        rd32(&f[4..])
-                    } else {
-                        u32::from(rd16(&f[2..]))
-                    },
-                );
+                dirty |= fat1_dirty(fs, rd32(&fsec.as_slice()[4..]));
             } else {
                 dirty = true; // cannot tell: keep the journal
             }
         }
-    }
-    if fs == FS_UNKNOWN {
-        return JR_NONE;
     }
     id.fs = fs as u32;
     id.ncl = g.ncl;
@@ -1798,14 +1743,8 @@ fn recover(
                         let mut at = -1;
                         let mut mask = 0u8;
                         if off + u64::from(o) == g.fat_start + u64::from(g.active) * g.fat_bytes {
-                            at = if fs == FS_FAT32 {
-                                7
-                            } else if fs == FS_FAT16 {
-                                3
-                            } else {
-                                -1
-                            };
-                            mask = if fs == FS_FAT32 { 0x0C } else { 0xC0 }; // bits 27-26, 15-14
+                            at = if fs == FS_FAT32 { 7 } else { -1 };
+                            mask = 0x0C; // bits 27-26
                         }
                         if !same_sector(&cur[ou..], &s.after[ou..], l, at, mask)
                             && !same_sector(&cur[ou..], &s.before[ou..], l, at, mask)
@@ -2252,7 +2191,7 @@ mod tests {
             // no journal anywhere: nothing to do, dirty or not
             (JD_NONE, false, JFacts { dirty: true, ..f() }, "nothing, dirty"),
             (JD_NONE, false, JFacts { dirty: false, ..f() }, "nothing, clean"),
-            // a run that never had a copy on the drive (FAT12, root full): its
+            // a run that never had a copy on the drive (no room for it): its
             // journal here is applied, also once macOS marked the volume clean
             (JD_APPLY_HOST, false, JFacts { host: true, hgen: 3, dirty: true, ..f() }, "host only, dirty"),
             (JD_APPLY_HOST, false, JFacts { host: true, hgen: 3, dirty: false, ..f() }, "host only, clean"),

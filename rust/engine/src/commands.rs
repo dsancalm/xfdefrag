@@ -1594,9 +1594,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A FAT12 image from rust/eq/mkimg.py (deterministic), in a temporary
+    /// A FAT32 image from rust/eq/mkimg.py (deterministic), in a temporary
     /// folder of its own.
-    fn fat12_image(tag: &str) -> std::path::PathBuf {
+    fn fat32_image(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("xfdefrag-u4-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -1606,11 +1606,11 @@ mod tests {
             .args([
                 mk,
                 img.to_str().unwrap_or(""),
-                "fat12",
-                "2",
+                "fat32",
+                "40",
                 "1",
-                "1",
-                "0.6",
+                "6",
+                "0.93",
             ])
             .status()
             .expect("python3");
@@ -1631,22 +1631,27 @@ mod tests {
         info["device"] = "t.img".into();
         assert_eq!(
             info,
-            serde_json::json!({"v":1,"event":"info","device":"t.img","fs":"FAT12",
-                "label":"TESTVOL","cluster_size":512,"clusters":4039,"total_bytes":2067968,
-                "free_bytes":1514496,"files":48,"folders":6,"free_pieces":310,
-                "largest_free":27648,"lost_clusters":0,"bad_clusters":0,"media":"unknown"})
+            serde_json::json!({"v":1,"event":"info","device":"t.img","fs":"FAT32",
+                "label":"TESTVOL","cluster_size":512,"clusters":80628,"total_bytes":41281536,
+                "free_bytes":21931008,"files":1771,"folders":6,"free_pieces":8983,
+                "largest_free":18432,"lost_clusters":0,"bad_clusters":0,"media":"unknown"})
         );
         assert_eq!(
             ev[1],
-            serde_json::json!({"v":1,"event":"fragmentation","files":24,"folders":0,
-                "bytes":397469,"pieces":346,"unflagged":0,"left_in_place":6,"listed":24})
+            serde_json::json!({"v":1,"event":"fragmentation","files":779,"folders":0,
+                "bytes":13341312,"pieces":12134,"unflagged":0,"left_in_place":7,"listed":500})
         );
         assert_eq!(
             ev[2],
-            serde_json::json!({"v":1,"event":"file","path":"/DEEP/a/b/F0087.BIN",
-                "folder":false,"size":78617,"pieces":68,"movable":true,"unflagged":false})
+            serde_json::json!({"v":1,"event":"file",
+                "path":"/file number 1143 with a long name.dat",
+                "folder":false,"size":96887,"pieces":95,"movable":true,"unflagged":false})
         );
-        assert_eq!(ev[25]["path"], "/F0024.BIN"); // the 24th and last file
+        // the 500th and last file listed
+        assert_eq!(
+            ev[501]["path"],
+            "/Docs/Sub Folder/file number 2101 with a long name.dat"
+        );
     }
 
     fn digits(cells: &serde_json::Value) -> [usize; 6] {
@@ -1660,7 +1665,7 @@ mod tests {
     #[test]
     #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn check_map_gives_what_the_c_cli_gives() {
-        let img = fat12_image("check");
+        let img = fat32_image("check");
         let (rc, ev) = run_events(&["check", "--map", img.to_str().unwrap_or("")]);
         assert_eq!(rc, 0);
         info_and_fragmentation(&ev);
@@ -1668,8 +1673,8 @@ mod tests {
             .iter()
             .map(|e| e["event"].as_str().unwrap_or(""))
             .collect();
-        assert_eq!(names.len(), 2 + 24 + 6 + 2);
-        let folders: Vec<&str> = ev[26..32]
+        assert_eq!(names.len(), 2 + 500 + 6 + 2);
+        let folders: Vec<&str> = ev[502..508]
             .iter()
             .map(|e| e["path"].as_str().unwrap_or(""))
             .collect();
@@ -1684,42 +1689,42 @@ mod tests {
                 "/DEEP/a/b"
             ]
         );
-        assert_eq!(ev[32]["per"], 2);
-        assert_eq!(ev[32]["clusters"], 4039);
-        assert_eq!(digits(&ev[32]["cells"]), [1328, 155, 537, 0, 0, 0]);
-        assert_eq!(names[33], "done");
+        assert_eq!(ev[508]["per"], 40);
+        assert_eq!(ev[508]["clusters"], 80628);
+        assert_eq!(digits(&ev[508]["cells"]), [0, 129, 1887, 0, 0, 0]);
+        assert_eq!(names[509], "done");
         let _ = std::fs::remove_dir_all(img.parent().unwrap_or(&img));
     }
 
     #[test]
     #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn dry_run_gives_what_the_c_cli_gives() {
-        let img = fat12_image("dry");
+        let img = fat32_image("dry");
         let (rc, ev) = run_events(&["defrag", "-n", "-c", img.to_str().unwrap_or("")]);
         assert_eq!(rc, 0);
         info_and_fragmentation(&ev);
         assert_eq!(
-            ev[26],
-            serde_json::json!({"v":1,"event":"plan","defragment":24,"mark_contiguous":0,
+            ev[502],
+            serde_json::json!({"v":1,"event":"plan","defragment":779,"mark_contiguous":0,
                 "consolidate":true,"nothing_to_do":false,"dry_run":true})
         );
-        assert_eq!(ev[27]["event"], "map");
-        assert_eq!(digits(&ev[27]["cells"]), [1328, 155, 537, 0, 0, 0]);
+        assert_eq!(ev[503]["event"], "map");
+        assert_eq!(digits(&ev[503]["cells"]), [0, 129, 1887, 0, 0, 0]);
         let n = ev.len();
-        assert_eq!(ev[28]["phase"], "start");
-        assert_eq!(ev[28]["cells"], ev[27]["cells"]);
+        assert_eq!(ev[504]["phase"], "start");
+        assert_eq!(ev[504]["cells"], ev[503]["cells"]);
         let last = &ev[n - 3];
         assert_eq!(last["phase"], "done");
-        assert_eq!(last["files_done"], 24);
-        assert_eq!(digits(&last["cells"]), [1476, 544, 0, 0, 0, 0]);
-        assert!(ev[28..n - 2].iter().all(|e| e["event"] == "progress"));
+        assert_eq!(last["files_done"], 779);
+        assert_eq!(digits(&last["cells"]), [914, 1088, 0, 14, 0, 0]);
+        assert!(ev[504..n - 2].iter().all(|e| e["event"] == "progress"));
         let mut result = ev[n - 2].clone();
         result["elapsed"] = 0.into();
         assert_eq!(
             result,
             serde_json::json!({"v":1,"event":"result","dry_run":true,"stopped":false,
-                "defragmented":24,"failed":0,"bytes_copied":1092608,"steps":133,"packed":59,
-                "marked_contiguous":0,"elapsed":0})
+                "defragmented":779,"failed":0,"bytes_copied":58967552,"steps":5210,
+                "packed":1849,"marked_contiguous":0,"elapsed":0})
         );
         assert_eq!(
             ev[n - 1],

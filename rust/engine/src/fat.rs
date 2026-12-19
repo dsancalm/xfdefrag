@@ -1,7 +1,7 @@
-//! fat.c: FAT12/16/32 boot sector, folders and dirty marks (U2).
-//! FAT12/16 specifics stay in their own branches (ADR-010).
+//! fat.c: FAT32 boot sector, folders and dirty marks (U2). FAT12/16 are
+//! refused before this (vol::old_fat_refused, ADR-012).
 
-use crate::disk::{disk_read, disk_read_quiet, disk_write, disk_write_quiet};
+use crate::disk::{disk_read_quiet, disk_write_quiet};
 use crate::journal::JOURNAL_FILE_SFN;
 use crate::out::errcode;
 use crate::util::{
@@ -11,9 +11,8 @@ use crate::util::{
 use crate::vol::{
     boot_parse, fat1_dirty, fat_flush, fat_flush_mirrors_first, fat_get, fat_read_copy, fat_set,
     is_journal_attr, is_journal_file, node_new, node_path, node_read_data, vol_claim_dir,
-    vol_free_count, walk_chain, FirstFix, Vol, ATTR_DIR, ATTR_LABEL, ATTR_LFN, BOOT_STATE_DIRTY,
-    FAT16_CLEAN_BIT, FAT32_CLEAN_BIT, FS_FAT12, FS_FAT16, FS_FAT32, MAX_SPANS, NF_FIXEDROOT,
-    NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    vol_free_count, walk_chain, FirstFix, Vol, ATTR_DIR, ATTR_LABEL, ATTR_LFN, FAT32_CLEAN_BIT,
+    FS_FAT32, MAX_SPANS, NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, warnmsg};
 
@@ -190,10 +189,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
         let name = until_nul(&name).to_string();
         lfn_next = -1;
 
-        let mut fc = u32::from(rd16(&e[26..]));
-        if v.fs == FS_FAT32 {
-            fc |= u32::from(rd16(&e[20..])) << 16;
-        }
+        let fc = u32::from(rd16(&e[26..])) | u32::from(rd16(&e[20..])) << 16;
         let size = rd32(&e[28..]);
         let isdir = u16::from(attr) & ATTR_DIR != 0;
 
@@ -254,8 +250,8 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     0
 }
 
-/// `fat_load`: load a FAT12/16/32 volume from its boot sector `boot` into
-/// `v` (tree, FAT, allocation). 0, or -1 (said).
+/// `fat_load`: load a FAT32 volume from its boot sector `boot` into `v`
+/// (tree, FAT, allocation). 0, or -1 (said).
 pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     let ss = u32::from(rd16(&b[11..]));
     let rsvd = u32::from(rd16(&b[14..]));
@@ -268,11 +264,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
         errmsg!("FAT size in the boot sector is out of range\n");
         return -1;
     }
-    v.fsname = match v.fs {
-        FS_FAT12 => "FAT12",
-        FS_FAT16 => "FAT16",
-        _ => "FAT32",
-    };
+    v.fsname = "FAT32";
     v.ss = g.ss;
     v.cs = g.cs;
     v.ncl = g.ncl;
@@ -284,48 +276,26 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     v.fat_mirror = true;
     v.fat_active = 0;
 
-    let mut ext = &b[36..]; // FAT12/16 extended BPB
-    let mut root_cluster = 0u32;
-    if v.fs == FS_FAT32 {
-        if rootent != 0 || fatsz16 != 0 || rd16(&b[42..]) != 0 {
-            errcode("unsupported");
-            errmsg!("unsupported FAT32 variant\n");
-            return -1;
-        }
-        let xf = rd16(&b[40..]);
-        if xf & 0x80 != 0 {
-            v.fat_mirror = false;
-            v.fat_active = u32::from(xf & 0x0F);
-            if v.fat_active >= nfats {
-                errmsg!("invalid active FAT number\n");
-                return -1;
-            }
-        }
-        root_cluster = rd32(&b[44..]);
-        let fsi = u32::from(rd16(&b[48..]));
-        if fsi >= 1 && fsi < rsvd {
-            v.fsinfo_sec = fsi;
-        }
-        ext = &b[64..];
-    } else {
-        // FAT12/16: fixed root folder (ADR-010)
-        v.root_off = g.root_off;
-        v.root_bytes = g.root_len as u32;
-        if rootent == 0 {
-            if fatsz16 == 0 {
-                // FAT32 layout, but FAT type is set by the cluster count
-                errcode("unsupported");
-                errmsg!(
-                    "FAT32 volume with only {} clusters (FAT32 needs at least 65525); this \
-                     layout is not supported\n",
-                    v.ncl
-                );
-            } else {
-                errmsg!("FAT12/16 volume without root directory entries\n");
-            }
+    if rootent != 0 || fatsz16 != 0 || rd16(&b[42..]) != 0 {
+        errcode("unsupported");
+        errmsg!("unsupported FAT32 variant\n");
+        return -1;
+    }
+    let xf = rd16(&b[40..]);
+    if xf & 0x80 != 0 {
+        v.fat_mirror = false;
+        v.fat_active = u32::from(xf & 0x0F);
+        if v.fat_active >= nfats {
+            errmsg!("invalid active FAT number\n");
             return -1;
         }
     }
+    let root_cluster = rd32(&b[44..]);
+    let fsi = u32::from(rd16(&b[48..]));
+    if fsi >= 1 && fsi < rsvd {
+        v.fsinfo_sec = fsi;
+    }
+    let ext = &b[64..];
     // one commit holds a span per FAT copy written (commit_add_span)
     if v.fat_mirror && nfats as usize > MAX_SPANS && (v.d.writable || v.d.dry_run) {
         errcode("unsupported");
@@ -341,12 +311,8 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     let n = u64::from(v.ncl) + 2;
-    let need = match v.fs {
-        FS_FAT32 => n * 4,
-        FS_FAT16 => n * 2,
-        _ => (n * 3).div_ceil(2), // FAT12
-    };
-    if v.fs == FS_FAT32 && v.ncl > 0x0FFF_FFF5 {
+    let need = n * 4;
+    if v.ncl > 0x0FFF_FFF5 {
         // higher cluster numbers collide with the bad/end-of-chain markers
         errmsg!("too many clusters for FAT32\n");
         return -1;
@@ -371,12 +337,11 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
         return -1;
     }
 
-    // dirty state: FAT[1] "clean shutdown" bit (FAT16/32) and the boot
-    // sector state byte that Linux sets while mounted
+    // dirty state: FAT[1] "clean shutdown" bit and the boot sector state
+    // byte that Linux sets while mounted
     let f1 = fat_get(v, 1);
     v.was_dirty = g.marked_dirty || fat1_dirty(v.fs, f1);
-    v.dirty_unknown = g.dirty_unknown;
-    if (v.fs == FS_FAT16 && f1 & 0x4000 == 0) || (v.fs == FS_FAT32 && f1 & 0x0400_0000 == 0) {
+    if f1 & 0x0400_0000 == 0 {
         warnmsg!("the volume reports disk I/O errors from a previous mount\n");
     }
 
@@ -389,21 +354,14 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     let r = node_new(v, 0, N_ROOT, None);
-    if v.fs == FS_FAT32 {
-        if walk_chain(v, root_cluster, 0, r, Some("root directory")) < 0
-            || vol_claim_dir(v, r, "root directory") < 0
-        {
-            return -1;
-        }
-        let cs = u64::from(v.cs);
-        let n = &mut v.nodes[r as usize];
-        n.size = u64::from(n.nclusters) * cs;
-    } else {
-        let rb = u64::from(v.root_bytes);
-        let n = &mut v.nodes[r as usize];
-        n.flags |= NF_FIXEDROOT;
-        n.size = rb;
+    if walk_chain(v, root_cluster, 0, r, Some("root directory")) < 0
+        || vol_claim_dir(v, r, "root directory") < 0
+    {
+        return -1;
     }
+    let cs = u64::from(v.cs);
+    let n = &mut v.nodes[r as usize];
+    n.size = u64::from(n.nclusters) * cs;
 
     let mut queue: Vec<u32> = vec![r];
     let mut qi = 0;
@@ -420,20 +378,13 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
 /// `fat_patch_first`: dir_patch function: in the 32-byte short entry `e`,
 /// first cluster f.cur -> f.first (f.changed if the entry is not as read).
 pub fn fat_patch_first(_v: &Vol, e: &mut [u8], f: &mut FirstFix) {
-    let cur = u32::from(rd16(&e[26..]))
-        | if f.fat32 {
-            u32::from(rd16(&e[20..])) << 16
-        } else {
-            0
-        };
+    let cur = u32::from(rd16(&e[26..])) | u32::from(rd16(&e[20..])) << 16;
     if e[0] == 0 || e[0] == 0xE5 || u16::from(e[11] & 0x3F) == ATTR_LFN || cur != f.cur {
         f.changed = true;
         return;
     }
     wr16(&mut e[26..], f.first as u16);
-    if f.fat32 {
-        wr16(&mut e[20..], (f.first >> 16) as u16);
-    }
+    wr16(&mut e[20..], (f.first >> 16) as u16);
 }
 
 /// `fat_update_fsinfo`: keep the FAT32 FSInfo free-cluster count accurate
@@ -473,45 +424,28 @@ fn quiet_errno() -> i32 {
     libc::EIO
 }
 
-/// `fat_set_dirty`: set or clear the FAT dirty marks (FAT[1] bit, boot
-/// state byte). 0 or -1.
+/// `fat_set_dirty`: set or clear the FAT[1] dirty bit. 0 or -1.
 pub fn fat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
     if !dirty {
         fat_update_fsinfo(v);
     }
-    if v.fs == FS_FAT16 || v.fs == FS_FAT32 {
-        let bit = if v.fs == FS_FAT16 {
-            FAT16_CLEAN_BIT
-        } else {
-            FAT32_CLEAN_BIT
-        };
-        // anything else still pending goes out in the normal order first
-        if !dirty && fat_flush(v) < 0 {
-            return -1;
-        }
-        let f1 = fat_get(v, 1);
-        fat_set(v, 1, if dirty { f1 & !bit } else { f1 | bit });
-        return if dirty {
-            fat_flush(v)
-        } else {
-            fat_flush_mirrors_first(v)
-        };
+    // anything else still pending goes out in the normal order first
+    if !dirty && fat_flush(v) < 0 {
+        return -1;
     }
-    // FAT12: use the boot sector state byte (as Linux does)
-    let mut b = AlignedBuf::new(v.ss as usize);
-    let b = b.as_mut_slice();
-    let mut rc = -1;
-    if disk_read(&mut v.d, 0, b) == 0 {
-        if b[38] == 0x29 || b[38] == 0x28 {
-            b[37] = if dirty {
-                b[37] | BOOT_STATE_DIRTY
-            } else {
-                b[37] & !BOOT_STATE_DIRTY
-            };
-            rc = disk_write(&mut v.d, 0, b);
+    let f1 = fat_get(v, 1);
+    fat_set(
+        v,
+        1,
+        if dirty {
+            f1 & !FAT32_CLEAN_BIT
         } else {
-            rc = 0;
-        }
+            f1 | FAT32_CLEAN_BIT
+        },
+    );
+    if dirty {
+        fat_flush(v)
+    } else {
+        fat_flush_mirrors_first(v)
     }
-    rc
 }
