@@ -15,7 +15,6 @@ use crate::vol::{
 };
 use crate::{errmsg, vmsg, warnmsg};
 
-/// `dfopts_t`
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DfOpts {
     /// also pack files to consolidate free space
@@ -24,7 +23,6 @@ pub struct DfOpts {
     pub only_selected: bool,
 }
 
-/// `dfstats_t`
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DfStats {
     pub bytes_copied: u64,
@@ -42,7 +40,7 @@ pub const MV_STOPPED: i32 = 1;
 pub const MV_ERR: i32 = -1;
 /// Placement only.
 pub const MV_NOSPACE: i32 = -2;
-/// A step may be half done: the volume needs 'xfdefrag recover'.
+/// A step may be half done: the volume needs recovery.
 pub const MV_FATAL: i32 = -9;
 /// Recovery after a failure found that 'recover' cannot do it either: the
 /// volume needs fsck (said already).
@@ -61,7 +59,7 @@ pub fn io_chunk(v: &Vol) -> usize {
     }
 }
 
-/// `vchunk_t`: a piece of copied data and the hash of what was written.
+/// A piece of copied data and the hash of what was written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VChunk {
     pub off: u64,
@@ -69,7 +67,7 @@ pub struct VChunk {
     pub h: u64,
 }
 
-/// `run_t`: a free run (start cluster, length).
+/// A free run (start cluster, length).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FreeRun {
     pub start: u32,
@@ -80,7 +78,7 @@ pub struct FreeRun {
 // Bit helpers
 // ------------------------------------------------------------------
 
-/// `PENALTY`: cost of one commit, in bytes copied.
+/// Cost of one commit, in bytes copied.
 const PENALTY: u64 = 1 << 20;
 
 /// `find_bit`: first index in [from, limit) whose bit equals `want` (or
@@ -146,14 +144,13 @@ pub fn node_needs_flag(v: &Vol, n: &Node) -> bool {
 // Data copy and verification
 // ------------------------------------------------------------------
 
-/// Alignment of the data copy buffer (C: xmalloc_aligned).
+/// Alignment of the data copy buffer.
 const ALIGN: usize = 4096;
 
 /// `chunk_buf`: the data copy buffer, io_chunk(v) bytes, as the range of
 /// `v.iobuf` it occupies. `Vol::iobuf` is a `Vec<u8>`: it is allocated
 /// ALIGN - 1 bytes larger and the range starts page aligned, as
-/// `util::AlignedBuf` does (C: v->iobuf from xmalloc_aligned, v->iobuf_sz
-/// = its length less the slack).
+/// `util::AlignedBuf` does.
 fn chunk_buf(v: &mut Vol) -> Range<usize> {
     let chunk = io_chunk(v);
     if v.iobuf.len().saturating_sub(ALIGN - 1) < chunk {
@@ -400,7 +397,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     let mut c = Commit::default();
     let mut vc: Vec<VChunk> = Vec::new();
     let mut rc = MV_ERR;
-    // C: goto rollback (true) / fall through (false); goto out returns
+    // true: roll the step back
     let rollback = 'step: {
         if !v.d.dry_run {
             let pr = if lidx == 0 {
@@ -479,10 +476,8 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
 // Planning
 // ------------------------------------------------------------------
 
-/// `INF`
 const INF: u64 = u64::MAX;
 
-/// `planner_t` (C also kept the volume; Rust passes it).
 #[derive(Debug, Default)]
 struct Planner {
     /// per node: generation mark used while costing a window
@@ -494,14 +489,6 @@ struct Planner {
     relax: bool,
     /// contiguous files larger than this cannot be moved whole
     whole_limit: u32,
-}
-
-/// `requeue`
-fn requeue(p: &mut Planner, ni: u32) {
-    if p.rq.contains(&ni) {
-        return;
-    }
-    p.rq.push(ni);
 }
 
 /// `self_shift`: does piece e, when moved to target t, overlap its own
@@ -630,7 +617,6 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32, out: &mut u32) -> bool {
     p.whole_limit = big.wrapping_add(piece);
     let mut bs = 0u32;
     let mut bfit = u32::MAX;
-    // C: the EVAL macro
     let eval = |p: &mut Planner, s: u32, best: &mut u64, bs: &mut u32, bfit: &mut u32| {
         let c = window_cost(p, v, ni, s, *best);
         if c < *best {
@@ -715,7 +701,7 @@ fn pick_outside(v: &Vol, s: u32, n: u32, want: u32, dst: &mut u32, len: &mut u32
     true
 }
 
-/// `mvrun_t`: logical clusters [l, l+k) of a file.
+/// Logical clusters [l, l+k) of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MvRun {
     l: u32,
@@ -727,7 +713,6 @@ struct MvRun {
 fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[u8]>) -> Vec<MvRun> {
     let mut mv: Vec<MvRun> = Vec::new();
     let (mut cl, mut ck) = (0u32, 0u32);
-    // C: the FLUSH macro
     fn flush(mv: &mut Vec<MvRun>, cl: u32, ck: &mut u32) {
         if *ck != 0 {
             mv.push(MvRun { l: cl, k: *ck });
@@ -780,7 +765,7 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
             errmsg!("internal error: placement did not converge\n");
             return MV_ERR;
         }
-        guard += 1; // C: the for loop's guard++, run on every continue
+        guard += 1;
         let f = &v.nodes[ni as usize];
         let n = f.nclusters;
         let end = s.wrapping_add(n);
@@ -918,8 +903,8 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
                 return MV_NOSPACE;
             }
             rc = move_range(v, o, j0, if m < avail { m } else { avail }, dst);
-            if rc == MV_OK && o != ni && v.nodes[o as usize].ext.len() > 1 {
-                requeue(p, o);
+            if rc == MV_OK && o != ni && v.nodes[o as usize].ext.len() > 1 && !p.rq.contains(&o) {
+                p.rq.push(o);
             }
         }
         if rc != MV_OK {
@@ -1019,7 +1004,7 @@ fn consolidate(v: &mut Vol) -> i32 {
 // Driver
 // ------------------------------------------------------------------
 
-/// `st->field++` on the totals defrag_run keeps in `v.stats`.
+/// One more in a total defrag_run keeps in `v.stats`.
 fn count(v: &mut Vol, f: fn(&mut DfStats) -> &mut u32) {
     if let Some(st) = v.stats.as_mut() {
         *f(st) += 1;
@@ -1028,8 +1013,7 @@ fn count(v: &mut Vol, f: fn(&mut DfStats) -> &mut u32) {
 
 /// `defrag_run`: defragment (and with o.consolidate, pack). The totals
 /// start at zero in `v.stats` and stay there for the caller, who reads them
-/// after ui_live_end (C: memset(st), v->stats = st, and v->stats = NULL at
-/// the end while the caller kept st). MV_OK, MV_STOPPED, MV_ERR or MV_FATAL.
+/// after ui_live_end. MV_OK, MV_STOPPED, MV_ERR or MV_FATAL.
 pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
     v.stats = Some(DfStats::default());
     let nnodes = v.nnodes();
@@ -1244,7 +1228,6 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             }
         }
     }
-    // C: v->stats = NULL; the totals stay in v.stats for the caller (U0)
     v.iobuf = Vec::new();
     if rc == MV_OK || rc == MV_STOPPED || rc == MV_FATAL {
         rc

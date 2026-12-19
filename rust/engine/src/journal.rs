@@ -38,12 +38,11 @@ use crate::vol::{
 };
 use crate::{errmsg, msg, warnmsg};
 
-/// `journal_t`
 #[derive(Debug, Default)]
 pub struct Journal {
-    /// The journal file on this computer (C: fd, -1 = None).
+    /// The journal file on this computer.
     pub fd: Option<OwnedFd>,
-    /// Its folder: the file is created and deleted through it (C: dfd).
+    /// Its folder: the file is created and deleted through it.
     pub dfd: Option<OwnedFd>,
     pub path: String,
     pub seq: u32,
@@ -87,7 +86,7 @@ pub const JH_FLAG_KEEP_DIRTY: u32 = 0x02;
 /// Journal on this computer: the run keeps the copy on the volume.
 pub const JH_FLAG_HAD_DISK: u32 = 0x04;
 
-/// `jfacts_t`: what recovery finds: the journal on this computer (host) and
+/// What recovery finds: the journal on this computer (host) and
 /// the copy on the drive, each when valid and for this volume.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JFacts {
@@ -113,7 +112,6 @@ pub const JD_INCOMPLETE_CLEAN: i32 = 5;
 pub const JD_APPLY_HOST: i32 = 6;
 pub const JD_APPLY_DRIVE: i32 = 7;
 
-/// `jstatus_t`
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JStatus {
     /// journal_decide's answer (JD_*)
@@ -127,7 +125,7 @@ const J_HDR_SIZE: usize = 64;
 /// "JREC"
 const J_REC_MAGIC: u32 = 0x4345_524A;
 
-/// `ident_t`: what a journal's header says of its volume.
+/// What a journal's header says of its volume.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Ident {
     fs: u32,
@@ -235,7 +233,7 @@ mod sys {
         unsafe { libc::mkdir(p.as_ptr(), mode as libc::mode_t) }
     }
 
-    fn is_dir(st: &libc::stat) -> bool {
+    pub fn is_dir(st: &libc::stat) -> bool {
         st.st_mode & libc::S_IFMT == libc::S_IFDIR
     }
 
@@ -258,10 +256,6 @@ mod sys {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY: st is a live local; fd is a descriptor number.
         (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(st)
-    }
-
-    pub fn fstat_is_dir(st: &libc::stat) -> bool {
-        is_dir(st)
     }
 
     /// fstatat(dfd, name, AT_SYMLINK_NOFOLLOW) == 0
@@ -322,14 +316,12 @@ fn raw(fd: &Option<OwnedFd>) -> RawFd {
     fd.as_ref().map_or(-1, |f| f.as_raw_fd())
 }
 
-/// getenv, as bytes.
-fn env(name: &str) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStringExt;
-    std::env::var_os(name).map(|s| s.into_vec())
-}
-
+/// getenv, as bytes; None also when empty.
 fn env_set(name: &str) -> Option<Vec<u8>> {
-    env(name).filter(|e| !e.is_empty())
+    use std::os::unix::ffi::OsStringExt;
+    std::env::var_os(name)
+        .map(|s| s.into_vec())
+        .filter(|e| !e.is_empty())
 }
 
 /// snprintf(out, n, "%s", s): at most n-1 bytes.
@@ -500,7 +492,7 @@ fn dir_chosen(dir: Option<&str>) -> bool {
     !dir_bytes(dir).is_empty() || env_set("XFDEFRAG_STATE_DIR").is_some()
 }
 
-/// open_journal_dir's refusal: unsafe under sudo (C: -2).
+/// open_journal_dir's refusal: unsafe under sudo.
 const UNSAFE: i32 = -2;
 
 /// Open the journal directory d. Under sudo the default directory is in
@@ -525,7 +517,7 @@ fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
     };
     if let Some((u, _)) = ids {
         let ok = sys::fstat(fd.as_raw_fd()).is_some_and(|st| {
-            sys::fstat_is_dir(&st) && (st.st_uid == 0 || st.st_uid == u) && st.st_mode & 0o022 == 0
+            sys::is_dir(&st) && (st.st_uid == 0 || st.st_uid == u) && st.st_mode & 0o022 == 0
         });
         if !ok {
             return Err(UNSAFE);
@@ -1002,7 +994,6 @@ struct RSpan<'a> {
     after: &'a [u8],
 }
 
-/// `rec_t`
 struct Rec<'a> {
     s: Vec<RSpan<'a>>,
     new_start: u32,
@@ -1285,8 +1276,7 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
         }
     }
     drop(rd);
-    if fc == 0
-        || fc < 2
+    if fc < 2
         || fc - 2 >= ncl
         || size < J_HDR_SIZE as u64
         || size > JOURNAL_FILE_MAX
@@ -1586,7 +1576,6 @@ fn recover(
         f.dflags = dflags;
         f.dgen = dgen as u32;
     }
-    drop(b);
     let mut older_host = false;
     let act = journal_decide(&f, &mut older_host);
     if older_host && !dry {
@@ -1978,7 +1967,7 @@ pub fn journal_status(d: &mut Disk, dir: Option<&str>) -> JStatus {
 // A journaled run, start to end
 // ------------------------------------------------------------------
 
-/// `v.j = NULL; journal_end(j, remove_file)`
+/// Close `v.j` (journal_end) and take it off the volume.
 fn end_run_journal(v: &mut Vol, remove_file: bool) {
     if let Some(mut j) = v.j.take() {
         journal_end(&mut j, remove_file);
@@ -2072,7 +2061,7 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
 }
 
 /// `journal_fail`: a commit write failed: keep the journal and leave the
-/// volume to 'xfdefrag recover'. MV_FATAL (said).
+/// volume to recovery. MV_FATAL (said).
 pub fn journal_fail(v: &mut Vol) -> i32 {
     errcode("io");
     errmsg!("failed while committing; {NEEDS_RECOVER}");
