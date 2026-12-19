@@ -76,7 +76,7 @@ cargo test
 `tests/shots.py` abre la app de verdad (compilación de depuración) bajo Xvfb,
 la maneja con WebDriver por todas las pantallas, comprueba qué se pidió a
 udisks2 y guarda capturas al doble de resolución. Las unidades son
-dispositivos loop sobre imágenes creadas con `mkimg.py`, y udisks2 es una
+dispositivos loop sobre imágenes creadas con `rust/eq/mkimg.py`, y udisks2 es una
 imitación (`tests/fake_udisks.py`) en un bus D-Bus privado. Necesita root
 (losetup), Xvfb, xdotool, WebKitWebDriver, `cargo install tauri-driver` y
 python3 con los módulos `dbus` y `gi`. IMÁGENES es la carpeta con las

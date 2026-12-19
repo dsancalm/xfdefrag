@@ -105,7 +105,8 @@ sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor c
 - **macOS**: funcionan como usuario normal, sin `sudo` (usan `hdiutil` y `diskutil`).
 
 `rust/eq` compara el motor con el C de la v1.3.0: mismos eventos, mismo código de salida y la
-misma imagen byte a byte, en unos 300 escenarios ([rust/eq/README.md](rust/eq/README.md)). Si
+misma imagen byte a byte, en unos 300 escenarios (`eq.py`) y unos 4200 más (`eq_more.py`)
+([rust/eq/README.md](rust/eq/README.md)). Si
 tocas el motor, tiene que seguir dando todo igual, salvo que el cambio sea justo para cambiar
 ese comportamiento. FAT12 y FAT16 son la excepción: desde la v1.5 el motor los rechaza
 (`old_fat`) y el banco comprueba que lo haga sin tocar la imagen.
@@ -163,11 +164,11 @@ plan): en ese modo no se escribe nada.
 ## Enviar un pull request
 
 1. Haz un *fork* y crea una rama desde `main` con un nombre descriptivo
-   (`fix/fat12-cadena-final`, `feat/progreso-json`…).
+   (`fix/fat32-cadena-final`, `feat/progreso-json`…).
 2. Haz cambios pequeños y centrados en un solo tema. Separa la refactorización de los cambios
    de comportamiento.
 3. Escribe mensajes de *commit* claros, en modo imperativo y en una línea corta de resumen
-   (p. ej. `Corrige el cálculo de clústeres libres en FAT12`), con más detalle en el cuerpo si
+   (p. ej. `Corrige el cálculo de clústeres libres en FAT32`), con más detalle en el cuerpo si
    hace falta.
 4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
 5. Si cambias el comportamiento visible, actualiza el [README](README.md) y los textos de la

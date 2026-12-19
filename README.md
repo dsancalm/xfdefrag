@@ -91,7 +91,7 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-## How to build
+## Compilar
 
 La app se compila con Rust y Node; los pasos están en [gui/README.md](gui/README.md). El motor
 que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la app lleva dentro.
