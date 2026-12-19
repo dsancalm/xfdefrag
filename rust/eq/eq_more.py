@@ -1721,7 +1721,7 @@ def run_step(binary, args, env, pin, errpath, stdin, fds):
 
 
 def sha(path):
-    if not os.path.exists(path) or os.path.getsize(path) == 0 and not os.path.isfile(path):
+    if not os.path.isfile(path):
         return None
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -1744,8 +1744,7 @@ def run_case(binary, d, case, pin):
             for h in st.pre:
                 h(ctx)
             env = dict(os.environ, XFDEFRAG_STATE_DIR=ctx["state"], NO_COLOR="1", TERM="dumb",
-                       TZ="UTC", LC_ALL="C",
-                   NO_FAKE_STAT="1")
+                       TZ="UTC", LC_ALL="C", NO_FAKE_STAT="1")
             for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
                 del env[k]
             env.update(st.env)
