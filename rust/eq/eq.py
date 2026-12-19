@@ -14,7 +14,10 @@ $EQ_DIR, or the default below): cache/ keeps the generated images, work/
 the runs of the current scenario, diffs/ one readable .diff per failing
 scenario. Exit code 0 when every scenario is equal.
 
-Determinism: every step runs under faketime (a frozen clock) with its own
+Determinism: every step runs under faketime (a frozen clock, but real file
+times, NO_FAKE_STAT: on Ubuntu 24.04 libfaketime gave Rust the fake time as
+the source's mtime and the C the real one, and copy keeps that mtime) with
+its own
 XFDEFRAG_STATE_DIR, stdin an open pipe closed when the process has ended
 (with --json, a closed stdin means "stop"), and /dev/urandom replaced by a
 fixed file in a private mount namespace (unshare -m), so that the journal's
@@ -222,7 +225,8 @@ def run_one(binary, d, base, steps, src, pin):
     res = []
     for args, extra in steps:
         env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(d, "state"), NO_COLOR="1",
-                   TERM="dumb", TZ="UTC", LC_ALL="C")
+                   TERM="dumb", TZ="UTC", LC_ALL="C",
+                   NO_FAKE_STAT="1")
         for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
             del env[k]
         env.update(extra)

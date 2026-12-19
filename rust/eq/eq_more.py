@@ -1605,7 +1605,8 @@ def run_case(binary, d, case, pin):
             for h in st.pre:
                 h(ctx)
             env = dict(os.environ, XFDEFRAG_STATE_DIR=ctx["state"], NO_COLOR="1", TERM="dumb",
-                       TZ="UTC", LC_ALL="C")
+                       TZ="UTC", LC_ALL="C",
+                   NO_FAKE_STAT="1")
             for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
                 del env[k]
             env.update(st.env)
