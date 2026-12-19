@@ -75,6 +75,9 @@ pub const NF_SELECTED: u8 = 0x08;
 /// defrag: defragmented in this run; do not disturb.
 pub const NF_PINNED: u8 = 0x10;
 
+/// C `sizeof v->label`: the most bytes of a label, with its NUL.
+pub const LABEL_SZ: usize = 96;
+
 /// Cluster without an owner (`Vol::owner`).
 pub const OWNER_NONE: u32 = 0xFFFF_FFFF;
 
@@ -327,7 +330,7 @@ pub fn cl_off(v: &Vol, c: u32) -> u64 {
 }
 
 // ------------------------------------------------------------------
-// Probing (implemented in U0: disk.rs needs them)
+// Probing
 // ------------------------------------------------------------------
 
 /// `vol_probe`: the FS_* type of a boot sector (at least 512 bytes).
@@ -423,7 +426,7 @@ pub fn disk_old_fat_refused(d: &mut Disk) -> bool {
         return false;
     }
     let mut b = AlignedBuf::new(4096);
-    disk_read_quiet(d, 0, b.as_mut_slice()) == 0 && old_fat_refused(&d.spec, b.as_slice())
+    disk_read_quiet(d, 0, b.as_mut_slice()).is_ok() && old_fat_refused(&d.spec, b.as_slice())
 }
 
 /// `vol_probe_bytes`: the volume size in bytes that a boot sector of type
@@ -522,11 +525,6 @@ pub fn fat1_dirty(fs: i32, f1: u32) -> bool {
 // FAT access
 // ------------------------------------------------------------------
 
-/// `fat_entry_pos`: byte offset and width of FAT entry `c` in memory.
-fn fat_entry_pos(c: u32) -> (usize, usize) {
-    (c as usize * 4, 4)
-}
-
 /// `fat_get`: FAT entry of cluster `c` (in memory).
 pub fn fat_get(v: &Vol, c: u32) -> u32 {
     let f = &v.fat;
@@ -537,23 +535,22 @@ pub fn fat_get(v: &Vol, c: u32) -> u32 {
     }
 }
 
-/// `fat_mark`: the FAT sectors holding bytes [off, off+w) are (not) dirty.
-fn fat_mark(v: &mut Vol, off: usize, w: usize, dirty: u8) {
-    let ss = v.ss as usize;
-    v.fat_dirty[off / ss..=(off + w - 1) / ss].fill(dirty);
+/// `fat_mark`: the FAT sector holding entry `c` is (not) dirty. Entries are
+/// 4 bytes at a multiple of 4: none straddles two sectors.
+fn fat_mark(v: &mut Vol, c: u32, dirty: u8) {
+    v.fat_dirty[c as usize * 4 / v.ss as usize] = dirty;
 }
 
 /// `fat_entry_clean`: entry c's FAT sector(s) need no flush: a commit has
 /// just written them.
 pub fn fat_entry_clean(v: &mut Vol, c: u32) {
-    let (off, w) = fat_entry_pos(c);
-    fat_mark(v, off, w, 0);
+    fat_mark(v, c, 0);
 }
 
 /// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector(s)
 /// dirty.
 pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
-    let (off, w) = fat_entry_pos(c);
+    let off = c as usize * 4;
     let f = &mut v.fat;
     match v.fs {
         FS_EXFAT => wr32(&mut f[off..], val),
@@ -563,7 +560,7 @@ pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
         }
         _ => {}
     }
-    fat_mark(v, off, w, 1);
+    fat_mark(v, c, 1);
 }
 
 /// `fat_is_eoc`: is `val` an end-of-chain mark?
@@ -670,7 +667,7 @@ pub fn vol_alloc(v: &mut Vol, c: u32) {
     bit_set(&mut v.busy, u64::from(c - 2));
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] |= (1u32 << (i % 8)) as u8;
+        v.bmp[(i / 8) as usize] |= 1u8 << (i % 8);
         bmp_mark(v, i);
     }
 }
@@ -682,7 +679,7 @@ pub fn vol_release(v: &mut Vol, c: u32) {
     fat_set(v, c, 0);
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] &= !((1u32 << (i % 8)) as u8);
+        v.bmp[(i / 8) as usize] &= !(1u8 << (i % 8));
         bmp_mark(v, i);
     }
 }
@@ -1437,20 +1434,17 @@ pub fn dirent_prepare(v: &mut Vol, ni: u32, first: u32, nofatchain: bool, c: &mu
 /// `fatlink_prepare`: prepare changing FAT entry `cl` to `val` in every FAT
 /// copy we write. 0 or -1.
 pub fn fatlink_prepare(v: &mut Vol, cl: u32, val: u32, c: &mut Commit) -> i32 {
-    let (off, w) = fat_entry_pos(cl);
+    // the one FAT sector holding the entry (see fat_mark)
     let ss = v.ss as usize;
-    let s0 = (off / ss) as u32;
-    let s1 = ((off + w - 1) / ss) as u32;
-    let len = (s1 - s0 + 1) as usize * ss;
-    let at = s0 as usize * ss;
-    let dirty = [v.fat_dirty[s0 as usize], v.fat_dirty[s1 as usize]];
+    let s = cl as usize * 4 / ss;
+    let at = s * ss;
+    let dirty = v.fat_dirty[s];
     let old = fat_get(v, cl);
-    let before = v.fat[at..at + len].to_vec();
+    let before = v.fat[at..at + ss].to_vec();
     fat_set(v, cl, val);
-    let after = v.fat[at..at + len].to_vec();
+    let after = v.fat[at..at + ss].to_vec();
     fat_set(v, cl, old);
-    v.fat_dirty[s0 as usize] = dirty[0];
-    v.fat_dirty[s1 as usize] = dirty[1];
+    v.fat_dirty[s] = dirty;
     let mut r = 0;
     let mut k = 0;
     while k < v.nfats && r == 0 {
@@ -1459,7 +1453,7 @@ pub fn fatlink_prepare(v: &mut Vol, cl: u32, val: u32, c: &mut Commit) -> i32 {
         if !v.fat_mirror && copy != v.fat_active {
             continue;
         }
-        let off = v.fat_off + u64::from(copy) * u64::from(v.fat_bytes) + u64::from(s0) * ss as u64;
+        let off = v.fat_off + u64::from(copy) * u64::from(v.fat_bytes) + at as u64;
         r = commit_add_span(c, off, &before, &after);
     }
     r
@@ -1655,7 +1649,7 @@ mod u2_tests {
     }
 
     // ---------------------------------------------------------------
-    // FAT entries in the three widths
+    // FAT entries
     // ---------------------------------------------------------------
 
     fn vol_with_fat(fs: i32, ncl: u32) -> Vol {
@@ -2631,7 +2625,9 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         }
     }
 
-    /// The C harness on `img` in `mode`: (exit code, stdout, stderr).
+    /// The C harness on `img` in `mode`: (exit code, stdout, stderr), with
+    /// the texts that sent to the CLI as the engine says them now (rust/eq's
+    /// NO_CLI_TEXTS).
     fn c_load(work: &Path, img: &Path, mode: &str) -> (i32, String, String) {
         let o = Command::new(work.join("harness"))
             .arg(img)
@@ -2641,7 +2637,10 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         (
             o.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
+            String::from_utf8_lossy(&o.stderr).replace(
+                "),\n       or use --force if you are sure it is consistent.",
+                ").",
+            ),
         )
     }
 
@@ -2689,7 +2688,7 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
             fat_set(&mut v, c, 0);
             let mut r = raw.clone();
             let ss = v.ss as usize;
-            let s = (fat_entry_pos(c).0 / ss) * ss;
+            let s = c as usize * 4 / ss * ss;
             for k in 0..v.nfats {
                 let at = (v.fat_off + u64::from(k) * u64::from(v.fat_bytes)) as usize + s;
                 r[at..at + ss].copy_from_slice(&v.fat[s..s + ss]);

@@ -1,9 +1,9 @@
 //! util.c: little-endian helpers, bitsets, text, checksums, sorting.
 //!
-//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Not ported:
-//! `ask_yes_no`, `run_cmd` (ADR-003) and the `x*alloc` family (Rust
-//! allocates; running out of memory aborts the process like `oom()` did).
+//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Running out of
+//! memory aborts the process, as `oom()` did.
 
+use std::cmp::Reverse;
 use std::time::Instant;
 
 // ------------------------------------------------------------------
@@ -182,23 +182,12 @@ pub fn until_nul(s: &str) -> &str {
 /// NULs included (see `until_nul`).
 pub fn utf16_to_utf8(input: &[u16], outsz: usize) -> String {
     let mut out = String::new();
-    let n = input.len();
-    let mut i = 0;
-    while i < n {
-        let mut c = u32::from(input[i]);
-        if (0xD800..0xDC00).contains(&c) && i + 1 < n && (0xDC00..0xE000).contains(&input[i + 1]) {
-            c = 0x10000 + ((c - 0xD800) << 10) + (u32::from(input[i + 1]) - 0xDC00);
-            i += 1;
-        } else if (0xD800..0xE000).contains(&c) {
-            c = 0xFFFD;
-        }
-        // INFALLIBLE: surrogates were replaced above, and c <= 0x10FFFF
-        let ch = char::from_u32(c).unwrap_or('\u{FFFD}');
+    for ch in char::decode_utf16(input.iter().copied()) {
+        let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
         if out.len() + ch.len_utf8() + 1 > outsz {
             break;
         }
         out.push(ch);
-        i += 1;
     }
     out
 }
@@ -246,32 +235,14 @@ pub fn utf8_decode(s: &[u8], p: &mut usize) -> u32 {
 }
 
 /// `utf8_to_utf16`: the UTF-16 of `s` (up to its first NUL, as C reads
-/// it), at most `outmax` units; empty on error (C returns 0): invalid
-/// UTF-8 or too long.
+/// it); empty if longer than `outmax` units (C returns 0).
 pub fn utf8_to_utf16(s: &str, outmax: usize) -> Vec<u16> {
-    let b = until_nul(s).as_bytes();
-    let mut out = Vec::new();
-    let mut p = 0;
-    while p < b.len() {
-        let mut c = utf8_decode(b, &mut p);
-        if c & UTF8_INVALID != 0 {
-            return Vec::new();
-        }
-        if c >= 0x10000 {
-            if out.len() + 2 > outmax {
-                return Vec::new();
-            }
-            c -= 0x10000;
-            out.push((0xD800 + (c >> 10)) as u16);
-            out.push((0xDC00 + (c & 0x3FF)) as u16);
-        } else {
-            if out.len() + 1 > outmax {
-                return Vec::new();
-            }
-            out.push(c as u16);
-        }
+    let out: Vec<u16> = until_nul(s).encode_utf16().collect();
+    if out.len() > outmax {
+        Vec::new()
+    } else {
+        out
     }
-    out
 }
 
 // ------------------------------------------------------------------
@@ -344,11 +315,7 @@ pub struct SortKey {
 /// `sort_keys`: by `k1` descending, then `k2` descending, then `idx`
 /// ascending. The order is total, so qsort's instability changes nothing.
 pub fn sort_keys(k: &mut [SortKey]) {
-    k.sort_unstable_by(|x, y| {
-        y.k1.cmp(&x.k1)
-            .then(y.k2.cmp(&x.k2))
-            .then(x.idx.cmp(&y.idx))
-    });
+    k.sort_unstable_by_key(|x| (Reverse(x.k1), Reverse(x.k2), x.idx));
 }
 
 /// `now_seconds`: seconds on a monotonic clock (only differences matter).
@@ -440,6 +407,11 @@ mod tests {
         assert_eq!(utf16_to_utf8(&[0xD800, 0x41], 64), "\u{FFFD}A");
         assert_eq!(utf16_to_utf8(&[0xDC00], 64), "\u{FFFD}");
         assert_eq!(utf16_to_utf8(&[0xDC00, 0xD800], 64), "\u{FFFD}\u{FFFD}");
+        // a lone high before a pair: the pair still decodes
+        assert_eq!(
+            utf16_to_utf8(&[0xD800, 0xD83D, 0xDE00], 64),
+            "\u{FFFD}\u{1F600}"
+        );
         // high surrogate at the end
         assert_eq!(utf16_to_utf8(&[0x41, 0xD800], 64), "A\u{FFFD}");
         // stops before a character that does not fit with its NUL

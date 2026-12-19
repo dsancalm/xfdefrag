@@ -192,8 +192,7 @@ fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
 }
 
 /// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
-/// testing hooks of the environment (ADR-008). 0, or -1 (said). The
-/// C's `allow_unmount` is gone: the engine never unmounts (ADR-003).
+/// testing hooks of the environment (ADR-008). 0, or -1 (said).
 pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     *d = Disk::default();
     d.spec = spec.to_string();
@@ -208,7 +207,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.crash_after
         );
     }
-    d.fail_read_at = -1;
     if let Some(fr) = test_env("XFDEFRAG_FAIL_READ_AT") {
         d.fail_read_at = atoll(&fr);
         warnmsg!(
@@ -217,7 +215,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.fail_read_at
         );
     }
-    d.fail_write_at = -1;
     if let Some(fw) = test_env("XFDEFRAG_FAIL_WRITE_AT") {
         d.fail_write_at = atoll(&fw);
         warnmsg!(
@@ -374,34 +371,15 @@ fn file_of(fd: &Option<File>) -> Result<&File, i32> {
     fd.as_ref().ok_or(libc::EBADF)
 }
 
-fn full_pread(f: &File, mut buf: &mut [u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.read_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &mut buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
+/// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
+/// the C (std's end-of-file error carries no errno).
+fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
+    f.read_exact_at(buf, off).map_err(|e| errno_of(&e))
 }
 
-fn full_pwrite(f: &File, mut buf: &[u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.write_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
+/// pwrite all of `buf` (EINTR retried); a write of 0 bytes is EIO.
+fn full_pwrite(f: &File, buf: &[u8], off: u64) -> Result<(), i32> {
+    f.write_all_at(buf, off).map_err(|e| errno_of(&e))
 }
 
 /// The bounce buffer, at least `n` bytes (page aligned).
@@ -412,8 +390,9 @@ fn bounce(b: &mut AlignedBuf, n: usize) -> &mut [u8] {
     &mut b.as_mut_slice()[..n]
 }
 
-/// Does [abs, abs+len) leave the device? (abs < off: it wrapped)
-fn out_of_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
+/// The device offset of [off, off+len), None if it leaves the device
+/// (abs < off: it wrapped).
+fn abs_in_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
     let abs = d.base.wrapping_add(off);
     let len = len as u64;
     if abs < off || (d.size != 0 && (abs > d.size || len > d.size - abs)) {
@@ -429,7 +408,7 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     if buf.is_empty() {
         return Ok(());
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     if d.fail_read_at >= 0 && abs == d.fail_read_at as u64 {
@@ -451,12 +430,9 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     }
 }
 
-/// `disk_read_quiet`: as disk_read without a message. 0 or -1.
-pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
-    match read_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_read_quiet`: as disk_read without a message; Err(errno).
+pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32> {
+    read_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_read`: read `buf.len()` bytes at filesystem offset `off`. 0, or -1
@@ -486,7 +462,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     if !d.writable {
         return Err((-3, libc::EROFS));
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     let bs = u64::from(d.blksz);
@@ -500,7 +476,9 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
                 if d.crash_torn && len > bs && abs.is_multiple_of(bs) {
                     let _ = full_pwrite(f, &buf[..d.blksz as usize], abs);
                 }
-                let _ = f.sync_all_like_fsync();
+                // SAFETY: fsync(2) itself (std's sync_all is F_FULLFSYNC on
+                // macOS) on a descriptor this File owns.
+                unsafe { libc::fsync(f.as_raw_fd()) };
             }
             out::log(&format!(
                 "\n[test] simulated crash after {} writes\n",
@@ -529,27 +507,9 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     }
 }
 
-/// `fsync(2)` itself (std's `sync_all` is F_FULLFSYNC on macOS).
-trait FsyncExt {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()>;
-}
-
-impl FsyncExt for File {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()> {
-        // SAFETY: fsync on a descriptor this File owns.
-        if unsafe { libc::fsync(self.as_raw_fd()) } < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
-    }
-}
-
-/// `disk_write_quiet`: as disk_write without a message. 0 or -1.
-pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> i32 {
-    match write_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_write_quiet`: as disk_write without a message; Err(errno).
+pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), i32> {
+    write_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_write`: write `buf` at filesystem offset `off` (nothing in a dry
@@ -709,7 +669,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
     if read_abs(d, 0, sb.as_mut_slice(), ioerr) < 0 {
         return p;
     }
-    let s = sb.as_slice().to_vec();
+    let s = sb.as_slice();
     if s[510] != 0x55 || s[511] != 0xAA {
         return p;
     }
@@ -794,7 +754,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         if read_abs(d, u64::from(lb), sb.as_mut_slice(), ioerr) < 0 {
             continue;
         }
-        let h = sb.as_slice().to_vec();
+        let h = sb.as_slice();
         if &h[..8] != b"EFI PART" {
             continue;
         }
@@ -834,7 +794,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         }
         let mut tab = AlignedBuf::new(abytes as usize);
         if read_abs(d, table_off, tab.as_mut_slice(), ioerr) == 0 {
-            let tab = tab.as_slice().to_vec();
+            let tab = tab.as_slice();
             for i in 0..ecnt as usize {
                 if p.len() >= max {
                     break;
@@ -1118,7 +1078,7 @@ mod tests {
         let mut d = open(&img.0, DISK_RO);
         let mut b = [0u8; 16];
         assert_eq!(disk_read(&mut d, 4090, &mut b), -1);
-        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), -1);
+        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), Err(libc::EIO));
         assert_eq!(disk_write(&mut d, 0, &b), -1);
         // a dry run drops writes silently, even read-only
         d.dry_run = true;
