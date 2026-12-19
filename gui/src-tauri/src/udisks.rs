@@ -31,7 +31,7 @@ pub fn is_device(dev: &str) -> bool {
 
 /// Whether `path`, whose volume statfs described in `sf`, is on a mounted
 /// FAT or exFAT volume (the one statfs names, so not a volume mounted inside
-/// it), as plat_volume_of in src/platform_linux.c decides it. The app offers
+/// it), as plat_volume_of in rust/engine/src/plat/linux.rs decides it. The app offers
 /// images when udisks2 is missing, so the kernel drivers' mounts need no
 /// udisks2.
 pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
@@ -46,7 +46,7 @@ pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
 /// A FUSE mount's type is "fuse.*" (sshfs, rclone, gocryptfs: never FAT) or,
 /// for a driver on a block device, "fuseblk" (exfat-fuse as ntfs-3g). For
 /// fuseblk udev tells what the device holds, as udev_fstype in
-/// src/platform_linux.c reads it; udisks2 if udev does not know; true if
+/// rust/engine/src/plat/linux.rs reads it; udisks2 if udev does not know; true if
 /// neither tells, so that the engine is never given a file it would take for
 /// the drive.
 fn fuse_on_fat(path: &str) -> Result<bool, String> {
@@ -178,7 +178,7 @@ fn device_of(block: &Props) -> String {
 /// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
 /// own view (`HintSystem` off, which loop devices also are), or the drive's
 /// removable flags or USB bus. Not the same as list_volumes in
-/// src/platform_linux.c (and so the macOS app): the engine goes by the sysfs
+/// rust/engine/src/plat/linux.rs (and so the macOS app): the engine goes by the sysfs
 /// `removable` bit, a `/usb` sysfs path or an `mmcblk` name and skips loop
 /// devices without --all, and its fs is only "FAT" or "exFAT", where this
 /// gives FAT12/FAT16/FAT32 when udisks knows it.

@@ -1,4 +1,4 @@
-// The Rust side (src-tauri) and the CLI's JSON events (docs/json.md).
+// The Rust side (src-tauri) and the engine's JSON events (rust/engine/src/lib.rs).
 import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
@@ -34,7 +34,7 @@ export interface Info {
 	largest_free: number;
 	lost_clusters: number;
 	bad_clusters: number;
-	/** 'solid' only when sure the drive has no moving parts (docs/json.md: info) */
+	/** 'solid' only when sure the drive has no moving parts (engine event info) */
 	media?: 'hdd' | 'solid' | 'unknown';
 }
 export interface Fragmentation {
@@ -184,7 +184,7 @@ export async function runCli(
 	return end;
 }
 
-/** Problem codes from a rejected invoke ("cli_failed: …" → cli_failed);
+/** Problem codes from a rejected invoke ("open_failed: …" → open_failed);
  * any other text (an OS error) is code "error" with that text. */
 export function codeOf(e: unknown): Problem {
 	const s = String(e);

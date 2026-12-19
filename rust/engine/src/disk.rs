@@ -23,7 +23,7 @@ pub const DISK_RO: i32 = 0;
 /// Opened for reading and writing.
 pub const DISK_RW: i32 = 1;
 
-/// What the drive is made of (docs/json.md: info); SOLID only when sure.
+/// What the drive is made of (event info); SOLID only when sure.
 pub const MEDIA_UNKNOWN: i32 = 0;
 pub const MEDIA_HDD: i32 = 1;
 pub const MEDIA_SOLID: i32 = 2;

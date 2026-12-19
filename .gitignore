@@ -1,9 +1,3 @@
-# build output
-/xfdefrag
-/tests/unit/run
-*.o
-*.dSYM/
-
 # test leftovers
 *.img
 *.journal

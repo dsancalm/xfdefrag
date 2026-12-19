@@ -2542,7 +2542,7 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
 
 
 # ---------------------------------------------------------------------------
-# the engine's events (the --json contract of docs/json.md): what the app
+# the engine's events (the --json contract, rust/engine/src/lib.rs): what the app
 # relies on
 # ---------------------------------------------------------------------------
 
@@ -2662,7 +2662,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     ncells = -(-m["clusters"] // m["per"])
     assert len(m["cells"]) == ncells and set(m["cells"]) <= set("0123"), m["per"]
 
-    # "this drive has no moving parts" (docs/json.md: info) only when sure: an
+    # "this drive has no moving parts" (event info) only when sure: an
     # image, also attached as a device (loop, hdiutil), is a file on some other
     # drive, so telling its user that fragmentation costs no speed would be a guess
     assert info["media"] == "unknown", info

@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 /// "disk4s1", "/dev/disk4s1" and "/dev/rdisk4s1" -> "disk4s1", as
-/// bsd_name in src/platform_macos.c reads them; None for anything else.
+/// bsd_name in rust/engine/src/plat/macos.rs reads them; None for anything else.
 pub fn bsd_name(dev: &str) -> Option<String> {
     let p = dev.strip_prefix("/dev/").unwrap_or(dev);
     let p = p
@@ -79,7 +79,7 @@ fn diskutil(verb: &str, bsd: &str) -> Result<(), String> {
     }
 }
 
-/// Mounts again each of `names`, as plat_remount in src/platform_macos.c.
+/// Mounts again each of `names`, as plat_remount in src/platform_macos.c of v1.3.0 did.
 fn mount_again(names: &[String]) -> Result<(), String> {
     let mut failed = None;
     for n in names {
@@ -237,7 +237,7 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     })
 }
 
-/// One descriptor sent with SCM_RIGHTS, as authopen_fd in src/platform_macos.c reads it.
+/// One descriptor sent with SCM_RIGHTS, as authopen_fd in src/platform_macos.c of v1.3.0 read it.
 fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     let mut data = [0u8; 64];
     let mut iov = libc::iovec {

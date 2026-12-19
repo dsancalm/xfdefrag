@@ -19,7 +19,7 @@ pub use macos::*;
 pub struct VolInfo {
     /// /dev/disk4s1, /dev/sdb1
     pub dev: String,
-    /// "exFAT" or "FAT" (docs/json.md: list)
+    /// "exFAT" or "FAT" (event list)
     pub fstype: String,
     pub label: String,
     pub mount: String,

@@ -23,11 +23,12 @@ tiene que venir con pruebas.
 Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
 
 - Sistema operativo y versión (p. ej. `macOS 14.5 arm64`, `Ubuntu 24.04 x86_64`).
-- Versión de XFDefrag (`xfdefrag --version`) o el *commit* que compilaste.
+- Versión de XFDefrag (sale en la ventana de la app) o el *commit* que compilaste.
 - Sistema de archivos (exFAT, FAT32, FAT16, FAT12), tamaño del volumen y tamaño de clúster.
-- El comando exacto y la salida completa, a ser posible con `-vv`.
+- Qué hiciste en la app, paso a paso, y el mensaje que salió (con **Detalles** abierto, si lo
+  tiene).
 - Si el volumen quedó dañado: la salida de `fsck` (`fsck.exfat`/`fsck.vfat` en Linux, *Primeros
-  auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si `xfdefrag recover` lo arregló.
+  auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si **Recuperar** lo arregló.
 
 Si puedes reproducirlo con una imagen pequeña (`dd`, `mkfs`, unos cuantos archivos), adjunta los
 pasos. Es lo que más ayuda. **No subas imágenes con datos personales.**
@@ -38,77 +39,75 @@ título.
 ## Proponer una mejora
 
 Abre un *issue* describiendo el problema que resuelve antes de escribir mucho código, sobre todo
-si afecta al motor (`defrag.c`), al diario (`journal.c`) o al formato en disco. Así lo
+si afecta al planificador (`rust/engine/src/defrag.rs`), al diario (`journal.rs`) o al formato
+en disco. Así lo
 hablamos antes de que le dediques tiempo.
 
 ## Preparar el entorno
 
-El programa debe compilar y funcionar en **Linux y macOS**. Si solo tienes uno de los dos,
-indícalo en el PR para que alguien lo pruebe en el otro.
+La app debe compilar y funcionar en **Linux y macOS**. Si solo tienes uno de los dos, indícalo
+en el PR para que alguien lo pruebe en el otro.
 
-### Linux
+Necesitas Rust (stable) y, para la app, Node con pnpm 10. Para las pruebas, en Linux:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential git python3 exfatprogs dosfstools
+sudo apt install git python3 exfatprogs dosfstools
 # Fedora
-sudo dnf install gcc make git python3 exfatprogs dosfstools
+sudo dnf install git python3 exfatprogs dosfstools
 ```
 
-### macOS
-
-```sh
-xcode-select --install
-```
-
-`hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` ya vienen con el sistema.
+En macOS, `hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` ya vienen con el
+sistema.
 
 ### Compilar
 
 ```sh
 git clone https://github.com/dsancalm/xfdefrag.git
 cd xfdefrag
-make
-./xfdefrag --version
+cargo build --release --manifest-path rust/Cargo.toml -p xfdefrag-json   # motor y binario de pruebas
 ```
 
-El `Makefile` compila con `-std=c11 -Wall -Wextra -Wshadow`. **El código no debe introducir
-avisos nuevos** con `gcc` ni con `clang`. Para depurar:
-
-```sh
-make clean && make CFLAGS="-O0 -g -fsanitize=address,undefined" LDFLAGS="-fsanitize=address,undefined"
-```
+La app se compila desde `gui/` ([gui/README.md](gui/README.md)). **El código no debe dar avisos**:
+el CI pasa `cargo fmt --check` y `cargo clippy --all-targets -- -D warnings`, en Linux y para los
+dos destinos de macOS.
 
 ## Ejecutar las pruebas
 
 Las pruebas de `tests/` son de extremo a extremo: crean imágenes con el `mkfs` del sistema, las
-fragmentan escribiendo con el controlador real del SO y comprueban, tras cada ejecución, que:
+fragmentan escribiendo con el controlador real del SO y comprueban, tras cada pasada del motor,
+que:
 
 - `fsck` del sistema pasa sin errores,
 - el SHA-256 de todos los archivos coincide con el original,
 - un lector independiente (`tests/fsinspect.py`) confirma que no queda fragmentación.
 
 También simulan cortes de corriente en mitad de una escritura (incluidas escrituras "rotas") y
-verifican que `xfdefrag recover` deja el volumen sano.
+comprueban que recuperar deja el volumen sano. Lanzan el motor con `xfdefrag-json`, un binario
+que solo existe para esto (no se publica) y que recibe los mismos argumentos que la app le pasa
+al motor.
 
-Las reglas que no necesitan disco (qué hace `recover` con cada diario, la lectura del sector de
-arranque y cómo se interpretan los argumentos) tienen además pruebas unitarias en C, en
-`tests/unit/`. Usan una plataforma falsa (`tests/unit/fake_plat.c`) en lugar de
-`platform_*.c`, así que no piden root ni montan nada.
+Las reglas que no necesitan disco (qué hace recuperar con cada diario, la lectura del sector de
+arranque, cómo se interpretan los argumentos) tienen pruebas en el propio motor, con
+`cargo test`.
 
 ```sh
-make check-unit                           # pruebas unitarias, en segundos
-make test                                 # batería completa
-python3 tests/run_tests.py --quick        # versión reducida, para iterar
-python3 tests/run_tests.py --short        # la mitad de --quick, lo que más depende del SO
-python3 tests/run_tests.py --only crash   # solo casos cuyo nombre contiene "crash"
-python3 tests/run_tests.py --seeds 8      # más semillas aleatorias
-python3 tests/stress_full.py exfat fat32  # volumen casi lleno, el peor caso
+cargo test --manifest-path rust/Cargo.toml       # pruebas del motor, en segundos
+sudo python3 tests/run_tests.py                  # batería completa
+sudo python3 tests/run_tests.py --quick          # versión reducida, para iterar
+sudo python3 tests/run_tests.py --short          # la mitad de --quick, lo que más depende del SO
+sudo python3 tests/run_tests.py --only crash     # solo casos cuyo nombre contiene "crash"
+sudo python3 tests/run_tests.py --seeds 8        # más semillas aleatorias
+sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor caso
 ```
 
-- **Linux**: necesitan root (`losetup`, `mount`). Ejecuta `sudo make test` o
-  `sudo python3 tests/run_tests.py`.
-- **macOS**: funcionan como usuario normal (usan `hdiutil` y `diskutil`).
+- **Linux**: necesitan root (`losetup`, `mount`).
+- **macOS**: funcionan como usuario normal, sin `sudo` (usan `hdiutil` y `diskutil`).
+
+`rust/eq` compara el motor con el C de la v1.3.0: mismos eventos, mismo código de salida y la
+misma imagen byte a byte, en unos 300 escenarios ([rust/eq/README.md](rust/eq/README.md)). Si
+tocas el motor, tiene que seguir dando todo igual, salvo que el cambio sea justo para cambiar
+ese comportamiento.
 
 En FAT12/16, macOS lee mal algunos archivos aunque el volumen esté sano. Su controlador FAT
 guarda en caché cada elemento según la posición de su entrada de directorio, pero en el
@@ -120,13 +119,12 @@ y `fsinspect.py` leen bien esos volúmenes. Las pruebas calculan qué rutas choc
 comparan a través de macOS y lo dicen en la salida. Su contenido se sigue comprobando leyendo
 la imagen directamente.
 
-Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions compila con
-`-Werror` y ejecuta en cada PR que toca `src/`, `tests/` o el `Makefile` `--quick` en Linux y
-`--short` en macOS, donde `--quick` tarda
-unos 50 minutos (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
+Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions ejecuta en
+cada PR que toca `rust/` o `tests/` las pruebas del motor, el banco 1:1, `--quick` en Linux y
+`--short` en macOS (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
 tienes. Al llegar a `main`, y antes de publicar una versión, ejecuta `--quick` también en macOS.
-Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería completa y
-`stress_full.py`.
+Si tocas el planificador, el diario, `fat.rs`/`exfat.rs` o `copy.rs`, ejecuta la batería completa
+y `stress_full.py`.
 
 **Nunca pruebes con una unidad que contenga datos que te importen.** Usa imágenes.
 
@@ -135,37 +133,27 @@ Si tocas el motor, el diario, `fat.c`/`exfat.c` o `copy.c`, ejecuta la batería 
 - Los casos están en `tests/run_tests.py` (funciones `case_*`) y se registran en `main()`.
 - Cada corrección de un error debería traer un caso que fallaba antes del arreglo.
 - Usa una semilla fija para que el caso sea reproducible.
-- Para comprobar el resultado usa `fsinspect.py` y el `fsck` del sistema, no el propio
-  `xfdefrag`, para que la comprobación sea independiente.
+- Para comprobar el resultado usa `fsinspect.py` y el `fsck` del sistema, no el propio motor,
+  para que la comprobación sea independiente.
 
 ## Estilo de código
 
-Sigue el estilo del código existente:
+Sigue el estilo del código existente y las reglas de [rust/RULES.md](rust/RULES.md):
 
-- C11, sin dependencias externas más allá de libc y, en macOS, los frameworks del sistema.
-- Indentación con **tabuladores**; líneas de hasta unos 100 caracteres.
-- Llaves de función en su propia línea; llaves de bloques en la misma línea (estilo kernel).
-- Nombres en `snake_case`; tipos con sufijo `_t`; prefijos por módulo (`disk_`, `vol_`,
-  `journal_`, `plat_`…).
-- Funciones que pueden fallar devuelven `0` si todo va bien y `-1` en error, tras informar con
-  `errmsg()`. La excepción son las funciones con más de un tipo de fallo, que devuelven un enum
-  de `xfdefrag.h`. Las que escriben en el volumen usan `MV_*` (`MV_STOPPED`, `MV_FATAL`…) para
-  distinguir parar de fallar a mitad, y `journal_recover` usa `JR_*`.
-- Usa `xmalloc`/`xcalloc`/`xstrdup` de `util.c` en lugar de `malloc` directo.
-- Mensajes al usuario con `msg`, `vmsg` (solo con `-v`), `warnmsg` y `errmsg`. Los mensajes del
-  programa están en inglés, y así se quedan.
-- Antes de `errmsg`/`warnmsg`, fija el código con `errcode("...")`, que es el `code` que
-  traduce la app. Un código nuevo va en [docs/json.md](docs/json.md) y en los archivos de idioma de la
-  app (`gui/src/lib/i18n`).
-- Lee siempre valores del disco con `rd16`/`rd32`/`rd64` y escribe con `wr16`/`wr32`/`wr64`
-  (little-endian), nunca con conversiones de puntero.
-- Comenta el **porqué**, no el qué. Cada archivo empieza con un comentario que explica su papel.
-- Lo específico de un sistema operativo va en `platform_linux.c` o `platform_macos.c`, detrás de
-  una función `plat_*` declarada en `xfdefrag.h`. No uses `#ifdef __APPLE__` en el resto.
+- Formato de `cargo fmt`; sin avisos de `clippy`.
+- Sin `unwrap`/`expect`/`panic!` donde algo puede fallar de verdad: devuelve el error. Donde es
+  imposible, explícalo con `// INFALLIBLE: <por qué>`. Cada `unsafe` lleva `// SAFETY:`.
+- Mensajes con `msg!`, `vmsg!` (solo en modo detallado), `warnmsg!` y `errmsg!`. Los mensajes del
+  motor están en inglés, y así se quedan.
+- Antes de `errmsg!`/`warnmsg!`, fija el código con `errcode("...")`, que es el `code` que
+  traduce la app. Un código nuevo va en los archivos de idioma de la app (`gui/src/lib/i18n`).
+- Comenta el **porqué**, no el qué.
+- Lo específico de un sistema operativo va en `rust/engine/src/plat/` (`linux.rs`, `macos.rs`),
+  detrás de una función `plat_*`. Lo de FAT12/16 va separado de FAT32/exFAT.
 
 ## Reglas de seguridad de los datos
 
-Cualquier código que escriba en el volumen debe respetar el modelo de `defrag.c` y `journal.c`:
+Cualquier código que escriba en el volumen debe respetar el modelo de `defrag.rs` y `journal.rs`:
 
 1. Registrar en el diario **antes** de tocar el disco (`journal_log` escribe la copia del
    ordenador y la del volumen).
@@ -177,7 +165,8 @@ Cualquier código que escriba en el volumen debe respetar el modelo de `defrag.c
 
 En cualquier punto de interrupción, todos los archivos deben seguir íntegros y `recover` debe
 poder dejar el volumen limpio. Si tu cambio no encaja en este esquema, explícalo en el *issue*
-antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe nada.
+antes de implementarlo. Respeta también el modo de prueba (`-n`, con el que la app calcula el
+plan): en ese modo no se escribe nada.
 
 ## Enviar un pull request
 
@@ -189,8 +178,9 @@ antes de implementarlo. Respeta también `--dry-run`: en ese modo no se escribe 
    (p. ej. `Corrige el cálculo de clústeres libres en FAT12`), con más detalle en el cuerpo si
    hace falta.
 4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
-5. Si cambias opciones o comportamiento visible, actualiza la ayuda (`usage()` en `main.c`), el
-   [README](README.md) y, si cambia la salida `--json`, [docs/json.md](docs/json.md).
+5. Si cambias el comportamiento visible, actualiza el [README](README.md) y los textos de la
+   app. Si cambian los eventos del motor, actualiza su documentación (`rust/engine/src/lib.rs`)
+   y `gui/src/lib/api.ts`.
 6. Abre el PR explicando:
    - qué problema resuelve y cómo (enlaza el *issue* si existe),
    - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,
@@ -204,27 +194,23 @@ que escribe en disco.
 Las versiones las publica el workflow `.github/workflows/release.yml`, que también crea las
 etiquetas:
 
-1. Cambia la versión en `src/xfdefrag.h` (`XFDEFRAG_VERSION`) y, con el mismo valor, en
-   `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`) y
-   `gui/package.json`.
-2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `src/xfdefrag.h` cuya versión aún
-   no tiene etiqueta, el workflow publica la *release* y crea la etiqueta `v` +
-   `XFDEFRAG_VERSION` en ese *commit*. Si la etiqueta ya existe (el archivo cambió por otra cosa),
-   solo compila.
+1. Cambia la versión en `gui/src-tauri/tauri.conf.json` y, con el mismo valor, en
+   `gui/package.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`, entradas `xfdefrag-gui` y
+   `xfdefrag-engine`), `rust/engine/Cargo.toml`, `rust/xfdefrag-json/Cargo.toml` y
+   `rust/Cargo.lock`.
+2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `tauri.conf.json` cuya versión aún
+   no tiene etiqueta, el workflow publica la *release* y crea la etiqueta `v` + la versión en ese
+   *commit*. Si la etiqueta ya existe (el archivo cambió por otra cosa), solo compila.
 
 También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
 `main` (falla sin publicar nada si la etiqueta ya existe).
 
-Antes de publicar, el workflow comprueba que la versión de la app coincide con
-`XFDEFRAG_VERSION`, compila los binarios estáticos de Linux (x86_64 y arm64, con musl en Alpine)
-y el binario universal de macOS, empaqueta con ellos la app (AppImage de x86_64 y arm64, `.dmg`
-universal), comprueba que todo arranca, prueba los binarios publicados (los dos de Linux y el
-universal de macOS) con los casos `defrag` y pasa las pruebas del CI. Si algo falla, no publica
-nada.
-Si todo va bien, crea la *release* con los `.tar.gz`, las AppImage, el `.dmg`, `SHA256SUMS` y
-notas generadas a partir de los PR fusionados. Una versión con guion (`1.1.0-rc.1`) se publica
-como *pre-release*. Los PR que cambian `src/`, `gui/`, `tests/`, el `Makefile` o ese workflow
-lo ejecutan también, pero sin publicar nada.
+Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
+compila la app (AppImage de x86_64 y arm64, `.dmg` universal), comprueba que arranca y pasa las
+pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release* con las dos
+AppImage, el `.dmg`, `SHA256SUMS` y notas generadas a partir de los PR fusionados. Una versión
+con guion (`1.4.0-rc.1`) se publica como *pre-release*. Los PR que cambian `gui/`,
+`rust/engine/` o ese workflow lo ejecutan también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución. Así publica el mismo *commit*, con los

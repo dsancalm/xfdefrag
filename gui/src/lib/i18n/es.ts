@@ -16,7 +16,7 @@ export const es = {
 		'Conecta un pendrive o una tarjeta SD y pulsa Actualizar. Si es un disco interno, activa «Mostrar también discos no extraíbles».',
 	'drives.noUdisks.title': 'No se pueden buscar unidades',
 	'drives.noUdisks.body':
-		'La app necesita udisks2 para encontrar las unidades y pedir permiso para abrirlas, y este sistema no lo tiene. Usa la versión de terminal de XFDefrag (el .tar.gz de la página de descargas) o abre una imagen de disco.',
+		'La app necesita udisks2 para encontrar las unidades y pedir permiso para abrirlas, y este sistema no lo tiene. Instala el paquete udisks2 o abre una imagen de disco.',
 	'drives.github': 'Ver el código en GitHub',
 	'drives.loading': 'Buscando unidades…',
 	'drives.error': 'No se pudo leer la lista de unidades',
@@ -243,7 +243,7 @@ export const es = {
 	'close.stop': 'Detener y cerrar',
 	'close.waiting': 'Deteniendo…',
 
-	// Errores (códigos de docs/json.md y de la app)
+	// Errores (códigos del motor y de la app)
 	'err.not_found': 'La unidad ya no está conectada.',
 	'err.not_device': 'Eso no es una unidad ni una imagen de disco.',
 	'err.image_on_fat':
@@ -272,8 +272,6 @@ export const es = {
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
 	'err.usage': 'XFDefrag no entendió la orden. Es un fallo de la app. Avísanos en GitHub con los detalles.',
 	'err.no_udisks': 'udisks2 no está disponible en este sistema.',
-	'err.cli_missing': 'Falta el programa XFDefrag dentro de la app. Vuelve a descargarla.',
-	'err.cli_failed': 'No se pudo iniciar el programa XFDefrag.',
 	'err.not_open': 'La unidad se desconectó y no se pudo volver a abrir.',
 	'err.open_failed': 'No se pudo abrir la unidad.',
 	'err.busy_app': 'Ya hay un trabajo en marcha.',

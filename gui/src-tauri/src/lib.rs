@@ -139,7 +139,7 @@ async fn release_drive(
 
 /// Size of a file the user picked to copy onto the drive. Opened (not
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
-/// only a regular file, as src/copy.c requires. With `device`, a file on
+/// only a regular file, as rust/engine/src/copy.rs requires. With `device`, a file on
 /// that same volume is refused now ("source_on_dest"), while the drive is
 /// still mounted: an early hint only. The engine does the full check (also a
 /// file on another partition of a whole disk) and refuses with the same
@@ -206,8 +206,8 @@ pub(crate) fn device_path(path: &str) -> bool {
 
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
 /// engine takes for that file on the drive, not for an image (on_mounted_volume in
-/// src/main.c): on Linux as plat_volume_of in src/platform_linux.c decides
-/// it, on macOS as plat_volume_of in src/platform_macos.c does. A path that
+/// rust/engine/src/args.rs): as plat_volume_of in rust/engine/src/plat/
+/// decides it, on Linux and on macOS. A path that
 /// statfs cannot look at is an error ("no_such_file" if it is not there), on
 /// both, so that the window shows it with a Retry.
 #[tauri::command]

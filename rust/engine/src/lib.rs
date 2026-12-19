@@ -13,8 +13,8 @@
 //!   step in progress finishes or is abandoned, nothing is left half-moved;
 //! - text for people goes to `RunOpts::log` and is not part of the contract.
 //!
-//! The events, their fields and the codes are those of the v1.3.0
-//! `docs/json.md`, which this crate's documentation replaces (ADR-002).
+//! The events, their fields and the codes are those of `docs/json.md` at
+//! tag v1.3.0, which this crate's documentation replaces (ADR-002).
 
 pub mod args;
 pub mod commands;
