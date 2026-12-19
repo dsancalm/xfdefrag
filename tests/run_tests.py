@@ -1838,6 +1838,85 @@ def case_old_fat(ctx, fs):
     return "check, map, defrag, recover and copy refused it; image untouched"
 
 
+def case_format(ctx, start, to, unit, size_mb, label):
+    """v1.6: the engine formats a volume the OS made ('start', also an old
+    FAT16), and the OS takes the new one: its fsck passes, it mounts it with
+    the label asked for, files written through its driver read back the same,
+    by the OS and by fsinspect, and the engine checks it clean."""
+    name = "fmt-%s-%s-%d" % (start, to, unit)
+    path = os.path.join(ctx.tmp, name + ".img")
+    with open(path, "wb") as f:
+        f.truncate(size_mb << 20)
+    img = Image(path)
+    img.mkfs(start, "OLD")
+    r = ctx.xfdefrag("format", "-y", "--type", to, "--unit", str(unit), "--label", label, path)
+    f = ev1(r.events, "format")
+    assert (f["fs"], f["cluster_size"]) == ({"exfat": "exFAT", "fat32": "FAT32"}[to], unit), f
+    ok, out = img.fsck(to)
+    assert ok, "fsck of the new volume failed:\n" + out
+    mnt = img.mount()
+    try:
+        if IS_MAC and label:
+            # diskutil mounts it under its label
+            import unicodedata
+            want = label.upper() if to == "fat32" else label
+            assert unicodedata.normalize("NFC", os.path.basename(mnt)) == want, mnt
+        st = os.statvfs(mnt)
+        assert st.f_frsize == unit or IS_MAC, (st.f_frsize, unit)
+        rnd = random.Random(unit)
+        os.mkdir(os.path.join(mnt, "dir"))
+        for i in range(12):
+            with open(os.path.join(mnt, "dir" if i % 2 else "", "f%02d.bin" % i), "wb") as fh:
+                fh.write(rnd.randbytes(rnd.randint(1, 3 * unit + 5000)))
+    finally:
+        img.unmount()
+    mnt = img.mount(readonly=True)
+    try:
+        man = norm(manifest(mnt))
+    finally:
+        img.unmount()
+    ok, out = img.fsck(to)
+    assert ok, "fsck after writing files failed:\n" + out
+    hashes = lambda m: sorted(v for v in m.values() if v != "dir")  # noqa: E731
+    assert hashes(image_contents(path)) == hashes(man), "fsinspect reads other files than the OS"
+    r = ctx.xfdefrag("check", path)
+    info = ev1(r.events, "info")
+    assert (info["cluster_size"], info["files"], info["folders"]) == (unit, 12, 1), info
+    if not IS_MAC and label:
+        lab = run(["blkid", "-o", "value", "-s", "LABEL", path], check=False).stdout.strip()
+        assert lab == (label.upper() if to == "fat32" else label), lab
+    os.remove(path)
+    return "%s -> %s, %d KiB clusters: fsck, mount, files, label" % (start, to, unit >> 10)
+
+
+def case_format_cut(ctx, to):
+    """A format cut short (power loss after N writes) leaves the old boot
+    sector, so the app still lists the drive and can format it again; the
+    second format gives a clean volume. The first sector is the last write."""
+    path = os.path.join(ctx.tmp, "fmtcut-%s.img" % to)
+    seen = set()
+    for n in range(0, 40):
+        with open(path, "wb") as f:
+            f.truncate(256 << 20)
+        img = Image(path)
+        img.mkfs("fat32" if to == "exfat" else "exfat", "OLD")
+        before = open(path, "rb").read(512)
+        r = ctx.xfdefrag("format", "-y", "--type", to, path, check=False,
+                         XFDEFRAG_CRASH_AFTER=n)
+        if r.returncode == 0:
+            break  # n is more than the writes a format makes
+        assert r.returncode == 99, r.out
+        assert open(path, "rb").read(512) == before, "cut after %d writes: boot sector changed" % n
+        seen.add(n)
+        ctx.xfdefrag("format", "-y", "--type", to, path)
+        ok, out = img.fsck(to)
+        assert ok, "cut after %d writes, formatted again: fsck failed:\n%s" % (n, out)
+    else:
+        raise AssertionError("a format made more than 40 writes")
+    os.remove(path)
+    return "cut after 0..%d writes: old boot sector kept, formatted again clean" % max(seen)
+
+
 def case_closed_fds(ctx):
     """Started with stdout or stderr closed, the engine must not let the
     device take fd 1 or 2: its own output (written at offset 0) would destroy
@@ -2951,6 +3030,12 @@ def main():
         add("defrag", case_defrag, ("fat32", 96, 1, s))
     add("old-fat", case_old_fat, ("fat12",))
     add("old-fat", case_old_fat, ("fat16",))
+    add("format", case_format, ("fat32", "exfat", 64 << 10, 256, "Fotos ñandú"))
+    add("format", case_format, ("exfat", "fat32", 4 << 10, 384, "mi usb"))
+    add("format", case_format, ("fat16", "exfat", 1 << 20, 128, "GRANDE"), short=False)
+    add("format", case_format, ("exfat", "fat32", 1 << 10, 160, ""), short=False)
+    add("format-cut", case_format_cut, ("exfat",))
+    add("format-cut", case_format_cut, ("fat32",), short=False)
     add("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",)), short=False)
     add("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",)), short=False)
     add("args", case_args, ("exfat", 64, 8, 51), short=False)

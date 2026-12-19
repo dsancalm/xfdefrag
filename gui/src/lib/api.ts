@@ -127,6 +127,31 @@ export interface RecoverEv {
 	/** the volume was changed since the cut (marked clean): the step was left as it was */
 	system_changed?: boolean;
 }
+/** One cluster size of a format_sizes event (engine: format -n). */
+export interface FormatSize {
+	unit: number;
+	ok: boolean;
+	clusters?: number;
+	/** 'unit': the file system has no such size, or it is below the
+	 * sector size; 'too_small' / 'too_big': too few or too many clusters */
+	reason?: 'unit' | 'too_small' | 'too_big';
+}
+export interface FormatSizesEv {
+	fs: 'FAT32' | 'exFAT';
+	sector_size: number;
+	volume_bytes: number;
+	/** 64 KB, or the largest below it that fits; null: none fits */
+	default: number | null;
+	sizes: FormatSize[];
+}
+export interface FormatEv {
+	fs: 'FAT32' | 'exFAT';
+	cluster_size: number;
+	clusters: number;
+	total_bytes: number;
+	label: string;
+	dry_run: boolean;
+}
 export interface Problem {
 	code: string;
 	message: string;
