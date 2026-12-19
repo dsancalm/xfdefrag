@@ -2449,7 +2449,7 @@ def case_recover_stale(ctx):
         r.out
     assert codes(r.events) == ["inconsistent"], r.out
     assert "recovered elsewhere" in messages(r.events), r.out
-    assert "on the computer that last ran it" in messages(r.events), r.out
+    assert "on the computer that last ran XFDefrag" in messages(r.events), r.out
     assert open(img, "rb").read() == before, "the refused journal changed the volume"
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
     assert r.returncode == 0 and ev1(r.events, "recover")["found"], r.out
@@ -2677,8 +2677,7 @@ def codes(evs, kind="error"):
 
 
 def messages(evs, kind="error"):
-    """The messages of the 'kind' events, one per line: the same English
-    texts as the v1.3 CLI's errors and warnings."""
+    """The messages of the 'kind' events, one per line."""
     return "\n".join(e["message"] for e in evs if e["event"] == kind)
 
 
@@ -2984,8 +2983,8 @@ def check_can_run():
 # Phrases of the engine's messages that some cases only test for in an 'if'
 # or a 'not in': reworded, those checks would stop checking without failing.
 # So they must stay in the sources word for word; change a case before its
-# phrase.  (Every other check goes by events and codes.)
-CONDITION_PHRASES = ("this computer only", "cleanly")
+# phrase.  (A phrase a case asserts is there fails that case when reworded.)
+CONDITION_PHRASES = ("this computer only", "cleanly", "Repair now")
 
 
 def check_condition_phrases():
