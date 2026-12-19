@@ -1,8 +1,7 @@
 //! util.c: little-endian helpers, bitsets, text, checksums, sorting.
 //!
-//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Not ported:
-//! `ask_yes_no`, `run_cmd` (ADR-003) and the `x*alloc` family (Rust
-//! allocates; running out of memory aborts the process like `oom()` did).
+//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Running out of
+//! memory aborts the process, as `oom()` did.
 
 use std::cmp::Reverse;
 use std::time::Instant;

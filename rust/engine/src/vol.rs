@@ -330,7 +330,7 @@ pub fn cl_off(v: &Vol, c: u32) -> u64 {
 }
 
 // ------------------------------------------------------------------
-// Probing (implemented in U0: disk.rs needs them)
+// Probing
 // ------------------------------------------------------------------
 
 /// `vol_probe`: the FS_* type of a boot sector (at least 512 bytes).

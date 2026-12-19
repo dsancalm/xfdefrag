@@ -192,8 +192,7 @@ fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
 }
 
 /// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
-/// testing hooks of the environment (ADR-008). 0, or -1 (said). The
-/// C's `allow_unmount` is gone: the engine never unmounts (ADR-003).
+/// testing hooks of the environment (ADR-008). 0, or -1 (said).
 pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     *d = Disk::default();
     d.spec = spec.to_string();
