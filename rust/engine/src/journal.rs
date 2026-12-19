@@ -898,11 +898,7 @@ pub fn journal_attach_disk(v: &mut Vol, off: u64, cap: u32) -> i32 {
     let z = vec![0u8; 1 << 20];
     let mut o: u32 = 0;
     while o < cap {
-        let l = if cap - o < (1 << 20) {
-            cap - o
-        } else {
-            1 << 20
-        };
+        let l = (cap - o).min(1 << 20);
         let skip = if o != 0 { 0 } else { 8 };
         if disk_write(
             d,
@@ -1101,24 +1097,23 @@ fn parse_records(b: &[u8], gen: u32) -> Vec<Rec<'_>> {
     recs
 }
 
-fn free_cluster_range(v: &mut Vol, start: u32, len: u32, freed: &mut u32) {
+/// Release the clusters of [start, start+len) that are allocated but owned
+/// by no file (and not bad); returns how many.
+fn free_cluster_range(v: &mut Vol, start: u32, len: u32) -> u32 {
     // only the part inside the volume (the journal may be damaged)
-    let mut end = u64::from(start) + u64::from(len);
-    if end > u64::from(v.ncl) + 2 {
-        end = u64::from(v.ncl) + 2;
-    }
-    let mut k = u64::from(if start < 2 { 2 } else { start });
-    while k < end {
+    let end = (u64::from(start) + u64::from(len)).min(u64::from(v.ncl) + 2);
+    let mut freed = 0;
+    for k in u64::from(start.max(2))..end {
         let c = k as u32;
-        k += 1;
         if !cl_valid(v, c) {
             continue;
         }
         if cl_busy(v, c) && v.owner[(c - 2) as usize] == OWNER_NONE && fat_get(v, c) != fat_bad(v) {
             vol_release(v, c);
-            *freed += 1;
+            freed += 1;
         }
     }
+    freed
 }
 
 // ------------------------------------------------------------------
@@ -1154,18 +1149,19 @@ fn raw_set_dirty(d: &mut Disk, g: &Boot, fs: i32) -> i32 {
     0
 }
 
-/// Next cluster in a FAT chain, read straight from the active FAT.
-fn raw_fat_next(d: &mut Disk, fs: i32, fat0: u64, c: u32, nx: &mut u32) -> i32 {
+/// Next cluster in a FAT chain, read straight from the active FAT (None:
+/// the read failed).
+fn raw_fat_next(d: &mut Disk, fs: i32, fat0: u64, c: u32) -> Option<u32> {
     let mut e = [0u8; 4];
     if disk_read(d, fat0 + u64::from(c) * 4, &mut e) < 0 {
-        return -1;
+        return None;
     }
-    *nx = rd32(&e);
+    let nx = rd32(&e);
     if fs == FS_FAT32 {
-        *nx &= 0x0FFF_FFFF;
-        *nx = if *nx >= 0x0FFF_FFF8 { 0xFFFF_FFFF } else { *nx };
+        let nx = nx & 0x0FFF_FFFF;
+        return Some(if nx >= 0x0FFF_FFF8 { 0xFFFF_FFFF } else { nx });
     }
-    0
+    Some(nx)
 }
 
 fn name_is_journal(u: &[u16]) -> bool {
@@ -1205,11 +1201,7 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
             }
             // of a cluster larger than what is left: its start
             let left = JOURNAL_FILE_MAX - rlen as u64;
-            let l = if u64::from(cs) < left {
-                cs as usize
-            } else {
-                left as usize
-            };
+            let l = u64::from(cs).min(left) as usize;
             rd.resize(rlen + l, 0);
             if disk_read(
                 d,
@@ -1221,10 +1213,11 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
                 break;
             }
             rlen += l;
-            if raw_fat_next(d, fs, fat0, c, &mut c) < 0 {
+            let Some(nx) = raw_fat_next(d, fs, fat0, c) else {
                 *rerr = true;
                 break;
-            }
+            };
+            c = nx;
             k += 1;
         }
     }
@@ -1297,23 +1290,21 @@ fn header_ok(b: &[u8]) -> bool {
     &b[..8] == J_MAGIC && crc32_update(0, &b[..60]) == rd32(&b[60..])
 }
 
-/// Header valid and for this volume? Returns its generation, -1 if not.
-fn check_header(jb: &[u8], id: &Ident, flags: &mut u32) -> i64 {
-    if jb.len() < J_HDR_SIZE || !header_ok(jb) {
-        return -1;
+/// The identity in a journal's header.
+fn ident_in(b: &[u8]) -> Ident {
+    Ident {
+        fs: rd32(&b[12..]),
+        serial: rd32(&b[16..]),
+        ncl: rd32(&b[20..]),
+        cs: rd32(&b[24..]),
+        heap_off: rd64(&b[28..]),
     }
-    let jid = Ident {
-        fs: rd32(&jb[12..]),
-        serial: rd32(&jb[16..]),
-        ncl: rd32(&jb[20..]),
-        cs: rd32(&jb[24..]),
-        heap_off: rd64(&jb[28..]),
-    };
-    if jid != *id {
-        return -1;
-    }
-    *flags = rd32(&jb[40..]);
-    i64::from(rd32(&jb[36..]))
+}
+
+/// Header valid and for this volume? Its generation and flags if so.
+fn check_header(jb: &[u8], id: &Ident) -> Option<(u32, u32)> {
+    (jb.len() >= J_HDR_SIZE && header_ok(jb) && ident_in(jb) == *id)
+        .then(|| (rd32(&jb[36..]), rd32(&jb[40..])))
 }
 
 /// FAT sectors where a mirror on disk differs from the FAT in memory are
@@ -1442,44 +1433,50 @@ fn same_sector(a: &[u8], b: &[u8], len: u32, at: i32, mask: u8) -> bool {
     (0..len as usize).all(|k| (a[k] ^ b[k]) & (if k as i32 == at { !mask } else { 0xFF }) == 0)
 }
 
-/// `journal_decide`: the one decision, pure. `*older_host`: the host's
+/// `journal_decide`: the one decision, pure: JD_* and whether the host's
 /// journal is of an older run than the drive's copy.
-pub fn journal_decide(f: &JFacts, older_host: &mut bool) -> i32 {
-    *older_host = false;
+pub fn journal_decide(f: &JFacts) -> (i32, bool) {
     if !f.drive {
-        // a read failed: the copy may still be there
-        if f.drive_unreadable && f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
-            return JD_UNREADABLE;
-        }
-        // marked clean since, and the run's copy on the drive is gone: it
-        // was recovered elsewhere
-        if !f.dirty && (!f.host || (f.hflags & JH_FLAG_HAD_DISK) != 0) {
-            return if f.host { JD_DISCARD } else { JD_NONE };
-        }
-        // The run that wrote the journal here kept a copy on the drive
-        // until it finished, and that copy is gone: the run was recovered
-        // elsewhere, and the volume (dirty) was written again since.
-        if f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
-            return JD_STALE;
-        }
-        return if f.host { JD_APPLY_HOST } else { JD_NONE };
+        let act = if f.drive_unreadable && f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
+            // a read failed: the copy may still be there
+            JD_UNREADABLE
+        } else if !f.dirty && (!f.host || (f.hflags & JH_FLAG_HAD_DISK) != 0) {
+            // marked clean since, and the run's copy on the drive is gone:
+            // it was recovered elsewhere
+            if f.host {
+                JD_DISCARD
+            } else {
+                JD_NONE
+            }
+        } else if f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
+            // The run that wrote the journal here kept a copy on the drive
+            // until it finished, and that copy is gone: the run was
+            // recovered elsewhere, and the volume (dirty) was written again
+            // since.
+            JD_STALE
+        } else if f.host {
+            JD_APPLY_HOST
+        } else {
+            JD_NONE
+        };
+        return (act, false);
     }
     // Both copies of the same run carry the same generation: then the host
     // copy is used. One generation ahead, it is the same run, cut off in a
     // checkpoint: its empty copy on the drive is used.
     if f.host && f.dgen == f.hgen {
-        return JD_APPLY_HOST;
+        return (JD_APPLY_HOST, false);
     }
-    *older_host = f.host && f.dgen != f.hgen.wrapping_add(1);
+    let older_host = f.host && f.dgen != f.hgen.wrapping_add(1);
     // A record did not fit in the drive's copy.
-    if f.dflags & JH_FLAG_INCOMPLETE != 0 {
-        return if f.dirty {
-            JD_INCOMPLETE
-        } else {
-            JD_INCOMPLETE_CLEAN
-        };
-    }
-    JD_APPLY_DRIVE
+    let act = if f.dflags & JH_FLAG_INCOMPLETE == 0 {
+        JD_APPLY_DRIVE
+    } else if f.dirty {
+        JD_INCOMPLETE
+    } else {
+        JD_INCOMPLETE_CLEAN
+    };
+    (act, older_host)
 }
 
 /// journal_recover; dry: only decides, without a word or a write. `st`, if
@@ -1539,54 +1536,36 @@ fn recover(
     // The journal on this computer, else the copy on the volume (written by
     // the same steps: it lets any computer finish the recovery).
     let path = find_journal(&id, dir);
-    let mut jflags: u32 = 0;
-    let mut gen: i64 = -1;
-    let mut jb = read_journal(dir, &path);
-    if let Some(bytes) = &jb {
-        gen = check_header(bytes, &id, &mut jflags);
-        if gen < 0 {
-            if !dry {
-                warnmsg!("ignoring unreadable or foreign journal {}\n", disp(&path));
-            }
-            jb = None;
+    // each journal with its header's (generation, flags)
+    let host = read_journal(dir, &path).and_then(|b| {
+        let h = check_header(&b, &id);
+        if h.is_none() && !dry {
+            warnmsg!("ignoring unreadable or foreign journal {}\n", disp(&path));
         }
-    }
+        h.map(|h| (b, h))
+    });
     // The copy on the drive: read here, judged with the host's by
     // journal_decide (the single place that says what is applied).
-    let mut f = JFacts {
-        host: jb.is_some(),
+    let mut drive_unreadable = false;
+    let drive = read_disk_journal(d, &g, fs, &mut drive_unreadable)
+        .and_then(|b| check_header(&b, &id).map(|h| (b, h)));
+    let (hgen, hflags) = host.as_ref().map_or((0, 0), |x| x.1);
+    let (dgen, dflags) = drive.as_ref().map_or((0, 0), |x| x.1);
+    let f = JFacts {
+        host: host.is_some(),
+        drive: drive.is_some(),
+        hflags,
+        dflags,
+        hgen,
+        dgen,
+        drive_unreadable,
         dirty,
-        ..JFacts::default()
     };
-    if jb.is_some() {
-        f.hflags = jflags;
-        f.hgen = gen as u32;
-    }
-    let mut dflags: u32 = 0;
-    let mut dgen: i64 = -1;
-    let mut db = read_disk_journal(d, &g, fs, &mut f.drive_unreadable);
-    if let Some(bytes) = &db {
-        dgen = check_header(bytes, &id, &mut dflags);
-        if dgen < 0 {
-            db = None;
-        }
-    }
-    if db.is_some() {
-        f.drive = true;
-        f.dflags = dflags;
-        f.dgen = dgen as u32;
-    }
-    let mut older_host = false;
-    let act = journal_decide(&f, &mut older_host);
+    let (act, older_host) = journal_decide(&f);
     if older_host && !dry {
         warnmsg!("the journal on this computer is from an older run; using the one on the drive\n");
     }
     let on_disk = act == JD_APPLY_DRIVE || act == JD_INCOMPLETE || act == JD_INCOMPLETE_CLEAN;
-    if on_disk {
-        jb = db;
-        gen = dgen;
-        jflags = dflags;
-    }
     if let Some(s) = st {
         s.act = act;
         s.dirty = dirty;
@@ -1644,10 +1623,10 @@ fn recover(
     if on_disk {
         msg!("Using the recovery journal stored on the drive.\n");
     }
-    // JD_APPLY_HOST / JD_APPLY_DRIVE: jb is the journal applied
-    let jb = jb.unwrap_or_default();
+    // JD_APPLY_HOST / JD_APPLY_DRIVE: the journal applied
+    let (jb, (gen, jflags)) = (if on_disk { drive } else { host }).unwrap_or_default();
 
-    let recs = parse_records(&jb, gen as u32);
+    let recs = parse_records(&jb, gen);
     let nrec = recs.len();
 
     msg!(
@@ -1723,7 +1702,7 @@ fn recover(
                 // may change right after it (old clusters freed)
                 let mut o: u32 = 0;
                 while o < slen {
-                    let l = if slen - o < ss { slen - o } else { ss };
+                    let l = (slen - o).min(ss);
                     let (ou, lu) = (o as usize, l as usize);
                     // On a volume marked clean since, the system may also
                     // have written there: it is rolled back only as a whole
@@ -1769,7 +1748,7 @@ fn recover(
             }
             let mut o: u32 = 0;
             while o < slen {
-                let l = if slen - o < ss { slen - o } else { ss };
+                let l = (slen - o).min(ss);
                 let (ou, lu) = (o as usize, l as usize);
                 o += ss;
                 let is_after = cur[ou..ou + lu] == s.after[ou..ou + lu];
@@ -1842,9 +1821,9 @@ fn recover(
         let resynced = resync_mirrors(&mut v);
         let mut freed: u32 = 0;
         for r in &recs {
-            free_cluster_range(&mut v, r.new_start, r.new_len, &mut freed);
+            freed += free_cluster_range(&mut v, r.new_start, r.new_len);
             for e in &r.old {
-                free_cluster_range(&mut v, e.pstart, e.len, &mut freed);
+                freed += free_cluster_range(&mut v, e.pstart, e.len);
             }
         }
 
@@ -1857,7 +1836,7 @@ fn recover(
         let mut jpath: Vec<u8> = Vec::new();
         let mut fail = vol_flush(&mut v) < 0 || disk_sync(&mut v.d) < 0;
         if !fail {
-            match restart_journal(dir, &id, gen as u32, jflags & JH_FLAG_KEEP_DIRTY) {
+            match restart_journal(dir, &id, gen, jflags & JH_FLAG_KEEP_DIRTY) {
                 Some((jr, p)) => {
                     jpath = p;
                     v.j = Some(jr);
@@ -1872,7 +1851,7 @@ fn recover(
                     // it for a run recovered elsewhere and refuse it. If it
                     // cannot, as before (the copy is wiped all the same).
                     if !on_disk && (jflags & JH_FLAG_HAD_DISK) != 0 {
-                        rewrite_header(dir, &path, &id, gen as u32, jflags & !JH_FLAG_HAD_DISK);
+                        rewrite_header(dir, &path, &id, gen, jflags & !JH_FLAG_HAD_DISK);
                     }
                 }
             }
@@ -2134,14 +2113,7 @@ mod tests {
 
     fn header_of(b: &[u8]) -> (Ident, u32, u32) {
         assert!(header_ok(b), "magic and CRC");
-        let id = Ident {
-            fs: rd32(&b[12..]),
-            serial: rd32(&b[16..]),
-            ncl: rd32(&b[20..]),
-            cs: rd32(&b[24..]),
-            heap_off: rd64(&b[28..]),
-        };
-        (id, rd32(&b[36..]), rd32(&b[40..]))
+        (ident_in(b), rd32(&b[36..]), rd32(&b[40..]))
     }
 
     fn name(a: i32) -> &'static str {
@@ -2206,8 +2178,7 @@ mod tests {
             (JD_APPLY_DRIVE, false, JFacts { host: true, hgen: 0xFFFF_FFFF, drive: true, dgen: 0, dirty: true, ..f() }, "wraps"),
         ];
         for (want, want_older, facts, what) in cases {
-            let mut older = !want_older;
-            let got = journal_decide(&facts, &mut older);
+            let (got, older) = journal_decide(&facts);
             assert!(
                 got == want && older == want_older,
                 "{what}: got {}{}, want {}{}",
@@ -2296,13 +2267,11 @@ mod tests {
         assert_eq!(journal_log(&mut v, &c2, 0, 0, &[]), 0);
 
         let b = read_journal(Some(&ds), &path).unwrap();
-        let mut flags = 0;
-        assert_eq!(check_header(&b, &id, &mut flags), i64::from(gen));
-        assert_eq!(flags, JH_FLAG_KEEP_DIRTY);
+        assert_eq!(check_header(&b, &id), Some((gen, JH_FLAG_KEEP_DIRTY)));
         // another volume's journal is not this one's
         let mut other = id;
         other.serial ^= 1;
-        assert_eq!(check_header(&b, &other, &mut flags), -1);
+        assert_eq!(check_header(&b, &other), None);
         let recs = parse_records(&b, gen);
         assert_eq!(recs.len(), 2);
         assert_eq!((recs[0].new_start, recs[0].new_len), (100, 7));
@@ -2411,17 +2380,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The identity of a journal's header.
-    fn ident_in(b: &[u8]) -> Ident {
-        Ident {
-            fs: rd32(&b[12..]),
-            serial: rd32(&b[16..]),
-            ncl: rd32(&b[20..]),
-            cs: rd32(&b[24..]),
-            heap_off: rd64(&b[28..]),
-        }
-    }
-
     /// The records of `b` (generation `gen`) as journal_log takes them.
     fn commits(b: &[u8], gen: u32) -> Vec<(Commit, u32, u32, Vec<Extent>)> {
         parse_records(b, gen)
@@ -2471,21 +2429,16 @@ mod tests {
                 dirty,
                 ..JFacts::default()
             };
-            let (mut hflags, mut dflags) = (0, 0);
-            let hgen = host
-                .as_deref()
-                .map_or(-1, |b| check_header(b, &id, &mut hflags));
-            let dgen = drive
-                .as_deref()
-                .map_or(-1, |b| check_header(b, &id, &mut dflags));
-            if hgen >= 0 {
-                (f.host, f.hgen, f.hflags) = (true, hgen as u32, hflags);
+            let hh = host.as_deref().and_then(|b| check_header(b, &id));
+            let dh = drive.as_deref().and_then(|b| check_header(b, &id));
+            let (hflags, dflags) = (hh.map_or(0, |h| h.1), dh.map_or(0, |h| h.1));
+            if let Some((g, fl)) = hh {
+                (f.host, f.hgen, f.hflags) = (true, g, fl);
             }
-            if dgen >= 0 {
-                (f.drive, f.dgen, f.dflags) = (true, dgen as u32, dflags);
+            if let Some((g, fl)) = dh {
+                (f.drive, f.dgen, f.dflags) = (true, g, fl);
             }
-            let mut older = false;
-            let act = journal_decide(&f, &mut older);
+            let (act, older) = journal_decide(&f);
             let apply = act == JD_APPLY_HOST || act == JD_APPLY_DRIVE;
             *seen.entry((name(act), dirty, older)).or_insert(0) += 1;
 
@@ -2530,12 +2483,12 @@ mod tests {
 
             // 'recover' applies the journal decided, with as many steps
             let chosen = if act == JD_APPLY_HOST {
-                (&host, hgen)
+                (&host, f.hgen)
             } else {
-                (&drive, dgen)
+                (&drive, f.dgen)
             };
             if apply {
-                let steps = parse_records(chosen.0.as_deref().unwrap(), chosen.1 as u32).len();
+                let steps = parse_records(chosen.0.as_deref().unwrap(), chosen.1).len();
                 assert_eq!(
                     facts["recover"]["steps"].as_u64(),
                     Some(steps as u64),
