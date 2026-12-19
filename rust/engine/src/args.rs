@@ -359,18 +359,18 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
         }
         dev = cut(a.as_bytes(), DEV_SIZE);
     }
-    for i in 0..nuser {
-        let on = on_mounted_volume(&t.files[i], false);
+    for fi in t.files.iter_mut().take(nuser) {
+        let on = on_mounted_volume(fi, false);
         if let Some((tdev, _)) = &on {
             if dev_given && plat_partition_of(tdev, &dev) {
                 // as the positional form
-                return on_partition(&t.files[i], tdev, &dev);
+                return on_partition(fi, tdev, &dev);
             }
         }
         let (tdev, rel) = match on {
             Some((tdev, rel)) if !dev_given || same_device(&dev, &tdev) => (tdev, rel),
             _ => {
-                let f = t.files[i].as_str();
+                let f = fi.as_str();
                 if !dev_given && f.starts_with('/') && Path::new(f).exists() && not_fat_hint(f) {
                     return EXIT_USAGE;
                 }
@@ -381,10 +381,10 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
             dev = tdev;
         } else if !same_device(&dev, &tdev) {
             errcode("usage");
-            errmsg!("{} is not on {dev}\n", t.files[i]);
+            errmsg!("{} is not on {dev}\n", fi);
             return EXIT_USAGE;
         }
-        t.files[i] = rel;
+        *fi = rel;
     }
     if dev.is_empty() {
         errcode("usage");

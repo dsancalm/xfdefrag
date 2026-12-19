@@ -1455,6 +1455,8 @@ pub fn copy_into(
         if existing == OWNER_NONE {
             let mut sfn = [0u8; 11];
             let mut lfn = true;
+            // set in both branches below, as in the C (one of them breaks out)
+            #[allow(clippy::needless_late_init)]
             let count: u32;
             if v.fs == FS_EXFAT {
                 count = 2 + u.len().div_ceil(15) as u32;

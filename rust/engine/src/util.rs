@@ -315,15 +315,13 @@ pub fn crc32_update(crc: u32, buf: &[u8]) -> u32 {
 pub fn hash64(buf: &[u8], mut h: u64) -> u64 {
     const M: u64 = 0x9E37_79B9_7F4A_7C15;
     h ^= (buf.len() as u64).wrapping_mul(M);
-    let mut words = buf.chunks_exact(8);
-    for w in &mut words {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(w);
-        let k = u64::from_ne_bytes(a);
+    let (words, rest) = buf.as_chunks::<8>();
+    for w in words {
+        let k = u64::from_ne_bytes(*w);
         h = (h ^ k.wrapping_mul(M)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         h ^= h >> 31;
     }
-    for &b in words.remainder() {
+    for &b in rest {
         h = (h ^ u64::from(b)).wrapping_mul(0x94D0_49BB_1331_11EB);
     }
     h ^= h >> 29;
