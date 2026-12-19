@@ -91,8 +91,8 @@ class Env:
         shutil.copy(os.path.join(self.args.images, name), img)
         if clean:
             sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
-            from run_tests import mark_clean
-            mark_clean(img)
+            from run_tests import set_dirty
+            set_dirty(img, False)
         dev = subprocess.run(["losetup", "-f", "--show", img], capture_output=True, text=True, check=True).stdout.strip()
         self.loops.append(dev)
         return dev
