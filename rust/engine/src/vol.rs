@@ -75,6 +75,9 @@ pub const NF_SELECTED: u8 = 0x08;
 /// defrag: defragmented in this run; do not disturb.
 pub const NF_PINNED: u8 = 0x10;
 
+/// C `sizeof v->label`: the most bytes of a label, with its NUL.
+pub const LABEL_SZ: usize = 96;
+
 /// Cluster without an owner (`Vol::owner`).
 pub const OWNER_NONE: u32 = 0xFFFF_FFFF;
 
@@ -664,7 +667,7 @@ pub fn vol_alloc(v: &mut Vol, c: u32) {
     bit_set(&mut v.busy, u64::from(c - 2));
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] |= (1u32 << (i % 8)) as u8;
+        v.bmp[(i / 8) as usize] |= 1u8 << (i % 8);
         bmp_mark(v, i);
     }
 }
@@ -676,7 +679,7 @@ pub fn vol_release(v: &mut Vol, c: u32) {
     fat_set(v, c, 0);
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] &= !((1u32 << (i % 8)) as u8);
+        v.bmp[(i / 8) as usize] &= !(1u8 << (i % 8));
         bmp_mark(v, i);
     }
 }
@@ -1646,7 +1649,7 @@ mod u2_tests {
     }
 
     // ---------------------------------------------------------------
-    // FAT entries in the three widths
+    // FAT entries
     // ---------------------------------------------------------------
 
     fn vol_with_fat(fs: i32, ncl: u32) -> Vol {

@@ -9,7 +9,8 @@ use crate::vol::{
     boot_parse, cl_off, cl_valid, fat_bad, fat_get, is_journal_attr, is_journal_file, node_append,
     node_new, node_path, node_read_data, vol_claim_dir, walk_chain, FirstFix, Vol, ATTR_DIR,
     EXFAT_DIR_MAX, EXFAT_VOLFLAG_DIRTY, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN, EX_NAME,
-    EX_STREAM, FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    EX_STREAM, FS_EXFAT, LABEL_SZ, NF_MOVABLE, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS,
+    OWNER_NONE,
 };
 use crate::{errmsg, warnmsg};
 
@@ -18,9 +19,6 @@ const EX_BITMAP: u8 = 0x81;
 const EX_UPCASE: u8 = 0x82;
 const EX_LABEL: u8 = 0x83;
 
-/// C `sizeof v->label`.
-const LABEL_SZ: usize = 96;
-
 /// `exfat_set_checksum`: SetChecksum of the entry set `set` (32 * n bytes).
 pub fn exfat_set_checksum(set: &[u8]) -> u16 {
     let mut c: u16 = 0;
@@ -28,9 +26,7 @@ pub fn exfat_set_checksum(set: &[u8]) -> u16 {
         if i == 2 || i == 3 {
             continue;
         }
-        c = (if c & 1 != 0 { 0x8000u16 } else { 0 })
-            .wrapping_add(c >> 1)
-            .wrapping_add(u16::from(x));
+        c = c.rotate_right(1).wrapping_add(u16::from(x));
     }
     c
 }
@@ -42,9 +38,7 @@ fn boot_checksum(s: &[u8], ss: u32) -> u32 {
         if i == 106 || i == 107 || i == 112 {
             continue;
         }
-        sum = (if sum & 1 != 0 { 0x8000_0000u32 } else { 0 })
-            .wrapping_add(sum >> 1)
-            .wrapping_add(u32::from(x));
+        sum = sum.rotate_right(1).wrapping_add(u32::from(x));
     }
     sum
 }
@@ -574,18 +568,19 @@ pub fn exfat_patch_first(_v: &Vol, set: &mut [u8], f: &mut FirstFix) {
 pub fn exfat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
     let mut b = AlignedBuf::new(v.ss as usize);
     let b = b.as_mut_slice();
-    let mut rc = -1;
-    if disk_read(&mut v.d, 0, b) == 0 {
-        let mut f = rd16(&b[106..]);
-        f = if dirty {
+    if disk_read(&mut v.d, 0, b) < 0 {
+        return -1;
+    }
+    let f = rd16(&b[106..]);
+    wr16(
+        &mut b[106..],
+        if dirty {
             f | EXFAT_VOLFLAG_DIRTY
         } else {
             f & !EXFAT_VOLFLAG_DIRTY
-        };
-        wr16(&mut b[106..], f);
-        rc = disk_write(&mut v.d, 0, b);
-    }
-    rc
+        },
+    );
+    disk_write(&mut v.d, 0, b)
 }
 
 /// `exfat_load_upcase`: load and check the up-case table into `v.upcase`
@@ -614,9 +609,7 @@ pub fn exfat_load_upcase(v: &mut Vol) -> i32 {
     let data = &data[..len as usize];
     let mut sum: u32 = 0;
     for &x in data {
-        sum = (if sum & 1 != 0 { 0x8000_0000u32 } else { 0 })
-            .wrapping_add(sum >> 1)
-            .wrapping_add(u32::from(x));
+        sum = sum.rotate_right(1).wrapping_add(u32::from(x));
     }
     if len == 0 || sum != v.upcase_sum {
         errcode("inconsistent");
@@ -649,10 +642,8 @@ pub fn exfat_name_hash(v: &Vol, name: &[u16]) -> u16 {
     let mut h: u16 = 0;
     for &c in name {
         let u = up[usize::from(c)];
-        for byte in [u as u8, (u >> 8) as u8] {
-            h = (if h & 1 != 0 { 0x8000u16 } else { 0 })
-                .wrapping_add(h >> 1)
-                .wrapping_add(u16::from(byte));
+        for byte in u.to_le_bytes() {
+            h = h.rotate_right(1).wrapping_add(u16::from(byte));
         }
     }
     h

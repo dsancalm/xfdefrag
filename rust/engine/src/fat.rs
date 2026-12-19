@@ -12,7 +12,7 @@ use crate::vol::{
     boot_parse, fat1_dirty, fat_flush, fat_flush_mirrors_first, fat_get, fat_read_copy, fat_set,
     is_journal_attr, is_journal_file, node_new, node_path, node_read_data, vol_claim_dir,
     vol_free_count, walk_chain, FirstFix, Vol, ATTR_DIR, ATTR_LABEL, ATTR_LFN, FAT32_CLEAN_BIT,
-    FS_FAT32, MAX_SPANS, NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    FS_FAT32, LABEL_SZ, MAX_SPANS, NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, warnmsg};
 
@@ -48,7 +48,7 @@ fn cp437(c: u8) -> u16 {
 pub fn sfn_checksum(name: &[u8]) -> u8 {
     let mut s: u8 = 0;
     for &c in &name[..11] {
-        s = ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(c);
+        s = s.rotate_right(1).wrapping_add(c);
     }
     s
 }
@@ -105,9 +105,6 @@ fn label_to_utf8(b: &[u8], outsz: usize) -> String {
     sanitize_display(&mut out);
     out
 }
-
-/// C `sizeof v->label`.
-const LABEL_SZ: usize = 96;
 
 /// `parse_dir`: read folder `dni`'s entries into child nodes; folders go
 /// to `queue`. 0, or -1 (said).
@@ -230,8 +227,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
             if jf {
                 n.ntype = N_SYS; // ours: never moved, not reported
             }
-            let cnt = u64::from(size).div_ceil(u64::from(v.cs));
-            let cnt = cnt as u32;
+            let cnt = u64::from(size).div_ceil(u64::from(v.cs)) as u32;
             if cnt == 0 && fc != 0 {
                 errmsg!("{}: empty file has clusters allocated\n", path);
                 return -1;
