@@ -205,11 +205,11 @@ pub(crate) fn device_path(path: &str) -> bool {
 }
 
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
-/// engine takes for that file on the drive, not for an image (on_mounted_volume in
-/// rust/engine/src/args.rs): as plat_volume_of in rust/engine/src/plat/
-/// decides it, on Linux and on macOS. A path that
-/// statfs cannot look at is an error ("no_such_file" if it is not there), on
-/// both, so that the window shows it with a Retry.
+/// engine takes for that file on the drive, not for an image
+/// (on_mounted_volume in rust/engine/src/args.rs), as plat_volume_of in
+/// rust/engine/src/plat/ decides it. A path that statfs cannot look at is an
+/// error ("no_such_file" if it is not there), so that the window shows it
+/// with a Retry.
 #[tauri::command]
 async fn on_fat_volume(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || on_fat(&path))
@@ -257,15 +257,10 @@ fn open_repo(app: tauri::AppHandle) -> Result<(), String> {
 fn quit(app: tauri::AppHandle) {
     let st = app.state::<AppState>();
     st.quitting.store(true, Ordering::SeqCst);
-    release_all(&st);
+    st.held.release_all();
     app.exit(0);
 }
 
-fn release_all(st: &AppState) {
-    st.held.release_all();
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -298,7 +293,7 @@ pub fn run() {
                 } else {
                     // ExitRequested follows: do not release everything twice.
                     st.quitting.store(true, Ordering::SeqCst);
-                    release_all(&st);
+                    st.held.release_all();
                 }
             }
         })
@@ -315,7 +310,7 @@ pub fn run() {
                     api.prevent_exit();
                     let _ = app.emit("close-requested", ());
                 } else {
-                    release_all(&st);
+                    st.held.release_all();
                 }
             }
         });
