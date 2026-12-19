@@ -59,7 +59,8 @@ BLOCK_SIZES = (4096, 8192, 16384, 32768)
 
 
 def fat_kind(b):
-    """vol_probe in Python: "fat12", "fat16", "fat32", "exfat" or None."""
+    """vol_probe in Python: "fat12", "fat16", "fat32", "exfat" or None;
+    as old_fat_refused, a FAT32 layout is never FAT12/16."""
     if len(b) < 512:
         return None
     if b[3:11] == b"EXFAT   ":
@@ -77,6 +78,8 @@ def fat_kind(b):
     if first >= tot:
         return None
     ncl = (tot - first) // spc
+    if not rootent and not fat16:
+        return "fat32"  # laid out as FAT32: not an old FAT, even when too small
     return "fat12" if ncl < 4085 else "fat16" if ncl < 65525 else "fat32"
 
 

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
-<title>XFDefrag: exFAT and FAT defragmenter for macOS and Linux</title>
-<meta name="description" content="Defragment exFAT and FAT USB drives, SD cards and external disks on macOS and Linux with a free, open-source app.">
+<title>XFDefrag: exFAT and FAT32 defragmenter for macOS and Linux</title>
+<meta name="description" content="Defragment exFAT and FAT32 USB drives, SD cards and external disks on macOS and Linux with a free, open-source app.">
 <link rel="canonical" href="https://dsancalm.github.io/xfdefrag/en/">
 <link rel="alternate" hreflang="es" href="https://dsancalm.github.io/xfdefrag/">
 <link rel="alternate" hreflang="en" href="https://dsancalm.github.io/xfdefrag/en/">
@@ -16,7 +16,7 @@
 <meta property="og:site_name" content="XFDefrag">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="es_ES">
-<meta property="og:title" content="XFDefrag: exFAT and FAT defragmenter for macOS and Linux">
+<meta property="og:title" content="XFDefrag: exFAT and FAT32 defragmenter for macOS and Linux">
 <meta property="og:description" content="Puts every file on your USB drive, SD card or external disk back in one piece, without putting it at risk if the power goes.">
 <meta property="og:url" content="https://dsancalm.github.io/xfdefrag/en/">
 <meta property="og:image" content="https://dsancalm.github.io/xfdefrag/img/og-en.png">
@@ -92,7 +92,7 @@
   <div class="wrap">
     <h1 id="titulo">Defragment USB drives, SD cards and external disks</h1>
     <div class="hero-row">
-      <p class="lede">XFDefrag puts every file on an <strong>exFAT or FAT</strong> volume back in one piece, on <strong>macOS and Linux</strong>. It writes down each move before making it, so a power cut never leaves a file half moved.</p>
+      <p class="lede">XFDefrag puts every file on an <strong>exFAT or FAT32</strong> volume back in one piece, on <strong>macOS and Linux</strong>. It writes down each move before making it, so a power cut never leaves a file half moved.</p>
       <div class="hero-act">
         <div class="get" data-get>
           <a class="btn btn-primary" href="#descargar">
@@ -236,7 +236,7 @@
       </li>
       <li class="tile tile-wide">
         <h3>exFAT and FAT32</h3>
-        <p>On partitions, disks with a single FAT or exFAT partition, and disk images.</p>
+        <p>On partitions, disks with a single FAT32 or exFAT partition, and disk images.</p>
       </li>
       <li class="tile">
         <canvas class="tile-map" data-scene="ordered" aria-hidden="true"></canvas>
@@ -277,7 +277,7 @@
       </details>
       <details>
         <summary>What about FAT12 or FAT16 drives?</summary>
-        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. FAT12 and FAT16 drives show up in the list, but greyed out. If you need to defragment one, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
+        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. The app won’t defragment FAT12 and FAT16 drives, and tells you why. If you need to defragment one, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
       </details>
     </div>
   </div>

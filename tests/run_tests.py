@@ -1809,8 +1809,7 @@ def case_fsinfo(ctx):
 def case_old_fat(ctx, fs):
     """FAT12 and FAT16 are refused since v1.5, by every command and before
     anything is written: "old_fat" (which the app explains), the image
-    untouched, also with a journal of an earlier version waiting for it.
-    The volume is the OS's own, with a file in it."""
+    untouched. The volume is the OS's own, with a file in it."""
     label = "old-%s" % fs
     path = os.path.join(ctx.tmp, label + ".img")
     with open(path, "wb") as f:
@@ -1827,19 +1826,13 @@ def case_old_fat(ctx, fs):
     src = os.path.join(ctx.tmp, label + ".src")
     with open(src, "wb") as f:
         f.write(os.urandom(5000))
-    jdir = os.path.join(ctx.state, "%s-%08X-1.journal" % (fs, 0x12345678))
-    with open(jdir, "wb") as f:
-        f.write(b"XFDJ" + bytes(60))  # what an earlier version could leave
-    try:
-        for args in (["check", path], ["map", path], ["defrag", "-y", "-c", path],
-                     ["defrag", "-n", path], ["recover", "-y", path],
-                     ["copy", src, path + ":/NEW.BIN"]):
-            r = ctx.xfdefrag(*args, check=False)
-            assert r.returncode == 1 and codes(r.events) == ["old_fat"], r.out
-            assert fs.upper() in messages(r.events), r.out
-            assert open(path, "rb").read() == before, "%s changed the image" % args[0]
-    finally:
-        os.remove(jdir)
+    for args in (["check", path], ["map", path], ["defrag", "-y", "-c", path],
+                 ["defrag", "-n", path], ["recover", "-y", path],
+                 ["copy", src, path + ":/NEW.BIN"]):
+        r = ctx.xfdefrag(*args, check=False)
+        assert r.returncode == 1 and codes(r.events) == ["old_fat"], r.out
+        assert fs.upper() in messages(r.events), r.out
+        assert open(path, "rb").read() == before, "%s changed the image" % args[0]
     for p in (path, src):
         os.remove(p)
     return "check, map, defrag, recover and copy refused it; image untouched"

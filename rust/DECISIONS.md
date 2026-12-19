@@ -189,9 +189,14 @@ Decision: Un volumen FAT12 o FAT16 se rechaza con el código `old_fat` antes de
 leer nada más de él y sin escribir: en `open_volume` (tras elegir partición) y
 en `vol_load`. El mensaje dice que la v1.4 todavía los admite. `vol_probe` los
 sigue reconociendo y la elección de partición los sigue contando, para no
-cambiar qué partición se usa. Se borra todo lo demás que solo usaban ellos
-(raíz fija, entradas de 12/16 bits, bit de limpio de FAT16). La app los
-muestra en la lista de unidades, desactivados y con el motivo.
+cambiar qué partición se usa; para eso `Disk` guarda el tipo que encontró
+(`fs`), que el C no tenía. Un volumen con forma de FAT32 pero con menos de
+65525 clústeres es FAT16 por la regla de Microsoft, pero no es un FAT antiguo:
+se rechaza como en la v1.3 (`unsupported`, con su mensaje). Se borra todo lo
+demás que solo usaban FAT12/16 (raíz fija, entradas de 12/16 bits, bit de
+limpio de FAT16). En Linux la app las muestra en la lista de unidades,
+desactivadas y con el motivo (udisks2 da el tipo); en macOS DiskArbitration
+solo dice «msdos», así que el motivo sale al elegirla (`err.old_fat`).
 Consequences: Con FAT32 y exFAT, `rust/eq` debe dar igual que la v1.3.0; con
 FAT12/16 cada paso debe ser ese rechazo, sin tocar la imagen. Recuperar un
 corte de una v1.4 en FAT12/16 pide la v1.4.

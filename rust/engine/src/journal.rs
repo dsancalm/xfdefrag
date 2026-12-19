@@ -1519,7 +1519,9 @@ fn recover(
         ..Ident::default()
     };
     if fs != FS_FAT32 && fs != FS_EXFAT {
-        return JR_NONE; // FAT12/16: refused before (old_fat_refused)
+        // FAT12/16 are refused before (old_fat_refused); like FS_UNKNOWN,
+        // which C left here after reading nothing for it
+        return JR_NONE;
     }
     let mut dirty = g.marked_dirty;
     if fs == FS_FAT32 {

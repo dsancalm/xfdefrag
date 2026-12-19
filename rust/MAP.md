@@ -70,7 +70,7 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   Hecho (U2): todas. Prueba fuerte `vol::image_tests` (`#[ignore]`, necesita
   python3, dosfstools, mtools, exfatprogs y cc; `cargo test -p
   xfdefrag-engine image_tests -- --ignored`): 12 imágenes de `mkimg.py`
-  (8 desde la v1.5, sin FAT12/16; FAT12/16/32 y exFAT, clústeres de 512 B a 32 KiB, casi llenas, nombres
+  (FAT12/16/32 y exFAT; desde la v1.5 son 8, sin las FAT12/16; clústeres de 512 B a 32 KiB, casi llenas, nombres
   largos y con acentos, FAT32 con una sola FAT activa) dan el mismo árbol
   que `tests/fsinspect.py`, el mismo modelo que el C v1.3 (compilado de
   `src/` con un arnés) y la misma imagen byte a byte tras marcar sucia,

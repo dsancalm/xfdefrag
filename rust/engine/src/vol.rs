@@ -7,7 +7,7 @@
 //! lengths (`nnodes` = `nodes.len()`, a node's `next` = `ext.len()`).
 
 use crate::defrag::{verify_chunks, DfStats, VChunk, MV_ERR, MV_FATAL, MV_OK};
-use crate::disk::{disk_read, disk_sync, disk_write, Disk};
+use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
 use crate::exfat::{exfat_load, exfat_patch_first, exfat_set_dirty};
 use crate::fat::{fat_load, fat_patch_first, fat_set_dirty, fat_update_fsinfo};
@@ -347,15 +347,26 @@ pub fn vol_probe(b: &[u8]) -> i32 {
     if &b[3..11] == b"NTFS    " {
         return FS_UNKNOWN;
     }
+    match fat_clusters(b) {
+        None => FS_UNKNOWN,
+        Some(ncl) if ncl < 4085 => FS_FAT12,
+        Some(ncl) if ncl < 65525 => FS_FAT16,
+        Some(_) => FS_FAT32,
+    }
+}
+
+/// The cluster count of a FAT boot sector, which sets its FAT type
+/// (Microsoft's rule); None if the BPB makes no sense.
+fn fat_clusters(b: &[u8]) -> Option<u64> {
     let bps = rd16(&b[11..]);
     let spc = b[13];
     let rsvd = rd16(&b[14..]);
     let nfats = b[16];
     if !(512..=4096).contains(&bps) || (bps & (bps - 1)) != 0 {
-        return FS_UNKNOWN;
+        return None;
     }
     if spc == 0 || (spc & (spc - 1)) != 0 || rsvd == 0 || nfats == 0 {
-        return FS_UNKNOWN;
+        return None;
     }
     let rootent = u32::from(rd16(&b[17..]));
     let tot = if rd16(&b[19..]) != 0 {
@@ -369,28 +380,33 @@ pub fn vol_probe(b: &[u8]) -> i32 {
         rd32(&b[36..])
     };
     if tot == 0 || fatsz == 0 {
-        return FS_UNKNOWN;
+        return None;
     }
     let rootsec = (u64::from(rootent) * 32).div_ceil(u64::from(bps));
     let first = u64::from(rsvd) + u64::from(nfats) * u64::from(fatsz) + rootsec;
     if first >= u64::from(tot) {
-        return FS_UNKNOWN;
+        return None;
     }
-    let ncl = (u64::from(tot) - first) / u64::from(spc);
-    if ncl < 4085 {
-        FS_FAT12
-    } else if ncl < 65525 {
-        FS_FAT16
-    } else {
-        FS_FAT32
-    }
+    Some((u64::from(tot) - first) / u64::from(spc))
 }
 
 /// FAT12 and FAT16 are no longer handled (v1.5, ADR-016): says so with
 /// errcode "old_fat" and returns true for them, false for anything else.
-pub fn old_fat_refused(spec: &str, fs: i32) -> bool {
+/// `b` is the volume's boot sector.
+pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
+    let fs = vol_probe(b);
     if fs != FS_FAT12 && fs != FS_FAT16 {
         return false;
+    }
+    if rd16(&b[17..]) == 0 && rd16(&b[22..]) == 0 {
+        // laid out as FAT32, too few clusters for it: v1.3 refused it so
+        errcode("unsupported");
+        errmsg!(
+            "FAT32 volume with only {} clusters (FAT32 needs at least 65525); this layout is \
+             not supported\n",
+            fat_clusters(b).unwrap_or(0)
+        );
+        return true;
     }
     errcode("old_fat");
     errmsg!(
@@ -400,6 +416,17 @@ pub fn old_fat_refused(spec: &str, fs: i32) -> bool {
         if fs == FS_FAT12 { "FAT12" } else { "FAT16" }
     );
     true
+}
+
+/// `old_fat_refused` for the volume `disk_select_partition` picked, before
+/// anything else reads it. A boot sector that cannot be read is left to
+/// `vol_open`, which says so.
+pub fn disk_old_fat_refused(d: &mut Disk) -> bool {
+    if d.fs != FS_FAT12 && d.fs != FS_FAT16 {
+        return false;
+    }
+    let mut b = AlignedBuf::new(4096);
+    disk_read_quiet(d, 0, b.as_mut_slice()) == 0 && old_fat_refused(&d.spec, b.as_slice())
 }
 
 /// `vol_probe_bytes`: the volume size in bytes that a boot sector of type
@@ -1203,7 +1230,7 @@ fn vol_load(v: &mut Vol, force: bool) -> i32 {
         exfat_load(v, b)
     } else if fs == FS_FAT32 {
         fat_load(v, b)
-    } else if old_fat_refused(&v.d.spec, fs) {
+    } else if old_fat_refused(&v.d.spec, b) {
         -1
     } else {
         errcode("not_fat");
@@ -2738,7 +2765,7 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         run(&mut cc);
 
         // (fs, MB, sectors per cluster, seed, fill, accented names, FAT32
-        // with mirroring off and FAT 1 active): rust/eq's ten, plus
+        // with mirroring off and FAT 1 active): rust/eq's FAT32 and exFAT, plus
         // accents and one-FAT variants (FAT12/16 are refused since v1.5)
         let cases: [(&str, u32, u32, u32, &str, bool, bool); 8] = [
             ("fat32", 64, 1, 5, "0.6", true, false),

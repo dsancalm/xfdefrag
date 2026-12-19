@@ -18,8 +18,8 @@ sola pieza.
 
 ## Características
 
-- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app las
-  muestra desactivadas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
+- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
+  no las desfragmenta y te dice por qué. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
 - **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
   hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
   corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
