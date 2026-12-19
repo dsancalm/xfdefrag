@@ -670,7 +670,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
     if read_abs(d, 0, sb.as_mut_slice(), ioerr) < 0 {
         return p;
     }
-    let s = sb.as_slice().to_vec();
+    let s = sb.as_slice();
     if s[510] != 0x55 || s[511] != 0xAA {
         return p;
     }
@@ -755,7 +755,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         if read_abs(d, u64::from(lb), sb.as_mut_slice(), ioerr) < 0 {
             continue;
         }
-        let h = sb.as_slice().to_vec();
+        let h = sb.as_slice();
         if &h[..8] != b"EFI PART" {
             continue;
         }
@@ -795,7 +795,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         }
         let mut tab = AlignedBuf::new(abytes as usize);
         if read_abs(d, table_off, tab.as_mut_slice(), ioerr) == 0 {
-            let tab = tab.as_slice().to_vec();
+            let tab = tab.as_slice();
             for i in 0..ecnt as usize {
                 if p.len() >= max {
                     break;
