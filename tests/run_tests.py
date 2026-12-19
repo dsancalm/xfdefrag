@@ -2449,7 +2449,7 @@ def case_recover_stale(ctx):
         r.out
     assert codes(r.events) == ["inconsistent"], r.out
     assert "recovered elsewhere" in messages(r.events), r.out
-    assert "on the computer that last ran it" in messages(r.events), r.out
+    assert "on the computer that last ran XFDefrag" in messages(r.events), r.out
     assert open(img, "rb").read() == before, "the refused journal changed the volume"
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
     assert r.returncode == 0 and ev1(r.events, "recover")["found"], r.out
