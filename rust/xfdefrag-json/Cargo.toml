@@ -3,6 +3,7 @@ name = "xfdefrag-json"
 version = "1.4.0-rc.1"
 description = "Test driver for xfdefrag-engine: the --json CLI contract on stdin/stdout (not shipped, ADR-007)"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

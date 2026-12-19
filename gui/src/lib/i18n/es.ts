@@ -277,6 +277,6 @@ export const es = {
 	'err.busy_app': 'Ya hay un trabajo en marcha.',
 	'err.plan_changed':
 		'La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo antes de empezar. Vuelve a analizarla.',
-	'err.crashed': 'XFDefrag se cerró de repente.',
+	'err.crashed': 'El trabajo se cortó de repente por un fallo de XFDefrag.',
 	'err.error': 'Error inesperado.'
 } as const;

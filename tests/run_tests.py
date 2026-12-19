@@ -2963,8 +2963,8 @@ def main():
     cases = []
 
     def add(kind, fn, a, short=True):
-        """'short=False': left out with --short, which CI runs on macOS pull
-        requests (pushes to main and releases run --quick there).  --short
+        """'short=False': left out with --short, which CI runs on macOS
+        (pull requests, main and releases: about 30 min).  --short
         keeps: the seed-1 defrag cases; args, cli,
         select, copy and copy_verify on FAT32 and/or exFAT; guards and json
         on exFAT; the 4Kn-sector crash, mbr4k and journal_home; every

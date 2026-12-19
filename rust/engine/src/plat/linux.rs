@@ -224,7 +224,12 @@ fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> i32 {
         if std::fs::metadata(path_of(&back))
             .is_ok_and(|s2| s2.dev() == st.dev() && s2.ino() == st.ino())
         {
-            return dev_or_holder_mounted(name, mnt, n);
+            // as the C: another loop device of the same image may be the
+            // mounted one
+            let found = dev_or_holder_mounted(name, mnt, n);
+            if found != 0 {
+                return found;
+            }
         }
     }
     0

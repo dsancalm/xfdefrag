@@ -70,9 +70,12 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   diario vive en `Vol::j`, sin punteros a `Vol`/`Disk`); `journal_start`
   crea `Vol::j`. `defrag_run` deja sus totales en `Vol::stats` (quien llama
   pone `Some(DfStats::default())` y lo recoge).
-- `plat/macos.rs` compila pero no se ha ejecutado en un Mac. Pendiente de
-  U1: `image_mountpoint` (hdiutil) y `plat_media` (IOKit), y comprobar las
-  constantes DKIOC*.
+- `plat/macos.rs` corre en el CI de macOS desde el PR #35 (`cargo test` y
+  `run_tests.py --short`, 39/39 en la primera pasada). Las constantes DKIOC*
+  no las comprueba nadie: un error de ioctl se ignora.
+- Los mensajes en inglés del motor (que la app enseña en Detalles) aún dicen
+  `xfdefrag recover`, `xfdefrag defrag -c` o «run with sudo», como el C: se
+  quedan así mientras el banco compare los textos con la v1.3.0.
 - `rust/eq` fija `/dev/urandom` con `unshare -m` (root). En una CI sin ese
   permiso los casos con imagen distinta se comparan con `fsinspect` (`ok~`).
 - El campo `version` del evento `version` se ignora en el banco: el motor

@@ -16,9 +16,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, "/home/user/xfdefrag/tests")
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))  # tests/fsinspect.py
 import fsinspect  # noqa: E402
 
 

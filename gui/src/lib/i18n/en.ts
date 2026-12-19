@@ -266,6 +266,6 @@ export const en: Record<keyof typeof es, string> = {
 	'err.busy_app': 'A job is already running.',
 	'err.plan_changed':
 		'The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again.',
-	'err.crashed': 'XFDefrag closed suddenly.',
+	'err.crashed': 'The work stopped suddenly because XFDefrag failed.',
 	'err.error': 'Unexpected error.'
 };

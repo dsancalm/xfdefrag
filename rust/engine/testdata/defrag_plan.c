@@ -11,7 +11,8 @@
  *         and where every file ends up.
  * With an argument (a seed), prints that seed's blocks instead.
  *
- * Build from the repository root (v1.3.0 sources):
+ * Build from the root of a v1.3.0 checkout (src/ and tests/unit are gone
+ * since v1.4), with this file copied to the same path there:
  *   cc -std=c11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -Isrc -Itests/unit -pthread \
  *      -o /tmp/defrag_plan rust/engine/testdata/defrag_plan.c \
  *      $(ls src/[a-z]*.c | grep -v -e main.c -e defrag.c -e platform_) tests/unit/fake_plat.c

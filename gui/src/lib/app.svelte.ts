@@ -227,7 +227,7 @@ class App {
 		this.problemDuringWork = duringWork;
 	}
 
-	/** The CLI died (killed, crashed, out of memory): it sent no "done". */
+	/** The engine run died (a panic, or the app was killed): it sent no "done". */
 	private died(c: Collected) {
 		return c.exit < 0 || !c.done;
 	}
@@ -560,7 +560,7 @@ class App {
 			return;
 		}
 		if (this.died(c)) {
-			// The CLI died (killed, crashed), also after a changed plan (a move
+			// The engine run died (a panic), also after a changed plan (a move
 			// may have been cut off): read the volume again, still held, which
 			// shows the repair screen if a move was left half-done.
 			this.finishing = false;

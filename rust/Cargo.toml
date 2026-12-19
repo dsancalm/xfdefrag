@@ -4,10 +4,12 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
+rust-version = "1.88"
 license = "MIT"
 
 [profile.release]
-# The engine runs inside the app: keep panics unwinding (ADR-006 catches them).
+# Panics must unwind, so that a run can catch them (ADR-006); the app sets
+# the same in gui/src-tauri/Cargo.toml, its own workspace.
 panic = "unwind"
 lto = "thin"
 codegen-units = 1

@@ -19,7 +19,7 @@ rust/eq/eq.py "$REF" rust/target/debug/xfdefrag-json
 
 Opciones: `--quick` (5 de las 10 imágenes), `--only SUBCADENA` (casos cuyo
 nombre la contiene, p. ej. `exfat_8_1_10__crash17`), `--dir DIR` (o `EQ_DIR`;
-por defecto el scratchpad de la sesión), `--keep` (conserva `work/` de los
+por defecto `$TMPDIR/xfdefrag-eq`, o `/tmp/xfdefrag-eq`), `--keep` (conserva `work/` de los
 casos que fallan). En `DIR`: `cache/` imágenes generadas (~280 MB con las 10;
 se pueden borrar), `work/` ejecuciones, `diffs/` un `.diff` legible por caso
 distinto. Sale 0 si todos los casos son iguales.

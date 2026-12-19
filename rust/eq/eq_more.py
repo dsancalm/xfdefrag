@@ -433,6 +433,22 @@ def h_losetup(block=512, part=False, key="LOOP"):
         ctx["vars"][key] = dev
         ctx["subst"].insert(0, (dev, "<" + key + ">"))
         ctx["cleanup"].append(lambda: subprocess.run(["losetup", "-d", dev]))
+        # list reads labels that udev finds in the new devices: wait for it,
+        # or the first run may see a label the second one sees (CI)
+        if shutil.which("udevadm"):
+            subprocess.run(["udevadm", "settle", "--timeout=10"])
+    return h
+
+
+def h_fakemount(key="LOOP"):
+    """A mount whose source is the loop device {key}: tmpfs, since the
+    kernel here may have no vfat, but /proc/self/mounts names the device,
+    and that is what the engine reads to refuse a mounted volume."""
+    def h(ctx):
+        mnt = os.path.join(ctx["d"], "mnt")
+        os.makedirs(mnt, exist_ok=True)
+        subprocess.run(["mount", "-t", "tmpfs", ctx["vars"][key], mnt], check=True)
+        ctx["cleanup"].insert(0, lambda: subprocess.run(["umount", mnt]))
     return h
 
 
@@ -949,6 +965,14 @@ def fam_part(ctx):
                [S("check", "{LOOP}", pre=[h_losetup(512, part=True)]),
                 S("check", "{LOOP}p1"), S("check", "{LOOP}p2"),
                 S("defrag", "-y", "{LOOP}p2"), S("check", "--partition", "1", "{LOOP}p1")])
+    # the image on two loop devices, the second one mounted: v1.3 looked at
+    # every loop device of the image, so the image counts as mounted
+    for key in ("LOOP", "LOOP2"):
+        yield Case("part", "imgloops_%s_mounted" % key.lower(), ctx.img.mk("fat16", 16, 1, 3, 0.7),
+                   [S("defrag", "-y", "{IMG}", pre=[h_losetup(512), h_losetup(512, key="LOOP2"),
+                                                    h_fakemount(key)]),
+                    S("copy", "{SRC}", "{IMG}:/M.BIN"), S("recover", "-y", "{IMG}"),
+                    S("defrag", "-n", "{IMG}"), S("check", "{IMG}")])
     yield Case("part", "notdev__dir", None, [S("check", "{D}"), S("defrag", "-y", "{D}"),
                                             S("check", "/dev/null"), S("check", "/dev/zero")])
 
@@ -1736,11 +1760,16 @@ def main():
             shutil.rmtree(db, ignore_errors=True)
         return ok
 
-    # list sees every loop device of the system: none of another case's
-    # may come and go while it runs
-    alone = [c for c in cases if c.family == "list"]
+    # list sees every loop device of the system, and so does the search for
+    # the loop devices of an image (imgloops): none of another case's may
+    # come and go while they run.  Alone, the two loop devices of imgloops
+    # are the same two every time, so the variant that mounts the one the
+    # search meets second always tells whether the search goes on.
+    def is_alone(c):
+        return c.family == "list" or "imgloops" in c.name
+    alone = [c for c in cases if is_alone(c)]
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
-        results = list(ex.map(one, [c for c in cases if c.family != "list"]))
+        results = list(ex.map(one, [c for c in cases if not is_alone(c)]))
     results += [one(c) for c in alone]
     for f in fams:
         if f in stats:

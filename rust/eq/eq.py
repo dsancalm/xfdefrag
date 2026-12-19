@@ -41,7 +41,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import fsinspect  # noqa: E402
 
-DEFAULT_DIR = "/tmp/claude-0/-home-user/f2ca5e42-a51b-5602-84f6-708cc7a25a8d/scratchpad/eq"
+DEFAULT_DIR = os.path.join(os.environ.get("TMPDIR", "/tmp"), "xfdefrag-eq")
 FAKETIME = "2024-03-04 05:06:07"
 TIMEOUT = 600
 
@@ -69,11 +69,8 @@ def image(cache, spec):
     if not os.path.exists(p):
         os.makedirs(cache, exist_ok=True)
         fs, mb, spc, seed, fill = spec
-        # mkimg.py imports tests/fsinspect.py; its own sys.path only has the
-        # checkout it was written in, so say where this one's is (CI)
         subprocess.run([sys.executable, os.path.join(HERE, "mkimg.py"), p + ".tmp",
-                        fs, str(mb), str(spc), str(seed), str(fill)], check=True,
-                       env=dict(os.environ, PYTHONPATH=os.path.join(REPO, "tests")))
+                        fs, str(mb), str(spc), str(seed), str(fill)], check=True)
         os.rename(p + ".tmp", p)
     return p
 

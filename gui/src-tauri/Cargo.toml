@@ -7,7 +7,7 @@ authors = ["xfdefrag"]
 license = "MIT"
 repository = "https://github.com/dsancalm/xfdefrag"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.88"
 
 [lib]
 name = "xfdefrag_gui_lib"
@@ -30,6 +30,9 @@ xfdefrag-engine = { path = "../../rust/engine" }
 zbus = "5"
 
 [profile.release]
+# the engine runs here: its panics must unwind, so that the run catches them
+# and the drive is never remounted after one (ADR-006 in rust/DECISIONS.md)
+panic = "unwind"
 codegen-units = 1
 lto = true
 strip = true

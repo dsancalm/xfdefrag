@@ -20,7 +20,7 @@ git -C "$repo" rev-parse -q --verify "$rev^{commit}" >/dev/null || {
 	echo "ref.sh: no such revision: $rev" >&2
 	exit 1
 }
-eq_dir=${EQ_DIR:-/tmp/claude-0/-home-user/f2ca5e42-a51b-5602-84f6-708cc7a25a8d/scratchpad/eq}
+eq_dir=${EQ_DIR:-${TMPDIR:-/tmp}/xfdefrag-eq}
 out="$eq_dir/bin/xfdefrag-$rev"
 mkdir -p "$eq_dir/bin"
 wt=$(mktemp -d "${TMPDIR:-/tmp}/xfdefrag-ref.XXXXXX")

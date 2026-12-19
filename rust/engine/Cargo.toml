@@ -3,6 +3,7 @@ name = "xfdefrag-engine"
 version = "1.4.0-rc.1"
 description = "XFDefrag engine: defragments exFAT and FAT12/16/32 volumes (library)"
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish = false
 

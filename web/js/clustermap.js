@@ -3,7 +3,7 @@
 // app (see the cell() comment). The volumes are made up: they illustrate how
 // xfdefrag works and are not measurements.
 //
-// Classes, as in the CLI's classify() (src/report.c):
+// Classes, as in classify() of the v1.3.0 CLI (src/report.c):
 //   0 free, 1 in use, 2 in pieces, 3 system, 4 reading, 5 writing.
 (function () {
   'use strict';

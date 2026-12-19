@@ -49,9 +49,10 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `plat_old_state_dir`, `plat_volume_of`, `plat_device_of`,
   `plat_partition_of`, `plat_fstype_of`, `plat_names_equal`,
   `plat_list_hint`, `plat_list_denied`, `list_volumes`. Solo macOS:
-  `image_mountpoint` (hdiutil info -plist) y `plat_media` (IOKit). Comprobar
-  en un Mac los valores DKIOC* de `plat/macos.rs` (vienen de
-  `research/macos-ffi.md`, no se han podido ejecutar aquí).
+  `image_mountpoint` (hdiutil info -plist) y `plat_media` (IOKit). Desde el
+  PR #35 corre en el CI de macOS (`cargo test` y `run_tests.py --short`);
+  los valores DKIOC* salen de `research/macos-ffi.md` y un error de ioctl se
+  ignora, así que el CI no los comprueba.
 - U2: `vol.rs` `boot_parse`, `fat1_dirty`, `fat_get`, `fat_set`,
   `fat_entry_clean`, `fat_is_eoc`, `fat_eoc`, `fat_bad`, `fat_flush`,
   `fat_flush_mirrors_first`, `fat_read_copy`, `vol_alloc`, `vol_release`,
