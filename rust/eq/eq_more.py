@@ -1433,8 +1433,17 @@ def fam_damage(ctx):
 
 def fam_list(ctx):
     a = ctx.img.mk("fat16", 16, 1, 3, 0.7)
-    disk = ctx.img.get("disk_mbr2", lambda o: build_mbr(
-        [(0x0E, a), (0x07, ctx.img.mk("exfat", 16, 1, 7, 0.7))], o))
+
+    # mkimg labels every image TESTVOL, and /dev/disk/by-label/TESTVOL can
+    # name only one of the two partitions: which one depends on udev's
+    # order, so each run could see the label on another one (CI)
+    def relabel(o):
+        shutil.copyfile(a, o)
+        subprocess.run(["mlabel", "-i", o, "::FATVOL"], check=True,
+                       env=dict(os.environ, MTOOLS_SKIP_CHECK="1"))
+    a2 = ctx.img.get("fat16_16_1_3_0.7_fatvol", relabel)
+    disk = ctx.img.get("disk_mbr2_labels", lambda o: build_mbr(
+        [(0x0E, a2), (0x07, ctx.img.mk("exfat", 16, 1, 7, 0.7))], o))
     yield Case("list", "list__plain", None, [S("list"), S("list", "--all"), S("list", "-v")])
     yield Case("list", "list__loops", disk,
                [S("list", pre=[h_losetup(512, part=True), h_losetup(512, key="LOOP2")]),
