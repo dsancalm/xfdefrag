@@ -81,16 +81,6 @@ impl AlignedBuf {
         AlignedBuf { v, off, len: n }
     }
 
-    /// Its length in bytes.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Whether it holds no bytes.
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
     /// The bytes.
     pub fn as_slice(&self) -> &[u8] {
         &self.v[self.off..self.off + self.len]
@@ -137,14 +127,9 @@ pub fn human_size(b: u64) -> String {
         } else {
             0
         };
-        format!("{} {}", fmt_fixed(x, prec), U[i])
+        // like printf's %.*f: the exact binary value, rounded half to even
+        format!("{x:.prec$} {}", U[i])
     }
-}
-
-/// `printf("%.*f", prec, x)` for a finite x >= 0: the exact binary value,
-/// rounded half to even (glibc), which Rust's `{:.N}` also does.
-pub fn fmt_fixed(x: f64, prec: usize) -> String {
-    format!("{x:.prec$}")
 }
 
 /// `sanitize_display`: C0/C1 control characters and DEL become '?' so that
@@ -170,10 +155,7 @@ pub fn sanitize_display(s: &mut String) {
 /// The text before the first NUL: what C sees of a string that holds one
 /// (`utf16_to_utf8` writes NULs that are in the UTF-16 name).
 pub fn until_nul(s: &str) -> &str {
-    match s.find('\0') {
-        Some(i) => &s[..i],
-        None => s,
-    }
+    &s[..s.find('\0').unwrap_or(s.len())]
 }
 
 /// `utf16_to_utf8`: UTF-16 to UTF-8, lone surrogates as U+FFFD, stopping
@@ -207,16 +189,12 @@ pub fn utf8_decode(s: &[u8], p: &mut usize) -> u32 {
         *p = start;
         return c;
     }
-    let more: usize = if c >= 0xF8 {
-        0
-    } else if c >= 0xF0 {
-        3
-    } else if c >= 0xE0 {
-        2
-    } else if c >= 0xC0 {
-        1
-    } else {
-        0
+    let more: usize = match c {
+        0xF8.. => 0,
+        0xF0.. => 3,
+        0xE0.. => 2,
+        0xC0.. => 1,
+        _ => 0,
     };
     if more != 0 && s.len() - start >= more {
         let mut u = c & (0x3Fu32 >> more);
@@ -526,7 +504,7 @@ mod tests {
     fn aligned_buf_is_page_aligned_and_zeroed() {
         let mut b = AlignedBuf::new(5000);
         assert_eq!(b.as_slice().as_ptr() as usize % 4096, 0);
-        assert_eq!(b.len(), 5000);
+        assert_eq!(b.as_slice().len(), 5000);
         assert!(b.as_slice().iter().all(|&x| x == 0));
         b.as_mut_slice()[4999] = 1;
         assert_eq!(b.as_slice()[4999], 1);
