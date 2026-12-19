@@ -409,7 +409,10 @@ mod tests {
         assert_eq!(utf16_to_utf8(&[0xDC00], 64), "\u{FFFD}");
         assert_eq!(utf16_to_utf8(&[0xDC00, 0xD800], 64), "\u{FFFD}\u{FFFD}");
         // a lone high before a pair: the pair still decodes
-        assert_eq!(utf16_to_utf8(&[0xD800, 0xD83D, 0xDE00], 64), "\u{FFFD}\u{1F600}");
+        assert_eq!(
+            utf16_to_utf8(&[0xD800, 0xD83D, 0xDE00], 64),
+            "\u{FFFD}\u{1F600}"
+        );
         // high surrogate at the end
         assert_eq!(utf16_to_utf8(&[0x41, 0xD800], 64), "A\u{FFFD}");
         // stops before a character that does not fit with its NUL
