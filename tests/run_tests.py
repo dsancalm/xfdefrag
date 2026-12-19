@@ -1881,7 +1881,11 @@ def case_format(ctx, start, to, unit, size_mb, label):
     assert hashes(image_contents(path)) == hashes(man), "fsinspect reads other files than the OS"
     r = ctx.xfdefrag("check", path)
     info = ev1(r.events, "info")
-    assert (info["cluster_size"], info["files"], info["folders"]) == (unit, 12, 1), info
+    # plus what macOS writes on a read-write mount (.fseventsd and its files)
+    extra = [d for p, d, *_ in fsinspect.FS(path).files()
+             if p.startswith("/.fseventsd") or "/._" in p or p.endswith("/.DS_Store")]
+    want = (unit, 12 + extra.count(False), 1 + extra.count(True))
+    assert (info["cluster_size"], info["files"], info["folders"]) == want, (want, info)
     if not IS_MAC and label:
         lab = run(["blkid", "-o", "value", "-s", "LABEL", path], check=False).stdout.strip()
         assert lab == (label.upper() if to == "fat32" else label), lab
