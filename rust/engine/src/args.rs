@@ -12,7 +12,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 use crate::errmsg;
-use crate::out::{errcode, json_text, EXIT_USAGE};
+use crate::out::{cut, errcode, json_text, EXIT_USAGE};
 #[cfg(not(test))]
 use crate::plat::{plat_device_of, plat_fstype_of, plat_partition_of, plat_volume_of};
 use crate::vol::{vol_probe, FS_UNKNOWN};
@@ -37,11 +37,6 @@ pub struct Targets {
 const PATH_MAX: usize = libc::PATH_MAX as usize;
 /// The size of C's device buffers (`dev`, `tdev`, `sdev`, `pre`).
 const DEV_SIZE: usize = 1024;
-
-/// What `snprintf(buf, n, "%s", s)` keeps of `s`: its first `n - 1` bytes.
-fn cut(s: &[u8], n: usize) -> String {
-    json_text(&s[..s.len().min(n.saturating_sub(1))])
-}
 
 /// `realpath(p, buf)` into a buffer of PATH_MAX bytes: the path, or errno.
 fn realpath(p: &[u8]) -> Result<Vec<u8>, i32> {
@@ -486,7 +481,7 @@ mod fake {
 mod tests {
     use super::fake::{fake_clear, fake_mount};
     use super::*;
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use serde_json::Value;
 
     /// A temporary folder with the tree of tests/unit/args.c, removed when
@@ -538,15 +533,7 @@ mod tests {
         };
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let r = resolve_targets(cmd, &args, &mut t);
-        let ev = uninstall()
-            .map(|r| r.captured)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect();
+        let ev = uninstall().map(|r| r.events()).unwrap_or_default();
         (r, t, ev)
     }
 

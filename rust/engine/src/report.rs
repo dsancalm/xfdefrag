@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use crate::defrag::{free_runs, node_needs_flag};
 use crate::disk::{disk_media, media_name};
-use crate::out::{self, json_text, Event};
+use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
     cl_busy, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS, OWNER_NONE,
@@ -24,14 +24,12 @@ pub const JSON_MAX_FILES: u32 = 500;
 #[derive(Debug, Default)]
 pub struct Live {
     pub active: bool,
-    pub drawn: bool,
     pub finished: bool,
     pub per: u32,
     pub ncells: u32,
     pub hl: Vec<u8>,
     pub last: f64,
     pub t0: f64,
-    pub interval: f64,
     pub phase: &'static str,
     pub path: String,
     pub item: u32,
@@ -83,27 +81,6 @@ pub fn json_file(v: &Vol, ni: u32) {
         .emit();
 }
 
-/// `json_fragmentation`: the `fragmentation` event.
-fn json_fragmentation(
-    ffiles: u32,
-    fdirs: u32,
-    fbytes: u64,
-    fext: u64,
-    flag: u32,
-    fixed_frag: u32,
-    listed: u32,
-) {
-    Event::new("fragmentation")
-        .u64("files", u64::from(ffiles))
-        .u64("folders", u64::from(fdirs))
-        .u64("bytes", fbytes)
-        .u64("pieces", fext)
-        .u64("unflagged", u64::from(flag))
-        .u64("left_in_place", u64::from(fixed_frag))
-        .u64("listed", u64::from(listed))
-        .emit();
-}
-
 /// `report_fragmentation`: the `fragmentation` event and up to
 /// JSON_MAX_FILES `file` events, most pieces first, then largest.
 pub fn report_fragmentation(v: &Vol) {
@@ -128,11 +105,16 @@ pub fn report_fragmentation(v: &Vol) {
             flag += 1;
         }
     }
-    let nf = fr.len() as u32;
-    if nf == 0 {
-        json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, 0);
-        return;
-    }
+    let listed = (fr.len() as u32).min(JSON_MAX_FILES);
+    Event::new("fragmentation")
+        .u64("files", u64::from(ffiles))
+        .u64("folders", u64::from(fdirs))
+        .u64("bytes", fbytes)
+        .u64("pieces", fext)
+        .u64("unflagged", u64::from(flag))
+        .u64("left_in_place", u64::from(fixed_frag))
+        .u64("listed", u64::from(listed))
+        .emit();
     // most pieces first, then largest
     let mut keys: Vec<SortKey> = fr
         .iter()
@@ -146,9 +128,7 @@ pub fn report_fragmentation(v: &Vol) {
         })
         .collect();
     sort_keys(&mut keys);
-    let jn = nf.min(JSON_MAX_FILES);
-    json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, jn);
-    for k in &keys[..jn as usize] {
+    for k in &keys[..listed as usize] {
         json_file(v, k.idx);
     }
 }
@@ -243,13 +223,6 @@ pub fn json_map(v: &Vol) {
 // Live map: `progress` events
 // ------------------------------------------------------------------
 
-/// What `snprintf(buf, size, "%s", s)` keeps: at most size - 1 bytes (a
-/// cut character becomes U+FFFD, as json.c prints it).
-fn cut(s: &str, size: usize) -> String {
-    let b = s.as_bytes();
-    json_text(&b[..b.len().min(size - 1)])
-}
-
 /// `mark`: cells of clusters start..start+len-1 get class `what`.
 fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     if len == 0 {
@@ -282,20 +255,21 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .str("cells", &json_cells(v, l.per, l.ncells, Some(&l.hl)))
 }
 
-/// `draw`: a `progress` event, unless one went out less than `interval`
-/// ago (`force`: always).
+/// At most one `progress` event per this many seconds, unless forced.
+const INTERVAL: f64 = 0.25;
+
+/// `draw`: a `progress` event, unless one went out less than INTERVAL ago
+/// (`force`: always).
 fn draw(v: &Vol, force: bool) {
     let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
         let l = &mut r.live;
-        if !force && l.drawn && t - l.last < l.interval {
+        if !force && t - l.last < INTERVAL {
             return None;
         }
         l.last = t;
-        let ev = draw_json(l, v, t, stop);
-        l.drawn = true;
-        Some(ev)
+        Some(draw_json(l, v, t, stop))
     });
     if let Some(ev) = ev {
         ev.emit();
@@ -313,7 +287,6 @@ pub fn ui_live_begin(v: &Vol) {
             ncells,
             hl: vec![0; ncells as usize],
             t0: now_seconds(),
-            interval: 0.25,
             active: true,
             ..Live::default()
         };
@@ -378,7 +351,7 @@ pub fn ui_phase(phase: &'static str, path: Option<&str>, item: u32, items: u32) 
     out::with_run(|r| {
         let l = &mut r.live;
         l.phase = phase;
-        l.path = cut(path.unwrap_or(""), 1024);
+        l.path = cut(path.unwrap_or("").as_bytes(), 1024);
         l.item = item;
         l.items = items;
     });
@@ -389,20 +362,10 @@ mod tests {
     use super::*;
     use crate::defrag::DfStats;
     use crate::disk::Disk;
-    use crate::out::{Out, Run};
+    use crate::out::Run;
     use crate::util::bit_set;
     use crate::vol::{Extent, Node, N_FILE};
     use serde_json::{json, Value};
-
-    fn events(r: &Run) -> Vec<Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v.clone()),
-                Out::Log(_) => None,
-            })
-            .collect()
-    }
 
     fn node(ntype: u8, flags: u8, ext: &[(u32, u32)]) -> Node {
         let mut l = 0;
@@ -488,13 +451,13 @@ mod tests {
         json_map(&small_vol());
         let r = out::uninstall().unwrap_or_default();
         assert_eq!(
-            events(&r),
+            r.events(),
             vec![
                 json!({"v":1,"event":"map","per":1,"cluster_size":512,"clusters":10,
                         "cells":"3211201310"})
             ]
         );
-        let keys: Vec<String> = events(&r)[0]
+        let keys: Vec<String> = r.events()[0]
             .as_object()
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default();
@@ -538,7 +501,7 @@ mod tests {
         ui_live_end(&v);
         ui_cells(&v, EV_WRITE, 3, 1); // nothing once the map is off
         let r = out::uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         let names: Vec<&str> = ev
             .iter()
             .map(|e| e["event"].as_str().unwrap_or(""))
@@ -601,7 +564,7 @@ mod tests {
         ui_redraw(&v);
         ui_live_end(&v);
         let r = out::uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         assert_eq!(ev.len(), 4);
         assert_eq!(ev[1]["stopping"], false);
         assert_eq!(ev[2]["stopping"], true);
