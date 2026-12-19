@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml/badge.svg)](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml)
 
-App para desfragmentar unidades **exFAT** y **FAT12/16/32** en **macOS** y **Linux**.
+App para desfragmentar unidades **exFAT** y **FAT32** en **macOS** y **Linux**.
 
 Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
 cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
@@ -18,7 +18,8 @@ sola pieza.
 
 ## Características
 
-- **exFAT, FAT12, FAT16 y FAT32**, en macOS y Linux.
+- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app las
+  muestra desactivadas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
 - **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
   hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
   corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
@@ -143,7 +144,7 @@ El diario se guarda en dos sitios, con el mismo formato que la v1.3:
   volúmenes de clústeres grandes). Se crea al empezar, en el hueco libre más cercano al final del
   volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si la
   unidad se desconecta a mitad y la conectas a otro ordenador, Recuperar usa esta copia. No se
-  crea en FAT12 (volúmenes de pocos MiB), ni si no hay espacio libre suficiente, ni si ya hay en
+  crea si no hay espacio libre suficiente, ni si ya hay en
   la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo queda el diario del
   ordenador.
 

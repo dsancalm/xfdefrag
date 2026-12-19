@@ -38,7 +38,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "App de escritorio que desfragmenta volúmenes exFAT y FAT12/16/32 en macOS y Linux.",
+  "description": "App de escritorio que desfragmenta volúmenes exFAT y FAT32 en macOS y Linux.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS, Linux",
   "url": "https://dsancalm.github.io/xfdefrag/",
@@ -201,7 +201,7 @@
           <p>Cada movimiento queda escrito en un diario:</p>
           <dl>
             <div><dt>En el ordenador</dt><dd><code>~/.xfdefrag</code>, en Linux y en macOS</dd></div>
-            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar (salvo en FAT12 o si no cabe)</dd></div>
+            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar (salvo si no cabe)</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
@@ -235,7 +235,7 @@
         <figure><a class="zoom" href="img/app-copia-claro.png" data-big="img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif 1040w, img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 520px, 92vw"><source type="image/webp" srcset="img/app-copia-claro.webp 1040w, img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 520px, 92vw"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Copia de una imagen ISO de 12,6 MB a la unidad, con el hueco libre más grande marcado en el mapa."></picture></span></a><figcaption>Una imagen ISO de 12,6 MB, al hueco libre más grande.</figcaption></figure>
       </li>
       <li class="tile tile-wide">
-        <h3>exFAT, FAT12, FAT16 y FAT32</h3>
+        <h3>exFAT y FAT32</h3>
         <p>En particiones, discos con una sola partición FAT o exFAT, e imágenes de disco.</p>
       </li>
       <li class="tile">
@@ -274,6 +274,10 @@
       <details>
         <summary>¿Sigue existiendo la versión de terminal?</summary>
         <p>La v1.3.0 es la última versión con CLI. Sigue disponible, pero ya no se actualiza. Los enlaces están en <a href="#cli">CLI (obsoleto)</a>.</p>
+      </details>
+      <details>
+        <summary>¿Y las unidades FAT12 o FAT16?</summary>
+        <p>Desde la v1.5, XFDefrag solo trabaja con FAT32 y exFAT. Las unidades FAT12 y FAT16 salen en la lista, pero desactivadas. Si necesitas desfragmentar una, la <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> todavía las admite.</p>
       </details>
     </div>
   </div>

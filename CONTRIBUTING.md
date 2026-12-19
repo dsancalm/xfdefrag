@@ -24,7 +24,7 @@ Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
 
 - Sistema operativo y versión (p. ej. `macOS 14.5 arm64`, `Ubuntu 24.04 x86_64`).
 - Versión de XFDefrag (sale en la ventana de la app) o el *commit* que compilaste.
-- Sistema de archivos (exFAT, FAT32, FAT16, FAT12), tamaño del volumen y tamaño de clúster.
+- Sistema de archivos (exFAT o FAT32), tamaño del volumen y tamaño de clúster.
 - Qué hiciste en la app, paso a paso, y el mensaje que salió (con **Detalles** abierto, si lo
   tiene).
 - Si el volumen quedó dañado: la salida de `fsck` (`fsck.exfat`/`fsck.vfat` en Linux, *Primeros
@@ -107,17 +107,8 @@ sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor c
 `rust/eq` compara el motor con el C de la v1.3.0: mismos eventos, mismo código de salida y la
 misma imagen byte a byte, en unos 300 escenarios ([rust/eq/README.md](rust/eq/README.md)). Si
 tocas el motor, tiene que seguir dando todo igual, salvo que el cambio sea justo para cambiar
-ese comportamiento.
-
-En FAT12/16, macOS lee mal algunos archivos aunque el volumen esté sano. Su controlador FAT
-guarda en caché cada elemento según la posición de su entrada de directorio, pero en el
-directorio raíz de FAT12/16 cuenta esa posición desde 0, así que una entrada de una carpeta
-guardada en los primeros clústeres choca con una del raíz y macOS devuelve la que leyó antes
-(otro contenido, o una carpeta donde hay un archivo). Es un fallo de macOS, porque `fsck`, Linux
-y `fsinspect.py` leen bien esos volúmenes. Las pruebas calculan qué rutas chocan
-(`macos_misread` en `tests/run_tests.py`, con las referencias al código de Apple), no las
-comparan a través de macOS y lo dicen en la salida. Su contenido se sigue comprobando leyendo
-la imagen directamente.
+ese comportamiento. FAT12 y FAT16 son la excepción: desde la v1.5 el motor los rechaza
+(`old_fat`) y el banco comprueba que lo haga sin tocar la imagen.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions ejecuta en
 cada PR que toca `rust/` o `tests/` las pruebas del motor, el banco 1:1, `--quick` en Linux y
@@ -150,7 +141,7 @@ Sigue el estilo del código existente y las reglas de [rust/RULES.md](rust/RULES
   traduce la app. Un código nuevo va en los archivos de idioma de la app (`gui/src/lib/i18n`).
 - Comenta el **porqué**, no el qué.
 - Lo específico de un sistema operativo va en `rust/engine/src/plat/` (`linux.rs`, `macos.rs`),
-  detrás de una función `plat_*`. Lo de FAT12/16 va separado de FAT32/exFAT.
+  detrás de una función `plat_*`.
 
 ## Reglas de seguridad de los datos
 

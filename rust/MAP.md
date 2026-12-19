@@ -70,7 +70,7 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   Hecho (U2): todas. Prueba fuerte `vol::image_tests` (`#[ignore]`, necesita
   python3, dosfstools, mtools, exfatprogs y cc; `cargo test -p
   xfdefrag-engine image_tests -- --ignored`): 12 imágenes de `mkimg.py`
-  (FAT12/16/32 y exFAT, clústeres de 512 B a 32 KiB, casi llenas, nombres
+  (8 desde la v1.5, sin FAT12/16; FAT12/16/32 y exFAT, clústeres de 512 B a 32 KiB, casi llenas, nombres
   largos y con acentos, FAT32 con una sola FAT activa) dan el mismo árbol
   que `tests/fsinspect.py`, el mismo modelo que el C v1.3 (compilado de
   `src/` con un arnés) y la misma imagen byte a byte tras marcar sucia,
@@ -94,7 +94,7 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   Hecho: en cada comando el disco vive en `Vol::d` de principio a fin
   (`Session` ya no lo lleva); `cmd_defrag` pone `v.stats = Some(..)` antes
   de `ui_live_begin` y lo recoge tras `ui_live_end`. Dos pruebas de extremo a
-  extremo (`check --map`, `defrag -n -c` en FAT12) con los valores del C,
+  extremo (`check --map`, `defrag -n -c` en FAT12; en FAT32 desde la v1.5) con los valores del C,
   `#[ignore]` hasta juntar U1-U3/U5.
 - U5: `defrag.rs` `verify_chunks`, `vchunk_add`, `move_range`,
   `defrag_run`, `node_needs_flag`, `free_runs`.
@@ -141,7 +141,7 @@ MiB), y las carpetas exFAT que se mueven o enlazan al crecer
 ## Fuera de alcance
 
 Salida de texto, mapa de terminal, modo interactivo, pkexec, desmontar/montar
-desde el motor (ADR-003). Quitar FAT12/16 (v1.5).
+desde el motor (ADR-003). FAT12/16, que desde la v1.5 se rechazan (ADR-016).
 
 ## Preguntas abiertas
 

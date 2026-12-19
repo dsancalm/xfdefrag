@@ -38,7 +38,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "Desktop app that defragments exFAT and FAT12/16/32 volumes on macOS and Linux.",
+  "description": "Desktop app that defragments exFAT and FAT32 volumes on macOS and Linux.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS, Linux",
   "url": "https://dsancalm.github.io/xfdefrag/en/",
@@ -201,7 +201,7 @@
           <p>Every move is recorded in a journal:</p>
           <dl>
             <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it doesn’t fit)</dd></div>
+            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (unless it doesn’t fit)</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
@@ -235,7 +235,7 @@
         <figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif 1040w, ../img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 520px, 92vw"><source type="image/webp" srcset="../img/app-copia-claro.webp 1040w, ../img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 520px, 92vw"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Copy of a 12.6 MB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption>A 12.6 MB ISO image, into the largest free gap.</figcaption></figure>
       </li>
       <li class="tile tile-wide">
-        <h3>exFAT, FAT12, FAT16 and FAT32</h3>
+        <h3>exFAT and FAT32</h3>
         <p>On partitions, disks with a single FAT or exFAT partition, and disk images.</p>
       </li>
       <li class="tile">
@@ -274,6 +274,10 @@
       <details>
         <summary>Is there still a terminal version?</summary>
         <p>v1.3.0 is the last version with the CLI. It’s still available, but it no longer gets updates. The links are in <a href="#cli">CLI (deprecated)</a>.</p>
+      </details>
+      <details>
+        <summary>What about FAT12 or FAT16 drives?</summary>
+        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. FAT12 and FAT16 drives show up in the list, but greyed out. If you need to defragment one, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
       </details>
     </div>
   </div>
