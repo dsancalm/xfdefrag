@@ -22,7 +22,7 @@ export function t(key: Key, vars: Record<string, string | number> = {}): string 
 	});
 }
 
-/** Singular/plural pick: plural(n, 'facts.files1', 'facts.files'). */
+/** Singular/plural pick: tn(n, 'facts.files1', 'facts.files'). */
 export function tn(n: number, one: Key, many: Key, vars: Record<string, string | number> = {}) {
 	return t(n === 1 ? one : many, { n, ...vars });
 }

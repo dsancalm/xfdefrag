@@ -16,7 +16,6 @@ export interface Drive {
 
 export interface Platform {
 	lang: string;
-	os: string;
 	version: string;
 }
 

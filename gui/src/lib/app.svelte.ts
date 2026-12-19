@@ -56,14 +56,16 @@ export interface Analysis {
 }
 
 /** What one engine run said. */
-interface Collected {
-	exit: number;
-	/** the engine sent "done" (as Rust saw it) */
-	done: boolean;
-	stderr: string;
+interface Collected extends api.RunEnd {
 	events: Ev[];
 	errors: Problem[];
 	warnings: Problem[];
+}
+
+/** The run's last error; without one, 'crashed' if it died (no "done": a
+ * panic, or the app was killed), else 'error'. */
+function problemOf(c: Collected): Problem {
+	return c.errors.at(-1) ?? { code: c.done ? 'error' : 'crashed', message: c.stderr };
 }
 
 export interface WorkResult {
@@ -122,7 +124,6 @@ function analysisFrom(events: Ev[]): Analysis | null {
 }
 
 class App {
-	os = $state('linux');
 	version = $state('');
 	ready = $state(false);
 
@@ -197,7 +198,6 @@ class App {
 	async init() {
 		const p = await api.platform();
 		setLang(p.lang);
-		this.os = p.os;
 		this.version = p.version;
 		this.ready = true;
 		await listen('close-requested', () => {
@@ -225,16 +225,18 @@ class App {
 	// ---- running the engine ---------------------------------------------
 
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
-		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
+		const events: Ev[] = [];
+		const errors: Problem[] = [];
+		const warnings: Problem[] = [];
 		const dev = this.drive!.device;
 		const start = (again = false) =>
 			api.runCli(
 				args,
 				dev,
 				(e) => {
-					c.events.push(e);
-					if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
-					if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
+					events.push(e);
+					if (e.event === 'error') errors.push({ code: e.code, message: e.message });
+					if (e.event === 'warning') warnings.push({ code: e.code, message: e.message });
 					onEvent?.(e);
 				},
 				again
@@ -242,8 +244,8 @@ class App {
 		// The drive was unplugged and plugged in again (the old descriptor no
 		// longer reads): open it again, which asks for the password again,
 		// and run it again as the same run, so that a Stop pressed meanwhile
-		// still stops it. Closing while the system asks: no new run, which stopAndClose
-		// could not stop (its stop went to the run that failed).
+		// still stops it. Closing while the system asks: no new run, which
+		// stopAndClose could not stop (its stop went to the run that failed).
 		const run = start().catch(async (e) => {
 			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
@@ -253,21 +255,13 @@ class App {
 		this.current = run.catch(() => null);
 		const end = await run;
 		this.current = null;
-		c.exit = end.exit;
-		c.done = end.done;
-		c.stderr = end.stderr;
-		return c;
+		return { ...end, events, errors, warnings };
 	}
 
 	private fail(p: Problem, details = '', duringWork = false) {
 		this.problem = p;
 		this.details = details || p.message;
 		this.problemDuringWork = duringWork;
-	}
-
-	/** The engine run died (a panic, or the app was killed): it sent no "done". */
-	private died(c: Collected) {
-		return c.exit < 0 || !c.done;
 	}
 
 	/** How going back to the list will leave the held drive. */
@@ -281,11 +275,7 @@ class App {
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
-		const e = c.errors[c.errors.length - 1];
-		if (e) this.fail(e, c.stderr, duringWork);
-		else if (this.died(c))
-			this.fail({ code: 'crashed', message: '' }, c.stderr, duringWork);
-		else this.fail({ code: 'error', message: '' }, c.stderr, duringWork);
+		this.fail(problemOf(c), c.stderr, duringWork);
 	}
 
 	/** Lets go of the drive; with `remount`, mounts it again if the app
@@ -420,57 +410,49 @@ class App {
 		this.released = 'ok';
 		this.work = null;
 		this.busy = true;
-		if (this.drive!.image) {
-			let onFat = false;
-			try {
-				onFat = await api.onFatVolume(this.drive!.device);
-			} catch (e) {
-				this.busy = false;
-				this.fail(api.codeOf(e));
+		try {
+			if (this.drive!.image) {
+				let onFat: boolean;
+				try {
+					onFat = await api.onFatVolume(this.drive!.device);
+				} catch (e) {
+					this.fail(api.codeOf(e));
+					return;
+				}
+				if (onFat) {
+					// The engine would take it for a file on that drive and work on the drive.
+					this.fail({ code: 'image_on_fat', message: '' });
+					return;
+				}
+			}
+			// closing the window while the system asked: quit lets the drive go
+			if (!(await this.openDrive()) || this.closing) return;
+			// busy until the drive is let go, so that no Retry or Back runs
+			// while it is being mounted again
+			const c = await this.check();
+			if (!c) return;
+			const codes = c.warnings.map((w) => w.code);
+			if (codes.includes('interrupted_run') || codes.includes('interrupted_clean')) {
+				// Kept open (and unmounted) for the repair.
+				this.recoverKind = 'interrupted';
+				this.recoverClean = !codes.includes('interrupted_run');
+				this.screen = 'recover';
 				return;
 			}
-			if (onFat) {
-				// The engine would take it for a file on that drive and work on the drive.
-				this.busy = false;
-				this.fail({ code: 'image_on_fat', message: '' });
+			if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
+				await this.toDirty();
 				return;
 			}
-		}
-		// closing the window while the system asked: quit lets the drive go
-		if (!(await this.openDrive()) || this.closing) {
+			const a = analysisFrom(c.events);
+			if (c.exit !== 0 || !a) {
+				this.analysis = null;
+				this.failFrom(c);
+				return;
+			}
+			this.analysis = a;
+		} finally {
 			this.busy = false;
-			return;
 		}
-		// busy until the drive is let go, so that no Retry or Back runs
-		// while it is being mounted again
-		const c = await this.check();
-		if (!c) {
-			this.busy = false;
-			return;
-		}
-		const codes = c.warnings.map((w) => w.code);
-		if (codes.includes('interrupted_run') || codes.includes('interrupted_clean')) {
-			// Kept open (and unmounted) for the repair.
-			this.busy = false;
-			this.recoverKind = 'interrupted';
-			this.recoverClean = !codes.includes('interrupted_run');
-			this.screen = 'recover';
-			return;
-		}
-		if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
-			await this.toDirty();
-			this.busy = false;
-			return;
-		}
-		const a = analysisFrom(c.events);
-		if (c.exit !== 0 || !a) {
-			this.analysis = null;
-			this.busy = false;
-			this.failFrom(c);
-			return;
-		}
-		this.busy = false;
-		this.analysis = a;
 	}
 
 	// ---- 3 · plan -------------------------------------------------------
@@ -599,7 +581,7 @@ class App {
 			await this.toDirty();
 			return;
 		}
-		if (this.died(c)) {
+		if (!c.done) {
 			// The engine run died (a panic), also after a changed plan (a move
 			// may have been cut off): read the volume again, still held, which
 			// shows the repair screen if a move was left half-done.
@@ -631,7 +613,7 @@ class App {
 		}
 		if (c.exit !== 0 && c.exit !== 3) {
 			if (kind === 'copy') {
-				this.copyProblem = c.errors[c.errors.length - 1] ?? { code: 'error', message: c.stderr };
+				this.copyProblem = problemOf(c);
 				this.screen = 'copy';
 				return;
 			}
@@ -676,7 +658,7 @@ class App {
 		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
 		if (c.exit !== 0) {
 			this.failFrom(c);
-			const code = c.errors[c.errors.length - 1]?.code;
+			const code = c.errors.at(-1)?.code;
 			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
 				// recover cannot do it (a retry fails the same way): let go of
 				// it for the system's repair, busy until then so that no Retry
@@ -800,7 +782,7 @@ class App {
 		}
 		this.busy = false;
 		if (c.exit !== 0) {
-			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			this.formatProblem = problemOf(c);
 			return;
 		}
 		const sizes: Partial<Record<FormatFs, FormatSizesEv>> = {};
@@ -811,8 +793,7 @@ class App {
 		const now = this.fs === 'FAT32' || this.fs === 'exFAT' ? (this.fs as FormatFs) : 'exFAT';
 		const fits = (fs: FormatFs) => sizes[fs]?.default != null;
 		this.formatFs = fits(now) ? now : fits('exFAT') ? 'exFAT' : 'FAT32';
-		this.formatUnit = 64 * 1024;
-		this.formatUnit = this.unitFor(this.formatFs);
+		this.formatUnit = sizes[this.formatFs]?.default ?? 64 * 1024;
 		this.formatLabel = this.analysis?.info.label || this.drive?.label || '';
 		if (this.formatFs === 'FAT32') this.formatLabel = this.formatLabel.toUpperCase();
 	}
@@ -859,7 +840,7 @@ class App {
 		if (this.closing) return;
 		const made = (c.events.find((e) => e.event === 'format') as unknown as FormatEv) ?? null;
 		if (c.exit !== 0 || !made) {
-			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			this.formatProblem = problemOf(c);
 			this.released = await this.heldState();
 			return;
 		}

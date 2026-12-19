@@ -32,7 +32,6 @@ pub struct AppState {
 #[derive(Serialize)]
 struct Platform {
     lang: &'static str,
-    os: &'static str,
     version: &'static str,
 }
 
@@ -44,7 +43,6 @@ fn platform() -> Platform {
     let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     Platform {
         lang: if loc.starts_with("es") { "es" } else { "en" },
-        os: std::env::consts::OS,
         version: env!("CARGO_PKG_VERSION"),
     }
 }
