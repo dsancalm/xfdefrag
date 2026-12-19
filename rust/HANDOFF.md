@@ -79,4 +79,4 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 - `rust/eq` fija `/dev/urandom` con `unshare -m` (root). En una CI sin ese
   permiso los casos con imagen distinta se comparan con `fsinspect` (`ok~`).
 - El campo `version` del evento `version` se ignora en el banco: el motor
-  dice 1.4.0-rc.1 y la referencia 1.3.0.
+  dice la suya (1.4.x) y la referencia 1.3.0.
