@@ -1587,7 +1587,19 @@ FAMILIES = {"jnl": fam_jnl, "dirty": fam_dirty, "opts": fam_opts, "hooks": fam_h
 # ------------------------------------------------------------------ running
 
 SRCS = {}
+FD_BASE = 60  # where a step's descriptors go (fds=): the same numbers in both runs
 FD_LOCK = threading.Lock()
+NULL_FD = None
+
+
+def reserve_fds(n):
+    """Keep FD_BASE.. open on /dev/null for the whole run, so that no file or
+    pipe of another job can get those numbers: a step's dup2 onto one then
+    replaces only that placeholder."""
+    global NULL_FD
+    NULL_FD = os.open(os.devnull, os.O_RDONLY)
+    for k in range(n):
+        os.dup2(NULL_FD, FD_BASE + k)
 
 
 def make_srcs(base_dir):
@@ -1732,15 +1744,7 @@ def run_case(binary, d, case, pin):
             for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
                 del env[k]
             env.update(st.env)
-            fds, opened = [], []
-            if st.fds:  # fixed numbers, the same in both runs: one such step at a time
-                FD_LOCK.acquire()
-            for k, (rel, flags) in enumerate(st.fds):
-                fd = os.open(rel if rel.startswith("/") else os.path.join(d, rel), flags)
-                os.dup2(fd, 60 + k)
-                os.close(fd)
-                opened.append(60 + k)
-                fds.append(60 + k)
+            fds = [FD_BASE + k for k in range(len(st.fds))]
             sub = {"{IMG}": img, "{D}": d}
             for k, v in SRCS.items():
                 sub["{%s}" % k.upper()] = v
@@ -1754,12 +1758,18 @@ def run_case(binary, d, case, pin):
                     x = x.replace(k, v)
                 a.append(x)
             before = sha(img) if pin.ok else None
+            if st.fds:  # fixed numbers: one such step at a time
+                FD_LOCK.acquire()
             try:
+                for fd, (rel, flags) in zip(fds, st.fds):
+                    f = os.open(rel if rel.startswith("/") else os.path.join(d, rel), flags)
+                    os.dup2(f, fd)
+                    os.close(f)
                 rc, out = run_step(binary, a, env, pin, os.path.join(d, "stderr.txt"), st.stdin,
                                    tuple(fds))
             finally:
-                for fd in opened:
-                    os.close(fd)
+                for fd in fds:
+                    os.dup2(NULL_FD, fd)
                 if st.fds:
                     FD_LOCK.release()
             subst = ctx["subst"] + [(v, "<%s>" % k) for k, v in SRCS.items()]
@@ -1815,6 +1825,7 @@ def main():
             print("%s/%s" % (c.family, c.name))
         print("%d cases" % len(cases))
         return
+    reserve_fds(max((len(st.fds) for c in cases for st in c.steps), default=0))
     lock = threading.Lock()
     stats = {}
     t0 = time.time()
