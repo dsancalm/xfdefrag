@@ -247,18 +247,8 @@ pub fn run() {
         ])
         .on_window_event(|win, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
-                let st = win.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
-                    // The window asks first, then stops the run and waits.
+                if !may_close(win.app_handle()) {
                     api.prevent_close();
-                    let _ = win.emit("close-requested", ());
-                } else {
-                    // ExitRequested follows: do not release everything twice.
-                    st.quitting.store(true, Ordering::SeqCst);
-                    st.held.release_all();
                 }
             }
         })
@@ -267,18 +257,28 @@ pub fn run() {
         .run(|app, ev| {
             // Cmd-Q on macOS, or the last window going away.
             if let RunEvent::ExitRequested { api, .. } = ev {
-                let st = app.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
+                if !may_close(app) {
                     api.prevent_exit();
-                    let _ = app.emit("close-requested", ());
-                } else {
-                    st.held.release_all();
                 }
             }
         });
+}
+
+/// Closing the window or the app. With work going the window asks first,
+/// then stops the run, waits and calls quit: false. Otherwise lets the
+/// drives go, once (ExitRequested follows CloseRequested): true.
+fn may_close(app: &tauri::AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    if st.quitting.load(Ordering::SeqCst) {
+        return true;
+    }
+    if st.job.running() {
+        let _ = app.emit("close-requested", ());
+        return false;
+    }
+    st.quitting.store(true, Ordering::SeqCst);
+    st.held.release_all();
+    true
 }
 
 #[cfg(test)]
