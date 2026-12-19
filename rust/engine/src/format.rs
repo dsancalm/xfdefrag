@@ -6,8 +6,13 @@
 //! is left as it is). Its head (sectors 0 to 11: an exFAT main boot
 //! region with its checksum, or a FAT32 boot sector, FSInfo and backup) is
 //! written last, after a barrier: a run cut short leaves the old boot
-//! region over a half-written volume, which the app still lists and `check`
-//! refuses, so it can be formatted again. The clusters' old contents are not wiped (a quick format).
+//! region over a half-written volume, which the system still sees, so the
+//! app lists it and it can be formatted again (`check` refuses it, unless
+//! the new tables fit the old geometry: then it reads as the old volume,
+//! empty). Only a cut inside that last write (12 sectors in one request)
+//! can leave an exFAT the system does not see; its backup region is
+//! already the new one, so `fsck.exfat` restores it. The clusters' old
+//! contents are not wiped (a quick format).
 
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};

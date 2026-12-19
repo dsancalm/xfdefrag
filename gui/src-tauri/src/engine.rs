@@ -234,7 +234,8 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
 /// only the boot sector, so a clean exit says nothing about a volume kept
 /// unmounted for repair. A finished `format -y` made a new, sound one.
 fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
-    args.first().is_some_and(|c| c == "format") && (exit != 0 || !args.iter().any(|a| a == "-y"))
+    let has = |o: &str| args.iter().any(|a| a == o);
+    args.first().is_some_and(|c| c == "format") && (exit != 0 || !has("-y") || has("-n"))
 }
 
 /// macOS: the engine's `list` (no root needed there). Linux lists with
@@ -341,6 +342,11 @@ mod tests {
         // inconsistent: going back must not mount it.
         assert!(format_wrote_nothing(
             &args(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
+            0
+        ));
+        // a dry run, whatever else it says
+        assert!(format_wrote_nothing(
+            &args(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
             0
         ));
         // stopped before writing

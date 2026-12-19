@@ -217,7 +217,11 @@ vuelven ambiguo ningún prefijo de las de la v1.3. Escribe primero todo lo demá
 y, tras una barrera, los sectores 0 a 11 (la región de arranque de exFAT, con su
 suma de control; en FAT32, el arranque, FSInfo y su copia): un corte deja la
 región de arranque vieja entera, el sistema sigue viendo el volumen viejo, la
-unidad sigue en la lista y se puede formatear otra vez. Es un formateo rápido:
+unidad sigue en la lista y se puede formatear otra vez (si las tablas nuevas
+cuadran con la geometría vieja, `check` la lee como el volumen viejo, vacío y con
+su número de serie). Solo un corte dentro de esa última escritura (12 sectores en
+una sola petición) puede dejar un exFAT que el sistema no ve; su región de copia
+ya es la nueva y `fsck.exfat` la restaura. Es un formateo rápido:
 los datos viejos de los clústeres no se borran. El número de serie nuevo nunca es
 el viejo (los diarios del ordenador se llaman por él). La tabla up-case es la
 recomendada por Microsoft, sacada de un volumen de mkfs.exfat.
