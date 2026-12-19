@@ -208,7 +208,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.crash_after
         );
     }
-    d.fail_read_at = -1;
     if let Some(fr) = test_env("XFDEFRAG_FAIL_READ_AT") {
         d.fail_read_at = atoll(&fr);
         warnmsg!(
@@ -217,7 +216,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.fail_read_at
         );
     }
-    d.fail_write_at = -1;
     if let Some(fw) = test_env("XFDEFRAG_FAIL_WRITE_AT") {
         d.fail_write_at = atoll(&fw);
         warnmsg!(
@@ -374,34 +372,15 @@ fn file_of(fd: &Option<File>) -> Result<&File, i32> {
     fd.as_ref().ok_or(libc::EBADF)
 }
 
-fn full_pread(f: &File, mut buf: &mut [u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.read_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &mut buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
+/// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
+/// the C (std's end-of-file error carries no errno).
+fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
+    f.read_exact_at(buf, off).map_err(|e| errno_of(&e))
 }
 
-fn full_pwrite(f: &File, mut buf: &[u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.write_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
+/// pwrite all of `buf` (EINTR retried); a write of 0 bytes is EIO.
+fn full_pwrite(f: &File, buf: &[u8], off: u64) -> Result<(), i32> {
+    f.write_all_at(buf, off).map_err(|e| errno_of(&e))
 }
 
 /// The bounce buffer, at least `n` bytes (page aligned).
@@ -412,8 +391,9 @@ fn bounce(b: &mut AlignedBuf, n: usize) -> &mut [u8] {
     &mut b.as_mut_slice()[..n]
 }
 
-/// Does [abs, abs+len) leave the device? (abs < off: it wrapped)
-fn out_of_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
+/// The device offset of [off, off+len), None if it leaves the device
+/// (abs < off: it wrapped).
+fn abs_in_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
     let abs = d.base.wrapping_add(off);
     let len = len as u64;
     if abs < off || (d.size != 0 && (abs > d.size || len > d.size - abs)) {
@@ -429,7 +409,7 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     if buf.is_empty() {
         return Ok(());
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     if d.fail_read_at >= 0 && abs == d.fail_read_at as u64 {
@@ -483,7 +463,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     if !d.writable {
         return Err((-3, libc::EROFS));
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     let bs = u64::from(d.blksz);
@@ -497,7 +477,9 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
                 if d.crash_torn && len > bs && abs.is_multiple_of(bs) {
                     let _ = full_pwrite(f, &buf[..d.blksz as usize], abs);
                 }
-                let _ = f.sync_all_like_fsync();
+                // SAFETY: fsync(2) itself (std's sync_all is F_FULLFSYNC on
+                // macOS) on a descriptor this File owns.
+                unsafe { libc::fsync(f.as_raw_fd()) };
             }
             out::log(&format!(
                 "\n[test] simulated crash after {} writes\n",
@@ -523,21 +505,6 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
         let s = (abs - a0) as usize;
         b[s..s + buf.len()].copy_from_slice(buf);
         full_pwrite(f, b, a0).map_err(|e| (-1, e))
-    }
-}
-
-/// `fsync(2)` itself (std's `sync_all` is F_FULLFSYNC on macOS).
-trait FsyncExt {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()>;
-}
-
-impl FsyncExt for File {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()> {
-        // SAFETY: fsync on a descriptor this File owns.
-        if unsafe { libc::fsync(self.as_raw_fd()) } < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
     }
 }
 
