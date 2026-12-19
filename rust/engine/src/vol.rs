@@ -533,9 +533,7 @@ pub fn fat_get(v: &Vol, c: u32) -> u32 {
 /// `fat_mark`: the FAT sectors holding bytes [off, off+w) are (not) dirty.
 fn fat_mark(v: &mut Vol, off: usize, w: usize, dirty: u8) {
     let ss = v.ss as usize;
-    for s in off / ss..=(off + w - 1) / ss {
-        v.fat_dirty[s] = dirty;
-    }
+    v.fat_dirty[off / ss..=(off + w - 1) / ss].fill(dirty);
 }
 
 /// `fat_entry_clean`: entry c's FAT sector(s) need no flush: a commit has
