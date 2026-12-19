@@ -1,4 +1,4 @@
-//! report.c, the `--json` events only (U4): info, fragmentation, file,
+//! report.c, the `--json` events only: info, fragmentation, file,
 //! map, progress. Text output and the terminal map are not ported (ADR-003).
 
 use std::sync::atomic::Ordering;
@@ -344,7 +344,7 @@ pub fn ui_live_end(v: &Vol) {
 }
 
 /// `ui_cells`: mark clusters on the live map (EV_*); nothing when no map is
-/// live. (C kept a pointer to the volume; Rust passes it.)
+/// live.
 pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
     let active = out::with_run(|r| {
         let l = &mut r.live;

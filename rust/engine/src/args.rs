@@ -1,4 +1,4 @@
-//! args.c: what the arguments of a command name (U1): the DEVICE (or
+//! args.c: what the arguments of a command name: the DEVICE (or
 //! image), and the files or the copy destination on it, given in any of the
 //! ways the user may: a device node, an image, DEVICE:/PATH, or paths on a
 //! mounted drive as this computer shows them. The system is asked through

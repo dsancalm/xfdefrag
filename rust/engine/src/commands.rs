@@ -787,8 +787,7 @@ fn cmd_copy(o: &Opts) -> i32 {
 }
 
 /// `cmd_list`: a `volume` event per FAT/exFAT volume, then the list as
-/// text. (C asked to run as root when some drives could not be read; it
-/// never did with --json, plat_run_as_root.)
+/// text.
 fn cmd_list(o: &Opts) -> i32 {
     let mut vi = list_volumes(o.all);
     if vi.is_empty() {

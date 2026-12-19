@@ -1,9 +1,7 @@
-//! platform_macos.c: device names, raw devices, disk ioctls.
-//!
-//! What needs CoreFoundation/IOKit/DiskArbitration (hdiutil's plist, the
-//! medium type, the volume list) is U1's (MAP.md). Not ported (ADR-003):
-//! Authorization Services and authopen: the app opens the drive and passes
-//! `--fd`.
+//! platform_macos.c: device names, raw devices, disk ioctls, and through
+//! CoreFoundation/IOKit/DiskArbitration hdiutil's plist, the medium type
+//! and the volume list. Not ported (ADR-003): Authorization Services and
+//! authopen: the app opens the drive and passes `--fd`.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
 use std::fs::{File, OpenOptions};
@@ -40,7 +38,8 @@ use crate::util::until_nul;
 
 // <sys/disk.h>: _IOR('d', 24, uint32_t), _IOR('d', 25, uint64_t),
 // _IOW('d', 22, dk_synchronize_t) (24 bytes). Computed from the macros, not
-// taken from a header here: U1 checks them on a Mac (MAP.md).
+// taken from a header; nothing checks them on a Mac (an ioctl error is
+// ignored, HANDOFF.md).
 const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
 const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
 const DKIOCSYNCHRONIZE: libc::c_ulong = 0x8018_6416;
