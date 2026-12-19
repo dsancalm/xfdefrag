@@ -346,7 +346,7 @@ def image_contents(path):
             out[p] = "dir"
             continue
         # past exFAT's ValidDataLength a file reads as zeros, whatever is on
-        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.c)
+        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.rs)
         valid = min(fs.valid.get(p, size), size)
         out[p] = hashlib.sha256(fs.data(cl)[:valid] + bytes(size - valid)).hexdigest()
     return out
@@ -2479,7 +2479,7 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
         f.write(os.urandom(3 * 1024 * 1024 + 123))
     h = hashlib.sha256(open(srcp, "rb").read()).hexdigest()
     dst = "/folder 0/A brand new disk image with a long name.img"
-    n, a, b, tried = 1, 1, 2, 0
+    n, tried = 1, 0
     while True:
         shutil.copyfile(pristine, img.path)
         kw = {"XFDEFRAG_CRASH_AFTER": n}
@@ -2679,12 +2679,6 @@ def codes(evs, kind="error"):
 def messages(evs, kind="error"):
     """The messages of the 'kind' events, one per line."""
     return "\n".join(e["message"] for e in evs if e["event"] == kind)
-
-
-def fs_label(r):
-    """(file system, label) of the volume a run opened."""
-    info = ev1(r.events, "info")
-    return info["fs"], info["label"]
 
 
 def case_json(ctx, fs, size_mb, spc, seed):
