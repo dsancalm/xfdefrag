@@ -98,7 +98,7 @@ app lo activa con «Parar»; `xfdefrag-json` lo activa al leer `stop` o el fin
 de la entrada estándar (como `json.c`). Si `sink` no puede entregar (la ventana
 se cerró), se para como `stdout_retry`. Un pánico dentro de `run()` se
 captura (`catch_unwind`) y cuenta como un CLI que murió: sin `done`, código 1,
-y la app deja la unidad desmontada (política de `cli.rs::keep_after`).
+y la app deja la unidad desmontada (política de `keep_after` en `gui/src-tauri/src/engine.rs`).
 Consequences: Las funciones portadas llaman a `out::msg`, `out::errmsg`,
 `out::errcode`… igual que en C, sin pasar un contexto por todas partes.
 
