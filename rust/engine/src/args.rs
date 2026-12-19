@@ -111,10 +111,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
     // a path that is not UTF-8 cannot be asked about (and is on no mount
     // a String can name)
     let probe = String::from_utf8(probe).ok()?;
-    let (mut dev, mut mnt, mut root) = (String::new(), String::new(), String::new());
-    if !plat_volume_of(&probe, &mut dev, &mut mnt, &mut root) {
-        return None;
-    }
+    let (dev, mnt, root) = plat_volume_of(&probe)?;
     let dev = cut(dev.as_bytes(), DEV_SIZE);
     let mnt = cut(mnt.as_bytes(), PATH_MAX);
     let root = cut(root.as_bytes(), PATH_MAX);
@@ -164,10 +161,9 @@ fn not_fat_hint(path: &str) -> bool {
     } else if !st.is_dir() {
         return false;
     }
-    let mut fst = String::new();
-    if !plat_fstype_of(path, &mut fst) {
+    let Some(fst) = plat_fstype_of(path) else {
         return false;
-    }
+    };
     let fst = cut(fst.as_bytes(), 64);
     let fat = fst == "vfat" || fst == "msdos" || fst == "exfat";
     errcode(if fat { "usage" } else { "not_fat" }); // on FAT, the fix is to give its DEVICE
@@ -285,8 +281,7 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
         // the drive is unmounted before the source is read: every volume of
         // it, whatever its file system
         let a0 = args[0].as_str();
-        let mut sdev = String::new();
-        if plat_device_of(a0, &mut sdev) {
+        if let Some(sdev) = plat_device_of(a0) {
             let sdev = cut(sdev.as_bytes(), DEV_SIZE);
             if same_device(&sdev, &dev) || plat_partition_of(&sdev, &dev) {
                 errcode("source_on_dest");
@@ -444,37 +439,21 @@ mod fake {
             .and_then(|p| p.into_os_string().into_string().ok())
     }
 
-    pub fn plat_volume_of(
-        path: &str,
-        dev: &mut String,
-        mnt: &mut String,
-        root: &mut String,
-    ) -> bool {
+    pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
         if !active() {
-            return crate::plat::plat_volume_of(path, dev, mnt, root);
+            return crate::plat::plat_volume_of(path);
         }
         match mount_of(path) {
-            Some((m, d, f)) if f == "vfat" || f == "exfat" => {
-                *dev = d;
-                *mnt = m;
-                *root = "/".into();
-                true
-            }
-            _ => false,
+            Some((m, d, f)) if f == "vfat" || f == "exfat" => Some((d, m, "/".into())),
+            _ => None,
         }
     }
 
-    pub fn plat_device_of(path: &str, dev: &mut String) -> bool {
+    pub fn plat_device_of(path: &str) -> Option<String> {
         if !active() {
-            return crate::plat::plat_device_of(path, dev);
+            return crate::plat::plat_device_of(path);
         }
-        match real(path).and_then(|r| mount_of(&r)) {
-            Some((_, d, _)) => {
-                *dev = d;
-                true
-            }
-            None => false,
-        }
+        real(path).and_then(|r| mount_of(&r)).map(|(_, d, _)| d)
     }
 
     /// /dev/sdb1 is a partition of /dev/sdb
@@ -489,17 +468,11 @@ mod fake {
                 .is_some_and(|c| (b'1'..=b'9').contains(c))
     }
 
-    pub fn plat_fstype_of(path: &str, out: &mut String) -> bool {
+    pub fn plat_fstype_of(path: &str) -> Option<String> {
         if !active() {
-            return crate::plat::plat_fstype_of(path, out);
+            return crate::plat::plat_fstype_of(path);
         }
-        match real(path).and_then(|r| mount_of(&r)) {
-            Some((_, _, f)) => {
-                *out = f;
-                true
-            }
-            None => false,
-        }
+        real(path).and_then(|r| mount_of(&r)).map(|(_, _, f)| f)
     }
 }
 
