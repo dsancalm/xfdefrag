@@ -120,6 +120,13 @@ def is_refusal(step):
     return eq.is_refusal(step) and step["before"] == step["image"]
 
 
+def refused_old(s, t):
+    """B's step t refused an old FAT, and A's step s did not work on a
+    FAT32 or exFAT volume (else a wrong partition would pass as "old")."""
+    return is_refusal(t) and not any(
+        e.get("event") == "info" and e.get("fs") in ("FAT32", "exFAT") for e in s["events"])
+
+
 def same_after_refusal(s, t):
     """Equal, or equal but for the image: once B has refused a step that A
     carried out, the two images differ, and a later step that writes on
@@ -1813,7 +1820,7 @@ def main():
         if not ok and pin.ok:
             starts, holds = old_fat(c.base)
             if holds and any(is_refusal(t) for t in rb):
-                old = ok = all(is_refusal(t) or same_after_refusal(s, t)
+                old = ok = all(refused_old(s, t) or same_after_refusal(s, t)
                                for s, t in zip(ra, rb)) and not any(
                     starts and reports_old(s) and not is_refusal(t) for s, t in zip(ra, rb))
         elif ok and pin.ok and old_fat(c.base)[0] and any(reports_old(s) for s in ra):
