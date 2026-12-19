@@ -48,7 +48,7 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
 - U1: `args.rs` `resolve_targets`. `plat/linux.rs` y `plat/macos.rs`:
   `plat_old_state_dir`, `plat_volume_of`, `plat_device_of`,
   `plat_partition_of`, `plat_fstype_of`, `plat_names_equal`,
-  `plat_list_hint`, `plat_list_denied`, `list_volumes`. Solo macOS:
+  `plat_list_hint`, `list_volumes`. Solo macOS:
   `image_mountpoint` (hdiutil info -plist) y `plat_media` (IOKit). Desde el
   PR #35 corre en el CI de macOS (`cargo test` y `run_tests.py --short`);
   los valores DKIOC* salen de `research/macos-ffi.md` y un error de ioctl se
@@ -89,10 +89,10 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   `journal_file_remove`/`_invalidate` (U6); quedan para `rust/eq` (U7).
 - U4: `commands.rs` `cmd_check`, `cmd_defrag`, `cmd_recover`, `cmd_copy`,
   `cmd_list`. `report.rs` `report_volume`, `report_fragmentation`,
-  `map_print`, `json_file`, `ui_live_begin`, `ui_live_end`, `ui_cells`,
-  `ui_status`, `ui_live_active`, `ui_phase`.
-  Hecho: en cada comando el disco vive en `Vol::d` de principio a fin
-  (`Session` ya no lo lleva); `cmd_defrag` pone `v.stats = Some(..)` antes
+  `json_map`, `json_file`, `ui_live_begin`, `ui_live_end`, `ui_cells`,
+  `ui_redraw`, `ui_phase`.
+  Hecho: en cada comando el disco vive en `Vol::d` de principio a fin;
+  `cmd_defrag` pone `v.stats = Some(..)` antes
   de `ui_live_begin` y lo recoge tras `ui_live_end`. Dos pruebas de extremo a
   extremo (`check --map`, `defrag -n -c` en FAT12; en FAT32 desde la v1.5) con los valores del C,
   `#[ignore]` hasta juntar U1-U3/U5.

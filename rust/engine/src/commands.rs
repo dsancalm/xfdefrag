@@ -17,7 +17,7 @@ use crate::journal::{
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_RECOVER, EXIT_STOPPED, EXIT_USAGE};
 use crate::plat::{list_volumes, plat_is_root, plat_list_hint};
 use crate::report::{
-    json_file, map_print, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
+    json_file, json_map, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
     JSON_MAX_FILES,
 };
 use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
@@ -427,7 +427,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             }
             report_selected(&v);
         } else {
-            report_fragmentation(&mut v, out::verbose() > 0, 25);
+            report_fragmentation(&v);
         }
         // the folders, to choose where 'copy' puts a file
         for i in 1..v.nnodes() {
@@ -438,7 +438,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
         }
     }
     if o.map || map_only {
-        map_print(&v, 0, if map_only { 24 } else { 16 });
+        json_map(&v);
     }
     vol_close(&mut v);
     disk_close(&mut v.d);
@@ -490,7 +490,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         }
         report_selected(v);
     } else {
-        report_fragmentation(v, out::verbose() > 0, 15);
+        report_fragmentation(v);
     }
 
     let mut flags = 0u32;
@@ -577,7 +577,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     // --json: progress events (--no-map has no effect)
     ui_live_begin(v);
     let r = defrag_run(v, &dfo);
-    ui_live_end(v, r);
+    ui_live_end(v);
     let st = v.stats.take().unwrap_or_default();
 
     if r == MV_FATAL {
