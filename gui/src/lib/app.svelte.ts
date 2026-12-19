@@ -236,9 +236,12 @@ class App {
 			});
 		// The drive was unplugged and plugged in again (the old descriptor no
 		// longer reads): open it again, which asks for the password again.
+		// Closing while the system asks: no new run, which stopAndClose
+		// could not stop (its stop went to the run that failed).
 		const run = start().catch(async (e) => {
 			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
+			if (this.closing) throw e;
 			return start();
 		});
 		this.current = run.catch(() => null);
