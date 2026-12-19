@@ -236,7 +236,7 @@
       </li>
       <li class="tile tile-wide">
         <h3>exFAT and FAT32</h3>
-        <p>On partitions, disks with a single FAT32 or exFAT partition, and disk images.</p>
+        <p>On partitions, disks with a single FAT32 or exFAT partition, and disk images. It also formats drives as either, with the cluster size you pick, from 1 KB to 1 MB (64 KB unless you change it; FAT32 goes up to 64 KB).</p>
       </li>
       <li class="tile">
         <canvas class="tile-map" data-scene="ordered" aria-hidden="true"></canvas>
@@ -277,7 +277,7 @@
       </details>
       <details>
         <summary>What about FAT12 or FAT16 drives?</summary>
-        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. The app won’t defragment FAT12 and FAT16 drives, and tells you why. If you need to defragment one, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
+        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. The app won’t defragment FAT12 and FAT16 drives, and tells you why. Since v1.6 you can format them as FAT32 or exFAT from the app itself, which erases what they hold. If you need to defragment one without erasing it, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
       </details>
     </div>
   </div>

@@ -17,6 +17,8 @@ import type {
 	Drive,
 	Ev,
 	FileEv,
+	FormatEv,
+	FormatSizesEv,
 	Fragmentation,
 	Info,
 	MapEv,
@@ -29,7 +31,21 @@ import type {
 } from './api';
 import { setLang, t } from './i18n/index.svelte';
 
-export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy';
+export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy' | 'format';
+export type FormatFs = 'exFAT' | 'FAT32';
+
+/** The rules the engine applies to a label (rust/engine/src/format.rs), so
+ * that the window can say what is wrong before asking: FAT32 up to 11
+ * characters of printable ASCII (made upper case) without " * + , . / : ; < =
+ * > ? [ \ ] |, not starting with a space; exFAT up to 11 UTF-16 characters
+ * without control characters or " * / : < > ? \ |. */
+export function labelOk(fs: FormatFs, label: string): boolean {
+	if (fs === 'FAT32') {
+		const l = label.replace(/ +$/, '');
+		return l.length <= 11 && !l.startsWith(' ') && /^[\x20-\x7e]*$/.test(l) && !/["*+,./:;<=>?[\\\]|]/.test(l);
+	}
+	return label.length <= 11 && !/[\x00-\x1f"*/:<>?\\|]/.test(label);
+}
 
 export interface Analysis {
 	info: Info;
@@ -159,6 +175,19 @@ class App {
 	copyDest = $state('/');
 	copyOverwrite = $state(false);
 	copyProblem = $state<Problem | null>(null);
+
+	// 8 · format: the sizes that fit (format -n), what is chosen, progress
+	formatSizes = $state<Partial<Record<FormatFs, FormatSizesEv>>>({});
+	formatFs = $state<FormatFs>('exFAT');
+	formatUnit = $state(64 * 1024);
+	formatLabel = $state('');
+	formatAsk = $state(false); // the confirmation dialog
+	formatting = $state(false);
+	formatDone = $state(0); // bytes written so far
+	formatTotal = $state(0);
+	formatProblem = $state<Problem | null>(null);
+	/** what the last format made, shown on the analysis that follows it */
+	formatted = $state<FormatEv | null>(null);
 
 	// closing the window with work in progress
 	closeAsked = $state(false);
@@ -343,6 +372,7 @@ class App {
 		if (this.busy) return;
 		await this.release(true);
 		this.repaired = null;
+		this.formatted = null;
 		this.drive = null;
 		this.analysis = null;
 		this.problem = null;
@@ -376,6 +406,7 @@ class App {
 	async analyze() {
 		this.screen = 'analysis';
 		this.repaired = null;
+		this.formatted = null;
 		this.problem = null;
 		this.released = 'ok';
 		this.work = null;
@@ -715,6 +746,118 @@ class App {
 			return;
 		}
 		await this.afterWork('copy', c, before);
+	}
+
+	// ---- 8 · format -----------------------------------------------------
+
+	/** The size to start with for `fs`: the one chosen if it fits, else the
+	 * engine's default (64 KB, or the largest below it that fits). */
+	private unitFor(fs: FormatFs) {
+		const s = this.formatSizes[fs];
+		if (s?.sizes.some((x) => x.ok && x.unit === this.formatUnit)) return this.formatUnit;
+		return s?.default ?? 64 * 1024;
+	}
+
+	setFormatFs(fs: FormatFs) {
+		this.formatFs = fs;
+		this.formatUnit = this.unitFor(fs);
+	}
+
+	/** The format screen: asks the engine which cluster sizes fit (format
+	 * -n, which writes nothing), on the drive already open, or opens it. */
+	async openFormat() {
+		this.repaired = null;
+		this.formatted = null;
+		this.formatProblem = null;
+		this.formatAsk = false;
+		this.formatSizes = {};
+		this.screen = 'format';
+		this.busy = true;
+		if (!(await this.openDrive()) || this.closing) {
+			this.busy = false;
+			if (this.problem) {
+				this.formatProblem = this.problem;
+				this.problem = null;
+			}
+			return;
+		}
+		let c: Collected;
+		try {
+			c = await this.collect(['format', '-n', '--json', this.drive!.device]);
+		} catch (e) {
+			this.busy = false;
+			this.formatProblem = api.codeOf(e);
+			return;
+		}
+		this.busy = false;
+		if (c.exit !== 0) {
+			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			return;
+		}
+		const sizes: Partial<Record<FormatFs, FormatSizesEv>> = {};
+		for (const e of c.events) if (e.event === 'format_sizes') sizes[e.fs as FormatFs] = e as unknown as FormatSizesEv;
+		this.formatSizes = sizes;
+		// Keep the drive's file system if it is one of the two and fits; else
+		// exFAT (any size of drive), else FAT32.
+		const now = this.fs === 'FAT32' || this.fs === 'exFAT' ? (this.fs as FormatFs) : 'exFAT';
+		const fits = (fs: FormatFs) => sizes[fs]?.default != null;
+		this.formatFs = fits(now) ? now : fits('exFAT') ? 'exFAT' : 'FAT32';
+		this.formatUnit = 64 * 1024;
+		this.formatUnit = this.unitFor(this.formatFs);
+		this.formatLabel = this.analysis?.info.label || this.drive?.label || '';
+		if (this.formatFs === 'FAT32') this.formatLabel = this.formatLabel.toUpperCase();
+	}
+
+	/** Formats the drive as chosen, then reads it again (still held: it is
+	 * mounted again when going back to the list). */
+	async format() {
+		this.formatAsk = false;
+		this.formatProblem = null;
+		this.formatting = true;
+		this.formatDone = 0;
+		this.formatTotal = 0;
+		this.busy = true;
+		let c: Collected;
+		try {
+			c = await this.collect(
+				[
+					'format',
+					'-y',
+					'--type',
+					this.formatFs === 'FAT32' ? 'fat32' : 'exfat',
+					'--unit',
+					String(this.formatUnit),
+					'--label',
+					this.formatLabel,
+					'--json',
+					this.drive!.device
+				],
+				(e) => {
+					if (e.event === 'progress' && e.phase === 'format') {
+						this.formatDone = e.bytes_copied;
+						this.formatTotal = e.bytes_total;
+					}
+				}
+			);
+		} catch (e) {
+			this.formatting = false;
+			this.busy = false;
+			this.formatProblem = api.codeOf(e);
+			return;
+		}
+		this.formatting = false;
+		this.busy = false;
+		if (this.closing) return;
+		const made = (c.events.find((e) => e.event === 'format') as unknown as FormatEv) ?? null;
+		if (c.exit !== 0 || !made) {
+			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			this.released = await this.heldState();
+			return;
+		}
+		this.analysis = null;
+		this.drive = { ...this.drive!, fs: made.fs, label: made.label };
+		await this.analyze();
+		if (this.screen === 'analysis' && this.analysis) this.formatted = made;
 	}
 
 	// ---- closing --------------------------------------------------------

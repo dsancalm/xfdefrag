@@ -11,7 +11,7 @@
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app, base, dirOf, releasedNote } from '$lib/app.svelte';
-	import { t, tn, bytes } from '$lib/i18n/index.svelte';
+	import { t, tn, bytes, blockSize } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
 	const frag = $derived(a?.frag);
@@ -21,6 +21,7 @@
 	const shown = $derived(all ? list : list.slice(0, 5));
 	const mountNote = $derived(releasedNote(app.released));
 	const fixed = $derived(app.repaired);
+	const made = $derived(app.formatted);
 </script>
 
 <Frame>
@@ -43,6 +44,11 @@
 			{#snippet actions()}
 				{#if app.problem?.code !== 'image_on_fat'}
 					<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
+					<!-- a drive that cannot be read (an old FAT16, a damaged or half-formatted volume) can still be
+					     formatted; one with no FAT or exFAT boot sector cannot (the engine finds no volume there) -->
+					{#if app.problem?.code !== 'not_fat'}
+						<Button variant="outline" onclick={() => app.openFormat()}>{t('analysis.format')}</Button>
+					{/if}
 				{/if}
 			{/snippet}
 		</Side>
@@ -73,6 +79,14 @@
 						{fixed.system_changed ? t('repaired.kept') : fixed.rolled_back ? t('repaired.undone') : t('repaired.done')}
 						{#if fixed.released_clusters}{' '}{t('repaired.freed')}{/if}
 					</Alert.Description>
+				</Alert.Root>
+			{/if}
+
+			{#if made}
+				<Alert.Root class="mt-4">
+					<CircleCheck />
+					<Alert.Title>{t('formatted.title')}</Alert.Title>
+					<Alert.Description>{t('formatted.body', { a: made.fs, b: blockSize(made.cluster_size) })}</Alert.Description>
 				</Alert.Root>
 			{/if}
 
@@ -116,6 +130,7 @@
 				</label>
 				<Button size="lg" disabled={app.busy} onclick={() => app.makePlan()}>{t('analysis.defrag')}</Button>
 				<Button variant="outline" disabled={app.busy} onclick={() => app.openCopy()}>{t('analysis.copy')}</Button>
+				<Button variant="ghost" disabled={app.busy} onclick={() => app.openFormat()}>{t('analysis.format')}</Button>
 			{/snippet}
 		</Side>
 	{/if}

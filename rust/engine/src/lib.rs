@@ -15,6 +15,15 @@
 //!
 //! The events, their fields and the codes are those of `docs/json.md` at
 //! tag v1.3.0, which this crate's documentation replaces (ADR-002).
+//!
+//! Since v1.6 there is one command more, `format` (ADR-017,
+//! [`format::cmd_format`]): `format -n DEVICE` sends a `format_sizes` event
+//! per file system (`fs`, `sector_size`, `volume_bytes`, `default`, and
+//! `sizes`: `unit`, `ok`, `clusters` or `reason`); `format -y --type
+//! exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE` sends `format` (`fs`,
+//! `cluster_size`, `clusters`, `total_bytes`, `label`, `dry_run`) and
+//! `progress` events with phase "format" (`bytes_copied`, `bytes_total`).
+//! Its own error codes: `cluster_size` and `bad_label`.
 
 pub mod args;
 pub mod commands;
@@ -23,6 +32,7 @@ pub mod defrag;
 pub mod disk;
 pub mod exfat;
 pub mod fat;
+pub mod format;
 pub mod journal;
 pub mod out;
 pub mod plat;

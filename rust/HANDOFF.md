@@ -78,5 +78,11 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   quedan así mientras el banco compare los textos con la v1.3.0.
 - `rust/eq` fija `/dev/urandom` con `unshare -m` (root). En una CI sin ese
   permiso los casos con imagen distinta se comparan con `fsinspect` (`ok~`).
+- `format` (v1.6, ADR-017) no existe en la v1.3.0: `rust/eq` no lo compara.
+  Lo prueban `format.rs` (el propio motor lee lo que escribió) y `case_format*`
+  de `tests/run_tests.py` (fsck y montaje del sistema). Sus sectores 0 a 11
+  se escriben los últimos, tras una barrera, y nada más los toca: si se
+  escribiera antes uno de ellos, un exFAT viejo cortado a mitad dejaría de
+  cuadrar su suma de control y desaparecería de la lista (blkid no lo ve).
 - El campo `version` del evento `version` se ignora en el banco: el motor
   dice la suya (1.4.x) y la referencia 1.3.0.

@@ -200,3 +200,33 @@ solo dice «msdos», así que el motivo sale al elegirla (`err.old_fat`).
 Consequences: Con FAT32 y exFAT, `rust/eq` debe dar igual que la v1.3.0; con
 FAT12/16 cada paso debe ser ese rechazo, sin tocar la imagen. Recuperar un
 corte de una v1.4 en FAT12/16 pide la v1.4.
+
+## ADR-017: `format`, un formateador propio (v1.6)
+Status: accepted (2026-12-19)
+Context: Dioni pidió poder formatear en exFAT y FAT32 eligiendo el clúster de
+1 KB a 1024 KB, 64 KB por defecto. FAT32 llega solo a 64 KB (128 sectores) y
+necesita al menos 65525 clústeres; exFAT llega a 32 MB.
+Decision: El motor tiene un comando nuevo, `format` (`rust/engine/src/format.rs`),
+sin mkfs ni newfs: igual en Linux y en macOS y sin paquetes del sistema. Formatea el
+volumen que elige `disk_select_partition` (también un FAT12/16: no lo rechaza con
+`old_fat`) y no toca la tabla de particiones (tampoco el tipo de la partición MBR).
+`format -n` dice en un evento `format_sizes` por sistema qué tamaños caben y cuál
+usar por defecto (64 KB o el mayor por debajo que quepa); `format -y --type
+exfat|fat32 [--unit BYTES] [--label TEXT]` lo hace. Las opciones nuevas no
+vuelven ambiguo ningún prefijo de las de la v1.3. Escribe primero todo lo demás
+y, tras una barrera, los sectores 0 a 11 (la región de arranque de exFAT, con su
+suma de control; en FAT32, el arranque, FSInfo y su copia): un corte deja la
+región de arranque vieja entera, el sistema sigue viendo el volumen viejo, la
+unidad sigue en la lista y se puede formatear otra vez (si las tablas nuevas
+cuadran con la geometría vieja, `check` la lee como el volumen viejo, vacío y con
+su número de serie). Solo un corte dentro de esa última escritura (12 sectores en
+una sola petición) puede dejar un exFAT que el sistema no ve; su región de copia
+ya es la nueva y `fsck.exfat` la restaura. Es un formateo rápido:
+los datos viejos de los clústeres no se borran. El número de serie nuevo nunca es
+el viejo (los diarios del ordenador se llaman por él). La tabla up-case es la
+recomendada por Microsoft, sacada de un volumen de mkfs.exfat.
+Consequences: Es lo único del motor sin equivalente en la v1.3.0, así que
+`rust/eq` no lo cubre; lo cubren las pruebas de `format.rs` y `case_format` /
+`case_format_cut` de `tests/run_tests.py` (fsck y montaje del sistema, en Linux y
+macOS). La palabra `format` como primer argumento ya no es un archivo a
+desfragmentar.
