@@ -13,7 +13,7 @@
 //! Rust's runtime already ignores SIGPIPE and opens /dev/null on a closed
 //! fd 0-2, as main() did in C.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -76,28 +76,13 @@ fn line(v: &Value) -> Vec<u8> {
 }
 
 /// json.c's stdin_watch: "stop" (or "stop\r") on a line, or the end of
-/// stdin (the GUI is gone), stops the run. Lines are cut at 255 bytes.
+/// stdin (the GUI is gone), stops the run.
 fn watch_stdin(stop: Arc<AtomicBool>) {
-    let mut line: Vec<u8> = Vec::new();
-    let mut stdin = io::stdin().lock();
-    let mut c = [0u8; 1];
-    loop {
-        match stdin.read(&mut c) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
-        }
-        if c[0] != b'\n' {
-            if line.len() < 255 {
-                line.push(c[0]);
-            }
-            continue;
-        }
-        let is_stop = line == b"stop" || line == b"stop\r";
-        line.clear();
-        if is_stop {
-            break;
+    // `split` retries on EINTR; a read error ends stdin, as in C
+    for line in io::stdin().lock().split(b'\n') {
+        match line {
+            Ok(l) if l != b"stop" && l != b"stop\r" => {}
+            _ => break,
         }
     }
     stop.store(true, Ordering::SeqCst);
