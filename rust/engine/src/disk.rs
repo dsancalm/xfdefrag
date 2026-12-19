@@ -451,12 +451,9 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     }
 }
 
-/// `disk_read_quiet`: as disk_read without a message. 0 or -1.
-pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
-    match read_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_read_quiet`: as disk_read without a message; Err(errno).
+pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32> {
+    read_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_read`: read `buf.len()` bytes at filesystem offset `off`. 0, or -1
@@ -544,12 +541,9 @@ impl FsyncExt for File {
     }
 }
 
-/// `disk_write_quiet`: as disk_write without a message. 0 or -1.
-pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> i32 {
-    match write_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_write_quiet`: as disk_write without a message; Err(errno).
+pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), i32> {
+    write_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_write`: write `buf` at filesystem offset `off` (nothing in a dry
@@ -1118,7 +1112,7 @@ mod tests {
         let mut d = open(&img.0, DISK_RO);
         let mut b = [0u8; 16];
         assert_eq!(disk_read(&mut d, 4090, &mut b), -1);
-        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), -1);
+        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), Err(libc::EIO));
         assert_eq!(disk_write(&mut d, 0, &b), -1);
         // a dry run drops writes silently, even read-only
         d.dry_run = true;

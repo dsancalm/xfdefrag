@@ -423,7 +423,7 @@ pub fn disk_old_fat_refused(d: &mut Disk) -> bool {
         return false;
     }
     let mut b = AlignedBuf::new(4096);
-    disk_read_quiet(d, 0, b.as_mut_slice()) == 0 && old_fat_refused(&d.spec, b.as_slice())
+    disk_read_quiet(d, 0, b.as_mut_slice()).is_ok() && old_fat_refused(&d.spec, b.as_slice())
 }
 
 /// `vol_probe_bytes`: the volume size in bytes that a boot sector of type

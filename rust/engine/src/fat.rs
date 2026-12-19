@@ -397,31 +397,24 @@ pub fn fat_update_fsinfo(v: &mut Vol) {
     let b = b.as_mut_slice();
     let off = u64::from(v.fsinfo_sec) * u64::from(v.ss);
     // the count is only advisory: do not fail the run over it
-    if disk_read_quiet(&mut v.d, off, b) < 0 {
+    if let Err(e) = disk_read_quiet(&mut v.d, off, b) {
         warnmsg!(
             "could not read the FSInfo sector ({}); its free-cluster count was not updated\n",
-            strerror(quiet_errno())
+            strerror(e)
         );
     } else {
         let nfree = vol_free_count(v);
         if rd32(b) == 0x4161_5252 && rd32(&b[484..]) == 0x6141_7272 && rd32(&b[488..]) != nfree {
             wr32(&mut b[488..], nfree);
-            if disk_write_quiet(&mut v.d, off, b) < 0 {
+            if let Err(e) = disk_write_quiet(&mut v.d, off, b) {
                 warnmsg!(
                     "could not write the FSInfo sector ({}); its free-cluster count was not \
                      updated\n",
-                    strerror(quiet_errno())
+                    strerror(e)
                 );
             }
         }
     }
-}
-
-/// The errno of a failed disk_read_quiet/disk_write_quiet. The Rust ones
-/// do not return it (disk.rs, U0); the failures the testing hooks and the
-/// range check make are EIO, as most real ones.
-fn quiet_errno() -> i32 {
-    libc::EIO
 }
 
 /// `fat_set_dirty`: set or clear the FAT[1] dirty bit. 0 or -1.
@@ -447,5 +440,42 @@ pub fn fat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
         fat_flush(v)
     } else {
         fat_flush_mirrors_first(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::out::{install, uninstall, Out, Run};
+
+    // The FSInfo warning names the drive's own error, as the C's
+    // strerror(errno) did: a drive pulled out mid-run must not read as a
+    // bad sector. A closed disk fails with EBADF, which no hook makes.
+    #[test]
+    fn fsinfo_warning_names_the_real_error() {
+        install(Run::default());
+        let mut v = Vol {
+            fs: FS_FAT32,
+            ss: 512,
+            fsinfo_sec: 1,
+            ..Vol::default()
+        };
+        fat_update_fsinfo(&mut v);
+        let msgs: Vec<String> = uninstall()
+            .unwrap_or_default()
+            .captured
+            .into_iter()
+            .filter_map(|o| match o {
+                Out::Event(e) => e["message"].as_str().map(String::from),
+                Out::Log(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            msgs,
+            vec![
+                "could not read the FSInfo sector (Bad file descriptor); its free-cluster count \
+                 was not updated"
+            ]
+        );
     }
 }
