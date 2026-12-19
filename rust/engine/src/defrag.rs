@@ -1683,8 +1683,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs U2 (vol_alloc, fat_link_run, node_replace...), U3 \
-                (journal_maybe_checkpoint) and U4 (ui_*): run after integration"]
     fn dry_runs_leave_every_file_where_the_c_does() {
         out::install(Run::default());
         check_against_c("dry", dry);

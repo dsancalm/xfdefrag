@@ -1,6 +1,6 @@
 # Estado del paso a Rust (para una sesión nueva)
 
-Al día tras U0 (2026-12-18). Qué falta por unidad: `MAP.md`, «Resultado de U0».
+Al día tras U7 (2026-12-19). Estado por unidad: `MAP.md`.
 Decisiones: `DECISIONS.md` (mandan). Nombres: `GLOSSARY.md`.
 
 ## Estado
@@ -8,11 +8,9 @@ Decisiones: `DECISIONS.md` (mandan). Nombres: `GLOSSARY.md`.
 - `rust/` es un workspace: `engine` (crate `xfdefrag-engine`, lib
   `xfdefrag_engine`, 1.4.0-rc.1) y `xfdefrag-json` (binario de pruebas,
   ADR-007). Dependencias: `libc`, `serde_json` con `preserve_order`.
-- Hecho y probado: `util`, `out`, `disk`, la parte de `plat` que usa `disk`,
-  `vol_probe*`/`vol_close`, `commands::main_cmd`, `lib::run`,
-  `xfdefrag-json`, el banco `rust/eq`.
-- El resto: firmas definitivas con `todo!("Un")`. Cualquier orden que llegue
-  a un `todo!` acaba en pánico → código 1 sin `done` (un CLI muerto).
+- El motor está entero (sin `todo!`): igual que la v1.3.0 en `rust/eq/eq.py`
+  (299 casos) y `rust/eq/eq_more.py` (U7, ~4200 casos). Un pánico dentro de
+  `run` acaba en código 1 sin `done` (un CLI muerto).
 
 ## Compilar y probar
 
@@ -26,8 +24,9 @@ cargo check --all-targets --target x86_64-apple-darwin
 ```
 
 Banco: `rust/eq/README.md` (`REF=$(rust/eq/ref.sh)`, luego
-`rust/eq/eq.py "$REF" rust/target/debug/xfdefrag-json [--quick] [--only X]`).
-Borra `$EQ_DIR/work` y, si sobra, `cache/` (~280 MB) al acabar.
+`rust/eq/eq.py "$REF" rust/target/debug/xfdefrag-json [--quick] [--only X]`, y
+`rust/eq/eq_more.py` igual, con `--family`). Borra `$EQ_DIR/work` y, si
+sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 
 ## Cómo está montado
 
@@ -65,8 +64,7 @@ Borra `$EQ_DIR/work` y, si sobra, `cache/` (~280 MB) al acabar.
   leen en `disk_open`. En pruebas, cambiad variables de entorno solo dentro
   del `Mutex` de pruebas de `disk.rs` (o uno propio si no se cruzan).
 - `lib.rs` `a_panic_is_a_dead_cli_without_done` provoca el pánico con
-  `check` (llega a `resolve_targets`, `todo!("U1")`): cuando U1 lo
-  implemente, que la prueba use otra orden aún sin portar o un gancho.
+  `args::PANIC_FOR_TEST` (solo en pruebas, en `resolve_targets`).
 - `walk_chain` recibe el índice del nodo, no `&mut Node`; `dir_patch` recibe
   un cierre `FnMut(&Vol, &mut [u8])`. `journal_*` reciben `&mut Vol` (el
   diario vive en `Vol::j`, sin punteros a `Vol`/`Disk`); `journal_start`

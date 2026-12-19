@@ -20,7 +20,7 @@ unidad para no pisarse.
 | 1 | U4 Comandos y eventos de informe | main.c (modo `--json`), report.c (eventos) | `rust/engine/src/{commands,report}.rs` | done 2026-12-18: gate en verde (fmt, clippy `-D warnings`, test, check macOS ×2); `rust/eq` pendiente de U7 |
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | done 2026-12-18: gate en verde (fmt, clippy, check macOS ×2, test); planificador igual al C en 3000 volúmenes (ver nota U5) |
 | 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | done 2026-12-18: fmt, clippy `-D warnings`, `cargo test` (13 pruebas de copy, 1 `#[ignore]` hasta U2) y `cargo check` macOS arm64/x86_64 en verde; `rust/eq` pendiente de U7 |
-| 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | open |
+| 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | done 2026-12-19: gate en verde (fmt, clippy 1.100 `-D warnings`, check macOS ×2, test); `eq.py` 299/299 y `eq_more.py` 4233/4233 iguales, sin ningún cambio en el motor (ver «Resultado de U7») |
 | 4 | U8 App: motor dentro de Tauri, sin sidecar ni pkexec | — | `gui/src-tauri/` | open |
 | 4 | U9 CI, release y pruebas de extremo a extremo | — | `.github/workflows/`, `tests/` | open |
 | 4 | U10 Corte: quitar C, documentación | — | `src/`, `Makefile`, `README.md`, `CONTRIBUTING.md`, `docs/` | open |
@@ -111,6 +111,31 @@ tipos y las constantes ya están y no se cambian sin avisar en `HANDOFF.md`.
   comparados byte a byte con el C de la v1.3.0 (programa C que incluye
   `copy.c`). `dos_stamp` usa `libc::localtime_r`/`libc::time` con
   `unsafe` en `copy.rs` (no en `plat`): ver ADR-011.
+
+## Resultado de U7
+
+`rust/eq/eq_more.py` (nuevo; ver `rust/eq/README.md`) contra el C de la
+v1.3.0 (240a191, `ref.sh`), con `xfdefrag-json` de depuración, todos iguales
+(código, eventos e imagen tras cada paso): jnl 2043, copy 657, damage 571,
+hooks 254, part 216, opts 205, rand 139 (`--random 1`), stop 80, dirty 39,
+fd 26, list 3; en total 4233, en ~11,5 min con 4 núcleos y las imágenes ya
+hechas (generarlas: ~10 min más, ~5 GB). `eq.py` completo: 299/299 en 5,5
+min. Ninguna diferencia fue del motor; las tres que salieron eran del banco
+(parar con la entrada cerrada compite con el hilo que la lee, también en C;
+leer la salida mientras se llena mueve el punto de parada; `list` ve los
+loop de otros casos en paralelo) y están corregidas o fuera (README).
+Pruebas `#[ignore]`: quitado en `dry_runs_leave_every_file_where_the_c_does`
+(defrag) y `growing_an_exfat_folder_rewrites_only_its_size_and_clusters`
+(copy); las de `commands` (python3, mkfs.vfat, mtools) y `vol` (git, cc…: el
+C sale ahora de `git archive` de la v1.3.0) siguen ignoradas con el motivo al
+día y pasan; `journal` necesita `XFD_U3_CASES` y `util` un archivo del C.
+
+No cubierto: un volumen montado (el contenedor no tiene `vfat`), «stop» a
+mitad de una desfragmentación (sin punto determinista con el reloj parado),
+`defrag`/`copy` con la entrada cerrada desde el principio (no determinista
+en la v1.3), macOS, dispositivos USB reales, una carpeta exFAT llena (256
+MiB), y las carpetas exFAT que se mueven o enlazan al crecer
+(`case_copy_dir_crash` de `tests/run_tests.py`; solo crecer en su sitio).
 
 ## Fuera de alcance
 
