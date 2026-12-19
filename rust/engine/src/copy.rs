@@ -9,7 +9,8 @@ use std::fs::OpenOptions;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 use crate::defrag::{
-    free_runs, io_chunk, vchunk_add, FreeRun, VChunk, MV_ERR, MV_FATAL, MV_OK, MV_STOPPED,
+    free_runs, io_chunk, largest_free_run, vchunk_add, FreeRun, VChunk, MV_ERR, MV_FATAL, MV_OK,
+    MV_STOPPED,
 };
 use crate::disk::{disk_sync, disk_write};
 use crate::exfat::{exfat_name_hash, exfat_set_checksum};
@@ -547,9 +548,7 @@ fn free_near(v: &Vol, after: u32, keep: FreeRun) -> u32 {
 /// Start of the smallest free run of at least n clusters, not counting the
 /// clusters in `keep` (0 if there is none).
 fn best_fit(v: &Vol, n: u32, keep: FreeRun) -> u32 {
-    let mut fr = Vec::new();
-    free_runs(v, Some(&mut fr), None);
-    best_fit_in(&fr, n, keep)
+    best_fit_in(&free_runs(v), n, keep)
 }
 
 /// best_fit over the free runs `fr`.
@@ -853,8 +852,7 @@ fn pick_space(v: &Vol, ncl: u64, size: u64, first: &mut u32) -> i32 {
         *first = best_fit(v, ncl as u32, FreeRun::default());
     }
     if *first == 0 {
-        let mut largest: u32 = 0;
-        free_runs(v, None, Some(&mut largest));
+        let largest = largest_free_run(v);
         errcode("no_space");
         if ncl > u64::from(nfree) {
             // consolidating free space cannot help
@@ -968,9 +966,7 @@ pub fn journal_file_remove(v: &mut Vol) -> i32 {
 /// piece for the largest file being defragmented (when no run is that
 /// large, the largest one untouched).
 fn journal_space(v: &Vol, ncl: u32, keep: u32) -> u32 {
-    let mut fr = Vec::new();
-    free_runs(v, Some(&mut fr), None);
-    journal_space_in(&fr, ncl, keep)
+    journal_space_in(&free_runs(v), ncl, keep)
 }
 
 /// journal_space over the free runs `fr`.
@@ -1014,10 +1010,9 @@ fn journal_space_in(fr: &[FreeRun], ncl: u32, keep: u32) -> u32 {
 /// asks of a new one: counted against the largest free run there would be
 /// without it.
 fn journal_leaves_room(v: &Vol, n: &Node, keep: u32) -> bool {
-    let mut big: u32 = 0;
+    let big = largest_free_run(v);
     let mut a = first_cluster(n);
     let mut b = a + n.nclusters;
-    free_runs(v, None, Some(&mut big));
     while a > 2 && !cl_busy(v, a - 1) {
         a -= 1;
     }

@@ -92,44 +92,35 @@ fn find_bit(b: &[u64], mut from: u32, limit: u32, want: bool) -> u32 {
         w &= !0u64 << (from & 63);
         if w != 0 {
             let r = (from & !63u32) + w.trailing_zeros();
-            return if r < limit { r } else { limit };
+            return r.min(limit);
         }
         from = (from & !63u32).wrapping_add(64);
     }
     limit
 }
 
-/// `free_runs`: the free runs (into `out` when Some) and the largest (into
-/// `largest`); returns how many.
-pub fn free_runs(v: &Vol, out: Option<&mut Vec<FreeRun>>, largest: Option<&mut u32>) -> u32 {
-    let want = out.is_some();
+/// `free_runs`: the free runs, in cluster order.
+pub fn free_runs(v: &Vol) -> Vec<FreeRun> {
     let mut r: Vec<FreeRun> = Vec::new();
-    let (mut n, mut big, mut i) = (0u32, 0u32, 0u32);
+    let mut i = 0u32;
     while i < v.ncl {
         let s = find_bit(&v.busy, i, v.ncl, false);
         if s >= v.ncl {
             break;
         }
         let e = find_bit(&v.busy, s, v.ncl, true);
-        if want {
-            r.push(FreeRun {
-                start: s + 2,
-                len: e - s,
-            });
-        }
-        if e - s > big {
-            big = e - s;
-        }
-        n += 1;
+        r.push(FreeRun {
+            start: s + 2,
+            len: e - s,
+        });
         i = e;
     }
-    if let Some(o) = out {
-        *o = r;
-    }
-    if let Some(l) = largest {
-        *l = big;
-    }
-    n
+    r
+}
+
+/// The length of the largest free run (0 if none).
+pub fn largest_free_run(v: &Vol) -> u32 {
+    free_runs(v).iter().map(|r| r.len).max().unwrap_or(0)
 }
 
 /// `node_needs_flag`: exFAT: a contiguous file that could have NoFatChain set.
@@ -362,11 +353,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         while l < end && i >= 0 && (i as usize) < f.ext.len() {
             let e = &f.ext[i as usize];
             let o = l - e.lstart;
-            let len = if e.len - o < end - l {
-                e.len - o
-            } else {
-                end - l
-            };
+            let len = (e.len - o).min(end - l);
             old.push(Extent {
                 lstart: l,
                 pstart: e.pstart.wrapping_add(o),
@@ -460,9 +447,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     }
     vol_free_extents(v, &old);
     ui_cells(v, EV_DONE, dst, n);
-    if let Some(st) = v.stats.as_mut() {
-        st.moves += 1;
-    }
+    count(v, |t| &mut t.moves);
     rc = if journal_maybe_checkpoint(v) < 0 {
         MV_FATAL
     } else {
@@ -522,7 +507,7 @@ fn self_cost(v: &Vol, f: &Node, s: u32) -> u64 {
         if g != 0 {
             let slide = u64::from(e.len).div_ceil(u64::from(g)) * PENALTY;
             let hop = u64::from(e.len) * u64::from(v.cs) + 2 * PENALTY;
-            cost += if slide < hop { slide } else { hop };
+            cost += slide.min(hop);
             group = false;
         } else if !group {
             cost += PENALTY;
@@ -598,23 +583,16 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
     cost
 }
 
-/// `best_window`: the cheapest window for file ni (into `out`); false if
-/// none is possible.
-fn best_window(p: &mut Planner, v: &Vol, ni: u32, out: &mut u32) -> bool {
+/// `best_window`: the cheapest window for file ni; None if none is
+/// possible.
+fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     let f = &v.nodes[ni as usize];
     let n = f.nclusters;
     let mut best = INF;
     // room a displaced whole file could get: the largest gap, plus the
     // largest piece of f that will be vacated
-    let mut big = 0u32;
-    let mut piece = 0u32;
-    free_runs(v, None, Some(&mut big));
-    for e in &f.ext {
-        if e.len > piece {
-            piece = e.len;
-        }
-    }
-    p.whole_limit = big.wrapping_add(piece);
+    let piece = f.ext.iter().map(|e| e.len).max().unwrap_or(0);
+    p.whole_limit = largest_free_run(v).wrapping_add(piece);
     let mut bs = 0u32;
     let mut bfit = u32::MAX;
     let eval = |p: &mut Planner, s: u32, best: &mut u64, bs: &mut u32, bfit: &mut u32| {
@@ -633,8 +611,7 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32, out: &mut u32) -> bool {
         }
     }
 
-    let mut fr: Vec<FreeRun> = Vec::new();
-    free_runs(v, Some(&mut fr), None);
+    let fr = free_runs(v);
     // entirely free windows: everything copied once, one commit; best fit
     let fresh = u64::from(n) * u64::from(v.cs) + PENALTY;
     for r in &fr {
@@ -655,24 +632,18 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32, out: &mut u32) -> bool {
         }
     }
     eval(p, 2, &mut best, &mut bs, &mut bfit);
-    *out = bs;
-    best != INF
+    (best != INF).then_some(bs)
 }
 
-/// `pick_outside`: a free run outside window [s, s+n): best fit for
-/// `want`, else the largest.
-fn pick_outside(v: &Vol, s: u32, n: u32, want: u32, dst: &mut u32, len: &mut u32) -> bool {
-    let mut fr: Vec<FreeRun> = Vec::new();
-    free_runs(v, Some(&mut fr), None);
+/// `pick_outside`: a free run outside window [s, s+n), as (start, length):
+/// best fit for `want`, else the largest.
+fn pick_outside(v: &Vol, s: u32, n: u32, want: u32) -> Option<(u32, u32)> {
     let (mut bs, mut bl, mut fit_s, mut fit_l) = (0u32, 0u32, 0u32, u32::MAX);
     let sn = s.wrapping_add(n);
-    for r in &fr {
+    for r in &free_runs(v) {
         let a = r.start;
         let b = r.start + r.len;
-        let parts = [
-            [a, if b < s { b } else { s }],
-            [if a > sn { a } else { sn }, b],
-        ];
+        let parts = [[a, b.min(s)], [a.max(sn), b]];
         for [pa, pb] in parts {
             if pb <= pa {
                 continue;
@@ -689,16 +660,9 @@ fn pick_outside(v: &Vol, s: u32, n: u32, want: u32, dst: &mut u32, len: &mut u32
         }
     }
     if fit_l != u32::MAX {
-        *dst = fit_s;
-        *len = fit_l;
-        return true;
+        return Some((fit_s, fit_l));
     }
-    if bl == 0 {
-        return false;
-    }
-    *dst = bs;
-    *len = bl;
-    true
+    (bl != 0).then_some((bs, bl))
 }
 
 /// Logical clusters [l, l+k) of a file.
@@ -710,7 +674,7 @@ struct MvRun {
 
 /// `fillable_runs`: logical runs of f that are misplaced and whose target
 /// slots in window s are free. Pieces flagged in `skip` are left out.
-fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[u8]>) -> Vec<MvRun> {
+fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[bool]>) -> Vec<MvRun> {
     let mut mv: Vec<MvRun> = Vec::new();
     let (mut cl, mut ck) = (0u32, 0u32);
     fn flush(mv: &mut Vec<MvRun>, cl: u32, ck: &mut u32) {
@@ -720,7 +684,7 @@ fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[u8]>) -> Vec<MvRun> {
         }
     }
     for (i, e) in f.ext.iter().enumerate() {
-        if e.pstart == s.wrapping_add(e.lstart) || skip.is_some_and(|k| k[i] != 0) {
+        if e.pstart == s.wrapping_add(e.lstart) || skip.is_some_and(|k| k[i]) {
             flush(&mut mv, cl, &mut ck);
             continue;
         }
@@ -776,32 +740,30 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
         }
 
         // pieces that would have to slide a long way in small steps
-        let (mut odst, mut oavail) = (0u32, 0u32);
-        let have_out = pick_outside(v, s, n, n, &mut odst, &mut oavail);
-        let mut heavy = vec![0u8; f.ext.len() + 1];
-        let mut first_heavy: i32 = -1;
-        for (i, e) in f.ext.iter().enumerate() {
-            let g = self_shift(e, s.wrapping_add(e.lstart));
-            if g != 0 && e.len.wrapping_add(g).wrapping_sub(1) / g > 4 && have_out && oavail > g {
-                heavy[i] = 1;
-                if first_heavy < 0 {
-                    first_heavy = i as i32;
-                }
-            }
-        }
+        let oavail = pick_outside(v, s, n, n).map(|(_, l)| l);
+        let heavy: Vec<bool> = f
+            .ext
+            .iter()
+            .map(|e| {
+                let g = self_shift(e, s.wrapping_add(e.lstart));
+                g != 0
+                    && e.len.wrapping_add(g).wrapping_sub(1) / g > 4
+                    && oavail.is_some_and(|a| a > g)
+            })
+            .collect();
+        let first_heavy = heavy.iter().position(|&h| h);
 
         // 1. move misplaced pieces into free target slots
         let mut mv = fillable_runs(v, f, s, Some(&heavy));
-        if mv.is_empty() && first_heavy >= 0 {
+        if let (true, Some(h)) = (mv.is_empty(), first_heavy) {
             // 2. hop a sliding piece out of the window; it comes back in
             //    one move on the next round
-            let e = f.ext[first_heavy as usize];
+            let e = f.ext[h];
             let t = s.wrapping_add(e.lstart);
-            let (mut dst, mut avail) = (0u32, 0u32);
-            if !pick_outside(v, s, n, e.len, &mut dst, &mut avail) {
+            let Some((dst, avail)) = pick_outside(v, s, n, e.len) else {
                 return MV_NOSPACE;
-            }
-            let k = if e.len < avail { e.len } else { avail };
+            };
+            let k = e.len.min(avail);
             let l = if e.pstart > t {
                 e.lstart
             } else {
@@ -860,15 +822,13 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
         }
         if o != ni && g.flags & NF_PINNED != 0 {
             // a finished file may only move whole, so it stays in one piece
-            let (mut pd, mut pa) = (0u32, 0u32);
-            if !p.relax
-                || g.ext.len() != 1
-                || !pick_outside(v, s, n, g.nclusters, &mut pd, &mut pa)
-                || pa < g.nclusters
-            {
+            let gn = g.nclusters;
+            if !p.relax || g.ext.len() != 1 {
                 return MV_NOSPACE;
             }
-            let gn = g.nclusters;
+            let Some((pd, _)) = pick_outside(v, s, n, gn).filter(|&(_, a)| a >= gn) else {
+                return MV_NOSPACE;
+            };
             let r = move_range(v, o, 0, gn, pd);
             if r != MV_OK {
                 return r;
@@ -888,21 +848,20 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
         };
         let ge = g.ext[gi].pstart.wrapping_add(g.ext[gi].len);
         let j0 = g.ext[gi].lstart + (slot - g.ext[gi].pstart);
-        let m = (if ge < end { ge } else { end }).wrapping_sub(slot);
-        let (mut dst, mut avail) = (0u32, 0u32);
+        let m = ge.min(end).wrapping_sub(slot);
         let rc;
         if o != ni && g.ext.len() == 1 {
             // never split a file that is in one piece: move it whole
             let gn = g.nclusters;
-            if !pick_outside(v, s, n, gn, &mut dst, &mut avail) || avail < gn {
+            let Some((dst, _)) = pick_outside(v, s, n, gn).filter(|&(_, a)| a >= gn) else {
                 return MV_NOSPACE;
-            }
+            };
             rc = move_range(v, o, 0, gn, dst);
         } else {
-            if !pick_outside(v, s, n, m, &mut dst, &mut avail) {
+            let Some((dst, avail)) = pick_outside(v, s, n, m) else {
                 return MV_NOSPACE;
-            }
-            rc = move_range(v, o, j0, if m < avail { m } else { avail }, dst);
+            };
+            rc = move_range(v, o, j0, m.min(avail), dst);
             if rc == MV_OK && o != ni && v.nodes[o as usize].ext.len() > 1 && !p.rq.contains(&o) {
                 p.rq.push(o);
             }
@@ -917,9 +876,8 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
 /// can be packed.
 fn consolidate(v: &mut Vol) -> i32 {
     for _pass in 0..256 {
-        let mut fr: Vec<FreeRun> = Vec::new();
-        let nfr = free_runs(v, Some(&mut fr), None);
-        if nfr <= 1 {
+        let fr = free_runs(v);
+        if fr.len() <= 1 {
             return MV_OK;
         }
         // candidates: files in one piece, largest (then highest) first
@@ -936,8 +894,7 @@ fn consolidate(v: &mut Vol) -> i32 {
         }
         sort_keys(&mut keys);
         let cand: Vec<u32> = keys.iter().map(|k| k.idx).collect();
-        let nc = cand.len();
-        let mut used = vec![0u8; nc + 1];
+        let mut used = vec![false; cand.len()];
         let mut moved = false;
         let mut rc = MV_OK;
         for h in &fr {
@@ -948,26 +905,13 @@ fn consolidate(v: &mut Vol) -> i32 {
             let mut rem = h.len;
             while rem != 0 && rc == MV_OK {
                 // first candidate that fits (sorted by size, descending)
-                let (mut lo, mut hi) = (0usize, nc);
-                while lo < hi {
-                    let mid = (lo + hi) / 2;
-                    if v.nodes[cand[mid] as usize].nclusters > rem {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                let mut pick = usize::MAX;
-                for (k, &ci) in cand.iter().enumerate().skip(lo) {
-                    let g = &v.nodes[ci as usize];
-                    if used[k] == 0 && g.ext.len() == 1 && g.ext[0].pstart > pos {
-                        pick = k;
-                        break;
-                    }
-                }
-                if pick == usize::MAX {
+                let lo = cand.partition_point(|&c| v.nodes[c as usize].nclusters > rem);
+                let Some(pick) = (lo..cand.len()).find(|&k| {
+                    let g = &v.nodes[cand[k] as usize];
+                    !used[k] && g.ext.len() == 1 && g.ext[0].pstart > pos
+                }) else {
                     break;
-                }
+                };
                 if out::stopped() {
                     rc = MV_STOPPED;
                     break;
@@ -981,13 +925,11 @@ fn consolidate(v: &mut Vol) -> i32 {
                 if rc != MV_OK {
                     break;
                 }
-                used[pick] = 1;
+                used[pick] = true;
                 pos += gn;
                 rem -= gn;
                 moved = true;
-                if let Some(st) = v.stats.as_mut() {
-                    st.files_packed += 1;
-                }
+                count(v, |t| &mut t.files_packed);
             }
         }
         if rc != MV_OK {
@@ -1011,6 +953,16 @@ fn count(v: &mut Vol, f: fn(&mut DfStats) -> &mut u32) {
     }
 }
 
+/// File ni is in one piece: it stays put from now on, and a target counts
+/// as fixed once.
+fn pin(v: &mut Vol, target: &mut [u8], ni: u32) {
+    v.nodes[ni as usize].flags |= NF_PINNED;
+    if target[ni as usize] == 1 {
+        count(v, |t| &mut t.files_fixed);
+        target[ni as usize] = 2;
+    }
+}
+
 /// `defrag_run`: defragment (and with o.consolidate, pack). The totals
 /// start at zero in `v.stats` and stay there for the caller, who reads them
 /// after ui_live_end. MV_OK, MV_STOPPED, MV_ERR or MV_FATAL.
@@ -1022,7 +974,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         ..Planner::default()
     };
 
-    let mut q: Vec<u32> = Vec::with_capacity(nnodes as usize + 1);
+    let mut q: Vec<u32> = Vec::new();
     let mut tries = vec![0u8; nnodes as usize + 1];
     let mut target = vec![0u8; nnodes as usize + 1];
     let mut was_frag = vec![false; nnodes as usize + 1];
@@ -1038,21 +990,17 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             target[i as usize] = 1;
         }
     }
-    {
-        // largest first
-        let mut keys: Vec<SortKey> = q
-            .iter()
-            .map(|&i| SortKey {
-                k1: u64::from(v.nodes[i as usize].nclusters),
-                k2: 0,
-                idx: i,
-            })
-            .collect();
-        sort_keys(&mut keys);
-        for (k, key) in keys.iter().enumerate() {
-            q[k] = key.idx;
-        }
-    }
+    // largest first
+    let mut keys: Vec<SortKey> = q
+        .iter()
+        .map(|&i| SortKey {
+            k1: u64::from(v.nodes[i as usize].nclusters),
+            k2: 0,
+            idx: i,
+        })
+        .collect();
+    sort_keys(&mut keys);
+    q = keys.iter().map(|k| k.idx).collect();
     let ntargets = q.len() as u32;
 
     let mut rc = MV_OK;
@@ -1069,13 +1017,9 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             rc = MV_STOPPED;
             break;
         }
-        let f = &mut v.nodes[ni as usize];
+        let f = &v.nodes[ni as usize];
         if f.ext.len() <= 1 {
-            f.flags |= NF_PINNED;
-            if target[ni as usize] == 1 {
-                count(v, |t| &mut t.files_fixed);
-                target[ni as usize] = 2;
-            }
+            pin(v, &mut target, ni);
             continue;
         }
         tries[ni as usize] = tries[ni as usize].wrapping_add(1);
@@ -1084,17 +1028,9 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         ui_phase("defragment", Some(&path), item, ntargets);
         ui_redraw(v);
         vmsg!("Defragmenting {} ({} pieces)\n", path, pieces);
-        let mut s = 0u32;
-        let mut r = MV_NOSPACE;
-        if best_window(&mut p, v, ni, &mut s) {
-            r = place(&mut p, v, ni, s);
-        }
+        let r = best_window(&mut p, v, ni).map_or(MV_NOSPACE, |s| place(&mut p, v, ni, s));
         if r == MV_OK {
-            v.nodes[ni as usize].flags |= NF_PINNED;
-            if target[ni as usize] == 1 {
-                count(v, |t| &mut t.files_fixed);
-                target[ni as usize] = 2;
-            }
+            pin(v, &mut target, ni);
         } else if r != MV_NOSPACE {
             rc = r;
         }
@@ -1133,17 +1069,9 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         ui_phase("make_room", Some(&path), 0, 0);
         ui_redraw(v);
         vmsg!("Second attempt for {}\n", path);
-        let mut s = 0u32;
-        let mut r = MV_NOSPACE;
-        if best_window(&mut p, v, ni, &mut s) {
-            r = place(&mut p, v, ni, s);
-        }
+        let r = best_window(&mut p, v, ni).map_or(MV_NOSPACE, |s| place(&mut p, v, ni, s));
         if r == MV_OK {
-            v.nodes[ni as usize].flags |= NF_PINNED;
-            if target[ni as usize] == 1 {
-                count(v, |t| &mut t.files_fixed);
-                target[ni as usize] = 2;
-            }
+            pin(v, &mut target, ni);
         } else if r != MV_NOSPACE {
             rc = r;
         }
@@ -1167,11 +1095,9 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         }
         let path = node_path(v, ii as u32);
         if target[ii] != 0 {
-            let mut largest = 0u32;
-            free_runs(v, None, Some(&mut largest));
             let cs = u64::from(v.cs);
             let need = u64::from(v.nodes[ii].nclusters) * cs;
-            let big = u64::from(largest) * cs;
+            let big = u64::from(largest_free_run(v)) * cs;
             let nfree = u64::from(vol_free_count(v)) * cs;
             count(v, |t| &mut t.files_failed);
             out::errcode("not_defragmented");
@@ -1261,15 +1187,10 @@ mod tests {
         // clusters are numbered from 2: the runs must say 2.., not 0..,
         // or every move would land two clusters off
         let v = vol_with(10, &[4, 5, 9]);
-        let mut runs = Vec::new();
-        let mut big = 0;
-        assert_eq!(free_runs(&v, Some(&mut runs), Some(&mut big)), 3);
         let want = [(2, 2), (6, 3), (10, 2)];
-        let got: Vec<(u32, u32)> = runs.iter().map(|r| (r.start, r.len)).collect();
+        let got: Vec<(u32, u32)> = free_runs(&v).iter().map(|r| (r.start, r.len)).collect();
         assert_eq!(got, want);
-        assert_eq!(big, 3);
-        // counting alone gives the same answer
-        assert_eq!(free_runs(&v, None, None), 3);
+        assert_eq!(largest_free_run(&v), 3);
     }
 
     #[test]
@@ -1277,16 +1198,13 @@ mod tests {
         // a gap spanning the 64-bit word boundary is one run, not two
         let busy: Vec<u32> = (2..2 + 130).filter(|c| !(60..140).contains(c)).collect();
         let v = vol_with(130, &busy);
-        let mut runs = Vec::new();
-        let mut big = 0;
-        assert_eq!(free_runs(&v, Some(&mut runs), Some(&mut big)), 1);
-        assert_eq!((runs[0].start, runs[0].len), (60, 72));
-        assert_eq!(big, 72);
+        assert_eq!(free_runs(&v), vec![FreeRun { start: 60, len: 72 }]);
+        assert_eq!(largest_free_run(&v), 72);
         // a full volume has none
         let full: Vec<u32> = (2..2 + 130).collect();
         let v = vol_with(130, &full);
-        assert_eq!(free_runs(&v, None, Some(&mut big)), 0);
-        assert_eq!(big, 0);
+        assert!(free_runs(&v).is_empty());
+        assert_eq!(largest_free_run(&v), 0);
     }
 
     #[test]
@@ -1534,9 +1452,8 @@ mod tests {
     fn pure(seed: u64) -> String {
         let (mut v, mut r) = gen(seed, FS_FAT32, false);
         let mut o = String::new();
-        let mut fr = Vec::new();
-        let mut big = 0;
-        let nfr = free_runs(&v, Some(&mut fr), Some(&mut big));
+        let fr = free_runs(&v);
+        let (nfr, big) = (fr.len(), largest_free_run(&v));
         let _ = write!(
             o,
             "V {seed} ncl={} cs={} nfr={nfr} big={big} runs=",
@@ -1560,10 +1477,15 @@ mod tests {
                 continue;
             }
             p.relax = r.rnd(2) != 0;
-            let mut s = 0;
-            let ok = best_window(&mut p, &v, i, &mut s);
-            let _ = writeln!(o, "B {i} ok={} s={s} wl={}", u8::from(ok), p.whole_limit);
-            if ok {
+            let w = best_window(&mut p, &v, i);
+            let s = w.unwrap_or(0);
+            let _ = writeln!(
+                o,
+                "B {i} ok={} s={s} wl={}",
+                u8::from(w.is_some()),
+                p.whole_limit
+            );
+            if w.is_some() {
                 let sc = self_cost(&v, f, s);
                 let wc = window_cost(&mut p, &v, i, s, INF);
                 let _ = writeln!(o, "C {sc} {wc}");
@@ -1574,9 +1496,9 @@ mod tests {
                 o.push('\n');
             }
             let want = 1 + r.rnd(f.nclusters);
-            let (mut dst, mut len) = (0, 0);
-            let po = pick_outside(&v, s, f.nclusters, want, &mut dst, &mut len);
-            let _ = writeln!(o, "O {want} {} {dst} {len}", u8::from(po));
+            let po = pick_outside(&v, s, f.nclusters, want);
+            let (dst, len) = po.unwrap_or((0, 0));
+            let _ = writeln!(o, "O {want} {} {dst} {len}", u8::from(po.is_some()));
             let s2 = r.rnd(v.ncl + 4);
             let _ = writeln!(o, "W {s2} {}", window_cost(&mut p, &v, i, s2, INF));
         }

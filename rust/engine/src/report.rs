@@ -46,8 +46,9 @@ pub struct Live {
 /// ADR-003.)
 pub fn report_volume(v: &mut Vol) {
     let nfree = vol_free_count(v);
-    let mut big: u32 = 0;
-    let nruns = free_runs(v, None, Some(&mut big));
+    let runs = free_runs(v);
+    let nruns = runs.len() as u32;
+    let big = runs.iter().map(|r| r.len).max().unwrap_or(0);
     let total = u64::from(v.ncl) * u64::from(v.cs);
     let freeb = u64::from(nfree) * u64::from(v.cs);
     let media = disk_media(&v.d);
