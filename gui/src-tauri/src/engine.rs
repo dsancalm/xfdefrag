@@ -234,7 +234,7 @@ fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
 /// udisks2.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
-    let mut args = vec!["list".to_string(), "--json".to_string()];
+    let mut args = vec!["list".to_string()];
     if all {
         args.push("--all".into());
     }

@@ -381,10 +381,10 @@ class App {
 		this.screen = 'recover';
 	}
 
-	/** check --map --json: the volume, what is in pieces, the folders, the map. */
+	/** check --map: the volume, what is in pieces, the folders, the map. */
 	private async check(): Promise<Collected | null> {
 		try {
-			return await this.collect(['check', '--map', '--json', this.drive!.device]);
+			return await this.collect(['check', '--map', this.drive!.device]);
 		} catch (e) {
 			this.fail(api.codeOf(e));
 			return null;
@@ -446,10 +446,6 @@ class App {
 
 	// ---- 3 · plan -------------------------------------------------------
 
-	private consolidateArgs() {
-		return this.consolidate ? ['-c'] : [];
-	}
-
 	async makePlan() {
 		this.repaired = null;
 		this.screen = 'plan';
@@ -461,7 +457,7 @@ class App {
 		this.busy = true;
 		let c: Collected;
 		try {
-			c = await this.collect(['defrag', '-n', ...this.consolidateArgs(), '--json', this.drive!.device]);
+			c = await this.collect(['defrag', '-n', ...(this.consolidate ? ['-c'] : []), this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.fail(api.codeOf(e));
@@ -521,7 +517,7 @@ class App {
 		let mismatch = false;
 		let c: Collected;
 		try {
-			c = await this.collect(['defrag', '-y', ...this.consolidateArgs(), '--json', this.drive!.device], (e) => {
+			c = await this.collect(['defrag', '-y', ...(this.consolidate ? ['-c'] : []), this.drive!.device], (e) => {
 				if (e.event === 'plan' && dry) {
 					// Compare the counts of files only (the real run reserves room
 					// for the on-disk journal, so bytes and steps may differ).
@@ -634,7 +630,7 @@ class App {
 		this.busy = true;
 		let c: Collected;
 		try {
-			c = await this.collect(['recover', '--json', this.drive!.device]);
+			c = await this.collect(['recover', this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.fail(api.codeOf(e));
@@ -712,7 +708,6 @@ class App {
 					'copy',
 					'-y',
 					...(this.copyOverwrite ? ['--overwrite'] : []),
-					'--json',
 					src.path,
 					`${this.drive!.device}:${dest}`
 				],
@@ -763,7 +758,7 @@ class App {
 		}
 		let c: Collected;
 		try {
-			c = await this.collect(['format', '-n', '--json', this.drive!.device]);
+			c = await this.collect(['format', '-n', this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.formatProblem = api.codeOf(e);
@@ -808,7 +803,6 @@ class App {
 					String(this.formatUnit),
 					'--label',
 					this.formatLabel,
-					'--json',
 					this.drive!.device
 				],
 				(e) => {
