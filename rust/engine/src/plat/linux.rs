@@ -1,7 +1,6 @@
 //! platform_linux.c: mount detection through /proc, exclusive opens, block
 //! device ioctls and volume discovery through sysfs.
 
-use std::cell::Cell;
 use std::ffi::{CString, OsStr};
 use std::fs::{File, OpenOptions};
 use std::os::unix::ffi::OsStrExt;
@@ -372,10 +371,7 @@ pub fn plat_media(d: &Disk) -> i32 {
     if !st.file_type().is_block_device() {
         return MEDIA_UNKNOWN;
     }
-    // glibc's major()/minor()
-    let dev = st.rdev();
-    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
-    let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
+    let (major, minor) = (libc::major(st.rdev()), libc::minor(st.rdev()));
     let Some(mut sys) = realpath(Path::new(&format!("/sys/dev/block/{major}:{minor}"))) else {
         return MEDIA_UNKNOWN;
     };
@@ -802,18 +798,6 @@ pub fn plat_list_hint() -> Option<&'static str> {
     Some("drives this user cannot read are not listed")
 }
 
-thread_local! {
-    /// C's `static bool list_denied`, per run: each run has its own thread
-    /// (ADR-006).
-    static LIST_DENIED: Cell<bool> = const { Cell::new(false) };
-}
-
-/// `plat_list_denied`: the last `list_volumes` skipped devices this user
-/// cannot read.
-pub fn plat_list_denied() -> bool {
-    LIST_DENIED.with(Cell::get)
-}
-
 /// EFI system partitions are FAT but never what the user means; udev
 /// records the partition type GUID.
 fn is_esp(name: &[u8]) -> bool {
@@ -880,19 +864,6 @@ fn class_block(name: &[u8], rest: &[u8]) -> PathBuf {
     PathBuf::from(OsStr::from_bytes(&p))
 }
 
-/// `access(p, R_OK)` fails with EACCES or EPERM.
-fn read_denied(p: &[u8]) -> bool {
-    let Ok(c) = CString::new(p) else {
-        return false;
-    };
-    // SAFETY: `c` is a NUL-terminated path.
-    if unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0 {
-        return false;
-    }
-    let e = std::io::Error::last_os_error().raw_os_error();
-    e == Some(libc::EACCES) || e == Some(libc::EPERM)
-}
-
 /// `volinfo_t`'s field sizes in C.
 const VI_DEV: usize = 128;
 const VI_LABEL: usize = 128;
@@ -902,7 +873,6 @@ const VI_MOUNT: usize = 512;
 /// the order sysfs lists them.
 pub fn list_volumes(all: bool) -> Vec<VolInfo> {
     let mut arr = Vec::new();
-    LIST_DENIED.with(|c| c.set(false));
     let Ok(d) = std::fs::read_dir("/sys/class/block") else {
         return arr;
     };
@@ -946,9 +916,6 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
         }
         vi.internal = !vi.removable;
         let fs = probe_fs(path_of(&devp));
-        if fs == FS_UNKNOWN && (all || vi.removable) && read_denied(&devp) {
-            LIST_DENIED.with(|c| c.set(true));
-        }
         if fs == FS_UNKNOWN || is_esp(name) {
             continue;
         }

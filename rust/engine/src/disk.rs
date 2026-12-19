@@ -261,14 +261,12 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     d.mountpoint = mnt;
     if mounted < 0 && mode == DISK_RW {
         // macOS: 'hdiutil info' failed
-        if !out::signalled() {
-            errcode("io");
-            errmsg!(
-                "cannot tell whether {} is attached (hdiutil info failed); detach it in Finder \
-                 or try again\n",
-                d.spec
-            );
-        }
+        errcode("io");
+        errmsg!(
+            "cannot tell whether {} is attached (hdiutil info failed); detach it in Finder or \
+             try again\n",
+            d.spec
+        );
         return -1;
     }
     if mounted != 0 && mode == DISK_RW {
@@ -300,7 +298,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
                     "io"
                 });
                 errmsg!("cannot open {}: {}\n", d.path, strerror(e));
-                if (e == libc::EACCES || e == libc::EPERM) && d.is_dev && !out::signalled() {
+                if (e == libc::EACCES || e == libc::EPERM) && d.is_dev {
                     out::log(&format!("       {}\n", plat::plat_access_hint()));
                 }
                 if e == libc::EBUSY {

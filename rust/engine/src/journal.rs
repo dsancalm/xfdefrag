@@ -1928,17 +1928,15 @@ fn recover(
                 }
             );
         }
-        if out::json() {
-            out::Event::new("recover")
-                .bool("found", true)
-                .u64("steps", nrec as u64)
-                .bool("rolled_back", rolled_back)
-                .u64("released_clusters", u64::from(freed))
-                .bool("resynced", resynced != 0)
-                .bool("system_changed", system_changed)
-                .bool("dirty", keep_dirty)
-                .emit();
-        }
+        out::Event::new("recover")
+            .bool("found", true)
+            .u64("steps", nrec as u64)
+            .bool("rolled_back", rolled_back)
+            .u64("released_clusters", u64::from(freed))
+            .bool("resynced", resynced != 0)
+            .bool("system_changed", system_changed)
+            .bool("dirty", keep_dirty)
+            .emit();
         if keep_dirty {
             errcode("dirty_kept");
             warnmsg!("{}", DIRTY_KEPT);
@@ -1982,18 +1980,15 @@ pub fn journal_start(v: &mut Vol, jdir: Option<&str>, on_volume: bool, keep: u32
     if journal_begin(v, jdir) < 0 {
         return MV_ERR;
     }
-    out::set_writing(true);
     out::set_changed();
     if journal_file_invalidate(v) < 0 {
         // the volume was not marked dirty yet: nothing to recover
-        out::set_writing(false);
         end_run_journal(v, true);
         return MV_ERR;
     }
     if vol_set_dirty(v, true) < 0 || disk_sync(&mut v.d) < 0 {
         if !v.was_dirty && !vol_dirty_mark_written(v) {
             // the mark never reached the disk: nothing to recover
-            out::set_writing(false);
             end_run_journal(v, true);
             return MV_ERR;
         }
@@ -2036,9 +2031,6 @@ pub fn journal_finish(v: &mut Vol) -> i32 {
         rc = MV_FATAL;
     }
     end_run_journal(v, rc == MV_OK);
-    if rc == MV_OK {
-        out::set_writing(false);
-    }
     rc
 }
 
@@ -2056,7 +2048,6 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
         errmsg!("automatic recovery failed; {NEEDS_RECOVER}");
         return MV_FATAL;
     }
-    out::set_writing(false);
     MV_ERR
 }
 

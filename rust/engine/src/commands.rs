@@ -1,7 +1,4 @@
-//! main.c in `--json` mode: options, commands (U4).
-//!
-//! `main_cmd` (options, usage errors, `--version`, choosing the command) is
-//! ported by U0; the commands are U4's. Not ported (ADR-003): the
+//! main.c in `--json` mode: options, commands. Not ported (ADR-003): the
 //! interactive mode, `usage()` text, signals, unmounting and mounting
 //! again, `--pkexec-cwd`/`--pkexec-env` (they are invalid options now).
 
@@ -9,7 +6,6 @@ use crate::args::{resolve_targets, Targets};
 use crate::copy::copy_into;
 use crate::defrag::{
     defrag_run, free_runs, node_needs_flag, DfOpts, DfStats, MV_FATAL, MV_OK, MV_STOPPED,
-    MV_UNRECOVERABLE,
 };
 use crate::disk::{disk_close, disk_open, disk_select_partition, Disk, DISK_RO, DISK_RW};
 use crate::exfat::exfat_load_upcase;
@@ -19,9 +15,9 @@ use crate::journal::{
     JR_UNCONFIRMED,
 };
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_RECOVER, EXIT_STOPPED, EXIT_USAGE};
-use crate::plat::{list_volumes, plat_list_hint};
+use crate::plat::{list_volumes, plat_is_root, plat_list_hint};
 use crate::report::{
-    json_file, map_print, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
+    json_file, json_map, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
     JSON_MAX_FILES,
 };
 use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
@@ -47,12 +43,8 @@ pub struct Opts {
     pub consolidate: bool,
     pub keep_chains: bool,
     pub no_verify: bool,
-    /// no effect: the engine never mounts (ADR-003)
-    pub no_remount: bool,
     pub force: bool,
     pub map: bool,
-    /// no effect with --json
-    pub no_map: bool,
     pub all: bool,
     pub overwrite: bool,
     pub partition: i32,
@@ -61,19 +53,10 @@ pub struct Opts {
     pub format: crate::format::FormatOpts,
 }
 
-// ------------------------------------------------------------------
-// Helpers (U4)
-// ------------------------------------------------------------------
-
 /// `repair`: finishes an interrupted run on this volume, if there is one
-/// (journal_recover). (C also noted, on macOS, a volume to mount again at
-/// the end: the engine never mounts, ADR-003.)
+/// (journal_recover).
 fn repair(o: &Opts, d: &mut Disk, ask: bool) -> i32 {
-    out::set_writing(true); // until it has finished: an abort leaves it for 'recover'
     let r = journal_recover(d, o.jdir.as_deref(), ask);
-    if r >= 0 {
-        out::set_writing(false);
-    }
     if r == JR_DONE {
         out::set_changed();
     }
@@ -81,8 +64,6 @@ fn repair(o: &Opts, d: &mut Disk, ask: bool) -> i32 {
 }
 
 /// `open_volume`: open the device and find its FAT/exFAT filesystem.
-/// (C mounted again what disk_open unmounted when that failed; the engine
-/// never unmounts, ADR-003.)
 fn open_volume(o: &Opts, d: &mut Disk, mode: i32) -> i32 {
     if disk_open(d, &o.dev, mode) < 0 {
         return -1;
@@ -94,44 +75,12 @@ fn open_volume(o: &Opts, d: &mut Disk, mode: i32) -> i32 {
     0
 }
 
-/// `stopped_at_open`: open_volume failed after a signal: reported as the
-/// stop. (The library gets no signals: out::signalled() is always false.)
-fn stopped_at_open() -> i32 {
-    msg!("{}", nothing_more_changed("Stopped"));
-    EXIT_STOPPED
-}
-
-/// `session_t`: how a command that may write (defrag, copy, recover) ends.
-/// Its disk is the command's `Vol::d`. `recover` and `bad` kept the volume
-/// unmounted in C (remount_unless_recover); the engine never mounts.
-#[derive(Debug, Default)]
-struct Session {
-    rc: i32,
-    recover: bool,
-    bad: bool,
-}
-
-/// `session_close`: releases the device; returns `s.rc`. (C then mounted
-/// again what it had unmounted, remount_unless_recover: the engine
-/// unmounts nothing, ADR-003, so that was a no-op.)
-fn session_close(s: &Session, d: &mut Disk) -> i32 {
-    disk_close(d);
-    s.rc
-}
-
-/// `session_open`: opens the device into `d`, read-write if `write`, and
-/// with `fix` finishes an interrupted run on it first (repair). false: the
-/// command ends now with s.rc, the device closed already.
-fn session_open(s: &mut Session, d: &mut Disk, o: &Opts, write: bool, fix: bool) -> bool {
-    s.rc = EXIT_ERR;
-    s.recover = false;
-    s.bad = false;
+/// `session_open`: opens the device into `d` for a command that may write
+/// (defrag, copy, recover), read-write if `write`, and with `fix` finishes
+/// an interrupted run on it first (repair). false: the command ends now with
+/// `rc` (EXIT_ERR unless set here), the device closed already.
+fn session_open(rc: &mut i32, d: &mut Disk, o: &Opts, write: bool, fix: bool) -> bool {
     if open_volume(o, d, if write { DISK_RW } else { DISK_RO }) < 0 {
-        s.rc = if out::signalled() {
-            stopped_at_open()
-        } else {
-            EXIT_ERR
-        };
         return false;
     }
     d.dry_run = !write;
@@ -142,28 +91,22 @@ fn session_open(s: &mut Session, d: &mut Disk, o: &Opts, write: bool, fix: bool)
     if rr >= 0 {
         return true;
     }
-    if rr == JR_NEEDS_FSCK {
-        s.bad = true; // 'recover' cannot do it: rc stays EXIT_ERR
-    } else {
-        s.recover = true;
-        s.rc = if rr == JR_UNCONFIRMED {
-            EXIT_USAGE
-        } else {
-            EXIT_RECOVER
-        };
+    // JR_NEEDS_FSCK: 'recover' cannot do it, rc stays EXIT_ERR
+    if rr == JR_UNCONFIRMED {
+        *rc = EXIT_USAGE;
+    } else if rr != JR_NEEDS_FSCK {
+        *rc = EXIT_RECOVER;
     }
-    session_close(s, d);
+    disk_close(d);
     false
 }
 
 /// `session_failed`: an engine result (MV_*) that ends the run early:
-/// MV_FATAL needs 'recover', MV_UNRECOVERABLE needs fsck; otherwise rc
+/// MV_FATAL needs 'recover'; otherwise (MV_UNRECOVERABLE needs fsck) rc
 /// stays EXIT_ERR.
-fn session_failed(s: &mut Session, mv: i32) {
+fn session_failed(rc: &mut i32, mv: i32) {
     if mv == MV_FATAL {
-        s.rc = EXIT_RECOVER;
-    } else if mv == MV_UNRECOVERABLE {
-        s.bad = true;
+        *rc = EXIT_RECOVER;
     }
 }
 
@@ -432,11 +375,6 @@ fn ljust(s: &str, w: usize) -> String {
     format!("{s}{}", " ".repeat(w.saturating_sub(s.len())))
 }
 
-/// `geteuid() == 0`
-fn is_root() -> bool {
-    crate::plat::plat_is_root()
-}
-
 /// "s" unless n is 1.
 fn plural(n: u32) -> &'static str {
     if n == 1 {
@@ -445,10 +383,6 @@ fn plural(n: u32) -> &'static str {
         "s"
     }
 }
-
-// ------------------------------------------------------------------
-// Commands (U4)
-// ------------------------------------------------------------------
 
 /// `cmd_check`: check/analyze/status (`map_only`: map).
 fn cmd_check(o: &Opts, map_only: bool) -> i32 {
@@ -493,7 +427,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             }
             report_selected(&v);
         } else {
-            report_fragmentation(&mut v, out::verbose() > 0, 25);
+            report_fragmentation(&v);
         }
         // the folders, to choose where 'copy' puts a file
         for i in 1..v.nnodes() {
@@ -504,7 +438,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
         }
     }
     if o.map || map_only {
-        map_print(&v, 0, if map_only { 24 } else { 16 });
+        json_map(&v);
     }
     vol_close(&mut v);
     disk_close(&mut v.d);
@@ -513,22 +447,23 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
 
 /// `cmd_defrag`: defrag/run.
 fn cmd_defrag(o: &Opts) -> i32 {
-    let mut s = Session::default();
+    let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
     let write = !o.dry_run;
-    if !session_open(&mut s, &mut v.d, o, write, write) {
-        return s.rc;
+    if !session_open(&mut rc, &mut v.d, o, write, write) {
+        return rc;
     }
     // C's "goto out_vol" (true) and "goto out_disk" (false)
-    if defrag_on(&mut s, &mut v, o, write) {
+    if defrag_on(&mut rc, &mut v, o, write) {
         vol_close(&mut v);
     }
-    session_close(&s, &mut v.d)
+    disk_close(&mut v.d);
+    rc
 }
 
 /// The body of `cmd_defrag` once the device is open: true when the volume
 /// is still to be closed (out_vol), false when it is not open (out_disk).
-fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
+fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     // a dry run reads the volume while mounted, where "dirty" is normal
     let live = !write && !v.d.mountpoint.is_empty();
     if live {
@@ -555,7 +490,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         }
         report_selected(v);
     } else {
-        report_fragmentation(v, out::verbose() > 0, 15);
+        report_fragmentation(v);
     }
 
     let mut flags = 0u32;
@@ -573,7 +508,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         .emit();
     if frag == 0 && flags == 0 && !pack {
         msg!("\nNothing to do.\n");
-        s.rc = EXIT_OK;
+        *rc = EXIT_OK;
         return true;
     }
     msg!("\nPlan: ");
@@ -602,7 +537,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         // stdin is not a terminal, as it never is with --json.
         errcode("usage");
         errmsg!("not running interactively; add --yes to confirm\n");
-        s.rc = EXIT_USAGE;
+        *rc = EXIT_USAGE;
         return true;
     }
 
@@ -610,7 +545,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         // before the volume is touched
         msg!("{}", nothing_more_changed("Stopped"));
         result_event(false, true, &DfStats::default(), 0.0);
-        s.rc = EXIT_STOPPED;
+        *rc = EXIT_STOPPED;
         return true;
     }
     if write {
@@ -629,7 +564,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         }
         let jr = journal_start(v, o.jdir.as_deref(), true, keep);
         if jr != MV_OK {
-            session_failed(s, jr);
+            session_failed(rc, jr);
             return true;
         }
     }
@@ -642,7 +577,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
     // --json: progress events (--no-map has no effect)
     ui_live_begin(v);
     let r = defrag_run(v, &dfo);
-    ui_live_end(v, r);
+    ui_live_end(v);
     let st = v.stats.take().unwrap_or_default();
 
     if r == MV_FATAL {
@@ -651,11 +586,11 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         if let Some(mut j) = v.j.take() {
             journal_end(&mut j, false);
         }
-        s.rc = EXIT_RECOVER;
+        *rc = EXIT_RECOVER;
         return true;
     }
     if write && journal_finish(v) != MV_OK {
-        s.rc = EXIT_RECOVER;
+        *rc = EXIT_RECOVER;
         return true;
     }
 
@@ -702,7 +637,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
         );
     }
     result_event(o.dry_run, r == MV_STOPPED, &st, el);
-    s.rc = if r == MV_OK {
+    *rc = if r == MV_OK {
         EXIT_OK
     } else if r == MV_STOPPED {
         EXIT_STOPPED
@@ -721,8 +656,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
                 "the volume failed its consistency check after defragmenting!\n       \
                  Repair it ({REPAIR_HINT}).\n"
             );
-            s.rc = EXIT_ERR;
-            s.bad = true;
+            *rc = EXIT_ERR;
             return false;
         }
         // open_fs rebuilt the nodes; defragmenting renames and removes
@@ -735,8 +669,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
                 "the volume failed its consistency check after defragmenting!\n       \
                  {gone} is no longer on it. Repair it ({REPAIR_HINT}).\n"
             );
-            s.rc = EXIT_ERR;
-            s.bad = true;
+            *rc = EXIT_ERR;
             return true;
         }
         msg!("Re-checked the volume: consistent.");
@@ -757,14 +690,13 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
 
 /// `cmd_recover`
 fn cmd_recover(o: &Opts) -> i32 {
-    let mut s = Session::default();
+    let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
-    if !session_open(&mut s, &mut v.d, o, true, false) {
-        return s.rc;
+    if !session_open(&mut rc, &mut v.d, o, true, false) {
+        return rc;
     }
     let mut r = repair(o, &mut v.d, false);
-    s.recover = r < 0 && r != JR_NEEDS_FSCK;
-    s.bad = r == JR_NEEDS_FSCK;
+    let needs_recover = r < 0 && r != JR_NEEDS_FSCK;
     if r == JR_NONE {
         if vol_open(&mut v, true) == 0 {
             Event::new("recover")
@@ -784,23 +716,23 @@ fn cmd_recover(o: &Opts) -> i32 {
             r = JR_ERR;
         }
     }
-    s.rc = if s.recover {
+    disk_close(&mut v.d);
+    if needs_recover {
         EXIT_RECOVER
     } else if r < 0 {
         EXIT_ERR
     } else {
         EXIT_OK
-    };
-    session_close(&s, &mut v.d)
+    }
 }
 
 /// `cmd_copy`
 fn cmd_copy(o: &Opts) -> i32 {
-    let mut s = Session::default();
+    let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
     let write = !o.dry_run;
-    if !session_open(&mut s, &mut v.d, o, write, write) {
-        return s.rc;
+    if !session_open(&mut rc, &mut v.d, o, write, write) {
+        return rc;
     }
     if (if write {
         open_fs(&mut v, o.force)
@@ -808,7 +740,8 @@ fn cmd_copy(o: &Opts) -> i32 {
         open_dry(&mut v, o)
     }) < 0
     {
-        return session_close(&s, &mut v.d);
+        disk_close(&mut v.d);
+        return rc;
     }
     v.verify = !o.no_verify;
     v.keep_chains = o.keep_chains;
@@ -821,15 +754,15 @@ fn cmd_copy(o: &Opts) -> i32 {
         o.jdir.as_deref(),
     );
     if r == MV_OK {
-        s.rc = EXIT_OK;
+        rc = EXIT_OK;
     } else if r == MV_STOPPED {
-        s.rc = EXIT_STOPPED; // the file was not copied
+        rc = EXIT_STOPPED; // the file was not copied
     } else {
-        session_failed(&mut s, r);
+        session_failed(&mut rc, r);
     }
     let was_dirty = v.was_dirty;
     vol_close(&mut v);
-    if s.rc == EXIT_OK && write {
+    if rc == EXIT_OK && write {
         // re-read everything from disk and check it again
         if open_fs(&mut v, was_dirty) < 0 {
             recheck_event(false, 0);
@@ -838,8 +771,7 @@ fn cmd_copy(o: &Opts) -> i32 {
                 "the volume failed its consistency check after copying!\n       \
                  Repair it ({REPAIR_HINT}).\n"
             );
-            s.rc = EXIT_ERR;
-            s.bad = true;
+            rc = EXIT_ERR;
         } else {
             msg!("Re-checked the volume: consistent.\n");
             recheck_event(true, 0);
@@ -850,12 +782,12 @@ fn cmd_copy(o: &Opts) -> i32 {
             vol_close(&mut v);
         }
     }
-    session_close(&s, &mut v.d)
+    disk_close(&mut v.d);
+    rc
 }
 
 /// `cmd_list`: a `volume` event per FAT/exFAT volume, then the list as
-/// text. (C asked to run as root when some drives could not be read; it
-/// never did with --json, plat_run_as_root.)
+/// text.
 fn cmd_list(o: &Opts) -> i32 {
     let mut vi = list_volumes(o.all);
     if vi.is_empty() {
@@ -863,7 +795,7 @@ fn cmd_list(o: &Opts) -> i32 {
             "No {}FAT or exFAT volumes found.\n",
             if o.all { "" } else { "removable " }
         );
-        if !is_root() {
+        if !plat_is_root() {
             if let Some(h) = plat_list_hint() {
                 msg!("({})\n", h);
             }
@@ -1183,10 +1115,10 @@ pub fn main_cmd(argv: &[String]) -> i32 {
             c if c == i32::from(b'h') => set_first(&mut first, First::Help),
             c if c == i32::from(b'V') => set_first(&mut first, First::Version),
             O_MAP => o.map = true,
-            O_NOMAP => o.no_map = true,
+            // no effect: --json draws no map, the engine never mounts (ADR-003)
+            O_NOMAP | O_NOREMOUNT => {}
             O_KEEP => o.keep_chains = true,
             O_NOVERIFY => o.no_verify = true,
-            O_NOREMOUNT => o.no_remount = true,
             O_PART => match strtol(&optarg) {
                 Some(n) if (1..=i64::from(i32::MAX)).contains(&n) => o.partition = n as i32,
                 _ => set_first(&mut first, First::BadPart),
@@ -1499,16 +1431,14 @@ mod tests {
 
     #[test]
     fn session_failed_maps_engine_results_to_exit_codes() {
-        let mut s = Session {
-            rc: EXIT_ERR,
-            ..Session::default()
-        };
-        session_failed(&mut s, crate::defrag::MV_ERR);
-        assert_eq!((s.rc, s.bad), (EXIT_ERR, false));
-        session_failed(&mut s, MV_UNRECOVERABLE);
-        assert_eq!((s.rc, s.bad), (EXIT_ERR, true));
-        session_failed(&mut s, MV_FATAL);
-        assert_eq!(s.rc, EXIT_RECOVER);
+        let mut rc = EXIT_ERR;
+        session_failed(&mut rc, crate::defrag::MV_ERR);
+        assert_eq!(rc, EXIT_ERR);
+        // fsck's work, not recover's: no "needs recover" exit
+        session_failed(&mut rc, crate::defrag::MV_UNRECOVERABLE);
+        assert_eq!(rc, EXIT_ERR);
+        session_failed(&mut rc, MV_FATAL);
+        assert_eq!(rc, EXIT_RECOVER);
     }
 
     #[test]

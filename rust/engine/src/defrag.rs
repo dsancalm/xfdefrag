@@ -5,7 +5,7 @@ use std::ops::Range;
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::out::{self, Event};
-use crate::report::{ui_cells, ui_phase, ui_status, EV_DONE, EV_READ, EV_WRITE};
+use crate::report::{ui_cells, ui_phase, ui_redraw, EV_DONE, EV_READ, EV_WRITE};
 use crate::util::{hash64, human_size, sort_keys, SortKey};
 use crate::vol::{
     cl_busy, cl_off, cl_valid, commit_free, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run,
@@ -976,7 +976,7 @@ fn consolidate(v: &mut Vol) -> i32 {
                 let gn = v.nodes[gi as usize].nclusters;
                 let p = node_path(v, gi);
                 ui_phase("consolidate", Some(&p), 0, 0);
-                ui_status(v, &format!("Packing {p}"));
+                ui_redraw(v);
                 rc = move_range(v, gi, 0, gn, pos);
                 if rc != MV_OK {
                     break;
@@ -1082,7 +1082,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         let pieces = f.ext.len();
         let path = node_path(v, ni);
         ui_phase("defragment", Some(&path), item, ntargets);
-        ui_status(v, &format!("Defragmenting {path} ({item} of {ntargets})"));
+        ui_redraw(v);
         vmsg!("Defragmenting {} ({} pieces)\n", path, pieces);
         let mut s = 0u32;
         let mut r = MV_NOSPACE;
@@ -1131,7 +1131,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         tries[ni as usize] = tries[ni as usize].wrapping_add(1);
         let path = node_path(v, ni);
         ui_phase("make_room", Some(&path), 0, 0);
-        ui_status(v, &format!("Making room for {path}"));
+        ui_redraw(v);
         vmsg!("Second attempt for {}\n", path);
         let mut s = 0u32;
         let mut r = MV_NOSPACE;
@@ -1184,14 +1184,12 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
                 human_size(big),
                 human_size(nfree)
             );
-            if out::json() {
-                Event::new("not_defragmented")
-                    .str("path", &path)
-                    .u64("needs", need)
-                    .u64("largest_free", big)
-                    .u64("free_bytes", nfree)
-                    .emit();
-            }
+            Event::new("not_defragmented")
+                .str("path", &path)
+                .u64("needs", need)
+                .u64("largest_free", big)
+                .u64("free_bytes", nfree)
+                .emit();
         } else {
             // must not happen: files in one piece are only moved whole
             warnmsg!(
@@ -1203,7 +1201,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
 
     if rc == MV_OK && o.consolidate {
         ui_phase("consolidate", None, 0, 0);
-        ui_status(v, "Consolidating free space");
+        ui_redraw(v);
         rc = consolidate(v);
     }
     if rc == MV_OK && !v.keep_chains && v.fs == FS_EXFAT {
