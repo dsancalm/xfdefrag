@@ -227,22 +227,28 @@ class App {
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
 		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
 		const dev = this.drive!.device;
-		const start = () =>
-			api.runCli(args, dev, (e) => {
-				c.events.push(e);
-				if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
-				if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
-				onEvent?.(e);
-			});
+		const start = (again = false) =>
+			api.runCli(
+				args,
+				dev,
+				(e) => {
+					c.events.push(e);
+					if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
+					if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
+					onEvent?.(e);
+				},
+				again
+			);
 		// The drive was unplugged and plugged in again (the old descriptor no
-		// longer reads): open it again, which asks for the password again.
-		// Closing while the system asks: no new run, which stopAndClose
+		// longer reads): open it again, which asks for the password again,
+		// and run it again as the same run, so that a Stop pressed meanwhile
+		// still stops it. Closing while the system asks: no new run, which stopAndClose
 		// could not stop (its stop went to the run that failed).
 		const run = start().catch(async (e) => {
 			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
 			if (this.closing) throw e;
-			return start();
+			return start(true);
 		});
 		this.current = run.catch(() => null);
 		const end = await run;
