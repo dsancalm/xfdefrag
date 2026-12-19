@@ -1891,22 +1891,29 @@ def case_format(ctx, start, to, unit, size_mb, label):
 
 def case_format_cut(ctx, to):
     """A format cut short (power loss after N writes) leaves the old boot
-    sector, so the app still lists the drive and can format it again; the
-    second format gives a clean volume. The first sector is the last write."""
+    region, so the system still sees the old file system, the app still
+    lists the drive and can format it again; the second format gives a
+    clean volume. The head (sectors 0 to 11: an exFAT boot region with its
+    checksum) is the last write."""
     path = os.path.join(ctx.tmp, "fmtcut-%s.img" % to)
     seen = set()
+    old = "vfat" if to == "exfat" else "exfat"
+    blkid = shutil.which("blkid")
     for n in range(0, 40):
         with open(path, "wb") as f:
             f.truncate(256 << 20)
         img = Image(path)
         img.mkfs("fat32" if to == "exfat" else "exfat", "OLD")
-        before = open(path, "rb").read(512)
+        before = open(path, "rb").read(12 * 512)
         r = ctx.xfdefrag("format", "-y", "--type", to, path, check=False,
                          XFDEFRAG_CRASH_AFTER=n)
         if r.returncode == 0:
             break  # n is more than the writes a format makes
         assert r.returncode == 99, r.out
-        assert open(path, "rb").read(512) == before, "cut after %d writes: boot sector changed" % n
+        assert open(path, "rb").read(12 * 512) == before, "cut after %d writes: boot region changed" % n
+        if blkid:  # what udisks2 lists the drive by
+            seen_as = run([blkid, "-p", "-o", "value", "-s", "TYPE", path], check=False).stdout.strip()
+            assert seen_as == old, "cut after %d writes: blkid sees %r, not %s" % (n, seen_as, old)
         seen.add(n)
         ctx.xfdefrag("format", "-y", "--type", to, path)
         ok, out = img.fsck(to)
@@ -1914,7 +1921,7 @@ def case_format_cut(ctx, to):
     else:
         raise AssertionError("a format made more than 40 writes")
     os.remove(path)
-    return "cut after 0..%d writes: old boot sector kept, formatted again clean" % max(seen)
+    return "cut after 0..%d writes: old boot region kept, formatted again clean" % max(seen)
 
 
 def case_closed_fds(ctx):

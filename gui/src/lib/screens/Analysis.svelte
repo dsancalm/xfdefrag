@@ -44,8 +44,11 @@
 			{#snippet actions()}
 				{#if app.problem?.code !== 'image_on_fat'}
 					<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
-					<!-- a drive that cannot be read (an old FAT16, a damaged or half-formatted volume) can still be formatted -->
-					<Button variant="outline" onclick={() => app.openFormat()}>{t('analysis.format')}</Button>
+					<!-- a drive that cannot be read (an old FAT16, a damaged or half-formatted volume) can still be
+					     formatted; one with no FAT or exFAT boot sector cannot (the engine finds no volume there) -->
+					{#if app.problem?.code !== 'not_fat'}
+						<Button variant="outline" onclick={() => app.openFormat()}>{t('analysis.format')}</Button>
+					{/if}
 				{/if}
 			{/snippet}
 		</Side>

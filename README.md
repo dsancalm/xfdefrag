@@ -33,7 +33,7 @@ sola pieza.
   tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
   necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
   también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
-  tabla de particiones, y escribe el primer sector al final: si se corta a mitad, la unidad sigue
+  tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
   apareciendo en la lista y puedes volver a formatearla.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).

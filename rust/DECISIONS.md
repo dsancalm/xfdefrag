@@ -214,8 +214,10 @@ volumen que elige `disk_select_partition` (también un FAT12/16: no lo rechaza c
 usar por defecto (64 KB o el mayor por debajo que quepa); `format -y --type
 exfat|fat32 [--unit BYTES] [--label TEXT]` lo hace. Las opciones nuevas no
 vuelven ambiguo ningún prefijo de las de la v1.3. Escribe primero todo lo demás
-y, tras una barrera, el primer sector: un corte deja el sector de arranque viejo,
-la unidad sigue en la lista y se puede formatear otra vez. Es un formateo rápido:
+y, tras una barrera, los sectores 0 a 11 (la región de arranque de exFAT, con su
+suma de control; en FAT32, el arranque, FSInfo y su copia): un corte deja la
+región de arranque vieja entera, el sistema sigue viendo el volumen viejo, la
+unidad sigue en la lista y se puede formatear otra vez. Es un formateo rápido:
 los datos viejos de los clústeres no se borran. El número de serie nuevo nunca es
 el viejo (los diarios del ordenador se llaman por él). La tabla up-case es la
 recomendada por Microsoft, sacada de un volumen de mkfs.exfat.

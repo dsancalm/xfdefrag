@@ -3,10 +3,11 @@
 //! with v1.3.0.
 //!
 //! The volume is the one `disk_select_partition` finds (the partition table
-//! is left as it is). Its first sector is written last, after a barrier: a
-//! run cut short leaves the old boot sector over a half-written volume,
-//! which the app still lists and `check` refuses, so it can be formatted
-//! again. The clusters' old contents are not wiped (a quick format).
+//! is left as it is). Its head (sectors 0 to 11: an exFAT main boot
+//! region with its checksum, or a FAT32 boot sector, FSInfo and backup) is
+//! written last, after a barrier: a run cut short leaves the old boot
+//! region over a half-written volume, which the app still lists and `check`
+//! refuses, so it can be formatted again. The clusters' old contents are not wiped (a quick format).
 
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
@@ -15,6 +16,9 @@ use crate::util::{now_seconds, wr16, wr32, wr64, AlignedBuf};
 use crate::vol::boot_parse;
 use crate::{errmsg, msg};
 use serde_json::{json, Value};
+
+/// The head of the volume written last: an exFAT main boot region.
+const HEAD_SECTORS: usize = 12;
 
 /// The cluster sizes offered, 1 KiB to 1 MiB.
 pub const UNITS: [u32; 11] = [
@@ -263,9 +267,10 @@ fn boot_checksum(region: &[u8]) -> u32 {
         })
 }
 
-/// What a format puts on the volume besides zeros: (offset, bytes), the
-/// first sector last; and the regions to fill with zeros first. All in
-/// bytes from the start of the volume.
+/// What a format puts on the volume: the regions to fill with zeros first,
+/// then (offset, bytes), and last `first`, the head of the volume
+/// (`HEAD_SECTORS` sectors). All in bytes from the start of the volume;
+/// nothing but `first` touches the head.
 #[derive(Debug, Default)]
 struct Plan {
     zero: Vec<(u64, u64)>,
@@ -309,19 +314,21 @@ fn fat32_plan(l: &Layout, label: Option<[u8; 11]>, serial: u32, hidden: u64) -> 
     wr32(&mut fsi[492..], 3);
     wr32(&mut fsi[508..], 0xAA55_0000);
 
+    let mut head = vec![0u8; HEAD_SECTORS * ss];
+    for (s, x) in [(0, &b), (1, &fsi), (6, &b), (7, &fsi)] {
+        head[s * ss..(s + 1) * ss].copy_from_slice(x);
+    }
+
     let at = |s: u64| s * l.ss as u64;
     let mut p = Plan {
-        // sectors 1.. of the reserved area, both FATs, the root cluster
+        // the rest of the reserved area, both FATs, the root cluster
         zero: vec![
-            (at(1), at(l.fat_off - 1)),
+            (at(HEAD_SECTORS as u64), at(l.fat_off - HEAD_SECTORS as u64)),
             (at(l.fat_off), at(2 * l.fat_len)),
             (l.cluster_at(2), u64::from(l.unit)),
         ],
         ..Plan::default()
     };
-    p.data.push((at(1), fsi.clone()));
-    p.data.push((at(6), b.clone()));
-    p.data.push((at(7), fsi));
     // FAT[0] media, FAT[1] clean (bits 27 and 26 set), FAT[2] end of the root
     let mut fat = vec![0u8; 12];
     wr32(&mut fat[0..], 0x0FFF_FFF8);
@@ -341,7 +348,7 @@ fn fat32_plan(l: &Layout, label: Option<[u8; 11]>, serial: u32, hidden: u64) -> 
         wr16(&mut e[18..], (st >> 16) as u16);
         p.data.push((l.cluster_at(2), e));
     }
-    p.first = b;
+    p.first = head;
     p
 }
 
@@ -356,7 +363,7 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     let root_cl = up_cl + nu;
     let used = nb + nu + 1;
 
-    let mut region = vec![0u8; 12 * ss];
+    let mut region = vec![0u8; HEAD_SECTORS * ss];
     {
         let b = &mut region[..ss];
         b[..3].copy_from_slice(&[0xEB, 0x76, 0x90]);
@@ -390,14 +397,13 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     let cl_bytes = u64::from(l.unit);
     let mut p = Plan {
         zero: vec![
-            (at(1), at(l.fat_off - 1)),
+            (at(HEAD_SECTORS as u64), at(l.fat_off - HEAD_SECTORS as u64)),
             (at(l.fat_off), at(l.heap_off - l.fat_off)),
             (l.cluster_at(2), used * cl_bytes),
         ],
         ..Plan::default()
     };
-    p.data.push((at(1), region[ss..].to_vec()));
-    p.data.push((at(12), region.clone()));
+    p.data.push((at(HEAD_SECTORS as u64), region.clone()));
 
     let mut fat = vec![0u8; (root_cl as usize + 1) * 4];
     wr32(&mut fat[0..], 0xFFFF_FFF8);
@@ -444,12 +450,12 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     root.extend_from_slice(&e);
     p.data.push((l.cluster_at(root_cl), root));
 
-    p.first = region[..ss].to_vec();
+    p.first = region;
     p
 }
 
-/// Writes `p` on `d`: the zeros, then the rest, a barrier, the first
-/// sector, a barrier. 0, or -1 (said).
+/// Writes `p` on `d`: the zeros, then the rest, a barrier, the head, a
+/// barrier. 0, or -1 (said).
 fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
     let total = p.zero.iter().map(|z| z.1).sum::<u64>()
         + p.data.iter().map(|x| x.1.len() as u64).sum::<u64>()
@@ -819,12 +825,35 @@ mod tests {
         assert_eq!(table_checksum(UPCASE), UPCASE_SUM);
     }
 
+    /// A cut before the last write must leave the old volume recognisable:
+    /// an old exFAT's main boot region (sectors 0..12, with its checksum)
+    /// and an old FAT32's boot, FSInfo and backup (sectors 0, 1, 6, 7) are
+    /// all in the head written last, so nothing else touches them.
+    #[test]
+    fn nothing_but_the_last_write_touches_the_old_boot_region() {
+        for (kind, ss) in [(Kind::Fat32, 512), (Kind::Exfat, 512), (Kind::Exfat, 4096)] {
+            let l = layout(kind, 4 * GIB, ss, 64 << 10).unwrap();
+            let p = match kind {
+                Kind::Fat32 => fat32_plan(&l, None, 1, 0),
+                Kind::Exfat => exfat_plan(&l, &[], 1, 0),
+            };
+            let head = 12 * u64::from(ss);
+            assert_eq!(p.first.len() as u64, head, "{kind:?} {ss}");
+            assert!(
+                p.zero.iter().all(|z| z.0 >= head),
+                "{kind:?} {ss}: {:?}",
+                p.zero
+            );
+            assert!(p.data.iter().all(|d| d.0 >= head), "{kind:?} {ss}");
+        }
+    }
+
     #[test]
     fn exfat_boot_region_checks_out() {
         let l = layout(Kind::Exfat, GIB, 512, 32 << 10).unwrap();
         let p = exfat_plan(&l, &[], 0x1234_5678, 2048);
-        let region = &p.data[1].1; // the backup boot region, sectors 12..24
-        assert_eq!(&region[..512], &p.first[..]);
+        let region = &p.data[0].1; // the backup boot region, sectors 12..24
+        assert_eq!(region, &p.first);
         let sum = boot_checksum(&region[..11 * 512]);
         assert!(region[11 * 512..].chunks(4).all(|c| c == sum.to_le_bytes()));
         let g = boot_parse(&{

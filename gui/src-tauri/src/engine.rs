@@ -124,7 +124,10 @@ pub fn run(
     });
     // Before the slot is freed (closing the window then remounts what is
     // safe to mount).
-    let keep = keep_after(end.unsafe_to_mount, end.done, end.exit);
+    let keep = match keep_after(end.unsafe_to_mount, end.done, end.exit) {
+        Some(false) if format_wrote_nothing(&args, end.exit) => None,
+        k => k,
+    };
     if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
         st.held.keep_unmounted(dev, keep);
     }
@@ -227,6 +230,13 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
     }
 }
 
+/// A `format` that wrote nothing (`-n`, or stopped before writing): it read
+/// only the boot sector, so a clean exit says nothing about a volume kept
+/// unmounted for repair. A finished `format -y` made a new, sound one.
+fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
+    args.first().is_some_and(|c| c == "format") && (exit != 0 || !args.iter().any(|a| a == "-y"))
+}
+
 /// macOS: the engine's `list` (no root needed there). Linux lists with
 /// udisks2.
 #[cfg(any(test, not(target_os = "linux")))]
@@ -322,6 +332,31 @@ mod tests {
         // An ordinary error (a usage error, no room) says nothing new.
         assert_eq!(keep_after(false, true, 1), None);
         assert_eq!(keep_after(false, true, 2), None);
+    }
+
+    #[test]
+    fn only_a_finished_format_clears_the_repair_hold() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // `format -n` (the sizes the drive allows) after `check` found it
+        // inconsistent: going back must not mount it.
+        assert!(format_wrote_nothing(
+            &args(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
+            0
+        ));
+        // stopped before writing
+        assert!(format_wrote_nothing(
+            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            3
+        ));
+        // a new file system: nothing left to repair
+        assert!(!format_wrote_nothing(
+            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            0
+        ));
+        assert!(!format_wrote_nothing(
+            &args(&["check", "-n", "/dev/sdb1"]),
+            0
+        ));
     }
 
     #[test]
