@@ -2622,7 +2622,9 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         }
     }
 
-    /// The C harness on `img` in `mode`: (exit code, stdout, stderr).
+    /// The C harness on `img` in `mode`: (exit code, stdout, stderr), with
+    /// the texts that sent to the CLI as the engine says them now (rust/eq's
+    /// NO_CLI_TEXTS).
     fn c_load(work: &Path, img: &Path, mode: &str) -> (i32, String, String) {
         let o = Command::new(work.join("harness"))
             .arg(img)
@@ -2632,7 +2634,10 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         (
             o.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
+            String::from_utf8_lossy(&o.stderr).replace(
+                "),\n       or use --force if you are sure it is consistent.",
+                ").",
+            ),
         )
     }
 
