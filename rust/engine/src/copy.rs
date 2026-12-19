@@ -19,7 +19,7 @@ use crate::journal::{
     journal_header_at, journal_log, journal_note_disk, journal_start, JOURNAL_FILE_MAX,
     JOURNAL_FILE_MIN, JOURNAL_FILE_NAME, JOURNAL_FILE_SFN,
 };
-use crate::out::{errcode, json, stopped as stop_requested, Event};
+use crate::out::{errcode, stopped as stop_requested, Event};
 use crate::util::{
     human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64, AlignedBuf,
 };
@@ -1219,9 +1219,6 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
 // ------------------------------------------------------------------
 
 fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bool, dry_run: bool) {
-    if !json() {
-        return;
-    }
     Event::new("copy")
         .str("source", src)
         .str("dest", dst)
@@ -1552,7 +1549,7 @@ pub fn copy_into(
             let mut last = 0.0;
             let cs = u64::from(v.cs);
             while done < size {
-                if json() && (done == 0 || now_seconds() - last >= 0.25) {
+                if done == 0 || now_seconds() - last >= 0.25 {
                     last = now_seconds();
                     copy_progress(done, size, last - t0);
                 }
@@ -1597,9 +1594,7 @@ pub fn copy_into(
                 done += got as u64;
             }
             drop(buf);
-            if json() {
-                copy_progress(done, size, now_seconds() - t0);
-            }
+            copy_progress(done, size, now_seconds() - t0);
             for k in 0..ncl {
                 vol_alloc(v, first + k);
             }

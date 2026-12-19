@@ -1200,14 +1200,12 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
                 human_size(big),
                 human_size(nfree)
             );
-            if out::json() {
-                Event::new("not_defragmented")
-                    .str("path", &path)
-                    .u64("needs", need)
-                    .u64("largest_free", big)
-                    .u64("free_bytes", nfree)
-                    .emit();
-            }
+            Event::new("not_defragmented")
+                .str("path", &path)
+                .u64("needs", need)
+                .u64("largest_free", big)
+                .u64("free_bytes", nfree)
+                .emit();
         } else {
             // must not happen: files in one piece are only moved whole
             warnmsg!(

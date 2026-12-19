@@ -27,7 +27,7 @@ corresponde a su archivo `.c`.
 | `targets_t` | Qué nombran los argumentos | `args::Targets` |
 | `sortkey_t` | Clave de orden | `util::SortKey` |
 | `EXIT_*` | Códigos de salida | constantes `i32` en `out` |
-| `g_stop`, `g_writing`, `g_changed`… | Estado global de la ejecución | campos de `out::Run` (ADR-006) |
+| `g_stop`, `g_changed`, `g_verbose`… | Estado global de la ejecución | campos de `out::Run` (ADR-006) |
 | `errcode` / `errcode_scope` | Código del siguiente error/aviso con `--json` | `out::errcode` / `out::errcode_scope` |
 | `msg`/`vmsg`/`warnmsg`/`errmsg` | Mensajes | `out::msg!`… (macros con formato) |
 | `json_begin`…`json_end` | Un evento | `out::Event` (constructor) y `out::emit` |

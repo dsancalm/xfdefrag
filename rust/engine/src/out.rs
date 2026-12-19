@@ -25,10 +25,6 @@ pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_STOPPED: i32 = 3;
 pub const EXIT_RECOVER: i32 = 4;
 
-/// What the first Ctrl-C says (main.c), or the live map's status line.
-pub const STOPPING_MSG: &str =
-    "Stopping; nothing is left half-moved (Ctrl-C twice more aborts at once)...";
-
 /// "v" of every event (json.c JSON_VERSION).
 pub const JSON_VERSION: u64 = 1;
 
@@ -52,21 +48,12 @@ pub(crate) struct Link {
 pub struct Run {
     /// `g_stop`: "Parar" in the app, "stop"/EOF on stdin for xfdefrag-json.
     pub stop: Arc<AtomicBool>,
-    /// `g_signalled`: the stop came from a signal. The library gets no
-    /// signals: always false (kept so that ported conditions read as in C).
-    pub signalled: bool,
-    /// `g_writing`: the volume may be mid-change.
-    pub writing: bool,
     /// `g_changed`: this run has written to the volume (never cleared).
     pub changed: bool,
-    /// `g_abort_msg`: what an abort while writing says (text only).
-    pub abort_msg: String,
     /// `g_verbose` (-v, repeatable).
     pub verbose: i32,
     /// `g_quiet` (-q).
     pub quiet: bool,
-    /// `g_json`: always true in the library (ADR-003).
-    pub json: bool,
     /// `g_fd`: --fd N, or -1.
     pub fd: i32,
     code_next: Option<&'static str>,
@@ -89,16 +76,9 @@ impl Run {
     pub fn new(stop: Arc<AtomicBool>) -> Run {
         Run {
             stop,
-            signalled: false,
-            writing: false,
             changed: false,
-            abort_msg: "\nAborted. Your files are intact; run 'xfdefrag recover' on the drive \
-                        to tidy up\nthe unfinished step (XFDefrag also does this by itself \
-                        the next time).\n"
-                .to_string(),
             verbose: 0,
             quiet: false,
-            json: true,
             fd: -1,
             code_next: None,
             code_scope: None,
@@ -147,21 +127,6 @@ pub fn set_stop() {
     with_run(|r| r.stop.store(true, Ordering::SeqCst));
 }
 
-/// `g_signalled` (always false in the library).
-pub fn signalled() -> bool {
-    with_run(|r| r.signalled)
-}
-
-/// `g_writing`
-pub fn writing() -> bool {
-    with_run(|r| r.writing)
-}
-
-/// `g_writing = on`
-pub fn set_writing(on: bool) {
-    with_run(|r| r.writing = on);
-}
-
 /// `g_changed`
 pub fn changed() -> bool {
     with_run(|r| r.changed)
@@ -175,11 +140,6 @@ pub fn set_changed() {
 /// `g_verbose`
 pub fn verbose() -> i32 {
     with_run(|r| r.verbose)
-}
-
-/// `g_json`
-pub fn json() -> bool {
-    with_run(|r| r.json)
 }
 
 /// `g_fd`
@@ -240,24 +200,17 @@ pub fn vmsg_str(text: &str) {
 /// `warnmsg` (use `warnmsg!`): "warning: " text, and a `warning` event with
 /// the pending errcode or "warning".
 pub fn warnmsg_str(text: &str) {
-    let (code, json) = with_run(|r| (r.code_next.take().unwrap_or("warning"), r.json));
+    let code = with_run(|r| r.code_next.take().unwrap_or("warning"));
     log(&format!("warning: {text}"));
-    if json {
-        json_message("warning", code, text);
-    }
+    json_message("warning", code, text);
 }
 
 /// `errmsg` (use `errmsg!`): "error: " text, and an `error` event with the
 /// pending errcode, else the errcode_scope, else "error".
 pub fn errmsg_str(text: &str) {
-    let (code, json) = with_run(|r| {
-        let c = r.code_next.take().or(r.code_scope).unwrap_or("error");
-        (c, r.json)
-    });
+    let code = with_run(|r| r.code_next.take().or(r.code_scope).unwrap_or("error"));
     log(&format!("error: {text}"));
-    if json {
-        json_message("error", code, text);
-    }
+    json_message("error", code, text);
 }
 
 /// `msg(fmt, ...)`

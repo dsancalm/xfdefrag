@@ -66,14 +66,9 @@ pub struct Opts {
 // ------------------------------------------------------------------
 
 /// `repair`: finishes an interrupted run on this volume, if there is one
-/// (journal_recover). (C also noted, on macOS, a volume to mount again at
-/// the end: the engine never mounts, ADR-003.)
+/// (journal_recover).
 fn repair(o: &Opts, d: &mut Disk, ask: bool) -> i32 {
-    out::set_writing(true); // until it has finished: an abort leaves it for 'recover'
     let r = journal_recover(d, o.jdir.as_deref(), ask);
-    if r >= 0 {
-        out::set_writing(false);
-    }
     if r == JR_DONE {
         out::set_changed();
     }
@@ -92,13 +87,6 @@ fn open_volume(o: &Opts, d: &mut Disk, mode: i32) -> i32 {
         return -1;
     }
     0
-}
-
-/// `stopped_at_open`: open_volume failed after a signal: reported as the
-/// stop. (The library gets no signals: out::signalled() is always false.)
-fn stopped_at_open() -> i32 {
-    msg!("{}", nothing_more_changed("Stopped"));
-    EXIT_STOPPED
 }
 
 /// `session_t`: how a command that may write (defrag, copy, recover) ends.
@@ -127,11 +115,6 @@ fn session_open(s: &mut Session, d: &mut Disk, o: &Opts, write: bool, fix: bool)
     s.recover = false;
     s.bad = false;
     if open_volume(o, d, if write { DISK_RW } else { DISK_RO }) < 0 {
-        s.rc = if out::signalled() {
-            stopped_at_open()
-        } else {
-            EXIT_ERR
-        };
         return false;
     }
     d.dry_run = !write;
