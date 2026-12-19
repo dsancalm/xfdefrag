@@ -7,15 +7,13 @@
 		cols = 64,
 		target = null,
 		dim = false,
-		label,
-		class: cls = ''
+		label
 	}: {
 		cells: string | Uint8Array;
 		cols?: number;
 		target?: [number, number] | null;
 		dim?: boolean;
 		label: string;
-		class?: string;
 	} = $props();
 
 	let canvas: HTMLCanvasElement;
@@ -38,5 +36,5 @@
 </script>
 
 <div role="img" aria-label={label}>
-	<canvas bind:this={canvas} class="block w-full {cls}" class:opacity-45={dim} aria-hidden="true"></canvas>
+	<canvas bind:this={canvas} class="block w-full" class:opacity-45={dim} aria-hidden="true"></canvas>
 </div>
