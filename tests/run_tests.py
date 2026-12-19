@@ -1,54 +1,58 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""End-to-end tests for xfdefrag using real filesystem drivers.
+"""End-to-end tests for the XFDefrag engine using real filesystem drivers.
+
+The engine is run through rust/xfdefrag-json, its test driver (ADR-007 in
+rust/DECISIONS.md): the --json contract of the v1.3 CLI, events on stdout,
+texts for people on stderr, stdin an open pipe ("stop", or its end, stops
+it).  Like the app, the engine never unmounts nor mounts (ADR-003): these
+tests unmount a volume before writing to it, as the app does.
 
 For each case an image is formatted with the system's own mkfs, mounted,
 fragmented by writing files through the OS driver, and unmounted.  Then:
 
-  xfdefrag check / defrag  ->  OS fsck must pass
-                         ->  every file's SHA-256 must match (mounted by the OS)
-                         ->  an independent reader (fsinspect.py) must agree
-                             that nothing is fragmented any more
+  check / defrag  ->  OS fsck must pass
+                  ->  every file's SHA-256 must match (mounted by the OS)
+                  ->  an independent reader (fsinspect.py) must agree
+                      that nothing is fragmented any more
 
-Crash tests interrupt xfdefrag after N device writes (optionally tearing the
-last write), run 'xfdefrag recover', and check the same invariants.
+Crash tests interrupt the engine after N device writes (optionally tearing
+the last write), run 'recover', and check the same invariants.
 
 macOS: runs as a normal user (hdiutil/diskutil).
 Linux: needs root (losetup, mount) and exfatprogs + dosfstools.
 
+    cargo build --release --manifest-path rust/Cargo.toml -p xfdefrag-json
     python3 tests/run_tests.py            # full suite
     python3 tests/run_tests.py --quick    # a smaller set
     python3 tests/run_tests.py --short    # about half of --quick (macOS CI)
+    python3 tests/run_tests.py --bin rust/target/debug/xfdefrag-json
 """
 import argparse
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
 import platform
-import pty
 import random
 import re
-import select
 import shutil
-import signal
 import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import threading
 import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-XFDEFRAG = os.path.join(os.path.dirname(HERE), "xfdefrag")
+REPO = os.path.dirname(HERE)
+XFDEFRAG = os.path.join(REPO, "rust", "target", "release", "xfdefrag-json")  # see --bin
 sys.path.insert(0, HERE)
 import fsinspect  # noqa: E402
 
 IS_MAC = platform.system() == "Darwin"
-TIMEOUT = 1800  # s, per xfdefrag run
+TIMEOUT = 1800  # s, per engine run
 SKIP_DIRS = {".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems",
              "System Volume Information", "lost+found"}
 
@@ -448,8 +452,13 @@ class Ctx:
             e[k] = str(v)
         return e
 
-    def xfdefrag(self, *a, check=True, **kw):
-        return run([XFDEFRAG] + list(a), check=check, env=self.env(**kw))
+    def xfdefrag(self, *a, check=True, cwd=None, pass_fds=(), **kw):
+        """Run the engine with these arguments and XFDEFRAG_* variables;
+        'check': its exit code must be 0."""
+        r = engine(list(a), self.env(**kw), pass_fds=pass_fds, cwd=cwd)
+        if check and r.returncode != 0:
+            raise RuntimeError("%s failed (%d):\n%s" % (" ".join(a), r.returncode, r.out))
+        return r
 
 
 class OSCorrupted(Exception):
@@ -468,7 +477,7 @@ def refuses_corrupt(ctx, e, keep=False):
     r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
     if r1.returncode == 0 or r2.returncode == 0:
         raise AssertionError("xfdefrag accepted a volume that fsck reports as corrupt:\n%s\n%s"
-                             % (e, r2.stdout))
+                             % (e, r2.out))
     if open(img.path, "rb").read() != before:
         raise AssertionError("xfdefrag modified a corrupt volume")
     ctx.refused += 1
@@ -558,11 +567,11 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
     files0 = fsinspect.FS(img.path).files()
     before = [f for f in files0 if len(fsinspect.extents(f[3])) > 1]
     r = ctx.xfdefrag("check", img.path)
-    assert "Fragmentation" in r.stdout, r.stdout
+    ev1(r.events, "fragmentation")
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", *extra)
     frag, unflag = verify(ctx, img, fs, man, label)
-    if frag and "could not be defragmented" not in r.stdout:
-        raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.stdout))
+    if frag and "not_defragmented" not in codes(r.events, "warning"):
+        raise AssertionError("%s: still fragmented: %s\n%s" % (label, frag[:5], r.out))
     if unflag and "--keep-chains" not in extra:
         raise AssertionError("%s: contiguous files without NoFatChain: %s" % (label, unflag[:5]))
     if "--keep-chains" in extra:
@@ -574,8 +583,8 @@ def case_defrag(ctx, fs, size_mb, spc, seed, extra=()):
                 label, sorted(has - had)[:5], sorted(had - has)[:5]))
     r2 = ctx.xfdefrag("defrag", img.path, "-y", "--no-map",
                     *[x for x in extra if x != "-c"])
-    if "Nothing to do" not in r2.stdout and not frag:
-        raise AssertionError("%s: second run was not a no-op:\n%s" % (label, r2.stdout))
+    if not ev1(r2.events, "plan")["nothing_to_do"] and not frag:
+        raise AssertionError("%s: second run was not a no-op:\n%s" % (label, r2.out))
     os.remove(img.path)
     os.remove(img.path + ".orig")
     return "%d fragmented before, %d after" % (len(before), len(frag))
@@ -655,26 +664,27 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
         if r.returncode == 0:
             break
         if r.returncode != 99:
-            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.out))
         if elsewhere:
             shutil.rmtree(ctx.state)
             os.makedirs(ctx.state)
         same = fat_copies_equal(img.path)
         rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
-            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
-        # the resync report (JSON 'resynced') means copies that had diverged,
-        # not the FAT sectors recovery itself changed
-        if same and "re-synchronised" in rr.stdout:
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.out))
+        rec = ev1(rr.events, "recover")
+        # 'resynced' means copies that had diverged, not the FAT sectors
+        # recovery itself changed
+        if same and rec.get("resynced"):
             raise AssertionError("%s: recover after %d writes reported a FAT resync, but the "
-                                 "copies were identical:\n%s" % (label, n, rr.stdout))
-        if elsewhere and "No interrupted" in rr.stdout:
+                                 "copies were identical:\n%s" % (label, n, rr.out))
+        if elsewhere and not rec["found"]:
             # cut off before the journal file existed, or after it was removed
             # but before the volume was marked clean: only the dirty flag
             # had been set, which fsck clears.  If the cut came after the
             # journal file's clusters were reserved but before its entry was
             # written, fsck saves that chain as a file of its own: delete it.
-            assert "marked dirty" in rr.stdout, (label, n, rr.stdout)
+            assert rec["dirty"], (label, n, rr.out)
             img.repair(fs)
             mnt = img.mount()
             try:
@@ -688,7 +698,7 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
                 img.unmount()
         elif is_dirty(img.path):
             raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
-                                 % (label, n, rr.stdout))
+                                 % (label, n, rr.out))
         verify(ctx, img, fs, man, "%s after crash at write %d" % (label, n))
         # finishing the job afterwards must work too
         ctx.xfdefrag("defrag", img.path, "-y", "--no-map")
@@ -721,15 +731,18 @@ def case_select(ctx, fs, size_mb, spc, seed):
     target = frag[0][0]
     whole = {f[0] for f in files if len(fsinspect.extents(f[3])) <= 1}
     if IS_MAC:
-        mnt = img.mount()
+        # the engine reads a mounted volume live for a dry run; writing needs
+        # it unmounted, which is the app's job (ADR-003), so the run itself
+        # goes by -f on the image below
+        mnt = img.mount(readonly=True)
         try:
             p = unicodedata.normalize("NFD", mnt + target)
-            r = ctx.xfdefrag("defrag", p, "-y", "--no-map")
+            r = ctx.xfdefrag("defrag", p, "-n")
         finally:
             img.unmount()
-    else:
-        r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-f", target.upper())
-    assert "Plan: defragment 1 item" in r.stdout, r.stdout
+        assert ev1(r.events, "plan")["defragment"] == 1, r.out
+    r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-f", target.upper())
+    assert ev1(r.events, "plan")["defragment"] == 1, r.out
     left, _ = verify(ctx, img, fs, man, label)
     after = fsinspect.FS(img.path).files()
     pieces = {f[0]: len(fsinspect.extents(f[3])) for f in after}
@@ -761,12 +774,13 @@ def case_args(ctx, fs, size_mb, spc, seed):
     forms = [["-f", "-n", rel, img.path], [img.path, "-f", "-n", rel], [img.path, rel, "-n"],
              ["-n", rel, img.path], ["defrag", img.path, "-f", target, "-n"]]
     for form in forms:
-        r = run([XFDEFRAG] + form, env=ctx.env(), cwd=elsewhere)
-        assert "Would defragment 1 item" in r.stdout, (form, r.stdout)
-    r = run([XFDEFRAG, img.path, "-n", "no such file.img"], env=ctx.env(), cwd=elsewhere,
-            check=False)
-    assert r.returncode != 0 and "no such file or folder on the volume" in r.stdout, r.stdout
-    run([XFDEFRAG, img.path, "-f", rel, "-y", "--no-map"], env=ctx.env(), cwd=elsewhere)
+        r = ctx.xfdefrag(*form, cwd=elsewhere)
+        res = ev1(r.events, "result")
+        assert res["dry_run"] and res["defragmented"] == 1, (form, r.out)
+    r = ctx.xfdefrag(img.path, "-n", "no such file.img", cwd=elsewhere, check=False)
+    assert r.returncode != 0 and codes(r.events) == ["no_such_file"] and \
+        "no such file or folder on the volume" in messages(r.events), r.out
+    ctx.xfdefrag(img.path, "-f", rel, "-y", "--no-map", cwd=elsewhere)
     verify(ctx, img, fs, man, label)
     pieces = {f[0]: len(fsinspect.extents(f[3])) for f in fsinspect.FS(img.path).files()}
     assert pieces[target] == 1, "%s still in %d pieces" % (target, pieces[target])
@@ -777,8 +791,9 @@ def case_args(ctx, fs, size_mb, spc, seed):
 def cli_guards_linux(ctx, label):
     """Linux's own plat_device_of and plat_partition_of: a copy whose source
     is on the destination drive, and a path on a partition given with the
-    whole disk as DEVICE, are refused before anything is unmounted.  p1 is
-    FAT, p2 ext4 (defrag -f cannot help a source there)."""
+    whole disk as DEVICE, are refused (exit 2) before the drive is opened,
+    so the app does not unmount it for nothing.  p1 is FAT, p2 ext4 (defrag
+    -f cannot help a source there)."""
     part = Image(os.path.join(ctx.tmp, label + "-part.img"))
     mbr = bytearray(1 << 20)
     for i, (typ, start, mb) in enumerate(((0x0C, 2048, 16), (0x83, 2048 + 32768, 8))):
@@ -808,10 +823,11 @@ def cli_guards_linux(ctx, label):
         for src, said in ((fat, "use xfdefrag defrag -f PATH"),
                           (ext, "copy it to another drive first")):
             r = ctx.xfdefrag("copy", src, disk + ":/x", check=False)
-            assert r.returncode == 2 and said in r.stdout, (src, r.stdout)
+            assert r.returncode == 2 and codes(r.events) == ["source_on_dest"] and \
+                said in messages(r.events), (src, r.out)
         for form in (["-f", fat, disk], [disk, fat], [fat, disk]):
             r = ctx.xfdefrag(*form, "-n", check=False)
-            assert r.returncode == 2 and "a partition of" in r.stdout, (form, r.stdout)
+            assert r.returncode == 2 and "a partition of" in messages(r.events), (form, r.out)
         for m in mnts:
             assert os.path.ismount(m), "%s: unmounted for a refused run" % m
     finally:
@@ -825,13 +841,16 @@ def cli_guards_linux(ctx, label):
 
 
 def case_cli(ctx, fs, size_mb, spc, seed):
-    """Command-line forms people actually type, on a mounted volume that has
-    just been written to (so it is flagged dirty while mounted):
-    'xfdefrag -f -n FILE', 'xfdefrag FILE -y', 'xfdefrag check FILE'.
-    Then the usage errors that must come before anything is unmounted: a copy
-    whose source is on the destination drive, and a path on a partition given
-    with the whole disk as DEVICE.  Linux runs only these refusals: its
-    mounted-volume forms need an unmounted device."""
+    """Arguments that name a file on a mounted volume that has just been
+    written to (so it is flagged dirty while mounted): '-f -n FILE' reads it
+    live; 'FILE -y' is refused (error 'mounted': the engine never unmounts,
+    ADR-003); then, as the app does, the volume is unmounted and the device
+    opened and handed over with --fd, and 'check FILE' on the mounted volume
+    shows the file in one piece.  Then the usage errors that must come
+    before the drive is opened: a copy whose source is on the destination
+    drive, and a path on a partition given with the whole disk as DEVICE.
+    Linux runs only these refusals: its mounted-volume forms need an
+    unmounted device."""
     label = "cli-%s-%dM-seed%d" % (fs, size_mb, seed)
     if not IS_MAC:
         return cli_guards_linux(ctx, label)
@@ -846,16 +865,31 @@ def case_cli(ctx, fs, size_mb, spc, seed):
         write_interleaved(big, [6 << 20, 4 << 20], 64 << 10, random.Random(seed))
         man = norm(manifest(mnt))
         r = ctx.xfdefrag("-f", "-n", big[0])
-        assert "Would defragment 1 item" in r.stdout, r.stdout
-        r = ctx.xfdefrag(big[0], "-y", "--no-map")
-        assert "Defragmented 1 item" in r.stdout and "Remounted" in r.stdout, r.stdout
+        res = ev1(r.events, "result")
+        assert res["dry_run"] and res["defragmented"] == 1, r.out
+        r = ctx.xfdefrag(big[0], "-y", "--no-map", check=False)
+        assert r.returncode == 1 and codes(r.events) == ["mounted"], r.out
+        assert os.path.ismount(mnt), "unmounted by the engine"
+        run(["diskutil", "unmount", img.dev])
+        fd = os.open(img.raw(), os.O_RDWR)
+        try:
+            r = ctx.xfdefrag("defrag", "-y", "-f", big[0][len(mnt):], "--fd", str(fd), img.dev,
+                             pass_fds=(fd,))
+        finally:
+            os.close(fd)
+        assert ev1(r.events, "result")["defragmented"] == 1, r.out
+        run(["diskutil", "mount", img.dev])
+        mnt = img.mnt = re.search(re.escape(img.dev) + r" on (.*?) \(",
+                                  run(["mount"]).stdout).group(1)
+        big = [os.path.join(mnt, "fragged", os.path.basename(b)) for b in big]
         r = ctx.xfdefrag("check", big[0])
-        last = [l for l in r.stdout.splitlines() if "ubuntu" in l][-1]
-        assert last.split()[0] == "1", r.stdout
+        f = ev1(r.events, "file")
+        assert f["path"].endswith("ubuntu-26.04.1-desktop-amd64.iso") and f["pieces"] == 1, r.out
         # the drive would be unmounted before the source is read
         for dst in (os.path.join(mnt, "copy.iso"), img.dev + ":/copy.iso"):
             r = ctx.xfdefrag("copy", big[1], dst, check=False)
-            assert r.returncode == 2 and "is on the destination drive" in r.stdout, (dst, r.stdout)
+            assert r.returncode == 2 and codes(r.events) == ["source_on_dest"] and \
+                "is on the destination drive" in messages(r.events), (dst, r.out)
             assert os.path.ismount(mnt), "%s: unmounted for a refused copy" % dst
     finally:
         img.unmount()
@@ -882,72 +916,23 @@ def case_cli(ctx, fs, size_mb, spc, seed):
             f.write(b"x")
         for form in (["-f", inside, disk], [disk, inside], [inside, disk]):
             r = ctx.xfdefrag(*form, "-n", check=False)
-            assert r.returncode == 2 and "a partition of" in r.stdout, (form, r.stdout)
+            assert r.returncode == 2 and "a partition of" in messages(r.events), (form, r.out)
             assert os.path.ismount(pmnt), "%s: unmounted for a refused run" % form
     finally:
         part.detach()
     os.remove(part.path)
-    return "-f -n, implicit defrag and check on a mounted, dirty volume; copy from it " \
-        "and a path on a partition of DEVICE refused"
+    return "-f -n and check on a mounted, dirty volume, defrag refused there and run " \
+        "with --fd once unmounted; copy from it and a path on a partition of DEVICE refused"
 
 
-def case_livemap(ctx, fs, size_mb, spc, seed, cols=50):
-    """The live map of 'defrag' is redrawn by going back up one row for each
-    line it printed, so every line of it must fit in the terminal: a line that
-    wraps takes two rows and every redraw would start one row lower, leaving
-    copies of the map on the screen.  Runs defrag in a narrow pseudo-terminal
-    and checks each frame: as many lines as the next redraw goes up, and none
-    wider than the terminal."""
-    label = "livemap-%s-%dM-seed%d" % (fs, size_mb, seed)
-    try:
-        img, man = make_case(ctx, label, fs, size_mb, spc, seed)
-    except OSCorrupted as e:
-        return refuses_corrupt(ctx, e)
-    env = ctx.env(TERM="xterm")
-    env.pop("NO_COLOR", None)  # the live map is only drawn in colour
-    pid, fd = pty.fork()
-    if pid == 0:
-        try:
-            # size the terminal before xfdefrag starts, so it reads 'cols'
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, cols, 0, 0))
-            os.execve(XFDEFRAG, [XFDEFRAG, "defrag", "-y", img.path], env)
-        finally:
-            os._exit(127)
-    out = b""
-    deadline = time.time() + TIMEOUT
-    while True:
-        if not select.select([fd], [], [], max(0, deadline - time.time()))[0]:
-            os.kill(pid, signal.SIGKILL)
-            os.waitpid(pid, 0)
-            raise AssertionError("%s: defrag did not finish in %d minutes" % (label, TIMEOUT // 60))
-        try:
-            d = os.read(fd, 65536)
-        except OSError:  # Linux: EIO once xfdefrag has exited
-            break
-        if not d:
-            break
-        out += d
-    os.close(fd)
-    _, st = os.waitpid(pid, 0)
-    raw = out.decode("utf-8", "replace")
-    if not os.WIFEXITED(st) or os.WEXITSTATUS(st) != 0:
-        raise AssertionError("%s: defrag failed (%r):\n%s" % (label, st, raw[-2000:]))
-    ups = list(re.finditer(r"\x1b\[(\d+)A", raw))
-    if len(ups) < 2:
-        raise AssertionError("%s: the live map was not redrawn:\n%s" % (label, raw[-2000:]))
-    for a, b in zip(ups, ups[1:]):
-        rows = raw[a.end():b.start()].split("\n")[:-1]
-        if len(rows) != int(b.group(1)):
-            raise AssertionError("%s: a frame of %d lines, then the redraw goes up %s rows"
-                                 % (label, len(rows), b.group(1)))
-        for r in rows:
-            vis = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", r)
-            if max(len(p) for p in vis.split("\r")) > cols:
-                raise AssertionError("%s: live map line wider than the %d-column terminal: %r"
-                                     % (label, cols, vis))
-    verify(ctx, img, fs, man, label)
-    os.remove(img.path)
-    return "%d frames, all within %d columns" % (len(ups) - 1, cols)
+# Not tested any more, because the engine does not have it (ADR-003 in
+# rust/DECISIONS.md): the live map of the terminal (case_livemap in v1.3; the
+# app draws the map from "progress" events, which case_json checks), the text
+# output and the help, the interactive mode, asking for permission with
+# pkexec or Authorization Services (tests/permission_test.py; the app opens
+# the drive and passes --fd, and gui.yml tests that on macOS), and unmounting
+# and mounting again around a run (the app's job: the cases here unmount
+# first, as it does).
 
 
 def case_copy(ctx, fs, size_mb, spc, seed):
@@ -989,10 +974,10 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         expect[dst] = hashlib.sha256(open(p, "rb").read()).hexdigest()
     # IMAGE:/PATH relative to the current folder, not taken for a host path
     p = src("rel", cs + 3)
-    run([XFDEFRAG, "copy", p, os.path.basename(img.path) + ":/relative.bin"], env=ctx.env(),
-        cwd=os.path.dirname(img.path))
+    ctx.xfdefrag("copy", p, os.path.basename(img.path) + ":/relative.bin",
+                 cwd=os.path.dirname(img.path))
     expect["/relative.bin"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
-    # --json copies without --yes (it would ask only to repair an interrupted run)
+    # copy goes without --yes (it would ask only to repair an interrupted run)
     p = src("json", 2 * cs)
     rc, ev, _ = xjson(ctx, "copy", p, img.path + ":/json copy.bin")
     assert rc == 0 and ev1(ev, "copy")["size"] == 2 * cs, (rc, ev[-3:])
@@ -1000,13 +985,13 @@ def case_copy(ctx, fs, size_mb, spc, seed):
     # refusing to clobber, then overwriting
     p = src("over", 3 * 1024 * 1024 + 5)
     r = ctx.xfdefrag("copy", p, img.path + ":/readme.TXT.BAK", check=False)
-    assert r.returncode != 0 and "already exists" in r.stdout, r.stdout
+    assert r.returncode != 0 and codes(r.events) == ["exists"], r.out
     ctx.xfdefrag("copy", p, img.path + ":/readme.TXT.BAK", "--overwrite")
     expect["/readme.txt.bak"] = hashlib.sha256(open(p, "rb").read()).hexdigest()
     r = ctx.xfdefrag("copy", p, img.path + ":/no such folder/x.bin", check=False)
-    assert r.returncode != 0 and "does not exist" in r.stdout, r.stdout
+    assert r.returncode != 0 and codes(r.events) == ["no_such_file"], r.out
     r = ctx.xfdefrag("copy", p, img.path + ":/bad:name", check=False)
-    assert r.returncode != 0 and "not a valid" in r.stdout, r.stdout
+    assert r.returncode != 0 and codes(r.events) == ["invalid_name"], r.out
 
     ok, out = img.fsck(fs)
     if not ok:
@@ -1260,7 +1245,8 @@ def case_copy_dir_crash(ctx, layout, torn):
         # not keep what was written it stays where it was
         r = ctx.xfdefrag("copy", one, path + ":/D/NEW.BIN", check=False,
                          XFDEFRAG_CORRUPT_READBACK=1)
-        assert r.returncode == 1 and "verification failed" in r.stdout, r.stdout
+        assert r.returncode == 1 and codes(r.events) == ["io"] and \
+            "verification failed" in messages(r.events), r.out
         assert entry_of(path, "/D")[3] == [d0] and image_contents(path) == before, \
             "folder moved though its copy did not read back right"
         ok, out = img.fsck("exfat")
@@ -1276,13 +1262,13 @@ def case_copy_dir_crash(ctx, layout, torn):
         if r.returncode == 0:
             break
         if r.returncode != 99:
-            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.out))
         rr = ctx.xfdefrag("recover", path, check=False)
         if rr.returncode != 0:
-            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.out))
         if is_dirty(path):
             raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
-                                 % (label, n, rr.stdout))
+                                 % (label, n, rr.out))
         ok, out = img.fsck("exfat")
         if not ok:
             raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
@@ -1437,7 +1423,7 @@ def case_recover_wiped(ctx):
         shutil.rmtree(ctx.state)
         os.makedirs(ctx.state)
         r = ctx.xfdefrag("copy", src, path + ":/NEW.BIN", check=False, XFDEFRAG_CRASH_AFTER=n)
-        assert r.returncode == 99, (n, r.returncode, r.stdout)
+        assert r.returncode == 99, (n, r.returncode, r.out)
         insp = fsinspect.FS(path)
         jf = [f for f in insp.files() if f[0] == "/XFDEFRAG.JNL"]
         if jf and insp.read(insp.heap + (jf[0][3][0] - 2) * insp.cs, 8) == b"TDFRAGJ1":
@@ -1521,25 +1507,26 @@ def case_journal_drive_copy(ctx):
         if r.returncode == 0:
             break
         if r.returncode != 99:
-            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.out))
         shutil.rmtree(ctx.state)
         os.makedirs(ctx.state)
         rr = ctx.xfdefrag("recover", path, check=False)
-        if "No interrupted" in rr.stdout and is_dirty(path):
+        found = rr.returncode == 0 and ev1(rr.events, "recover")["found"]
+        if rr.returncode == 0 and not found and is_dirty(path):
             # cut before the journal file was written or after it was
             # removed at the end: only the dirty mark is left
             if image_contents(path) != before:
                 raise AssertionError("%s: files changed after crash at %d" % (label, n))
             continue
-        drive |= "No interrupted" not in rr.stdout
+        drive |= found
         if rr.returncode != 0 or is_dirty(path):
-            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.out))
         ok, out = img.fsck("exfat")
         if not ok:
             raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
         if image_contents(path) != before:
             raise AssertionError("%s: files changed after crash at %d" % (label, n))
-    assert "this computer only" not in r.stdout, r.stdout
+    assert "this computer only" not in messages(r.events, "warning"), r.out
     assert drive, "%s: no cut was recovered from the journal on the drive" % label
     assert image_contents(path) == before, label + ": files changed"
     for p in (src, pristine, path):
@@ -1583,7 +1570,7 @@ def case_guards(ctx, fs, size_mb, spc, seed):
         r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", check=False)
     finally:
         img.unmount()
-    assert r.returncode != 0 and "is mounted at" in r.stdout, r.stdout
+    assert r.returncode != 0 and codes(r.events) == ["mounted"], r.out
     assert open(img.path, "rb").read() == before, "a mounted image was modified"
     # marked dirty: --force works on it, but must not hide that from the
     # user's repair tool by marking it clean at the end.
@@ -1601,7 +1588,8 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     if not IS_MAC:
         # marked dirty and mounted: check and a dry run on the image file read
         # it live, as on a device, where "dirty" is normal (macOS is not
-        # tried: what it does when mounting a dirty image is not checked here)
+        # tried: what it does when mounting a dirty image is not checked here).
+        # Reading live is only said in the log, the texts for people.
         img.mount(readonly=True)
         try:
             rs = [ctx.xfdefrag("check", img.path, check=False),
@@ -1609,11 +1597,12 @@ def case_guards(ctx, fs, size_mb, spc, seed):
         finally:
             img.unmount()
         for r in rs:
-            assert r.returncode == 0 and "reading it live" in r.stdout and \
-                "dirty" not in r.stdout, r.stdout
+            assert r.returncode == 0 and "reading it live" in r.log and \
+                "dirty" not in r.out, r.out
     r = ctx.xfdefrag("defrag", img.path, "-y", "--no-map", "-c", "--force")
-    assert "keeping the recovery journal on this computer only" in r.stdout, r.stdout
-    assert "stays marked dirty" in r.stdout, r.stdout
+    assert "keeping the recovery journal on this computer only" in \
+        messages(r.events, "warning"), r.out
+    assert "dirty_kept" in codes(r.events, "warning"), r.out
     assert set_dirty(False), "--force marked a dirty volume clean"
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
@@ -1643,7 +1632,7 @@ def case_mbr4k(ctx):
         f.write(mbr)
         f.write(open(fsimg, "rb").read())
     r = ctx.xfdefrag("check", disk)
-    assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+    assert fs_label(r) == ("FAT16", "MBR4K"), r.out
     done = "image file"
     if not IS_MAC:  # losetup -b: Linux only
         dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
@@ -1651,7 +1640,7 @@ def case_mbr4k(ctx):
             r = ctx.xfdefrag("check", dev)
         finally:
             run(["losetup", "-d", dev], check=False)
-        assert "FAT16" in r.stdout and "MBR4K" in r.stdout, r.stdout
+        assert fs_label(r) == ("FAT16", "MBR4K"), r.out
         done += " and device"
     # A 512-byte table must not be read with 4096-byte LBAs: partition 1 is
     # not FAT at LBA 2048, while 2048 x 4096 = 8 MiB is where partition 2's
@@ -1668,10 +1657,10 @@ def case_mbr4k(ctx):
         f.write(mbr)
         f.write(open(fsimg, "rb").read())
     r = ctx.xfdefrag("check", disk)
-    assert "FAT16" in r.stdout and "MBR512" in r.stdout, r.stdout
+    assert fs_label(r) == ("FAT16", "MBR512"), r.out
     r = ctx.xfdefrag("check", disk, "--partition", "1", check=False)
-    assert r.returncode != 0 and "partition 1 of" in r.stdout and \
-        "is not a FAT/exFAT filesystem" in r.stdout, r.stdout
+    assert r.returncode != 0 and codes(r.events) == ["not_fat"] and "partition 1 of" in \
+        messages(r.events) and "is not a FAT/exFAT filesystem" in messages(r.events), r.out
     # 4Kn: partition 1 at LBA 256 (7 MiB), partition 2 at LBA 2048.  At
     # 512-byte LBAs partition 2 starts at 1 MiB, where partition 1's FAT is:
     # that FAT is larger than partition 2's 512-byte length, so it does not
@@ -1694,7 +1683,7 @@ def case_mbr4k(ctx):
             f.write(b)
     for no, label in ((1, "P1"), (2, "P2")):
         r = ctx.xfdefrag("check", disk, "--partition", str(no))
-        assert '"%s"' % label in r.stdout, r.stdout
+        assert fs_label(r)[1] == label, r.out
     # A tie: a FAT at 1 MiB fits entry 1 (LBA 256, 1792) at 4096-byte LBAs
     # and entry 2 (LBA 2048, 14336) at 512-byte LBAs.  Only the types tell
     # which: the FAT/exFAT-typed entry is the one, and the FAT must open
@@ -1713,10 +1702,12 @@ def case_mbr4k(ctx):
         mbr[1 << 20:(1 << 20) + len(fat)] = fat
         with open(disk, "wb") as f:
             f.write(mbr)
+        # which entry was used is only said in the log (-v), the texts for people
         r = ctx.xfdefrag("check", disk, "-v")
-        assert "Using partition %d (FAT12)" % fatno in r.stdout, r.stdout
+        assert "Using partition %d (FAT12)" % fatno in r.log, r.out
         r = ctx.xfdefrag("check", disk, "--partition", str(3 - fatno), check=False)
-        assert r.returncode != 0 and "is not a FAT/exFAT filesystem" in r.stdout, r.stdout
+        assert r.returncode != 0 and codes(r.events) == ["not_fat"] and \
+            "is not a FAT/exFAT filesystem" in messages(r.events), r.out
     # an unreadable partition boot sector is a failing drive, not "no FAT"
     rc, ev, _ = xjson(ctx, "check", disk, env=ctx.env(XFDEFRAG_FAIL_READ_AT=1 << 20))
     assert rc == 1 and codes(ev)[-1:] == ["io"], ev
@@ -1808,7 +1799,7 @@ def case_gpt(ctx):
         path = os.path.join(ctx.tmp, label + ".img")
         make_gpt(path, lb, start, count, label)
         r = ctx.xfdefrag("check", path)
-        assert "FAT12" in r.stdout and '"%s"' % label in r.stdout, r.stdout
+        assert fs_label(r) == ("FAT12", label), r.out
         os.remove(path)
 
     # Linux (is_pte_valid in block/partitions/efi.c) keeps an entry outside
@@ -1820,7 +1811,7 @@ def case_gpt(ctx):
         path = os.path.join(ctx.tmp, "gpt-usable-%d.img" % first_usable)
         make_gpt(path, 512, 2048, 2847, "USABLE", first_usable=first_usable)
         r = ctx.xfdefrag("check", path)
-        assert "FAT12" in r.stdout and '"USABLE"' in r.stdout, r.stdout
+        assert fs_label(r) == ("FAT12", "USABLE"), r.out
         os.remove(path)
 
     alias_lba = (1 << 55) + 2048  # x 512 wraps to the FAT volume at 1 MiB
@@ -1832,8 +1823,8 @@ def case_gpt(ctx):
         path = os.path.join(ctx.tmp, "gpt-%s.img" % name)
         make_gpt(path, 512, 2048, 2847, "ALIAS", first, last, table_lba)
         r = ctx.xfdefrag("check", path, check=False)
-        assert r.returncode != 0 and \
-            "does not contain a FAT or exFAT filesystem" in r.stdout, r.stdout
+        assert r.returncode != 0 and codes(r.events) == ["not_fat"] and \
+            "does not contain a FAT or exFAT filesystem" in messages(r.events), r.out
         os.remove(path)
     return "512-byte and 4Kn GPTs selected, also outside the usable range; " \
         "wrapped table and partition LBAs refused"
@@ -1882,9 +1873,9 @@ def case_fsinfo(ctx):
 
 
 def case_closed_fds(ctx):
-    """Started with stdout or stderr closed, xfdefrag must not let the device
-    take fd 1 or 2: its own output (written at offset 0) would destroy the
-    boot sector, and FAT12/16 have no backup of it."""
+    """Started with stdout or stderr closed, the engine must not let the
+    device take fd 1 or 2: its own output (written at offset 0) would destroy
+    the boot sector, and FAT12/16 have no backup of it."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "closedfd.img")
@@ -1893,17 +1884,28 @@ def case_closed_fds(ctx):
     run(["mkfs.vfat", "-F", "32", "-n", "CLOSEDFD", img])
     with open(img, "rb") as f:
         boot = f.read(512)
-    # the second run prints an error, so something does go to stderr.  Each
-    # run's message on the stream left open shows it opened and read the
-    # volume ('Volume:' only comes after that; an open error exits 1 too)
-    for args, close, rc, said in ((["defrag", "-y", "--json", img], "1>&-", 0, "Nothing to do"),
-                                  (["defrag", "-y", img, "-f", "no such file.img"], "2>&-", 1,
-                                   "Volume:")):
-        r = subprocess.run(["sh", "-c", '"$@" </dev/null ' + close, "sh", XFDEFRAG] + args,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           env=ctx.env(), timeout=TIMEOUT)
-        out = (r.stderr if close == "1>&-" else r.stdout).decode(errors="replace")
-        assert r.returncode == rc and said in out, "%s %s: exit %d\n%s" % (
+    # stdin is a pipe left open (its end means "stop").  The stream left
+    # open shows the run opened and read the volume: with stdout closed the
+    # log says "Nothing to do"; with stderr closed there is an "info" event
+    # before the error (an open error exits 1 too)
+    for args, close, rc in ((["defrag", "-y", img], "1>&-", 0),
+                            (["defrag", "-y", img, "-f", "no such file.img"], "2>&-", 1)):
+        rfd, wfd = os.pipe()
+        try:
+            r = subprocess.run(["sh", "-c", '"$@" ' + close, "sh", XFDEFRAG] + args,
+                               stdin=rfd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env=ctx.env(), timeout=TIMEOUT)
+        finally:
+            os.close(rfd)
+            os.close(wfd)
+        if close == "1>&-":
+            out = r.stderr.decode(errors="replace")
+            ok = "Nothing to do" in out
+        else:
+            out = r.stdout.decode(errors="replace")
+            ev = parse_events(r.stdout, r.returncode)
+            ok = [e["event"] for e in ev][:1] == ["info"] and codes(ev) == ["no_such_file"]
+        assert r.returncode == rc and ok, "%s %s: exit %d\n%s" % (
             " ".join(args), close, r.returncode, out)
         with open(img, "rb") as f:
             assert f.read(512) == boot, "%s %s wrote over the boot sector" % (
@@ -2062,7 +2064,7 @@ def case_recover_rerun(ctx, fs):
         clusters), with /NEW.BIN absent or complete."""
         where = "%s, cut points %d/%d (torn=%s, elsewhere=%s)" % (what, n, m, torn, elsewhere)
         # fsck.exfat does not report a volume left marked dirty
-        assert not is_dirty(img), "%s left it dirty:\n%s" % (where, r.stdout)
+        assert not is_dirty(img), "%s left it dirty:\n%s" % (where, r.out)
         f = run(fsck, check=False)
         assert f.returncode == 0, "fsck after %s:\n%s" % (where, f.stdout)
         got = image_contents(img)
@@ -2082,7 +2084,7 @@ def case_recover_rerun(ctx, fs):
                              XFDEFRAG_CRASH_AFTER=n, **kw)
             if r.returncode == 0:
                 break
-            assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+            assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.out)
             shutil.copyfile(img, cut)
             shutil.rmtree(sd_cut, ignore_errors=True)
             shutil.copytree(sd, sd_cut)
@@ -2096,14 +2098,15 @@ def case_recover_rerun(ctx, fs):
                     else:
                         shutil.copytree(sd_cut, sd)
                     rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_CRASH_AFTER=m, **kw)
-                    if rr.returncode == 0 and elsewhere and "No interrupted" in rr.stdout:
+                    if rr.returncode == 0 and elsewhere and \
+                            not ev1(rr.events, "recover")["found"]:
                         # the copy was cut before the journal file existed on
                         # the volume, or after it was removed but before the
                         # volume was marked clean: only the dirty flag is left
                         # (on FAT maybe the journal's clusters, lost), which
                         # 'recover' rightly sends to fsck
                         where = "uncut recover, cut point %d (torn=%s)" % (n, torn)
-                        assert "marked dirty" in rr.stdout, (where, rr.stdout)
+                        assert ev1(rr.events, "recover")["dirty"], (where, rr.out)
                         got = image_contents(img)
                         assert set(got) <= {"/NEW.BIN"} and got.get("/NEW.BIN", h) == h, \
                             (where, got)
@@ -2116,10 +2119,10 @@ def case_recover_rerun(ctx, fs):
                         settled(rr, "uncut recover")
                         break
                     assert rr.returncode == 99, "recover cut at %d/%d (elsewhere=%s) exited " \
-                        "%d:\n%s" % (n, m, elsewhere, rr.returncode, rr.stdout)
+                        "%d:\n%s" % (n, m, elsewhere, rr.returncode, rr.out)
                     r2 = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
                     assert r2.returncode == 0, "recover after a recover cut at %d/%d (torn=%s, " \
-                        "elsewhere=%s) failed:\n%s" % (n, m, torn, elsewhere, r2.stdout)
+                        "elsewhere=%s) failed:\n%s" % (n, m, torn, elsewhere, r2.out)
                     settled(r2, "recover after a recover cut")
                     tried += 1
                     m += 1
@@ -2155,7 +2158,7 @@ def case_recover_fat1(ctx, fs):
         os.makedirs(sd)
         r = ctx.xfdefrag("copy", src, img + ":/NEW.BIN", check=False,
                          XFDEFRAG_CRASH_AFTER=n, XFDEFRAG_STATE_DIR=sd)
-        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.out)
         if is_dirty(img) and os.listdir(sd):
             break
     else:
@@ -2164,11 +2167,11 @@ def case_recover_fat1(ctx, fs):
     fat1 = insp.rsvd * insp.ss  # the sector of FAT[1] in the first (active) FAT
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd,
                      XFDEFRAG_FAIL_READ_AT=fat1)
-    assert "cleanly" not in r.stdout, r.stdout
-    assert os.listdir(sd), "the journal was discarded:\n" + r.stdout
+    assert "cleanly" not in messages(r.events, "warning"), r.out
+    assert os.listdir(sd), "the journal was discarded:\n" + r.out
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=sd)
-    assert r.returncode == 0, r.stdout
-    assert not is_dirty(img), "recover left it dirty:\n" + r.stdout
+    assert r.returncode == 0, r.out
+    assert not is_dirty(img), "recover left it dirty:\n" + r.out
     f = run(["fsck.vfat", "-n", img], check=False)
     assert f.returncode == 0, f.stdout
     for p in (img, pristine, src):
@@ -2210,7 +2213,7 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
     shutil.copytree(state_cut, ctx.state)
     mark_clean(img.path)
     r = ctx.xfdefrag("recover", img.path, "-y", check=False, XFDEFRAG_CRASH_AFTER=1)
-    assert r.returncode == 99 and is_dirty(img.path), (label, at, r.returncode, r.stdout)
+    assert r.returncode == 99 and is_dirty(img.path), (label, at, r.returncode, r.out)
     rc, ev, err = xjson(ctx, "recover", img.path)
     assert rc == 0 and ev1(ev, "recover")["found"] is True and not is_dirty(img.path), (label, at, err)
     for clean in (True, False):
@@ -2272,7 +2275,7 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
                          XFDEFRAG_CRASH_AFTER=n, XFDEFRAG_CRASH_TORN=1)
         if r.returncode == 0:
             break
-        assert r.returncode == 99, "%s: cut at %d exited %d:\n%s" % (label, n, r.returncode, r.stdout)
+        assert r.returncode == 99, "%s: cut at %d exited %d:\n%s" % (label, n, r.returncode, r.out)
         a, b = b, a + b
         at, n = n, a + random.Random(seed + n).randint(0, a // 3)
         if not is_dirty(img.path):
@@ -2360,21 +2363,22 @@ def case_recover_stale(ctx):
         fresh(there)
         r = ctx.xfdefrag("copy", "-y", "--overwrite", src, img + ":/F20.BIN", check=False,
                          XFDEFRAG_STATE_DIR=here, XFDEFRAG_CRASH_AFTER=n)
-        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.stdout)
+        assert r.returncode == 99, "copy cut at %d exited %d:\n%s" % (n, r.returncode, r.out)
         rr = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
-        if rr.returncode == 0 and "stored on the drive" in rr.stdout and \
-                "(2 pending steps)" in rr.stdout:
+        # 'there' is empty: a journal found can only be the drive's copy
+        if rr.returncode == 0 and ev1(rr.events, "recover")["found"] and \
+                ev1(rr.events, "recover")["steps"] == 2:
             break
     else:
         raise AssertionError("no cut point left run 1's last step in the drive's journal")
-    assert not is_dirty(img), "recover elsewhere left it dirty:\n" + rr.stdout
+    assert not is_dirty(img), "recover elsewhere left it dirty:\n" + rr.out
     shutil.copyfile(img, cut)
     for m in range(1, 50):
         shutil.copyfile(cut, img)
         fresh(there)
         r = ctx.xfdefrag("copy", "-y", src, img + ":/XFDEFRAG.JNL", check=False,
                          XFDEFRAG_STATE_DIR=there, XFDEFRAG_CRASH_AFTER=m)
-        assert r.returncode == 99, "run 2 cut at %d exited %d:\n%s" % (m, r.returncode, r.stdout)
+        assert r.returncode == 99, "run 2 cut at %d exited %d:\n%s" % (m, r.returncode, r.out)
         if m >= 5 and is_dirty(img):  # past the dirty mark: its data is being written
             break
     else:
@@ -2385,13 +2389,15 @@ def case_recover_stale(ctx):
     w = codes(ev, "warning")
     assert "interrupted_run" not in w and "inconsistent" in w, (w, err)
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=here)
-    assert r.returncode == 1 and "Recovered" not in r.stdout, r.stdout
-    assert "recovered elsewhere" in r.stdout, r.stdout
-    assert "on the computer that last ran it" in r.stdout, r.stdout
+    assert r.returncode == 1 and not any(e["found"] for e in r.events if e["event"] == "recover"), \
+        r.out
+    assert codes(r.events) == ["inconsistent"], r.out
+    assert "recovered elsewhere" in messages(r.events), r.out
+    assert "on the computer that last ran it" in messages(r.events), r.out
     assert open(img, "rb").read() == before, "the refused journal changed the volume"
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
-    assert r.returncode == 0 and "Recovered" in r.stdout, r.stdout
-    assert not is_dirty(img), "run 2's recover left it dirty:\n" + r.stdout
+    assert r.returncode == 0 and ev1(r.events, "recover")["found"], r.out
+    assert not is_dirty(img), "run 2's recover left it dirty:\n" + r.out
     f = run(["fsck.vfat", "-n", img], check=False)
     assert f.returncode == 0, f.stdout
     for p in (img, pristine, cut, src, small):
@@ -2427,13 +2433,13 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
         if r.returncode == 0:
             break
         if r.returncode != 99:
-            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.out))
         rr = ctx.xfdefrag("recover", img.path, check=False)
         if rr.returncode != 0:
-            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.stdout))
+            raise AssertionError("%s: recover after %d writes failed:\n%s" % (label, n, rr.out))
         if is_dirty(img.path):
             raise AssertionError("%s: recover after %d writes left the volume marked dirty:\n%s"
-                                 % (label, n, rr.stdout))
+                                 % (label, n, rr.out))
         ok, out = img.fsck(fs)
         if not ok:
             raise AssertionError("%s: fsck failed after crash at %d:\n%s" % (label, n, out))
@@ -2472,9 +2478,12 @@ def case_copy_verify(ctx, fs, size_mb, spc, seed):
     dst = "/verified copy.bin"
     r = ctx.xfdefrag("copy", srcp, img.path + ":" + dst, check=False,
                      XFDEFRAG_CORRUPT_READBACK=1)
-    if r.returncode != 1 or "verification failed" not in r.stdout or "Done" in r.stdout:
+    # no "recheck": that only comes after a copy that ended well
+    if r.returncode != 1 or codes(r.events) != ["io"] or \
+            "verification failed" not in messages(r.events) or \
+            [e for e in r.events if e["event"] == "recheck"]:
         raise AssertionError("%s: bad data read back was not caught (exit %d):\n%s"
-                             % (label, r.returncode, r.stdout))
+                             % (label, r.returncode, r.out))
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed after the refused copy:\n%s" % (label, out))
@@ -2507,14 +2516,14 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
         e = ctx.env(HOME=home, **kw)
         for k in ("XFDEFRAG_STATE_DIR", "XDG_STATE_HOME", "SUDO_UID", "SUDO_GID", "SUDO_USER"):
             e.pop(k, None)
-        return run([XFDEFRAG] + list(a), check=False, env=e)
+        return engine(list(a), e)
 
     for legacy in (False, True):
         shutil.rmtree(home, ignore_errors=True)
         os.makedirs(home)
         r = run_home("defrag", img.path, "-y", "--no-map", "-c", XFDEFRAG_CRASH_AFTER=5)
         if r.returncode != 99:
-            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.stdout))
+            raise AssertionError("%s: crash run exited %d:\n%s" % (label, r.returncode, r.out))
         js = os.listdir(new_dir)
         if len(js) != 1 or not js[0].endswith(".journal"):
             raise AssertionError("%s: expected one journal in %s, found %s" % (label, new_dir, js))
@@ -2522,8 +2531,8 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
             os.makedirs(old_dir)
             os.rename(os.path.join(new_dir, js[0]), os.path.join(old_dir, js[0]))
         rr = run_home("recover", img.path)
-        if rr.returncode != 0 or "No interrupted" in rr.stdout:
-            raise AssertionError("%s: recover (legacy=%s) failed:\n%s" % (label, legacy, rr.stdout))
+        if rr.returncode != 0 or not ev1(rr.events, "recover")["found"]:
+            raise AssertionError("%s: recover (legacy=%s) failed:\n%s" % (label, legacy, rr.out))
         left = os.listdir(old_dir if legacy else new_dir)
         if left:
             raise AssertionError("%s: journal not removed after recover: %s" % (label, left))
@@ -2533,18 +2542,21 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
 
 
 # ---------------------------------------------------------------------------
-# --json (docs/json.md): what the GUI relies on
+# the engine's events (the --json contract of docs/json.md): what the app
+# relies on
 # ---------------------------------------------------------------------------
 
-def parse_events(out, rc, done=True):
+def parse_events(out, rc, done=None):
     """Every line of stdout is a JSON object of format 1 with an "event";
-    the last one, and only that one, is "done" with the exit code."""
+    the last one, and only that one, is "done" with the exit code.  'done'
+    False: there may be no "done" (default: only after a simulated crash,
+    exit 99; without it, a run that died, as on a panic, fails here)."""
     evs = [json.loads(l) for l in out.decode("utf-8").splitlines()]
     for e in evs:
         assert isinstance(e, dict) and e.get("v") == 1 and isinstance(e.get("event"), str), e
     kinds = [e["event"] for e in evs]
-    if done:
-        assert kinds.count("done") == 1 and kinds[-1] == "done", kinds[-5:]
+    if done or (done is None and rc != 99):
+        assert kinds.count("done") == 1 and kinds[-1] == "done", (rc, kinds[-5:])
         assert evs[-1]["exit"] == rc, (evs[-1], rc)
     return evs
 
@@ -2561,25 +2573,41 @@ def watchdog(p, what):
     finally:
         t.cancel()
         if killed:  # whatever the reads then raised, this is why
-            raise AssertionError("xfdefrag --json %s hung for %d min" % (what, TIMEOUT // 60))
+            raise AssertionError("xfdefrag-json %s hung for %d min" % (what, TIMEOUT // 60))
 
 
-def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=True):
-    """Run 'xfdefrag --json ...'.  stdin stays open until it exits (closed
-    stdin means "stop"), unless 'stdin' is given.  Returns (exit code,
-    events, stderr)."""
+class Ran:
+    """A finished engine run: 'returncode', 'events' (stdout), 'log' (stderr:
+    the texts for people, not part of the contract, ADR-003) and 'out', both
+    for an error message."""
+
+    def __init__(self, rc, events, log):
+        self.returncode, self.events, self.log = rc, events, log
+        self.out = log + "".join("\n" + json.dumps(e, ensure_ascii=False) for e in events)
+
+
+def engine(args, env, stdin=None, pass_fds=(), cwd=None, done=None):
+    """Run xfdefrag-json with 'args'.  stdin is a pipe that stays open until
+    it exits (its end means "stop"), unless 'stdin' is given."""
     with tempfile.TemporaryFile() as err:
-        p = subprocess.Popen([XFDEFRAG, "--json"] + list(a), stdout=subprocess.PIPE,
-                             stderr=err, stdin=subprocess.PIPE if stdin is None else stdin,
-                             env=env or ctx.env(), pass_fds=pass_fds)
-        with watchdog(p, " ".join(a)):
+        p = subprocess.Popen([XFDEFRAG] + list(args), stdout=subprocess.PIPE, stderr=err,
+                             stdin=subprocess.PIPE if stdin is None else stdin,
+                             env=env, pass_fds=pass_fds, cwd=cwd)
+        with watchdog(p, " ".join(args)):
             out = p.stdout.read()
             rc = p.wait(timeout=TIMEOUT)
+        p.stdout.close()
         if p.stdin:
             p.stdin.close()
         err.seek(0)
-        etext = err.read().decode("utf-8", "replace")
-    return rc, parse_events(out, rc, done), etext
+        log = err.read().decode("utf-8", "replace")
+    return Ran(rc, parse_events(out, rc, done), log)
+
+
+def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=None):
+    """Run the engine; returns (exit code, events, stderr)."""
+    r = engine(a, env or ctx.env(), stdin=stdin, pass_fds=pass_fds, done=done)
+    return r.returncode, r.events, r.log
 
 
 def ev1(evs, kind):
@@ -2592,9 +2620,23 @@ def codes(evs, kind="error"):
     return [e["code"] for e in evs if e["event"] == kind]
 
 
+def messages(evs, kind="error"):
+    """The messages of the 'kind' events, one per line: the same English
+    texts as the v1.3 CLI's errors and warnings."""
+    return "\n".join(e["message"] for e in evs if e["event"] == kind)
+
+
+def fs_label(r):
+    """(file system, label) of the volume a run opened."""
+    info = ev1(r.events, "info")
+    return info["fs"], info["label"]
+
+
 def case_json(ctx, fs, size_mb, spc, seed):
-    """--json: the events, error codes, "stop" on stdin, a closed stdout and
-    --fd.  A --json run must leave the volume exactly as a run without it."""
+    """The events, error codes, "stop" on stdin, a closed stdout and --fd.
+    A run with --fd must leave the volume exactly as one without it.  (In
+    v1.3 this compared runs with and without --json; the engine only has
+    the events, ADR-003.)"""
     label = "json-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
@@ -2630,9 +2672,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
         assert rc == 0 and ev1(ev, "info")["media"] == "unknown", ev
     finally:
         img.detach()
-    for media, note in (("solid", True), ("hdd", False), ("unknown", False)):
-        r = ctx.xfdefrag("check", img.path, XFDEFRAG_MEDIA=media)
-        assert ("no moving parts" in r.stdout) == note, (media, r.stdout)
+    for media in ("solid", "hdd", "unknown"):
         rc, ev, _ = xjson(ctx, "check", img.path, env=ctx.env(XFDEFRAG_MEDIA=media))
         assert ev1(ev, "info")["media"] == media, ev
 
@@ -2647,12 +2687,10 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 1 and codes(ev) == ["no_such_file"], ev
     rc, ev, _ = xjson(ctx, "-V")
     assert rc == 0 and ev1(ev, "version")["version"], ev
-    rc, ev, helptext = xjson(ctx, "-h")  # the help text goes to stderr
+    # the engine has no help text (ADR-003): -h only ends, as the CLI did with --json
+    rc, ev, _ = xjson(ctx, "-h")
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
-    # the help is read in a terminal: an 81st column wraps the line in a default 80x24 one
-    wide = [l for l in helptext.splitlines() if len(l) > 80]
-    assert "Usage:" in helptext and not wide, wide
-    assert open(img.path, "rb").read() == pristine, "a --json error run changed the volume"
+    assert open(img.path, "rb").read() == pristine, "an error run changed the volume"
     # a closed stdin is a stop, which recover ignores: a failed open stays exit 1
     # with its own error, not exit 3 "stopped" (only a signal kills the helpers)
     junk = os.path.join(ctx.tmp, label + "-notfat.img")
@@ -2686,7 +2724,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     for how in ("stop", "closed"):
         c = copy_of(how)
         if how == "stop":
-            p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
+            p = subprocess.Popen([XFDEFRAG, "defrag", "-y", "-c", c.path],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, env=ctx.env())
             with watchdog(p, "defrag (stop on stdin)"):
@@ -2713,7 +2751,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
 
     # the reader of stdout goes away: stop cleanly instead of dying of SIGPIPE
     c = copy_of("pipe")
-    p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", c.path],
+    p = subprocess.Popen([XFDEFRAG, "defrag", "-y", "-c", c.path],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=ctx.env())
     with watchdog(p, "defrag (stdout closed)"):
@@ -2759,7 +2797,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     verify(ctx, c, fs, man, label + " --fd")
     os.remove(other.path)
 
-    # the full run: progress, result; the same volume as without --json
+    # the full run: progress, result; the same layout as another run and the --fd one
     rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", img.path)
     assert rc == 0 and not ev1(ev, "result")["stopped"], ev[-3:]
     prog = [e for e in ev if e["event"] == "progress"]
@@ -2769,7 +2807,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert all(len(e["cells"]) == ncells and set(e["cells"]) <= set("012345") for e in prog)
     plain = copy_of("plain")
     ctx.xfdefrag("defrag", "-y", "--no-map", "-c", plain.path)
-    # every file and folder where a run without --json puts it (the bytes of
+    # every file and folder where the other runs put it (the bytes of
     # the images differ where the journal kept on the volume was: its
     # deleted entry has the time of the run, its header a random run id)
     def layout(path):
@@ -2777,7 +2815,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     la, lp, lc = layout(img.path), layout(plain.path), layout(c.path)
     if not la == lp == lc:
         diff = [x for x in la + lc if x not in lp] + [x for x in lp if x not in la or x not in lc]
-        raise AssertionError("--json or --fd changed what defrag does: %s" %
+        raise AssertionError("--fd or a second run changed what defrag does: %s" %
                              sorted({x[0] for x in diff})[:5])
     a, b = open(img.path, "rb").read(), open(plain.path, "rb").read()
     nbytes = sum(1 for x, y in zip(a, b) if x != y)
@@ -2801,7 +2839,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     # a copy cut short, as if on another computer: only the journal kept on
     # the volume is left, and check must still say a run was interrupted
     rc, ev, _ = xjson(ctx, "copy", "-y", src, img.path + ":/CUT.BIN",
-                      env=ctx.env(XFDEFRAG_CRASH_AFTER=9), done=False)
+                      env=ctx.env(XFDEFRAG_CRASH_AFTER=9))
     assert rc == 99, "crash run exited %d" % rc
     for j in os.listdir(ctx.state):
         os.remove(os.path.join(ctx.state, j))
@@ -2821,12 +2859,12 @@ def case_json(ctx, fs, size_mb, spc, seed):
     rc, ev, _ = xjson(ctx, "list")
     assert rc == 0 and {e["event"] for e in ev} <= {"volume", "done"}, ev
     os.remove(img.path)
-    return "events, codes, stop by stdin/EOF/closed stdout, --fd; same layout as without " \
-        "--json (%d bytes differ)" % nbytes
+    return "events, codes, stop by stdin/EOF/closed stdout, --fd; same layout in three " \
+        "runs (%d bytes differ)" % nbytes
 
 
 def case_json_stop(ctx, fs, size_mb, spc, seed):
-    """--json "stop" on stdin once a step has been written (the GUI's Stop
+    """"stop" on stdin once a step has been written (the GUI's Stop
     button mid-run): it stops between steps, closes the journal and re-checks
     the volume (exit 3).  case_json only reaches the stop before writing."""
     label = "jsonstop-%s-%dM-seed%d" % (fs, size_mb, seed)
@@ -2836,7 +2874,7 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
         return refuses_corrupt(ctx, e)
     jdir = os.path.join(ctx.tmp, label + ".journals")
     os.makedirs(jdir)
-    p = subprocess.Popen([XFDEFRAG, "--json", "defrag", "-y", "-c", img.path],
+    p = subprocess.Popen([XFDEFRAG, "defrag", "-y", "-c", img.path],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, env=ctx.env(XFDEFRAG_STATE_DIR=jdir))
     out, sent, sent_steps = b"", False, 0
@@ -2881,31 +2919,30 @@ def case_json_stop(ctx, fs, size_mb, spc, seed):
 def check_can_run():
     """Stop with a message, not a losetup/mkfs error later on."""
     if not os.path.exists(XFDEFRAG):
-        sys.exit("build xfdefrag first (make)")
+        sys.exit("%s not found: build it first (cargo build --release --manifest-path "
+                 "rust/Cargo.toml -p xfdefrag-json), or give it with --bin" % XFDEFRAG)
     if not IS_MAC and os.geteuid() != 0:
         sys.exit("on Linux the tests need root (losetup/mount)")
 
 
-# Phrases of xfdefrag's output that some cases only test for in an 'if' or a
-# 'not in': reworded, those checks would stop checking without failing.  So
-# they must stay in the sources word for word; change a case before its phrase.
-CONDITION_PHRASES = (
-    "could not be defragmented", "Nothing to do", "re-synchronised", "No interrupted",
-    "this computer only", "xfdefrag recover", "cleanly", "stored on the drive",
-    "pending step", "Recovered", "verification failed", "Done", "Defragmented",
-)
+# Phrases of the engine's messages that some cases only test for in an 'if'
+# or a 'not in': reworded, those checks would stop checking without failing.
+# So they must stay in the sources word for word; change a case before its
+# phrase.  (Every other check goes by events and codes.)
+CONDITION_PHRASES = ("this computer only", "cleanly")
 
 
 def check_condition_phrases():
-    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
-    text = "".join(open(os.path.join(src, f), encoding="utf-8").read()
-                   for f in sorted(os.listdir(src)) if f.endswith(".c"))
+    src = os.path.join(REPO, "rust", "engine", "src")
+    text = "".join(open(os.path.join(d, f), encoding="utf-8").read()
+                   for d, _, fs in sorted(os.walk(src)) for f in sorted(fs) if f.endswith(".rs"))
     gone = [p for p in CONDITION_PHRASES if p not in text]
     if gone:
-        sys.exit("tests rely on these phrases, no longer in src/: %s" % gone)
+        sys.exit("tests rely on these phrases, no longer in rust/engine/src: %s" % gone)
 
 
 def main():
+    global XFDEFRAG
     check_condition_phrases()
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
@@ -2913,7 +2950,10 @@ def main():
                     help="about half of --quick: what matters most on a slow runner (macOS CI)")
     ap.add_argument("--only", default="")
     ap.add_argument("--seeds", type=int, default=0)
+    ap.add_argument("--bin", default=XFDEFRAG,
+                    help="the engine's test driver (default: %(default)s)")
     args = ap.parse_args()
+    XFDEFRAG = os.path.abspath(args.bin)
     check_can_run()
     ctx = Ctx(args)
 
@@ -2924,9 +2964,8 @@ def main():
 
     def add(kind, fn, a, short=True):
         """'short=False': left out with --short, which CI runs on macOS pull
-        requests (pushes to main and releases run --quick there); the
-        Release workflow also runs '--short --only defrag' on the binaries
-        it publishes.  --short keeps: the seed-1 defrag cases; args, cli,
+        requests (pushes to main and releases run --quick there).  --short
+        keeps: the seed-1 defrag cases; args, cli,
         select, copy and copy_verify on FAT32 and/or exFAT; guards and json
         on exFAT; the 4Kn-sector crash, mbr4k and journal_home; every
         torn-write crash of --quick, and the clean-cut FAT32 crash (only
@@ -2956,7 +2995,6 @@ def main():
     add("args", case_args, ("fat32", 96, 1, 52))           # a FAT32 long name typed as a path
     add("cli", case_cli, ("exfat", 64, 8, 41))
     add("cli", case_cli, ("fat32", 96, 1, 42))
-    add("livemap", case_livemap, ("fat32", 96, 1, 43), short=False)
     add("select", case_select, ("exfat", 64, 8, 31))
     add("select", case_select, ("fat32", 96, 1, 32))
     add("copy", case_copy, ("exfat", 64, 1, 5), short=False)

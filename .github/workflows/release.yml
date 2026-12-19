@@ -1,26 +1,28 @@
 # SPDX-License-Identifier: MIT
 #
-# Builds ready-to-run binaries of the CLI and the app (gui/) and publishes
-# them as a GitHub Release.  It publishes on its own when a change of
-# XFDEFRAG_VERSION reaches main and there is no tag v<XFDEFRAG_VERSION> yet:
-# it creates that tag on the commit it builds.  Also by hand, from the
+# Builds the app (gui/, with the engine rust/engine inside it) and publishes
+# its packages as a GitHub Release: the AppImages for Linux x86_64 and arm64
+# and the disk image for macOS, with their SHA256SUMS (ADR-012 in
+# rust/DECISIONS.md: no CLI since v1.4).  It publishes on its own when a
+# change of the app's version reaches main and there is no tag v<version>
+# yet: it creates that tag on the commit it builds.  Also by hand, from the
 # browser: Actions > Release > Run workflow on main, which creates the tag
 # the same way.
 #
-# The app's version in gui/package.json, gui/src-tauri/tauri.conf.json,
-# Cargo.toml and Cargo.lock must match XFDEFRAG_VERSION in src/xfdefrag.h;
-# a version with a "-" (1.2.0-rc.1) is published as a pre-release.
-# Pull requests that change the code, the app, the tests, the Makefile or
-# this file build the packages too (Actions > the run > Artifacts), but
-# publish nothing.
+# The version is the one in gui/src-tauri/tauri.conf.json; gui/package.json,
+# gui/src-tauri/Cargo.toml and Cargo.lock, rust/engine/Cargo.toml and
+# rust/Cargo.lock must carry the same one.  A version with a "-"
+# (1.4.0-rc.1) is published as a pre-release.
+# Pull requests that change the app, the engine or this file build the
+# packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
 
 on:
   push:
     branches: [main]
-    paths: ['src/xfdefrag.h']    # where the version is
+    paths: ['gui/src-tauri/tauri.conf.json']    # where the version is
   pull_request:
-    paths: ['src/**', 'gui/**', 'tests/**', 'Makefile', '.github/workflows/release.yml']
+    paths: ['gui/**', 'rust/engine/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -42,21 +44,24 @@ jobs:
       publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
-      - name: Read the version, check the app's and look for its tag
+      - name: Read the version, check the other places and look for its tag
         id: v
         run: |
-          version=$(sed -n 's/^#define XFDEFRAG_VERSION "\(.*\)"$/\1/p' src/xfdefrag.h)
+          version=$(jq -r .version gui/src-tauri/tauri.conf.json)
           # Also keeps the value safe to use in shell commands below.
-          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'
-          # The app carries the same version as the CLI inside it.
-          pkg=$(jq -r .version gui/package.json)
-          conf=$(jq -r .version gui/src-tauri/tauri.conf.json)
-          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' gui/src-tauri/Cargo.toml | head -n 1)
-          lock=$(awk '/^name = "xfdefrag-gui"$/{getline; print}' gui/src-tauri/Cargo.lock | sed 's/^version = "\(.*\)"$/\1/')
-          for v in "gui/package.json:$pkg" "gui/src-tauri/tauri.conf.json:$conf" \
-                   "gui/src-tauri/Cargo.toml:$cargo" "gui/src-tauri/Cargo.lock:$lock"; do
-            if [ "${v#*:}" != "$version" ]; then
-              echo "::error::${v%%:*} has version ${v#*:}, XFDEFRAG_VERSION is $version"
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' <<< "$version"
+          # the first version = line of a Cargo.toml, the version of a
+          # package in a Cargo.lock
+          toml() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
+          lock() { awk -v n="name = \"$2\"" '$0 == n {getline; print}' "$1" | sed 's/^version = "\(.*\)"$/\1/'; }
+          for v in "gui/package.json:$(jq -r .version gui/package.json)" \
+                   "gui/src-tauri/Cargo.toml:$(toml gui/src-tauri/Cargo.toml)" \
+                   "gui/src-tauri/Cargo.lock (xfdefrag-gui):$(lock gui/src-tauri/Cargo.lock xfdefrag-gui)" \
+                   "gui/src-tauri/Cargo.lock (xfdefrag-engine):$(lock gui/src-tauri/Cargo.lock xfdefrag-engine)" \
+                   "rust/engine/Cargo.toml:$(toml rust/engine/Cargo.toml)" \
+                   "rust/Cargo.lock (xfdefrag-engine):$(lock rust/Cargo.lock xfdefrag-engine)"; do
+            if [ "${v##*:}" != "$version" ]; then
+              echo "::error::${v%:*} has version ${v##*:}, gui/src-tauri/tauri.conf.json has $version"
               exit 1
             fi
           done
@@ -72,109 +77,29 @@ jobs:
             rc=0
             git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || rc=$?
             if [ "$rc" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ]; then
-              # src/xfdefrag.h changed but not the version: nothing to publish.
+              # tauri.conf.json changed but not the version: nothing to publish.
               echo "::notice::v$version is already published; this push only builds"
               publish=false
             elif [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
-              echo "::error::Tag v$version already exists (or the check failed, rc=$rc): bump XFDEFRAG_VERSION first"
+              echo "::error::Tag v$version already exists (or the check failed, rc=$rc): bump the version first"
               exit 1
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
-  linux:
-    name: Linux ${{ matrix.arch }}
-    needs: version
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        include:
-          - { arch: x86_64, runner: ubuntu-24.04,     file: x86-64 }
-          - { arch: arm64,  runner: ubuntu-24.04-arm, file: aarch64 }
-    steps:
-      - uses: actions/checkout@v7
-      # Static musl binary: runs on any distribution, whatever its glibc.
-      - name: Build (static, musl, in Alpine)
-        run: |
-          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -c '
-            apk add --no-cache build-base linux-headers &&
-            make CFLAGS="-O2 -Werror" LDFLAGS="-static -s"'
-      - name: Check the binary
-        run: |
-          file xfdefrag
-          file xfdefrag | grep -q 'statically linked'
-          file xfdefrag | grep -q '${{ matrix.file }}'
-          test "$(./xfdefrag --version)" = "XFDefrag $VERSION"
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-      # The tests in ci.yml run a glibc build; run the defrag cases on the
-      # binary that is published too.
-      - name: Test the binary
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y dosfstools exfatprogs
-          sudo python3 tests/run_tests.py --short --only defrag
-      - name: Package
-        run: |
-          d=xfdefrag-linux-${{ matrix.arch }}
-          mkdir "$d"
-          cp xfdefrag README.md LICENSE "$d"/
-          tar czf "$d.tar.gz" --owner=0 --group=0 "$d"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xfdefrag-linux-${{ matrix.arch }}
-          path: xfdefrag-linux-${{ matrix.arch }}.tar.gz
-          if-no-files-found: error
-
-  macos:
-    name: macOS universal
-    needs: version
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      # The linker signs only the arm64 slice; sign both (ad hoc, no Apple ID).
-      - name: Build (arm64 + x86_64)
-        run: |
-          make universal UNIVERSAL_EXTRA=-Werror
-          codesign --force --sign - xfdefrag
-      - name: Check the binary
-        run: |
-          lipo -archs xfdefrag
-          lipo xfdefrag -verify_arch arm64 x86_64
-          codesign --verify xfdefrag
-          test "$(./xfdefrag --version)" = "XFDefrag $VERSION"
-          test "$(arch -x86_64 ./xfdefrag --version)" = "XFDefrag $VERSION"
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-      # ci.yml tests a native build; run the defrag cases on the published
-      # binary too (its arm64 slice; hdiutil images, no root needed).
-      - name: Test the binary
-        run: python3 tests/run_tests.py --short --only defrag
-      - name: Package
-        run: |
-          d=xfdefrag-macos-universal
-          mkdir "$d"
-          cp xfdefrag README.md LICENSE "$d"/
-          COPYFILE_DISABLE=1 tar czf "$d.tar.gz" --uid 0 --gid 0 "$d"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xfdefrag-macos-universal
-          path: xfdefrag-macos-universal.tar.gz
-          if-no-files-found: error
-
   gui:
     name: App ${{ matrix.name }}
-    needs: [version, linux, macos]
+    needs: version
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
         include:
           # Ubuntu 22.04, not 24.04: an AppImage runs only where the glibc is
           # at least as new as the one it was built with.
-          - { name: Linux x86_64, runner: ubuntu-22.04,     cli: xfdefrag-linux-x86_64,    file: xfdefrag-gui-linux-x86_64.AppImage, elf: x86-64 }
-          - { name: Linux arm64,  runner: ubuntu-22.04-arm, cli: xfdefrag-linux-arm64,     file: xfdefrag-gui-linux-arm64.AppImage,  elf: aarch64 }
-          - { name: macOS universal, runner: macos-latest,  cli: xfdefrag-macos-universal, file: xfdefrag-gui-macos-universal.dmg }
+          - { name: Linux x86_64, runner: ubuntu-22.04,     file: xfdefrag-gui-linux-x86_64.AppImage, elf: x86-64 }
+          - { name: Linux arm64,  runner: ubuntu-22.04-arm, file: xfdefrag-gui-linux-arm64.AppImage,  elf: aarch64 }
+          - { name: macOS universal, runner: macos-latest,  file: xfdefrag-gui-macos-universal.dmg }
     env:
       VERSION: ${{ needs.version.outputs.version }}
       FILE: ${{ matrix.file }}
@@ -182,16 +107,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # The app ships the CLI built above, not one of its own: on Linux, the
-      # static one, which does not depend on the glibc of the AppImage.
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ matrix.cli }}
-          path: cli
-      - name: Unpack the CLI
-        run: |
-          tar xzf cli/${{ matrix.cli }}.tar.gz -C cli
-          echo "XFDEFRAG_CLI=$PWD/cli/${{ matrix.cli }}/xfdefrag" >> "$GITHUB_ENV"
       - name: Linux libraries for Tauri
         if: runner.os == 'Linux'
         run: |
@@ -210,8 +125,6 @@ jobs:
       - name: Install
         working-directory: gui
         run: pnpm install --frozen-lockfile
-      # gui/scripts/cli.sh, run by Tauri before building, copies $XFDEFRAG_CLI
-      # to the name bundle.externalBin expects.
       - name: Build the AppImage
         if: runner.os == 'Linux'
         working-directory: gui
@@ -233,8 +146,7 @@ jobs:
           "../$FILE" --appimage-extract >/dev/null
           cd squashfs-root
           file usr/bin/xfdefrag-gui | grep -q '${{ matrix.elf }}'
-          cmp usr/bin/xfdefrag "$XFDEFRAG_CLI"
-          test "$(usr/bin/xfdefrag --version)" = "XFDefrag $VERSION"
+          test ! -e usr/bin/xfdefrag    # no CLI next to the app any more
           cat XFDefrag.desktop
           grep -qx 'Exec=xfdefrag-gui' XFDefrag.desktop
           test -s "$(readlink -f .DirIcon)"
@@ -245,11 +157,8 @@ jobs:
           app=dmg/XFDefrag.app
           codesign --verify --deep --strict "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
-          for bin in xfdefrag-gui xfdefrag; do
-            lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
-          done
-          test "$("$app/Contents/MacOS/xfdefrag" --version)" = "XFDefrag $VERSION"
-          test "$(arch -x86_64 "$app/Contents/MacOS/xfdefrag" --version)" = "XFDefrag $VERSION"
+          lipo "$app/Contents/MacOS/xfdefrag-gui" -verify_arch arm64 x86_64
+          test ! -e "$app/Contents/MacOS/xfdefrag"    # no CLI next to the app any more
           hdiutil detach dmg
       - uses: actions/upload-artifact@v4
         with:
@@ -268,7 +177,7 @@ jobs:
   publish:
     name: Publish
     if: needs.version.outputs.publish == 'true'
-    needs: [version, linux, macos, gui, tests]
+    needs: [version, gui, tests]
     runs-on: ubuntu-latest
     concurrency: release    # one publish at a time
     permissions:
@@ -276,7 +185,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: xfdefrag-*
+          pattern: xfdefrag-gui-*
           merge-multiple: true
       - name: Create the release
         env:
@@ -284,8 +193,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           shopt -s failglob    # a missing package stops here
-          files=(xfdefrag-*.tar.gz xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg)
-          test ${#files[@]} -eq 6
+          files=(xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg)
+          test ${#files[@]} -eq 3
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           if [ "$GITHUB_EVENT_NAME" = push ] &&

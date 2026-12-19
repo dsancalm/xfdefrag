@@ -4,15 +4,15 @@
 
 Big disk images are written in parallel in small chunks after half of many
 small files were deleted, which is about the worst layout a volume can get.
-xfdefrag is run twice; after each run the OS fsck must pass, every file must
-be byte-identical, and no file that was in one piece may have been split.
+The engine (rust/xfdefrag-json, built as run_tests.py says) is run twice;
+after each run the OS fsck must pass, every file must be byte-identical, and
+no file that was in one piece may have been split.
 
     python3 tests/stress_full.py [exfat|fat32 ...]
 """
 import os
 import random
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -29,7 +29,7 @@ def pieces(path):
 
 def main():
     kinds = sys.argv[1:] or ["exfat", "fat32"]
-    T.check_can_run()
+    T.check_can_run()  # the engine's test driver, as run_tests.py builds it
     work = tempfile.mkdtemp(prefix="xfdefrag-stress-")
     env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(work, "state"))
     ok_all = True
@@ -68,8 +68,7 @@ def main():
         for rnd_no in (1, 2):
             start = pieces(p)
             t0 = time.time()
-            r = subprocess.run([T.XFDEFRAG, "defrag", p, "-y", "--no-map"], capture_output=True,
-                               text=True, env=env)
+            r = T.engine(["defrag", p, "-y"], env)
             el = time.time() - t0
             end = pieces(p)
             fsck_ok, _ = img.fsck(fs)
@@ -78,13 +77,15 @@ def main():
             split = [k for k, n in end.items() if n > 1 and start.get(k, 1) <= 1]
             frag0 = sum(1 for n in start.values() if n > 1)
             frag1 = sum(1 for n in end.values() if n > 1)
-            summary = [l for l in r.stdout.splitlines() if l.startswith(("Defragmented", "Nothing"))]
+            res = [e for e in r.events if e["event"] == "result"]
+            summary = "defragmented %(defragmented)d, failed %(failed)d" % res[0] if res \
+                else "nothing to do"
             print("%s run %d: rc=%d %4.0fs  fragmented %d -> %d  fsck=%s dirty=%s identical=%s split=%d  %s"
                   % (fs, rnd_no, r.returncode, el, frag0, frag1, fsck_ok, dirty, same, len(split),
-                     summary[0] if summary else ""))
+                     summary))
             if r.returncode != 0 or not fsck_ok or dirty or not same or split:
                 ok_all = fs_ok = False
-                print(r.stdout[-2000:], r.stderr[-2000:])
+                print(r.out[-4000:])
         if fs_ok:
             os.remove(p)
     if ok_all:
