@@ -24,15 +24,6 @@ pub fn is_device(path: &str) -> bool {
         .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
 }
 
-/// Whether the volume statfs described in `sf` is a mounted FAT or exFAT
-/// volume on a disk, as plat_volume_of in rust/engine/src/plat/macos.rs
-/// decides it.
-pub fn on_fat_volume(_path: &str, sf: &libc::statfs) -> Result<bool, String> {
-    let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
-    let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
-    Ok(matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk"))
-}
-
 /// "disk4s1", "/dev/disk4s1" and "/dev/rdisk4s1" -> "disk4s1", as
 /// bsd_name in rust/engine/src/plat/macos.rs reads them; None for anything else.
 pub fn bsd_name(dev: &str) -> Option<String> {

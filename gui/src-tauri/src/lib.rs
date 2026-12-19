@@ -181,10 +181,10 @@ async fn is_device(path: String) -> Result<bool, String> {
 
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
 /// engine takes for that file on the drive, not for an image
-/// (on_mounted_volume in rust/engine/src/args.rs), as plat_volume_of in
-/// rust/engine/src/plat/ decides it. A path that statfs cannot look at is an
-/// error ("no_such_file" if it is not there), so that the window shows it
-/// with a Retry.
+/// (on_mounted_volume in rust/engine/src/args.rs): the engine's own
+/// plat_volume_of decides it. A path that cannot be looked at is an error
+/// ("no_such_file" if it is not there), so that the window shows it with a
+/// Retry.
 #[tauri::command]
 async fn on_fat_volume(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || on_fat(&path))
@@ -193,17 +193,14 @@ async fn on_fat_volume(path: String) -> Result<bool, String> {
 }
 
 fn on_fat(path: &str) -> Result<bool, String> {
-    use std::ffi::CString;
-    let p = CString::new(path).map_err(|e| e.to_string())?;
-    let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
-        let e = std::io::Error::last_os_error();
-        return Err(match e.raw_os_error() {
-            Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
-            _ => e.to_string(),
-        });
-    }
-    drives::on_fat_volume(path, &sf)
+    std::fs::metadata(path).map_err(|e| match e.raw_os_error() {
+        Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
+        _ => e.to_string(),
+    })?;
+    let (mut dev, mut mnt, mut root) = (String::new(), String::new(), String::new());
+    Ok(xfdefrag_engine::plat::plat_volume_of(
+        path, &mut dev, &mut mnt, &mut root,
+    ))
 }
 
 /// Opens the project's page in the browser.  The address is fixed here, so
