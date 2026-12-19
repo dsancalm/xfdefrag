@@ -16,7 +16,7 @@ export const en: Record<keyof typeof es, string> = {
 		'Connect a USB stick or an SD card and press Refresh. For an internal disk, turn on “Also show non-removable disks”.',
 	'drives.noUdisks.title': 'Can’t look for drives',
 	'drives.noUdisks.body':
-		'The app needs udisks2 to find drives and ask for permission to open them, and this system doesn’t have it. Use the terminal version of XFDefrag (the .tar.gz on the downloads page) or open a disk image.',
+		'The app needs udisks2 to find drives and ask for permission to open them, and this system doesn’t have it. Install the udisks2 package or open a disk image.',
 	'drives.github': 'View the source on GitHub',
 	'drives.loading': 'Looking for drives…',
 	'drives.error': 'Couldn’t read the list of drives',
@@ -261,13 +261,11 @@ export const en: Record<keyof typeof es, string> = {
 	'err.invalid_name': 'The file name isn’t valid on FAT or exFAT.',
 	'err.usage': 'XFDefrag didn’t understand the command. This is a bug in the app. Please report it on GitHub with the details.',
 	'err.no_udisks': 'udisks2 isn’t available on this system.',
-	'err.cli_missing': 'The XFDefrag program is missing from the app. Download it again.',
-	'err.cli_failed': 'The XFDefrag program couldn’t be started.',
 	'err.not_open': 'The drive was disconnected and couldn’t be opened again.',
 	'err.open_failed': 'The drive couldn’t be opened.',
 	'err.busy_app': 'A job is already running.',
 	'err.plan_changed':
 		'The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again.',
-	'err.crashed': 'XFDefrag closed suddenly.',
+	'err.crashed': 'The work stopped suddenly because XFDefrag failed.',
 	'err.error': 'Unexpected error.'
 };

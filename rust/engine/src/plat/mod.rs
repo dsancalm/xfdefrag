@@ -1,0 +1,30 @@
+//! platform_linux.c / platform_macos.c: what differs between the systems.
+//!
+//! Not ported (ADR-003): `plat_unmount`, `plat_remount`, `plat_authorize`,
+//! `plat_run_as_root`, `plat_set_kept_env` (pkexec), `plat_utf8_default`
+//! (text map). The app unmounts, mounts and opens the drive (`--fd`).
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
+/// `volinfo_t`: one volume of `list`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VolInfo {
+    /// /dev/disk4s1, /dev/sdb1
+    pub dev: String,
+    /// "exFAT" or "FAT" (event list)
+    pub fstype: String,
+    pub label: String,
+    pub mount: String,
+    pub size: u64,
+    /// removable / external media
+    pub removable: bool,
+    pub internal: bool,
+}

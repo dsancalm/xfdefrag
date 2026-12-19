@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Runs the real app (debug build) under Xvfb, drives it with WebDriver
-through every screen, checks what the CLI and udisks2 were asked to do, and
+through every screen, checks what the engine and udisks2 were asked to do, and
 saves screenshots at 2x (2080 x 1360).
 
 The drives are loop devices on images made with mkimg.py
 (/mnt/project-files/herramientas/equivalencia/), served by fake_udisks.py
-on a private D-Bus. The CLI is the real one (built with glibc so that
-slow_writes.so can slow it down enough to catch the work in progress).
+on a private D-Bus. The engine is the real one, inside the app;
+slow_writes.so slows the app's writes down enough to catch the work in
+progress.
 
 Needs root (losetup), Xvfb, xdotool, WebKitWebDriver, tauri-driver, and a
 python3 with the dbus and gi modules for fake_udisks.py (the distribution's
@@ -339,7 +340,7 @@ def main():
         shot(s, args.out, "06d-reparada" + suffix)
         e.stop_app(s)
 
-        # ---- a drive without moving parts (the CLI is told so: testing only)
+        # ---- a drive without moving parts (the engine is told so: testing only)
         e.env["XFDEFRAG_MEDIA"] = "solid"
         e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
         s = e.app()

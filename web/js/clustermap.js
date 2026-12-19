@@ -3,7 +3,7 @@
 // app (see the cell() comment). The volumes are made up: they illustrate how
 // xfdefrag works and are not measurements.
 //
-// Classes, as in the CLI's classify() (src/report.c):
+// Classes, as in classify() of the v1.3.0 CLI (src/report.c):
 //   0 free, 1 in use, 2 in pieces, 3 system, 4 reading, 5 writing.
 (function () {
   'use strict';
@@ -98,46 +98,7 @@
     return null;
   }
 
-  // Analyse: a sweep reveals what each cell holds.
-  function analyzeScene(cols, rows) {
-    var base = defragScene(cols, rows, 7, { fill: 0.8, per: 26, maxSize: 5 }).cells;
-    var c = new Uint8Array(base.length);
-    for (var i = 0; i < c.length; i++) c[i] = FREE;
-    return { cells: c, steps: [function (p, v) {
-      var upto = Math.ceil(p * cols);
-      for (var i = 0; i < v.length; i++) if (i % cols < upto) v[i] = base[i];
-    }] };
-  }
-
-  // Move: one file in three pieces is read and written into free space.
-  function moveScene(cols, rows) {
-    var n = cols * rows, c = new Uint8Array(n);
-    for (var i = 0; i < n; i++) c[i] = i % cols < Math.floor(cols * 0.68) ? USED : FREE;
-    var pieces = [2, 3, 7, 8, 9, 13, 14].map(function (x) { return x + cols; });
-    pieces.forEach(function (x) { c[x] = FRAG; });
-    var target = cols + Math.floor(cols * 0.68) + 1;
-    return { cells: c, steps: [function (p, v) {
-      var k = Math.ceil(p * pieces.length);
-      for (var j = 0; j < pieces.length; j++) {
-        v[pieces[j]] = p >= 1 ? FREE : j < k ? READ : FRAG;
-        v[target + j] = p >= 1 ? USED : j < k ? WRITE : FREE;
-      }
-    }] };
-  }
-
-  // Verify: what was written is read back, cell by cell.
-  function verifyScene(cols, rows) {
-    var n = cols * rows, c = new Uint8Array(n), start = cols + Math.floor(cols * 0.68) + 1;
-    for (var i = 0; i < n; i++) c[i] = i % cols < Math.floor(cols * 0.68) ? USED : FREE;
-    [2, 3, 7, 8, 9, 13, 14].forEach(function (x) { c[x + cols] = FREE; });
-    for (var j = 0; j < 7; j++) c[start + j] = USED;
-    return { cells: c, steps: [function (p, v) {
-      var k = Math.floor(p * 8);
-      for (var j = 0; j < 7; j++) v[start + j] = p < 1 && j === k ? READ : USED;
-    }] };
-  }
-
-  // The closing strip: a defragmented volume, data first and free space after.
+  // Free space in one block: a defragmented volume, data first and free space after.
   function orderedScene(cols, rows) {
     var n = cols * rows, c = new Uint8Array(n), r = rng(3);
     for (var i = 0; i < n; i++) {
@@ -149,10 +110,7 @@
 
   var SCENES = {
     hero: { pitch: 13, build: function (cols, rows) { return defragScene(cols, rows, 11, { fill: 0.72 }); }, step: 320, delay: 1000 },
-    analyze: { pitch: 12, rows: 5, build: analyzeScene, step: 1500, delay: 200 },
-    move: { pitch: 12, rows: 5, build: moveScene, step: 1600, delay: 300 },
-    verify: { pitch: 12, rows: 5, build: verifyScene, step: 1400, delay: 300 },
-    ordered: { pitch: 9, rows: 2, build: orderedScene, step: 0, delay: 0 }
+    ordered: { pitch: 9, rows: 4, build: orderedScene, step: 0, delay: 0 }
   };
 
   // ------------------------------------------------------------------- maps
