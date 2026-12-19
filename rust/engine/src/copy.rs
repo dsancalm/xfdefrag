@@ -1972,7 +1972,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs U2's exfat_set_checksum (todo! until the units are merged)"]
     fn growing_an_exfat_folder_rewrites_only_its_size_and_clusters() {
         // patch_replace with size_only (grow_dir): timestamps untouched
         let v = Vol {

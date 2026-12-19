@@ -2444,6 +2444,27 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
     }
 
+    /// The C of v1.3.0 (src/ is gone from the tree): `git archive` of the
+    /// tag, or of 240a191 (1.3.0) where the tag is missing, as ref.sh does.
+    fn c_v13_src(work: &Path) -> PathBuf {
+        let tag = Command::new("git")
+            .arg("-C")
+            .arg(repo())
+            .args(["rev-parse", "-q", "--verify", "refs/tags/v1.3.0"])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let tar = work.join("c-v1.3.0.tar");
+        run(Command::new("git")
+            .arg("-C")
+            .arg(repo())
+            .args(["archive", "-o"])
+            .arg(&tar)
+            .arg(if tag { "v1.3.0" } else { "240a191" })
+            .arg("src"));
+        run(Command::new("tar").arg("-xf").arg(&tar).arg("-C").arg(work));
+        work.join("src")
+    }
+
     fn run(cmd: &mut Command) -> String {
         let o = cmd.output().expect("run a tool");
         assert!(
@@ -2760,12 +2781,12 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
     }
 
     #[test]
-    #[ignore = "needs python3, dosfstools, mtools, exfatprogs and cc (rust/eq/mkimg.py, \
-                tests/fsinspect.py, the C in src/)"]
+    #[ignore = "needs git, python3, dosfstools, mtools, exfatprogs and cc (rust/eq/mkimg.py, \
+                tests/fsinspect.py, the C of v1.3.0 from git)"]
     fn mkimg_images_load_like_fsinspect_and_the_c() {
         let work = std::env::temp_dir().join(format!("xfdefrag-u2-img-{}", std::process::id()));
         std::fs::create_dir_all(&work).expect("work dir");
-        let src = repo().join("src");
+        let src = c_v13_src(&work);
         std::fs::write(work.join("harness.c"), HARNESS).expect("harness.c");
         let mut cc = Command::new("cc");
         cc.args([

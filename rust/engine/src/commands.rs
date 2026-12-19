@@ -1570,7 +1570,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs U1-U3 and U5 merged (todo! until then), python3, mkfs.vfat and mtools"]
+    #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn check_map_gives_what_the_c_cli_gives() {
         let img = fat12_image("check");
         let (rc, ev) = run_events(&["check", "--map", img.to_str().unwrap_or("")]);
@@ -1604,7 +1604,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs U1-U3 and U5 merged (todo! until then), python3, mkfs.vfat and mtools"]
+    #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn dry_run_gives_what_the_c_cli_gives() {
         let img = fat12_image("dry");
         let (rc, ev) = run_events(&["defrag", "-n", "-c", img.to_str().unwrap_or("")]);
