@@ -101,7 +101,7 @@ export const en: Record<keyof typeof es, string> = {
 	'plan.mark': 'It also marks {n} files that are already in one piece (exFAT), without moving them.',
 	'plan.failed': '{n} files don’t fit in one piece because there’s no free space that large.',
 	'plan.failed1': '1 file doesn’t fit in one piece because there’s no free space that large.',
-	'plan.unmount': 'The drive stays unmounted while XFDefrag works and is mounted again when it finishes.',
+	'plan.unmount': 'The drive stays unmounted while XFDefrag works and is mounted again when you go back to the list of drives.',
 	'plan.imageNote': 'Don’t let any other program use the image while XFDefrag works.',
 	'plan.verify': 'Each file is copied and checked before it’s moved over.',
 	'plan.stop': 'You can stop it at any time. It undoes the move it’s making and the files stay whole.',
@@ -136,7 +136,7 @@ export const en: Record<keyof typeof es, string> = {
 	'progress.stopping': 'Stopping…',
 	'progress.stopHelp': 'It stops right away, undoes the move it’s making and the files stay whole.',
 	'progress.stoppingHelp': 'Undoing the move in progress. Don’t unplug the drive yet.',
-	'progress.finishing': 'Checking the drive and mounting it again…',
+	'progress.finishing': 'Checking the drive…',
 
 	'result.done0': 'No files in pieces',
 	'result.doneN': '{n} files are still in pieces',

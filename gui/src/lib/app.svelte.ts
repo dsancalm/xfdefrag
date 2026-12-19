@@ -1,4 +1,4 @@
-// What the window shows and the work behind it. Every action runs the CLI
+// What the window shows and the work behind it. Every action runs the engine
 // (api.runCli) and turns its JSON events into state; the screens only read.
 //
 // Real devices (Linux and macOS): the analysis opens the device once
@@ -55,10 +55,10 @@ export interface Analysis {
 	map: MapEv | null;
 }
 
-/** What one CLI run said. */
+/** What one engine run said. */
 interface Collected {
 	exit: number;
-	/** the CLI sent "done" (as Rust saw it) */
+	/** the engine sent "done" (as Rust saw it) */
 	done: boolean;
 	stderr: string;
 	events: Ev[];
@@ -138,7 +138,7 @@ class App {
 	// the drive being worked on
 	drive = $state<Drive | null>(null);
 	analysis = $state<Analysis | null>(null);
-	busy = $state(false); // a CLI run the screen waits for (analysis, plan, recover)
+	busy = $state(false); // an engine run the screen waits for (analysis, plan, recover)
 	problem = $state<Problem | null>(null);
 	problemDuringWork = $state(false);
 	details = $state('');
@@ -222,7 +222,7 @@ class App {
 		return this.analysis?.info.fs || this.drive?.fs || '';
 	}
 
-	// ---- running the CLI ------------------------------------------------
+	// ---- running the engine ---------------------------------------------
 
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
 		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
@@ -236,9 +236,12 @@ class App {
 			});
 		// The drive was unplugged and plugged in again (the old descriptor no
 		// longer reads): open it again, which asks for the password again.
+		// Closing while the system asks: no new run, which stopAndClose
+		// could not stop (its stop went to the run that failed).
 		const run = start().catch(async (e) => {
 			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
+			if (this.closing) throw e;
 			return start();
 		});
 		this.current = run.catch(() => null);
@@ -352,7 +355,7 @@ class App {
 		try {
 			size = await api.fileSize(path);
 		} catch {
-			/* the CLI says what is wrong */
+			/* the engine says what is wrong */
 		}
 		const image = !(await api.isDevice(path));
 		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image });
@@ -421,7 +424,7 @@ class App {
 				return;
 			}
 			if (onFat) {
-				// The CLI would take it for a file on that drive and work on the drive.
+				// The engine would take it for a file on that drive and work on the drive.
 				this.busy = false;
 				this.fail({ code: 'image_on_fat', message: '' });
 				return;
@@ -567,7 +570,7 @@ class App {
 	}
 
 	/** After a run that may have written: read the volume again for the
-	 * "now" figures, then let go of the drive and mount it again. */
+	 * "now" figures; the drive stays held (mounted again when going back). */
 	private async afterWork(kind: 'defrag' | 'copy', c: Collected, before: Analysis | null, mismatch = false) {
 		this.finishing = true;
 		const result = (c.events.find((e) => e.event === 'result') as unknown as ResultEv) ?? null;
@@ -719,7 +722,7 @@ class App {
 		const src = this.copySource;
 		if (!src) return;
 		const before = this.analysis;
-		// the folder form (trailing '/'): the CLI adds the file's name, and a
+		// the folder form (trailing '/'): the engine adds the file's name, and a
 		// folder of that name is an error ('exists'), not a folder to copy into
 		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
 		this.copyProblem = null;

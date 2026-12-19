@@ -278,13 +278,10 @@ fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
 /// devices read whole sectors, into an aligned buffer: 4096 bytes covers
 /// 512- and 4096-byte sectors.
 fn reads(fd: i32) -> bool {
-    let layout = std::alloc::Layout::from_size_align(4096, 4096).unwrap();
-    let buf = unsafe { std::alloc::alloc(layout) };
-    if buf.is_null() {
-        return false;
-    }
-    let n = unsafe { libc::pread(fd, buf.cast(), 4096, 0) };
-    unsafe { std::alloc::dealloc(buf, layout) };
+    #[repr(C, align(4096))]
+    struct Sectors([u8; 4096]);
+    let mut buf = Sectors([0; 4096]);
+    let n = unsafe { libc::pread(fd, buf.0.as_mut_ptr().cast(), 4096, 0) };
     n == 4096
 }
 
