@@ -105,15 +105,20 @@ export interface CopySource {
 export const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 export const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
+/** The first `name` event of a run. */
+function first<T>(events: Ev[], name: string): T | null {
+	return (events.find((e) => e.event === name) as T | undefined) ?? null;
+}
+
 function analysisFrom(events: Ev[]): Analysis | null {
-	const info = events.find((e) => e.event === 'info') as unknown as Info | undefined;
+	const info = first<Info>(events, 'info');
 	if (!info) return null;
 	return {
 		info,
-		frag: (events.find((e) => e.event === 'fragmentation') as unknown as Fragmentation) ?? null,
+		frag: first<Fragmentation>(events, 'fragmentation'),
 		files: events.filter((e) => e.event === 'file') as unknown as FileEv[],
 		folders: events.filter((e) => e.event === 'folder').map((e) => e.path as string),
-		map: (events.find((e) => e.event === 'map') as unknown as MapEv) ?? null
+		map: first<MapEv>(events, 'map')
 	};
 }
 
@@ -187,7 +192,7 @@ class App {
 	// closing the window with work in progress
 	closeAsked = $state(false);
 	closing = $state(false);
-	private current: Promise<api.RunEnd | null> | null = null;
+	private current: Promise<unknown> | null = null;
 
 	async init() {
 		const p = await api.platform();
@@ -260,12 +265,7 @@ class App {
 
 	/** How going back to the list will leave the held drive. */
 	private async heldState(): Promise<Released> {
-		if (!this.isDevice) return 'none';
-		try {
-			return await api.driveState(this.drive!.device);
-		} catch {
-			return 'none';
-		}
+		return this.isDevice ? api.driveState(this.drive!.device).catch(() => 'none' as const) : 'none';
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
@@ -285,10 +285,7 @@ class App {
 	private async openDrive(): Promise<boolean> {
 		if (!this.isDevice) return true;
 		const run = api.openDrive(this.drive!.device);
-		this.current = run.then(
-			() => null,
-			() => null
-		);
+		this.current = run.catch(() => null);
 		try {
 			await run;
 			return true;
@@ -336,12 +333,8 @@ class App {
 	async openImage() {
 		const path = await openDialog({ multiple: false, directory: false });
 		if (typeof path !== 'string') return;
-		let size = 0;
-		try {
-			size = await api.fileSize(path);
-		} catch {
-			/* the engine says what is wrong */
-		}
+		// a file that cannot be read: the engine says what is wrong
+		const size = await api.fileSize(path).catch(() => 0);
 		const image = !(await api.isDevice(path));
 		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image });
 	}
@@ -465,8 +458,8 @@ class App {
 			return;
 		}
 		this.busy = false;
-		const plan = c.events.find((e) => e.event === 'plan') as unknown as PlanEv | undefined;
-		const res = c.events.find((e) => e.event === 'result') as unknown as ResultEv | undefined;
+		const plan = first<PlanEv>(c.events, 'plan');
+		const res = first<ResultEv>(c.events, 'result');
 		if (c.errors.some((e) => e.code === 'dirty')) {
 			await this.toDirty();
 			return;
@@ -480,7 +473,7 @@ class App {
 		// With nothing to do the dry run sends no map: keep the analysis one.
 		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [], map: a.map ?? this.analysis?.map ?? null };
 		this.plan = plan;
-		this.planResult = res ?? null;
+		this.planResult = res;
 	}
 
 	// ---- 4 · work -------------------------------------------------------
@@ -546,8 +539,8 @@ class App {
 	 * "now" figures; the drive stays held (mounted again when going back). */
 	private async afterWork(kind: 'defrag' | 'copy', c: Collected, before: Analysis | null, mismatch = false) {
 		this.finishing = true;
-		const result = (c.events.find((e) => e.event === 'result') as unknown as ResultEv) ?? null;
-		const recheck = (c.events.find((e) => e.event === 'recheck') as unknown as RecheckEv) ?? null;
+		const result = first<ResultEv>(c.events, 'result');
+		const recheck = first<RecheckEv>(c.events, 'recheck');
 		const last = this.progress;
 
 		if (c.exit === 4) {
@@ -606,7 +599,7 @@ class App {
 			this.screen = 'analysis';
 			return;
 		}
-		const copyEv = c.events.find((e) => e.event === 'copy') as unknown as CopyEv | undefined;
+		const copyEv = first<CopyEv>(c.events, 'copy');
 		this.work = {
 			kind,
 			exit: c.exit,
@@ -640,7 +633,7 @@ class App {
 			this.busy = false;
 			return;
 		}
-		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
+		const r = first<RecoverEv>(c.events, 'recover');
 		if (c.exit !== 0) {
 			this.failFrom(c);
 			const code = c.errors.at(-1)?.code;
@@ -821,7 +814,7 @@ class App {
 		this.formatting = false;
 		this.busy = false;
 		if (this.closing) return;
-		const made = (c.events.find((e) => e.event === 'format') as unknown as FormatEv) ?? null;
+		const made = first<FormatEv>(c.events, 'format');
 		if (c.exit !== 0 || !made) {
 			this.formatProblem = problemOf(c);
 			this.released = await this.heldState();
