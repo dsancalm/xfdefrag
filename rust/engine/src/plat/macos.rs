@@ -685,11 +685,6 @@ pub fn plat_list_hint() -> Option<&'static str> {
     None
 }
 
-/// `plat_list_denied`: always false (DiskArbitration lists without opening).
-pub fn plat_list_denied() -> bool {
-    false
-}
-
 /// `volinfo_t`'s field sizes in C.
 const VI_DEV: usize = 128;
 const VI_LABEL: usize = 128;
@@ -720,7 +715,6 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
     // SAFETY: type id queries have no preconditions.
     let (number_id, url_id) = unsafe { (CFNumberGetTypeID(), CFURLGetTypeID()) };
     let bsd_key = cfstring(b"BSD Name"); // kIOBSDNameKey
-                                         // SAFETY: reading DiskArbitration's constant keys.
     let key = |k: &CFStringRef| -> CFTypeRef { *k as CFTypeRef };
     loop {
         // SAFETY: `it` is our iterator (0 if there were no matches: then
@@ -862,7 +856,6 @@ mod tests {
             assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");
             assert!(v.dev.starts_with("/dev/disk"), "{v:?}");
         }
-        assert!(!plat_list_denied());
         assert_eq!(plat_list_hint(), None);
     }
 }
