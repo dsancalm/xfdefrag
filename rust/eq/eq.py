@@ -66,8 +66,11 @@ def image(cache, spec):
     if not os.path.exists(p):
         os.makedirs(cache, exist_ok=True)
         fs, mb, spc, seed, fill = spec
+        # mkimg.py imports tests/fsinspect.py; its own sys.path only has the
+        # checkout it was written in, so say where this one's is (CI)
         subprocess.run([sys.executable, os.path.join(HERE, "mkimg.py"), p + ".tmp",
-                        fs, str(mb), str(spc), str(seed), str(fill)], check=True)
+                        fs, str(mb), str(spc), str(seed), str(fill)], check=True,
+                       env=dict(os.environ, PYTHONPATH=os.path.join(REPO, "tests")))
         os.rename(p + ".tmp", p)
     return p
 

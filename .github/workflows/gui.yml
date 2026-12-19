@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: MIT
-# Checks of the app (gui/), only when it changes.  The packages to try it
+# Checks of the app (gui/), only when it or the engine inside it
+# (rust/engine, a path dependency) changes.  The packages to try it
 # (AppImage, disk image) come from the Release workflow, which builds them
-# on every pull request that touches gui/.
+# on every pull request that touches gui/ or rust/engine/.
 name: GUI
 
 on:
   push:
     branches: [main]
-    paths: ['gui/**', '.github/workflows/gui.yml']
+    paths: ['gui/**', 'rust/engine/**', '.github/workflows/gui.yml']
   pull_request:
-    paths: ['gui/**', '.github/workflows/gui.yml']
+    paths: ['gui/**', 'rust/engine/**', '.github/workflows/gui.yml']
 
 permissions:
   contents: read
@@ -51,7 +52,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
           toolchain: stable
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
         with:
           workspaces: gui/src-tauri
@@ -61,10 +62,10 @@ jobs:
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'
         run: npx --yes unslop-anything@4.0.0 detect src --platform web
-      - name: Rust lints
+      - name: Rust format and lints
         working-directory: gui/src-tauri
         run: |
-          sh ../scripts/cli.sh   # tauri-build wants the CLI that the app ships
+          cargo fmt --check
           cargo clippy --all-targets -- -D warnings
       - name: Rust tests
         working-directory: gui/src-tauri
