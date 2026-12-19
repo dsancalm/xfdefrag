@@ -310,15 +310,10 @@ impl Held {
                 c2
             })?;
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
-        let fd: OwnedFd = fd.into();
-        // Above 2 and close-on-exec: no program the app starts gets it; the
-        // engine, in this process, works on a copy of it (--fd).
-        let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
-        if raw < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        drop(fd);
-        let fd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
+        // try_clone's copy is close-on-exec: no program the app starts gets
+        // it; the engine, in this process, works on a copy of it (--fd).
+        let fd = OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?;
+        let raw = fd.as_raw_fd();
         held.insert(
             dev.to_string(),
             Open {

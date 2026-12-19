@@ -24,15 +24,20 @@ pub struct Drive {
     pub removable: bool,
 }
 
+/// How a run ended, as the window and the app need it.
 #[derive(Serialize)]
 pub struct RunEnd {
     /// The engine's exit code (the one in its "done"); 1 if it crashed.
-    pub exit: i32,
-    /// Its last texts for people (for the log, "Details"); the name is the
-    /// one the window reads.
-    pub stderr: String,
+    exit: i32,
+    /// The last LOG_TAIL lines of text for people (for "Details"); the
+    /// window reads it as `stderr`.
+    #[serde(rename = "stderr")]
+    log: String,
+    /// It sent an event after which the app must not mount the volume.
+    #[serde(skip)]
+    unsafe_to_mount: bool,
     /// It sent "done" (always its last event): false if it crashed.
-    pub done: bool,
+    done: bool,
 }
 
 /// The one engine run (or opening of a drive) the window may have going.
@@ -95,7 +100,7 @@ pub fn run(
     }
 
     let held = match device.as_deref() {
-        Some(dev) if crate::device_path(dev) => Some(dev.to_string()),
+        Some(dev) if crate::drives::is_device(dev) => Some(dev.to_string()),
         _ => None,
     };
     if let Some(dev) = held.as_deref() {
@@ -114,7 +119,8 @@ pub fn run(
         let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd {
             exit: 3,
-            stderr: String::new(),
+            log: String::new(),
+            unsafe_to_mount: false,
             done: true,
         });
     }
@@ -131,25 +137,11 @@ pub fn run(
     if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
         st.held.keep_unmounted(dev, keep);
     }
-    Ok(RunEnd {
-        exit: end.exit,
-        stderr: end.log,
-        done: end.done,
-    })
+    Ok(end)
 }
 
 /// `xfdefrag_engine::run`, or a fake one in the tests.
 type Engine = fn(&[String], RunOpts, &mut dyn FnMut(Value)) -> i32;
-
-/// How a run ended, as the app needs it.
-struct Outcome {
-    exit: i32,
-    /// The last LOG_TAIL lines of text for people.
-    log: String,
-    /// It sent an event after which the app must not mount the volume.
-    unsafe_to_mount: bool,
-    done: bool,
-}
 
 /// Runs `engine` with `args` on this thread (it does the work on one of its
 /// own) and hands each event to `send`. A panic in the engine is a run
@@ -159,7 +151,7 @@ fn run_engine(
     args: &[String],
     stop: Arc<AtomicBool>,
     send: &mut dyn FnMut(Value),
-) -> Outcome {
+) -> RunEnd {
     let log = Rc::new(RefCell::new(String::new()));
     let l2 = Rc::clone(&log);
     let opts = RunOpts {
@@ -174,7 +166,7 @@ fn run_engine(
         send(v);
     });
     let log = tail(&log.borrow());
-    Outcome {
+    RunEnd {
         exit,
         log,
         unsafe_to_mount,
@@ -256,7 +248,7 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
 /// The drives in the `volume` events of a `list` run; an error if it failed
 /// (a crash, or the code of its last "error"): not "no drives".
 #[cfg(any(test, not(target_os = "linux")))]
-fn drives_of(end: &Outcome, events: &[Value]) -> Result<Vec<Drive>, String> {
+fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
     if end.exit != 0 || !end.done {
         let code = if !end.done {
             "crashed".to_string()
@@ -303,7 +295,7 @@ mod tests {
     }
 
     /// The real engine, its events collected.
-    fn engine(args: &[&str]) -> (Outcome, Vec<Value>) {
+    fn engine(args: &[&str]) -> (RunEnd, Vec<Value>) {
         let mut ev = Vec::new();
         let end = run_engine(
             xfdefrag_engine::run,
@@ -530,7 +522,7 @@ mod tests {
 
     #[test]
     fn listed_volumes_become_drives() {
-        let ok = Outcome {
+        let ok = RunEnd {
             exit: 0,
             log: String::new(),
             unsafe_to_mount: false,
@@ -554,7 +546,7 @@ mod tests {
         );
 
         // A failed list is an error, not "no drives".
-        let failed = Outcome {
+        let failed = RunEnd {
             exit: 1,
             log: "error: no access".into(),
             unsafe_to_mount: false,
@@ -566,7 +558,7 @@ mod tests {
             drives_of(&failed, &ev).unwrap_err(),
             "permission: error: no access"
         );
-        let crashed = Outcome {
+        let crashed = RunEnd {
             exit: 1,
             log: String::new(),
             unsafe_to_mount: false,

@@ -53,18 +53,9 @@ fn platform() -> Platform {
 /// need root to read the devices); on macOS from the engine's `list`.
 #[tauri::command]
 async fn list_drives(all: bool) -> Result<Vec<engine::Drive>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        {
-            udisks::list(all)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            engine::list(all)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || drives::list(all))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Opens the device `device` for the runs that follow, once: unmounts it
@@ -181,27 +172,13 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     Ok(m.len())
 }
 
-/// Whether the app treats `path` as a device, not an image file: on Linux a
-/// block device, which open_drive opens through udisks2; on macOS a block or
-/// character device, as disk.c decides it.
+/// Whether the app treats `path` as a device that open_drive opens, not an
+/// image file.
 #[tauri::command]
 async fn is_device(path: String) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || device_path(&path))
+    tauri::async_runtime::spawn_blocking(move || drives::is_device(&path))
         .await
         .map_err(|e| e.to_string())
-}
-
-pub(crate) fn device_path(path: &str) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        udisks::is_device(path)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        std::fs::metadata(path)
-            .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
-    }
 }
 
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
@@ -228,17 +205,7 @@ fn on_fat(path: &str) -> Result<bool, String> {
             _ => e.to_string(),
         });
     }
-    #[cfg(target_os = "linux")]
-    {
-        udisks::on_fat_volume(path, &sf)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::ffi::CStr;
-        let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
-        let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
-        Ok(matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk"))
-    }
+    drives::on_fat_volume(path, &sf)
 }
 
 /// Opens the project's page in the browser.  The address is fixed here, so
