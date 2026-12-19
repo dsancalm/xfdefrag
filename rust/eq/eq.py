@@ -248,6 +248,28 @@ def layout(img):
         return "unreadable: %r" % e
 
 
+def byte_diff(ia, ib, most=20):
+    """The first runs of bytes that differ between two images, in hex, so
+    that a diff in CI (whose artifacts may be out of reach) can be read in
+    its log."""
+    with open(ia, "rb") as fa, open(ib, "rb") as fb:
+        da, db = fa.read(), fb.read()
+    out, i, n = [], 0, min(len(da), len(db))
+    if len(da) != len(db):
+        out.append("sizes %d | %d" % (len(da), len(db)))
+    while i < n and len(out) < most:
+        if da[i] == db[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and da[j] != db[j]:
+            j += 1
+        out.append("%#x+%d: %s | %s" % (i, j - i, da[i:min(j, i + 32)].hex(),
+                                         db[i:min(j, i + 32)].hex()))
+        i = j
+    return out
+
+
 def dump(res):
     lines = []
     for k, step in enumerate(res):
@@ -323,6 +345,9 @@ def main():
                     f.write("\n=== diff A (C) -> B\n")
                     f.write("\n".join(difflib.unified_diff(oa, ob, "A", "B", lineterm="")))
                     f.write("\n")
+                    if not same_img:
+                        f.write("\n=== image bytes that differ (offset: A | B)\n")
+                        f.write("\n".join(byte_diff(ia, ib)) + "\n")
             if ok or not keep:
                 shutil.rmtree(da, ignore_errors=True)
                 shutil.rmtree(db, ignore_errors=True)

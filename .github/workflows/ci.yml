@@ -91,6 +91,9 @@ jobs:
       # root: unshare -m pins /dev/urandom, so that images compare byte for byte
       - name: Compare every case
         run: sudo python3 rust/eq/eq.py "$REF" rust/target/release/xfdefrag-json --dir "$EQ_DIR"
+      - name: Show the differences
+        if: failure()
+        run: cat "$EQ_DIR"/diffs/*.diff || true
       - name: Keep the differences
         if: failure()
         uses: actions/upload-artifact@v4
