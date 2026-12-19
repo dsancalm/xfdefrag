@@ -10,7 +10,8 @@
 //   - the download button offers the right file for each system;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
-//   - without JavaScript every download is listed and the hero links to them;
+//   - without JavaScript every download is listed and the hero links to them:
+//     the app from the latest release, the CLI (deprecated) from v1.3.0;
 //   - the 404 page loads its styles from /xfdefrag/.
 // Then saves screenshots (desktop and phone, light, dark and reduced motion)
 // to SHOTS_DIR for a person to look at; they never fail the run.
@@ -25,6 +26,8 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const WEB = path.resolve(__dirname, '..', '..', 'web');
 const SHOTS = process.argv[2];
 const REL = 'https://github.com/dsancalm/xfdefrag/releases/latest/download/';
+// v1.3.0 is the last release with the CLI: its links stay pinned to it.
+const CLI_REL = 'https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.json': 'application/json',
   '.txt': 'text/plain', '.xml': 'application/xml', '.py': 'text/plain' };
@@ -224,14 +227,15 @@ async function main() {
     const context = await browser.newContext({ javaScriptEnabled: false });
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle' });
-    const got = await page.evaluate(() => ({
-      hero: document.querySelector('.hero [data-get] .btn').getAttribute('href'),
-      files: Array.from(document.querySelectorAll('#archivos a')).filter((a) => a.offsetParent).map((a) => a.textContent),
-    }));
-    const want = ['xfdefrag-gui-macos-universal.dmg', 'xfdefrag-macos-universal.tar.gz', 'xfdefrag-gui-linux-x86_64.AppImage',
-      'xfdefrag-linux-x86_64.tar.gz', 'xfdefrag-gui-linux-arm64.AppImage', 'xfdefrag-linux-arm64.tar.gz'];
-    if (got.hero !== '#descargar' || want.some((f) => !got.files.includes(f))) fail(`${lang} without JavaScript: ${JSON.stringify(got)}`);
-    else ok(`${lang} without JavaScript: all ${want.length} downloads listed`);
+    const got = await page.evaluate(() => {
+      const links = (sel) => Array.from(document.querySelectorAll(sel)).filter((a) => a.offsetParent).map((a) => a.href);
+      return { hero: document.querySelector('.hero [data-get] .btn').getAttribute('href'), app: links('#archivos a'), cli: links('#cli-archivos a') };
+    });
+    const app = ['xfdefrag-gui-macos-universal.dmg', 'xfdefrag-gui-linux-x86_64.AppImage', 'xfdefrag-gui-linux-arm64.AppImage'].map((f) => REL + f);
+    const cli = ['xfdefrag-macos-universal.tar.gz', 'xfdefrag-linux-x86_64.tar.gz', 'xfdefrag-linux-arm64.tar.gz'].map((f) => CLI_REL + f);
+    if (got.hero !== '#descargar' || app.some((u) => !got.app.includes(u)) || cli.some((u) => !got.cli.includes(u))) {
+      fail(`${lang} without JavaScript: ${JSON.stringify(got)}`);
+    } else ok(`${lang} without JavaScript: the ${app.length} app downloads and the ${cli.length} CLI ones of v1.3.0 listed`);
     await context.close();
   }
 
