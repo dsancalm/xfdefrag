@@ -380,7 +380,7 @@ def main():
         s.click_text(tx("Formatear…", "Format…"))
         s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
         # the destructive button does not have the focus
-        expect(not s.js("return document.activeElement.textContent.includes(arguments[0])", tx("Borrar y formatear", "Erase and format")),
+        expect(not s.js("const a=document.activeElement;return a.tagName==='BUTTON'&&a.textContent.includes(arguments[0])", tx("Borrar y formatear", "Erase and format")),
                "the erase button has the focus")
         shot(s, args.out, "08c-formatear-confirmar" + suffix)
         s.click_text(tx("Borrar y formatear", "Erase and format"))
