@@ -1522,8 +1522,17 @@ def fam_damage(ctx):
 
 def fam_list(ctx):
     a = ctx.img.mk("fat16", 16, 1, 3, 0.7)
-    disk = ctx.img.get("disk_mbr2", lambda o: build_mbr(
-        [(0x0E, a), (0x07, ctx.img.mk("exfat", 16, 1, 7, 0.7))], o))
+
+    def two_labels(o):
+        # mkimg labels every volume TESTVOL: with two, /dev/disk/by-label
+        # names whichever partition udev saw last, so list's labels would
+        # depend on udev's order
+        ex = o + ".exfat"
+        shutil.copyfile(ctx.img.mk("exfat", 16, 1, 7, 0.7), ex)
+        subprocess.run(["exfatlabel", ex, "OTHERVOL"], check=True, stdout=subprocess.DEVNULL)
+        build_mbr([(0x0E, a), (0x07, ex)], o)
+        os.remove(ex)
+    disk = ctx.img.get("disk_mbr2_labels", two_labels)
     yield Case("list", "list__plain", None, [S("list"), S("list", "--all"), S("list", "-v")])
     yield Case("list", "list__loops", disk,
                [S("list", pre=[h_losetup(512, part=True), h_losetup(512, key="LOOP2")]),
