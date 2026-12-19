@@ -176,14 +176,11 @@ fn report_selected(v: &Vol) {
         .u64("items", u64::from(items))
         .u64("listed", u64::from(items.min(JSON_MAX_FILES)))
         .emit();
-    let mut listed = 0u32;
-    let mut i = 1;
-    while i < v.nnodes() && listed < JSON_MAX_FILES {
-        if chosen(i) {
-            json_file(v, i);
-            listed += 1;
-        }
-        i += 1;
+    for i in (1..v.nnodes())
+        .filter(|&i| chosen(i))
+        .take(JSON_MAX_FILES as usize)
+    {
+        json_file(v, i);
     }
     msg!("\n  Pieces  Size        Path\n");
     for i in 1..v.nnodes() {
@@ -1000,24 +997,11 @@ fn getopt_long(args: &[String]) -> Vec<Got> {
 /// `strtol(s, &end, 10)` accepted only whole and in range of a long: None
 /// where main.c sees errno, no digits, or characters after them.
 fn strtol(s: &str) -> Option<i64> {
-    let t = s.trim_start_matches([' ', '\t', '\n', '\x0B', '\x0C', '\r']);
-    let (neg, digits) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let mut v: i128 = 0;
-    for c in digits.bytes() {
-        v = v * 10 + i128::from(c - b'0');
-        if v > i128::from(i64::MAX) + 1 {
-            return None; // ERANGE
-        }
-    }
-    let v = if neg { -v } else { v };
-    i64::try_from(v).ok()
+    // after C's isspace, `parse` takes what strtol does: an optional sign
+    // and decimal digits, and fails on ERANGE
+    s.trim_start_matches([' ', '\t', '\n', '\x0B', '\x0C', '\r'])
+        .parse()
+        .ok()
 }
 
 /// `reorder_file_args`: "-f -n FILE" means "-n -f FILE": options between
@@ -1041,19 +1025,11 @@ fn reorder_file_args(args: &mut [String]) {
             && args[k] != "--"
             && !std::path::Path::new(&args[k]).exists()
         {
-            let takes_arg = matches!(
-                args[k].as_str(),
-                "--partition"
-                    | "--journal-dir"
-                    | "--fd"
-                    | "--pkexec-cwd"
-                    | "--pkexec-env"
-                    | "--type"
-                    | "--unit"
-                    | "--label"
-                    | "-f"
-                    | "--file"
-            );
+            let a = args[k].as_str();
+            // only the whole name, as C's list of them
+            let takes_arg = a == "-f"
+                || a.strip_prefix("--")
+                    .is_some_and(|n| LONG_OPTS.iter().any(|o| o.has_arg && o.name == n));
             k += if takes_arg && k + 1 < argc { 2 } else { 1 };
         }
         if k == i + 1 {
@@ -1318,6 +1294,10 @@ mod tests {
         assert_eq!(strtol("-"), None);
         assert_eq!(strtol("99999999999999999999"), None);
         assert_eq!(strtol("-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(strtol("9223372036854775808"), None);
+        assert_eq!(strtol("+-1"), None);
+        assert_eq!(strtol("\t\n 12"), Some(12));
+        assert_eq!(strtol("1 "), None);
     }
 
     #[test]
@@ -1328,6 +1308,14 @@ mod tests {
             a,
             s(&["defrag", "-n", "--partition", "2", "-f", "/a.txt", "img"])
         );
+        // every long option with an argument takes it along (format's
+        // too), but only by its whole name
+        let mut c = s(&["-f", "--unit", "/x", "img"]);
+        reorder_file_args(&mut c);
+        assert_eq!(c, s(&["--unit", "/x", "-f", "img"]));
+        let mut c = s(&["-f", "--uni", "/x", "img"]);
+        reorder_file_args(&mut c);
+        assert_eq!(c, s(&["--uni", "-f", "/x", "img"]));
         // nothing to move
         let mut b = s(&["-f", "/a", "img"]);
         reorder_file_args(&mut b);
@@ -1338,16 +1326,6 @@ mod tests {
         e.as_object()
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default()
-    }
-
-    fn captured_events(r: &out::Run) -> Vec<serde_json::Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                out::Out::Event(v) => Some(v.clone()),
-                out::Out::Log(_) => None,
-            })
-            .collect()
     }
 
     #[test]
@@ -1363,7 +1341,7 @@ mod tests {
         };
         result_event(true, false, &st, 1.23456);
         recheck_event(true, 7);
-        let ev = captured_events(&out::uninstall().unwrap_or_default());
+        let ev = out::uninstall().unwrap_or_default().events();
         assert_eq!(
             ev[0],
             serde_json::json!({"v":1,"event":"result","dry_run":true,"stopped":false,
