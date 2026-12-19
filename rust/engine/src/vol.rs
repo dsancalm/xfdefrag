@@ -402,6 +402,22 @@ pub fn vol_probe(b: &[u8]) -> i32 {
     }
 }
 
+/// FAT12 and FAT16 are no longer handled (v1.5, ADR-012): says so with
+/// errcode "old_fat" and returns true for them, false for anything else.
+pub fn old_fat_refused(spec: &str, fs: i32) -> bool {
+    if fs != FS_FAT12 && fs != FS_FAT16 {
+        return false;
+    }
+    errcode("old_fat");
+    errmsg!(
+        "{}: this is a {} volume; XFDefrag handles only FAT32 and exFAT since version 1.5 \
+         (XFDefrag 1.4 still handles FAT12 and FAT16)\n",
+        spec,
+        if fs == FS_FAT12 { "FAT12" } else { "FAT16" }
+    );
+    true
+}
+
 /// `vol_probe_bytes`: the volume size in bytes that a boot sector of type
 /// `fs` (not FS_UNKNOWN) claims; u64::MAX if out of range.
 pub fn vol_probe_bytes(b: &[u8], fs: i32) -> u64 {
@@ -1262,8 +1278,10 @@ fn vol_load(v: &mut Vol, force: bool) -> i32 {
     let fs = vol_probe(b);
     let r = if fs == FS_EXFAT {
         exfat_load(v, b)
-    } else if fs != FS_UNKNOWN {
+    } else if fs == FS_FAT32 {
         fat_load(v, b)
+    } else if old_fat_refused(&v.d.spec, fs) {
+        -1
     } else {
         errcode("not_fat");
         errmsg!("{}: no FAT or exFAT filesystem found\n", v.d.spec);

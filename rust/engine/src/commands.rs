@@ -26,9 +26,9 @@ use crate::report::{
 };
 use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
 use crate::vol::{
-    needs_recover, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
-    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE, N_ROOT,
-    OWNER_NONE, REPAIR_HINT,
+    needs_recover, node_path, nothing_more_changed, old_fat_refused, vol_close, vol_find_path,
+    vol_open, Vol, DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
+    N_ROOT, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, vmsg, warnmsg};
 
@@ -85,7 +85,7 @@ fn open_volume(o: &Opts, d: &mut Disk, mode: i32) -> i32 {
     if disk_open(d, &o.dev, mode) < 0 {
         return -1;
     }
-    if disk_select_partition(d, o.partition) < 0 {
+    if disk_select_partition(d, o.partition) < 0 || old_fat_refused(&d.spec, d.fs) {
         disk_close(d);
         return -1;
     }
@@ -1505,6 +1505,94 @@ mod tests {
     }
 
     // ---- whole commands on an image (the other units must be merged) ----
+
+    /// An empty, valid FAT12 or FAT16 volume (fsck.vfat accepts it): boot
+    /// sector, two FATs and a fixed root folder of 512 entries.
+    fn old_fat_image(fat16: bool) -> Vec<u8> {
+        let (tot, fatsz): (u32, u16) = if fat16 { (20000, 80) } else { (4000, 12) };
+        let mut img = vec![0u8; tot as usize * 512];
+        let b = &mut img[..512];
+        b[..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+        b[3..11].copy_from_slice(b"MSWIN4.1");
+        b[11..13].copy_from_slice(&512u16.to_le_bytes());
+        b[13] = 1; // sectors per cluster
+        b[14..16].copy_from_slice(&1u16.to_le_bytes()); // reserved
+        b[16] = 2; // FATs
+        b[17..19].copy_from_slice(&512u16.to_le_bytes()); // root entries
+        b[19..21].copy_from_slice(&(tot as u16).to_le_bytes());
+        b[21] = 0xF8;
+        b[22..24].copy_from_slice(&fatsz.to_le_bytes());
+        b[36] = 0x80;
+        b[38] = 0x29;
+        b[39..43].copy_from_slice(&0x1234_ABCDu32.to_le_bytes());
+        b[43..54].copy_from_slice(b"OLDFAT     ");
+        b[54..62].copy_from_slice(if fat16 { b"FAT16   " } else { b"FAT12   " });
+        b[510] = 0x55;
+        b[511] = 0xAA;
+        for k in 0..2 {
+            let f = 512 + k * usize::from(fatsz) * 512;
+            let head: &[u8] = if fat16 {
+                &[0xF8, 0xFF, 0xFF, 0xFF]
+            } else {
+                &[0xF8, 0xFF, 0xFF]
+            };
+            img[f..f + head.len()].copy_from_slice(head);
+        }
+        img
+    }
+
+    /// v1.5 handles only FAT32 and exFAT: every command that opens a
+    /// FAT12/16 volume says so ("old_fat", which the app shows as such)
+    /// and leaves it exactly as it was, even with a journal of an earlier
+    /// version waiting for it.
+    #[test]
+    fn fat12_and_fat16_volumes_are_refused_and_left_as_they_were() {
+        let dir = std::env::temp_dir().join(format!("xfdefrag-oldfat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let src = dir.join("src.bin");
+        std::fs::write(&src, vec![7u8; 3000]).expect("source");
+        let src = src.to_str().unwrap_or("");
+        for fat16 in [false, true] {
+            let raw = old_fat_image(fat16);
+            let img = dir.join(if fat16 { "fat16.img" } else { "fat12.img" });
+            std::fs::write(&img, &raw).expect("image");
+            let i = img.to_str().unwrap_or("");
+            let dst = format!("{i}:/NEW.BIN");
+            let cmds: [&[&str]; 7] = [
+                &["check", i],
+                &["map", i],
+                &["defrag", "-y", "-c", i],
+                &["defrag", "-n", i],
+                &["recover", "-y", i],
+                &["copy", src, &dst],
+                &["copy", "-n", src, &dst],
+            ];
+            for args in cmds {
+                let (rc, ev) = run_events(args);
+                let codes: Vec<&str> = ev
+                    .iter()
+                    .filter(|e| e["event"] == "error")
+                    .map(|e| e["code"].as_str().unwrap_or(""))
+                    .collect();
+                assert_eq!((rc, codes), (EXIT_ERR, vec!["old_fat"]), "{args:?}");
+                let msg = ev
+                    .iter()
+                    .find(|e| e["event"] == "error")
+                    .and_then(|e| e["message"].as_str())
+                    .unwrap_or("");
+                assert!(
+                    msg.contains(if fat16 { "FAT16" } else { "FAT12" }) && msg.contains("1.4"),
+                    "{msg}"
+                );
+                assert!(
+                    std::fs::read(&img).unwrap_or_default() == raw,
+                    "{args:?} changed the image"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A FAT12 image from rust/eq/mkimg.py (deterministic), in a temporary
     /// folder of its own.
