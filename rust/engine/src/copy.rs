@@ -113,6 +113,11 @@ fn dos_stamp(t: i64) -> DosTime {
     dos_stamp_tm(local_tm(t))
 }
 
+/// The DOS date and time now (format: the FAT32 label's entry).
+pub(crate) fn dos_now() -> u32 {
+    dos_stamp(time_now()).stamp
+}
+
 /// dos_stamp after localtime_r.
 fn dos_stamp_tm(mut tm: Tm) -> DosTime {
     if tm.year < 80 {

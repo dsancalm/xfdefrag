@@ -20,7 +20,8 @@ not the first python3 in PATH).
 IMAGES holds pendrive.img, sd.img, nolabel.img (the drive list and the main
 flow), interrupted.img and dirty.img (repair screens), journal/ (the
 computer's journal of the interrupted run) and old.img (a FAT16 drive, which
-cannot be chosen since v1.5). They are copied, never changed.
+cannot be analysed since v1.5, and is formatted as exFAT since v1.6). They are
+copied, never changed.
 """
 import argparse
 import json
@@ -352,18 +353,48 @@ def main():
         e.stop_app(s)
         del e.env["XFDEFRAG_MEDIA"]
 
-        # ---- FAT16: listed, but it cannot be chosen (v1.5) -----------------
+        # ---- FAT16: listed with the reason, and since v1.6 it can be chosen
+        # to format it: the analysis says why it cannot read it and offers to
         old = e.loop("old.img")
         e.udisks([{"device": old, "removable": True}])
         s = e.app()
         s.wait_text(tx("XFDefrag ya no admite FAT16", "XFDefrag no longer supports FAT16"))
-        expect(s.js("return [...document.querySelectorAll('main ul button')].map(b => b.disabled)") == [True],
-               "the FAT16 drive can be chosen")
-        s.js("document.querySelector('main ul button').click()")
-        time.sleep(1)
-        expect(e.calls() == [], e.calls())  # nothing opened
         shot(s, args.out, "01c-unidades-fat16" + suffix)
+        s.js("document.querySelector('main ul button').click()")
+        s.wait_text(tx("solo admite FAT32 y exFAT", "only supports FAT32 and exFAT"))
+        expect(e.calls() == ["open rw flags=128 " + old], e.calls())
+        s.click_text(tx("Formatear…", "Format…"))
+        s.wait_text(tx("Sistema de archivos", "File system"))
+        s.wait("return [...document.querySelectorAll('[role=radio]')].some(b => b.getAttribute('aria-checked') === 'true')")
+        expect(s.js("return document.querySelector('[role=radio][aria-checked=true]').textContent.includes('exFAT')"),
+               "exFAT is not the file system offered for a FAT16 drive")
+        expect(s.js("return document.body.innerText.includes('64 KB')"), "64 KB is not the size offered")
+        s.js("const i=document.getElementById('fmt-label');i.value='Nueva';i.dispatchEvent(new Event('input',{bubbles:true}))")
+        shot(s, args.out, "08-formatear" + suffix)
+        # the cluster sizes: FAT32 has none above 64 KB
+        s.js("document.querySelector('[data-slot=select-trigger]').click()")
+        s.wait_text("1 MB")
+        shot(s, args.out, "08b-formatear-clusteres" + suffix)
+        s.js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
+        time.sleep(0.5)
+        s.click_text(tx("Formatear…", "Format…"))
+        s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
+        # the destructive button does not have the focus
+        expect(not s.js("return document.activeElement.textContent.includes(arguments[0])", tx("Borrar y formatear", "Erase and format")),
+               "the erase button has the focus")
+        shot(s, args.out, "08c-formatear-confirmar" + suffix)
+        s.click_text(tx("Borrar y formatear", "Erase and format"))
+        s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
+        s.wait_text("Nueva")
+        expect(e.calls() == ["open rw flags=128 " + old], e.calls())  # opened once
+        shot(s, args.out, "08d-formateada" + suffix)
+        s.click_text(tx("Unidades", "Drives"))
+        s.wait_text(tx("Elige una unidad", "Choose a drive"))
+        expect(not any(c.startswith("mount") for c in e.calls()), e.calls())  # it was not mounted
         e.stop_app(s)
+        r = subprocess.run(["blkid", "-o", "value", "-s", "TYPE", os.path.join(e.tmp, "old.img")],
+                           capture_output=True, text=True)
+        expect(r.stdout.strip() == "exfat", "old.img is %r, not exfat" % r.stdout.strip())
 
         # ---- no drives -----------------------------------------------------
         e.udisks([])

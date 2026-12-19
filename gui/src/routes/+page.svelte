@@ -9,6 +9,7 @@
 	import Result from '$lib/screens/Result.svelte';
 	import Recover from '$lib/screens/Recover.svelte';
 	import Copy from '$lib/screens/Copy.svelte';
+	import Format from '$lib/screens/Format.svelte';
 	import { app } from '$lib/app.svelte';
 	import { followSystem } from '$lib/theme.svelte';
 	import { t } from '$lib/i18n/index.svelte';
@@ -27,6 +28,7 @@
 	{:else if app.screen === 'result'}<Result />
 	{:else if app.screen === 'recover'}<Recover />
 	{:else if app.screen === 'copy'}<Copy />
+	{:else if app.screen === 'format'}<Format />
 	{/if}
 {/if}
 

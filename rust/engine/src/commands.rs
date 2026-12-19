@@ -57,6 +57,8 @@ pub struct Opts {
     pub overwrite: bool,
     pub partition: i32,
     pub jdir: Option<String>,
+    /// format (v1.6): --type, --unit, --label
+    pub format: crate::format::FormatOpts,
 }
 
 // ------------------------------------------------------------------
@@ -930,6 +932,9 @@ const O_JSON: i32 = 1010;
 const O_FD: i32 = 1011;
 const O_PKCWD: i32 = 1012;
 const O_PKENV: i32 = 1013;
+const O_TYPE: i32 = 1014;
+const O_UNIT: i32 = 1015;
+const O_LABEL: i32 = 1016;
 
 struct LongOpt {
     name: &'static str,
@@ -943,7 +948,7 @@ const fn lo(name: &'static str, has_arg: bool, val: i32) -> LongOpt {
 
 /// main.c's table, in its order (abbreviations are matched against all of
 /// it, so the pkexec ones stay, to be refused).
-const LONG_OPTS: [LongOpt; 22] = [
+const LONG_OPTS: [LongOpt; 25] = [
     lo("file", true, b'f' as i32),
     lo("dry-run", false, b'n' as i32),
     lo("yes", false, b'y' as i32),
@@ -966,6 +971,10 @@ const LONG_OPTS: [LongOpt; 22] = [
     lo("fd", true, O_FD),
     lo("pkexec-cwd", true, O_PKCWD),
     lo("pkexec-env", true, O_PKENV),
+    // format (v1.6): no prefix of an option of v1.3 becomes ambiguous
+    lo("type", true, O_TYPE),
+    lo("unit", true, O_UNIT),
+    lo("label", true, O_LABEL),
 ];
 
 /// Short options with their argument flag ("f:nycvqhV").
@@ -1117,6 +1126,9 @@ fn reorder_file_args(args: &mut [String]) {
                     | "--fd"
                     | "--pkexec-cwd"
                     | "--pkexec-env"
+                    | "--type"
+                    | "--unit"
+                    | "--label"
                     | "-f"
                     | "--file"
             );
@@ -1194,6 +1206,9 @@ pub fn main_cmd(argv: &[String]) -> i32 {
             O_ALL => o.all = true,
             O_OVERWRITE => o.overwrite = true,
             O_JSON => {} // always on
+            O_TYPE => o.format.kind = Some(optarg),
+            O_UNIT => o.format.unit = Some(optarg),
+            O_LABEL => o.format.label = Some(optarg),
             O_FD => match strtol(&optarg) {
                 Some(fd) if (3..=i64::from(i32::MAX)).contains(&fd) => {
                     out::with_run(|r| r.fd = fd as i32)
@@ -1234,8 +1249,8 @@ pub fn main_cmd(argv: &[String]) -> i32 {
     }
 
     // The command word is optional: "xfdefrag FILE" means defrag.
-    const CMDS: [&str; 9] = [
-        "list", "check", "analyze", "status", "map", "defrag", "run", "copy", "recover",
+    const CMDS: [&str; 10] = [
+        "list", "check", "analyze", "status", "map", "defrag", "run", "copy", "recover", "format",
     ];
     let mut argi = 0;
     o.cmd = "defrag".to_string();
@@ -1247,7 +1262,7 @@ pub fn main_cmd(argv: &[String]) -> i32 {
     }
     let cmd_args = &pos[argi..];
     // --json reads "stop" from stdin, so it cannot ask for confirmation
-    if !o.yes && !o.dry_run && (o.cmd == "defrag" || o.cmd == "run") {
+    if !o.yes && !o.dry_run && (o.cmd == "defrag" || o.cmd == "run" || o.cmd == "format") {
         errcode("usage");
         errmsg!("--json needs --yes (or --dry-run) to change the volume\n");
         return EXIT_USAGE;
@@ -1260,6 +1275,15 @@ pub fn main_cmd(argv: &[String]) -> i32 {
 
     if o.cmd == "list" {
         return cmd_list(&o);
+    }
+    if o.cmd == "format" {
+        // one DEVICE (or image), nothing else: never a file on a drive
+        if cmd_args.len() != 1 || !o.files.is_empty() {
+            errcode("usage");
+            errmsg!("usage: format -y --type exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE\n");
+            return EXIT_USAGE;
+        }
+        return crate::format::cmd_format(&cmd_args[0], o.partition, o.dry_run, o.yes, &o.format);
     }
 
     let mut t = Targets {
@@ -1539,6 +1563,33 @@ mod tests {
             img[f..f + head.len()].copy_from_slice(head);
         }
         img
+    }
+
+    /// v1.6: the way out for a FAT12/16 drive is to format it, which is
+    /// the one command that does not refuse it ("old_fat").
+    #[test]
+    fn an_old_fat_volume_can_be_formatted() {
+        let dir = std::env::temp_dir().join(format!("xfdefrag-fmtold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let img = dir.join("fat16.img");
+        std::fs::write(&img, old_fat_image(true)).expect("image");
+        let i = img.to_str().unwrap_or("");
+        let (rc, ev) = run_events(&["format", "-y", "--type", "exfat", i]);
+        assert_eq!(rc, 0, "{ev:?}");
+        let (rc, ev) = run_events(&["check", i]);
+        assert_eq!(rc, 0, "{ev:?}");
+        assert_eq!(ev[0]["fs"], "exFAT");
+        // 2 MB is too small for either: nothing is written
+        let raw = old_fat_image(false);
+        std::fs::write(&img, &raw).expect("image");
+        for ty in ["exfat", "fat32"] {
+            let (rc, ev) = run_events(&["format", "-y", "--type", ty, i]);
+            assert_eq!(rc, 1, "{ev:?}");
+            assert!(ev.iter().any(|e| e["code"] == "cluster_size"), "{ev:?}");
+        }
+        assert_eq!(std::fs::read(&img).expect("image"), raw);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// v1.5 handles only FAT32 and exFAT: every command that opens a

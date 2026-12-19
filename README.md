@@ -19,7 +19,7 @@ sola pieza.
 ## Características
 
 - **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
-  no las desfragmenta y te dice por qué. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
+  no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
 - **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
   hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
   corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
@@ -29,6 +29,12 @@ sola pieza.
 - **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
 - **Espacio libre en un bloque**, si lo pides.
 - **Copia en una pieza**: copia un archivo a la unidad y se asegura de que queda en un solo bloque.
+- **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
+  tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
+  necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
+  también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
+  tabla de particiones, y escribe el primer sector al final: si se corta a mitad, la unidad sigue
+  apareciendo en la lista y puedes volver a formatearla.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.

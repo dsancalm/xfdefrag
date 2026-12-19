@@ -658,7 +658,7 @@ fn write_all(fd: RawFd, buf: &[u8], mut off: i64) -> i32 {
 
 /// A run identity: unpredictable, so a journal can tell its own records
 /// from those another run left in the same place.
-fn random_gen() -> u32 {
+pub(crate) fn random_gen() -> u32 {
     use std::io::Read;
     let mut g = 0u32;
     if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
