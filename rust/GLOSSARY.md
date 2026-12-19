@@ -52,10 +52,9 @@ corresponde a su archivo `.c`.
 | `L` (estado `static` de report.c) | Estado del progreso; sin punteros a `vol_t`/`dfstats_t`: las funciones `ui_*` reciben `&Vol` y leen `Vol::stats` | `report::Live` en `out::Run::live` |
 | `disk_t.fd` | Descriptor abierto | `Disk::fd: Option<File>` |
 | `vol->j` / `vol->stats` | Diario y totales del motor | `Vol::j: Option<Journal>`, `Vol::stats: Option<DfStats>` |
-| `session_t` (main.c) | Cómo acaba un comando que puede escribir (`rc`, `recover`, `bad`) | `commands::Session`, sin el disco: es el `Vol::d` del comando |
+| `session_t` (main.c) | Cómo acaba un comando que puede escribir | su `rc: i32` (`commands::session_open`, `session_failed`); `recover` y `bad` solo decidían qué montar otra vez (ADR-003); el disco es el `Vol::d` del comando |
 | `newent_t` / `repl_t` (copy.c) | Entradas nuevas de un archivo / cambios al sobrescribir una entrada | `Vec<u8>` / `copy::Repl` (privados) |
 | `dos_stamp` (copy.c) | Fecha y hora DOS en hora local, con 10 ms y desfase UTC | `copy::dos_stamp` → `copy::DosTime` (privados) |
-| `static bool list_denied` (platform_linux.c) | `list` se saltó unidades que este usuario no puede leer | `thread_local` `LIST_DENIED` en `plat/linux.rs` (un hilo por ejecución, ADR-006) |
 | `geteuid() == 0` | Se ejecuta como root | `plat::plat_is_root` |
 | `minfo_t` (platform_linux.c) | Un montaje de /proc/self/mountinfo | `MInfo` (privado de `plat/linux.rs`) |
 | `fake_plat.c` (tests/unit) | Plataforma falsa de las pruebas de `args` | módulo `args::fake` (solo en pruebas) |
