@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Theme switch, language strip, download button for the visitor's system,
-// copy buttons, screenshot viewer and chart bars. The page works without it:
-// every download is already listed in the HTML.
+// header that steps aside, steps list, copy buttons, screenshot viewer and
+// chart bars. The page works without it: every download is already listed in
+// the HTML.
 (function () {
   'use strict';
 
@@ -121,6 +122,50 @@
     var row = document.querySelector('#archivos tr[data-os="' + found.os + '"]');
     if (row) row.classList.add('mine');
   });
+
+  // ------------------------------------------------------------------ header
+  // Hidden while the reader scrolls down, back on the first scroll up, and
+  // always there while something in it has the focus.
+
+  var header = document.querySelector('.top');
+  if (header) {
+    var lastY = window.scrollY, ticking = false;
+    window.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        var y = window.scrollY;
+        if (Math.abs(y - lastY) > 4) {
+          header.classList.toggle('away', y > lastY && y > 320 && !header.contains(document.activeElement));
+          lastY = y;
+        }
+        ticking = false;
+      });
+    }, { passive: true });
+    header.addEventListener('focusin', function () { header.classList.remove('away'); });
+  }
+
+  // -------------------------------------------------------------- steps list
+  // The list next to "how it works" marks the step whose screen is in the
+  // middle of the window.
+
+  var stepLinks = document.querySelectorAll('.work-index a');
+  if (stepLinks.length && 'IntersectionObserver' in window) {
+    var mark = function (id) {
+      stepLinks.forEach(function (a) {
+        if (a.hash === '#' + id) a.setAttribute('aria-current', 'step');
+        else a.removeAttribute('aria-current');
+      });
+    };
+    mark(stepLinks[0].hash.slice(1));
+    var steps = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) mark(e.target.id); });
+    }, { rootMargin: '-45% 0px -45% 0px' });
+    stepLinks.forEach(function (a) {
+      var step = document.getElementById(a.hash.slice(1));
+      if (step) steps.observe(step);
+    });
+  }
 
   // ------------------------------------------------------------ copy buttons
 

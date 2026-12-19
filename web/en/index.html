@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>XFDefrag: exFAT and FAT defragmenter for macOS and Linux</title>
-<meta name="description" content="Defragment exFAT and FAT USB drives, SD cards and external disks on macOS and Linux. A desktop app or a terminal version, free and open source.">
+<meta name="description" content="Defragment exFAT and FAT USB drives, SD cards and external disks on macOS and Linux with a free, open-source app.">
 <link rel="canonical" href="https://dsancalm.github.io/xfdefrag/en/">
 <link rel="alternate" hreflang="es" href="https://dsancalm.github.io/xfdefrag/">
 <link rel="alternate" hreflang="en" href="https://dsancalm.github.io/xfdefrag/en/">
@@ -38,7 +38,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "Defragmenter for exFAT and FAT12/16/32 volumes on macOS and Linux, with a desktop app and a terminal version.",
+  "description": "Desktop app that defragments exFAT and FAT12/16/32 volumes on macOS and Linux.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS, Linux",
   "url": "https://dsancalm.github.io/xfdefrag/en/",
@@ -61,7 +61,7 @@
   </div>
 </aside>
 
-<header class="top">
+<header class="top" id="top">
   <div class="wrap">
     <a class="brand" href="./" aria-label="XFDefrag, home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="mark-u" x="2" y="2" width="13" height="13"/><rect class="mark-u" x="17" y="2" width="13" height="13"/><rect class="mark-w" x="2" y="17" width="13" height="13"/><rect class="mark-f" x="17" y="17" width="13" height="13"/></svg>
@@ -70,7 +70,8 @@
     <nav aria-label="Sections">
       <ul class="nav">
         <li><a href="#como-funciona">How it works</a></li>
-        <li><a href="#caracteristicas">Features</a></li>
+        <li><a href="#caracteristicas">What it does</a></li>
+        <li><a href="#preguntas">Questions</a></li>
         <li><a href="#descargar">Download</a></li>
       </ul>
     </nav>
@@ -89,25 +90,29 @@
 
 <section class="hero" aria-labelledby="titulo">
   <div class="wrap">
-    <div>
-      <h1 id="titulo">Defragment USB drives, SD cards and external disks</h1>
+    <h1 id="titulo">Defragment USB drives, SD cards and external disks</h1>
+    <div class="hero-row">
       <p class="lede">XFDefrag puts every file on an <strong>exFAT or FAT</strong> volume back in one piece, on <strong>macOS and Linux</strong>. It writes down each move before making it, so a power cut never leaves a file half moved.</p>
-      <div class="get" data-get>
-        <a class="btn btn-primary" href="#descargar">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-          <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
-        </a>
+      <div class="hero-act">
+        <div class="get" data-get>
+          <a class="btn btn-primary" href="#descargar">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+            <span>See the downloads<small>App for macOS and Linux</small></span>
+          </a>
+        </div>
+        <p class="license">Free and open source, under the MIT licence.</p>
       </div>
-      <p class="license">Free and open source, under the MIT licence.</p>
     </div>
-    <div class="stage">
-      <canvas class="volume" data-scene="hero" aria-hidden="true"></canvas>
+  </div>
+  <div class="stage">
+    <canvas class="volume" data-scene="hero" aria-hidden="true"></canvas>
+    <div class="wrap">
       <figure class="window">
         <picture data-themed>
-          <source media="(prefers-color-scheme: dark)" type="image/avif" srcset="../img/app-analisis-oscuro.avif 1040w, ../img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 560px, 92vw">
-          <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="../img/app-analisis-oscuro.webp 1040w, ../img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 560px, 92vw">
-          <source type="image/avif" srcset="../img/app-analisis-claro.avif 1040w, ../img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 960px) 560px, 92vw">
-          <source type="image/webp" srcset="../img/app-analisis-claro.webp 1040w, ../img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 960px) 560px, 92vw">
+          <source media="(prefers-color-scheme: dark)" type="image/avif" srcset="../img/app-analisis-oscuro.avif 1040w, ../img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 1120px) 1040px, 92vw">
+          <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="../img/app-analisis-oscuro.webp 1040w, ../img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 1120px) 1040px, 92vw">
+          <source type="image/avif" srcset="../img/app-analisis-claro.avif 1040w, ../img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 1120px) 1040px, 92vw">
+          <source type="image/webp" srcset="../img/app-analisis-claro.webp 1040w, ../img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 1120px) 1040px, 92vw">
           <img src="../img/app-analisis-claro.png" width="1040" height="680" fetchpriority="high" alt="The XFDefrag app after analysing a 268 MB exFAT USB drive: on the left, the drive map with the areas in pieces in red; on the right, the total of 115 files in pieces, the most fragmented ones and the Defragment button. The app shown is in Spanish.">
         </picture>
       </figure>
@@ -115,165 +120,42 @@
   </div>
 </section>
 
-<section class="section" id="versiones" aria-labelledby="versiones-titulo">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="versiones-titulo">In a window or in the terminal</h2>
-      <p>Both versions do the same job. The app carries the terminal program inside and runs it underneath.</p>
-    </div>
-    <div class="versions">
-      <div class="version">
-        <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/></svg>App</h3>
-        <p>Pick the drive, look at the map, check the plan before it starts and follow the progress. If something cuts it short, it takes you to recover the drive. For macOS (.dmg) and Linux (AppImage).</p>
-        <p class="fine">On Linux it uses udisks2 and a polkit agent, which common desktops such as GNOME or KDE include, and it asks for the administrator password even to analyse.</p>
-      </div>
-      <div class="version">
-        <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></svg>Terminal</h3>
-        <p>A single program with no dependencies, in a .tar.gz. For scripts, servers or machines without a desktop, with an interactive menu when you run it without arguments.</p>
-        <p class="fine">With <code>--json</code> it reports what it does in lines other programs can read.</p>
-      </div>
-    </div>
-    <table class="compare">
-      <caption>What each one offers</caption>
-      <thead>
-        <tr><th scope="col"><span class="visually-hidden">Aspect</span></th><th scope="col">App</th><th scope="col">Terminal</th></tr>
-      </thead>
-      <tbody>
-        <tr><th scope="row">How you use it</th><td data-label="App">A window with the map and buttons</td><td data-label="Terminal">Commands, or a menu when run without arguments</td></tr>
-        <tr><th scope="row">macOS</th><td data-label="App">.dmg for Apple Silicon and Intel, macOS 11 or later</td><td data-label="Terminal">.tar.gz for Apple Silicon and Intel, macOS 10.13 or later</td></tr>
-        <tr><th scope="row">Linux</th><td data-label="App">AppImage for x86_64 and 64-bit ARM, with glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td><td data-label="Terminal">.tar.gz for x86_64 and 64-bit ARM, on any distribution</td></tr>
-        <tr><th scope="row">Permissions</th><td data-label="App">Asks for the administrator password</td><td data-label="Terminal">Linux: <code>sudo</code> or the <code>disk</code> group. macOS: asks for the password</td></tr>
-        <tr><th scope="row">Language</th><td data-label="App">English or Spanish, following the system</td><td data-label="Terminal">English</td></tr>
-        <tr><th scope="row">Automation</th><td data-label="App">No</td><td data-label="Terminal">Yes, including <code>--json</code> output</td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
 <section class="section" id="como-funciona" aria-labelledby="como-titulo">
-  <div class="wrap">
-    <div class="section-head">
+  <div class="wrap work">
+    <div class="work-head">
       <h2 id="como-titulo">How it works</h2>
-      <p>It reads the file system straight from the device and moves each file with an operation that can’t stop halfway.</p>
+      <p>It reads the file system straight from the drive and moves each file with an operation that can’t stop halfway. The app speaks English or Spanish, following the system; these screenshots are in Spanish.</p>
+      <ol class="work-index" aria-label="Steps">
+        <li><a href="#paso-unidad">Pick the drive</a></li>
+        <li><a href="#paso-plan">Check the plan and start</a></li>
+        <li><a href="#paso-resultado">Check the result</a></li>
+      </ol>
     </div>
-    <ol class="steps">
-      <li>
-        <canvas data-scene="analyze" aria-hidden="true"></canvas>
-        <h3>Analyse</h3>
-        <p>It walks the volume and finds the files that are in pieces. Analysing changes nothing, and the dry run (<code>-n</code>) shows the plan without writing.</p>
+    <ol class="work-steps">
+      <li id="paso-unidad">
+        <h3>Pick the drive</h3>
+        <p>Plug in the USB drive, card or disk and pick it from the list. The system asks you once for permission to use it. Internal disks show up with “Also show non-removable disks”, and you can also open a disk image.</p>
+        <figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif 1040w, ../img/app-unidades-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-unidades-claro.webp 1040w, ../img/app-unidades-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="List of connected drives, with the name, type and size of each one."></picture></span></a><figcaption>Only removable drives show up.</figcaption></figure>
       </li>
-      <li>
-        <canvas data-scene="move" aria-hidden="true"></canvas>
-        <h3>Move</h3>
-        <p>It writes the move to the journal, copies the data to free space and changes a single entry so the file points to the copy. Only then does it free the old space.</p>
+      <li id="paso-plan">
+        <h3>Check the plan and start</h3>
+        <p>It analyses the drive without changing anything and shows you the map and the most fragmented files. Then it works out the plan, also without writing. While it works, the drive stays unmounted and you can stop it whenever you like: it undoes the move in progress and the files stay whole.</p>
+        <figure><a class="zoom" href="../img/app-progreso-oscuro.png" data-big="../img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro.avif 1040w, ../img/app-progreso-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-progreso-oscuro.webp 1040w, ../img/app-progreso-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progress at 58%: the drive map while it gathers the free space; on the right, files, steps, speed and time, and the Stop button."></picture></span></a><figcaption>At 58%, gathering the free space.</figcaption></figure>
       </li>
-      <li>
-        <canvas data-scene="verify" aria-hidden="true"></canvas>
-        <h3>Verify</h3>
-        <p>It reads the copy back and compares it with the original. When it finishes, it rereads the whole volume to confirm it is consistent.</p>
+      <li id="paso-resultado">
+        <h3>Check the result</h3>
+        <p>When it’s done, it reads the whole volume back to make sure there are no errors and shows you before and now. The drive is mounted again by itself.</p>
+        <figure><a class="zoom" href="../img/app-resultado-claro.png" data-big="../img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro.avif 1040w, ../img/app-resultado-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-resultado-claro.webp 1040w, ../img/app-resultado-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-resultado-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Result: no file in pieces and a table comparing before and now."></picture></span></a><figcaption>No file in pieces, in 21 seconds.</figcaption></figure>
       </li>
     </ol>
   </div>
 </section>
 
-<section class="section" id="cortes" aria-labelledby="cortes-titulo">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="cortes-titulo">If the power goes halfway</h2>
-      <p>Until the entry changes, the file still points to its original data. After that it points to the copy, which has already been checked. A cut at any moment leaves every file whole.</p>
-    </div>
-    <ol class="flow">
-      <li>
-        <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>Writes it down first</h3>
-        <p>Every move is recorded in a journal:</p>
-        <dl>
-          <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-          <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it doesn’t fit)</dd></div>
-        </dl>
-      </li>
-      <li class="cut">
-        <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></svg>It stops</h3>
-        <p>A power cut, a loose cable or someone unplugging the drive. The volume stays marked as dirty.</p>
-      </li>
-      <li>
-        <h3><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>It recovers</h3>
-        <p>When you open the drive again, or with <code>xfdefrag recover</code>:</p>
-        <dl>
-          <div><dt>Undoes</dt><dd>the last change if it was half written</dd></div>
-          <div><dt>Frees</dt><dd>the space that no longer belongs to any file</dd></div>
-          <div><dt>Leaves the volume clean</dt><dd>also on another computer, if the journal on the drive is complete</dd></div>
-        </dl>
-      </li>
-    </ol>
-  </div>
-</section>
-
-<section class="section" id="caracteristicas" aria-labelledby="carac-titulo">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="carac-titulo">What it does</h2>
-    </div>
-    <ul class="features">
-      <li><h3>exFAT, FAT12, FAT16 and FAT32</h3><p>On partitions, disks with a single FAT or exFAT partition, and disk images.</p></li>
-      <li><h3>Copy in one piece</h3><p><code>copy</code> copies a file to the drive and makes sure it ends up contiguous. Handy for <code>.img</code> or <code>.iso</code> images and virtual disks.</p></li>
-      <li><h3>Only what you choose</h3><p>With <code>-f</code> it defragments only the files or folders you name.</p></li>
-      <li><h3>Free space in one block</h3><p>With <code>-c</code> it also packs the files so the free space ends up together.</p></li>
-      <li><h3>Contiguous flag on exFAT</h3><p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that each file is in one piece and there’s no need to follow the FAT.</p></li>
-      <li><h3>Dry run</h3><p>With <code>-n</code> it shows what it would do without touching anything.</p></li>
-      <li><h3>Live map</h3><p>The volume map updates as it works and shows what’s in pieces, what it reads and what it writes.</p></li>
-      <li><h3>Unmounts and remounts by itself</h3><p>It unmounts the drive while it works and mounts it again in the same place when it is done.</p></li>
-      <li><h3>No dependencies</h3><p>Written in C. The Linux binaries are static and run on any distribution.</p></li>
-    </ul>
-  </div>
-</section>
-
-<section class="section" id="capturas" aria-labelledby="capturas-titulo">
-  <div class="wrap">
-    <div class="section-head">
-      <h2 id="capturas-titulo">Screenshots</h2>
-      <p>The app follows the system’s light or dark theme and speaks English or Spanish. These screenshots are in Spanish. Select one to see it larger.</p>
-    </div>
-    <ul class="shots">
-      <li><figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif"><source type="image/webp" srcset="../img/app-unidades-claro.webp"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" alt="List of connected drives, with the name, type and size of each one."></picture></span></a><figcaption><strong>Drives.</strong> Only removable volumes show up. Internal disks appear with “Also show non-removable disks”.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-progreso-oscuro.png" data-big="../img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro.avif"><source type="image/webp" srcset="../img/app-progreso-oscuro.webp"><img src="../img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" alt="Progress at 58%: the drive map while it gathers the free space; on the right, files, steps, speed and time, and the Stop button."></picture></span></a><figcaption><strong>Progress.</strong> The file it is moving, the speed and a button to stop without leaving anything half done.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-resultado-claro.png" data-big="../img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro.avif"><source type="image/webp" srcset="../img/app-resultado-claro.webp"><img src="../img/app-resultado-claro.png" width="1040" height="680" loading="lazy" alt="Result: no file in pieces and a table comparing before and now."></picture></span></a><figcaption><strong>Result.</strong> No file in pieces, before and after, and the check that reads the whole volume back.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" alt="Screen to recover a drive after a cut, with the steps it will take and the “Reparar ahora” (Repair now) button."></picture></span></a><figcaption><strong>Recover.</strong> After a cut, it undoes the last half-finished change and leaves the volume clean.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif"><source type="image/webp" srcset="../img/app-copia-claro.webp"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" alt="Copy of a 12.6 MB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption><strong>Copy in one piece.</strong> The map marks the largest free gap, and the whole file goes there.</figcaption></figure></li>
-      <li><figure><a class="zoom" href="../img/app-analisis-oscuro.png" data-big="../img/app-analisis-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-analisis-oscuro.avif"><source type="image/webp" srcset="../img/app-analisis-oscuro.webp"><img src="../img/app-analisis-oscuro.png" width="1040" height="680" loading="lazy" alt="Analysis in the dark theme: the drive map and the list of the most fragmented files."></picture></span></a><figcaption><strong>Analysis.</strong> The files sorted by number of pieces, so you can see where to start.</figcaption></figure></li>
-    </ul>
-
-    <figure class="terminal-shot">
-<pre class="term" tabindex="0" role="img" aria-label="Output of xfdefrag defrag -c in the terminal halfway through: a map of coloured blocks with what is in pieces in red, what is in use in blue, what it reads in yellow and what it writes in green; below, the current file and the data copied so far.">
-  <span class="t-frag">           </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used"> </span><span class="t-frag">   </span><span class="t-used">    </span><span class="t-frag">                                   </span><span class="t-read"> </span><span class="t-frag">         </span><span class="t-free"> </span><span class="t-frag">       </span>
-  <span class="t-frag">     </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag">           </span><span class="t-read"> </span><span class="t-frag">  </span><span class="t-used">  </span><span class="t-frag">   </span><span class="t-read"> </span><span class="t-used">           </span><span class="t-frag">  </span><span class="t-used">     </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag">           </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag">  </span><span class="t-free"> </span>
-  <span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag">            </span><span class="t-read"> </span><span class="t-used"> </span><span class="t-frag">     </span><span class="t-used">                       </span><span class="t-frag">         </span><span class="t-free"> </span><span class="t-frag">       </span><span class="t-used"> </span><span class="t-frag">       </span><span class="t-free"> </span><span class="t-frag"> </span>
-  <span class="t-frag"> </span><span class="t-used"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">       </span><span class="t-free"> </span><span class="t-frag">       </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">          </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag"> </span><span class="t-used"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">      </span><span class="t-used">         </span>
-  <span class="t-used">    </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-used"> </span><span class="t-read"> </span><span class="t-frag">    </span><span class="t-used">                       </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">          </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-read"> </span><span class="t-frag">      </span><span class="t-read"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">   </span><span class="t-used">    </span>
-  <span class="t-used">      </span><span class="t-frag">         </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used">         </span><span class="t-frag">              </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used">                  </span>
-  <span class="t-used">    </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">             </span><span class="t-used">                        </span><span class="t-frag">  </span><span class="t-used">  </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used">           </span><span class="t-frag">  </span><span class="t-used">  </span><span class="t-frag"> </span>
-  <span class="t-frag">       </span><span class="t-used">                            </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free">  </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free">  </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free">  </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">  </span>
-  <span class="t-frag">             </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-used">     </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used">  </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used">  </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">   </span>
-  <span class="t-frag">  </span><span class="t-free">  </span><span class="t-frag">           </span><span class="t-free"> </span><span class="t-frag">      </span><span class="t-free"> </span><span class="t-frag">       </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used"> </span><span class="t-free"> </span><span class="t-frag">      </span><span class="t-used">     </span><span class="t-frag">     </span><span class="t-free">  </span><span class="t-frag">                   </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used">   </span>
-  <span class="t-used">               </span><span class="t-frag">      </span><span class="t-used">                    </span><span class="t-frag">  </span><span class="t-used">    </span><span class="t-frag">   </span><span class="t-free">  </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">        </span><span class="t-read"> </span><span class="t-frag">    </span><span class="t-used">    </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span>
-  <span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">    </span><span class="t-used">          </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-used"> </span><span class="t-frag"> </span><span class="t-used"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-frag">            </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used">  </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free">  </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-used"> </span>
-  <span class="t-used">         </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-used">                           </span><span class="t-frag">     </span><span class="t-used"> </span><span class="t-frag">        </span><span class="t-write">    </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free"> </span>
-  <span class="t-frag"> </span><span class="t-free">  </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-used">    </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-used"> </span><span class="t-free"> </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag">     </span><span class="t-free"> </span><span class="t-frag">                  </span><span class="t-free"> </span><span class="t-frag">    </span><span class="t-free"> </span><span class="t-frag">  </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag">       </span><span class="t-used">     </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag"> </span><span class="t-free">   </span><span class="t-frag">  </span>
-  <span class="t-frag">        </span><span class="t-free"> </span><span class="t-frag">    </span><span class="t-used">           </span><span class="t-frag">     </span><span class="t-free">  </span><span class="t-frag">   </span><span class="t-free"> </span><span class="t-frag">     </span><span class="t-free">  </span><span class="t-frag">     </span><span class="t-read"> </span><span class="t-frag">  </span><span class="t-read"> </span><span class="t-frag"> </span><span class="t-free"> </span><span class="t-frag">        </span><span class="t-free"> </span><span class="t-used"> </span><span class="t-frag">  </span><span class="t-used">           </span>
-  <span class="t-used">       </span><span class="t-frag"> </span><span class="t-used">   </span><span class="t-frag">        </span><span class="t-used"> </span><span class="t-frag">  </span>
-  <span class="t-free"> </span> free  <span class="t-used"> </span> in use  <span class="t-frag"> </span> fragmented  <span class="t-sys"> </span> unmovable  <span class="t-read"> </span> reading  <span class="t-write"> </span> writing
-  Defragmenting /music/F0075.BIN (20 of 115)
-  Copied 95.3 MiB, 14 files done, elapsed 0:00   (Ctrl-C stops safely)
-</pre>
-      <figcaption><strong>Terminal.</strong> The live map of <code>xfdefrag defrag -c</code> on a test image, halfway through.</figcaption>
-    </figure>
-  </div>
-</section>
-
-<section class="section" id="antes-despues" aria-labelledby="ad-titulo">
+<section class="section band" id="antes-despues" aria-labelledby="ad-titulo">
   <div class="wrap ba">
     <div>
       <h2 id="ad-titulo">Before and after</h2>
-      <p class="ba-intro">A 256 MiB exFAT test image, 61% full and with 115 of its 237 files in pieces, before and after <code>xfdefrag defrag</code>.</p>
+      <p class="ba-intro">A 256 MiB exFAT test image, 61% full and with 115 of its 237 files in pieces, before and after defragmenting it.</p>
       <table class="ba-summary">
         <caption class="visually-hidden">Volume summary before and after</caption>
         <thead><tr><th scope="col"><span class="visually-hidden">Measure</span></th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
@@ -283,7 +165,7 @@
           <tr><th scope="row">Largest free gap</th><td>512 KiB</td><td>3.78 MiB</td></tr>
         </tbody>
       </table>
-      <p class="ba-source">Figures from a real run without <code>-c</code>. With <code>-c</code>, the free space also ends up in one block. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script that produced them</a>.</p>
+      <p class="ba-source">Figures from a real run of XFDefrag 1.1.0, without gathering the free space. Gathering it also leaves the free space in one gap. <a href="../datos/antes-despues.json">Data</a> and <a href="../datos/generar.py">script that produced them</a>.</p>
     </div>
     <div>
       <table class="bars">
@@ -308,60 +190,178 @@
   </div>
 </section>
 
-<section class="section download" id="descargar" aria-labelledby="descargar-titulo">
+<section class="section" id="cortes" aria-labelledby="cortes-titulo">
+  <div class="wrap cuts">
+    <div>
+      <h2 id="cortes-titulo">If the power goes halfway</h2>
+      <p class="cuts-intro">Until the entry changes, the file still points to its original data. After that it points to the copy, which has already been checked. A cut at any moment leaves every file whole.</p>
+      <ol class="flow">
+        <li class="flow-log">
+          <h3>Writes it down first</h3>
+          <p>Every move is recorded in a journal:</p>
+          <dl>
+            <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
+            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (except on FAT12 or when it doesn’t fit)</dd></div>
+          </dl>
+        </li>
+        <li class="flow-cut">
+          <h3>It stops</h3>
+          <p>A power cut, a loose cable or someone unplugging the drive. The volume stays marked as dirty.</p>
+        </li>
+        <li class="flow-fix">
+          <h3>It recovers</h3>
+          <p>When you open the drive again, the app takes you to repair it:</p>
+          <dl>
+            <div><dt>Undoes</dt><dd>the last change if it was half written</dd></div>
+            <div><dt>Frees</dt><dd>the space that no longer belongs to any file</dd></div>
+            <div><dt>Leaves the volume clean</dt><dd>also on another computer, if the journal on the drive is complete</dd></div>
+          </dl>
+        </li>
+      </ol>
+    </div>
+    <figure class="cuts-shot"><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif 1040w, ../img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 600px, 92vw"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp 1040w, ../img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 600px, 92vw"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Screen to recover a drive after a cut, with the steps it will take and the “Reparar ahora” (Repair now) button."></picture></span></a><figcaption>A drive after a cut, ready to be repaired.</figcaption></figure>
+  </div>
+</section>
+
+<section class="section" id="caracteristicas" aria-labelledby="carac-titulo">
   <div class="wrap">
-    <canvas class="ordered" data-scene="ordered" aria-hidden="true"></canvas>
     <div class="section-head">
-      <h2 id="descargar-titulo">Download</h2>
-      <p>Every release includes the app and the terminal program for macOS and Linux. The links always point to the latest one.</p>
+      <h2 id="carac-titulo">What it does</h2>
+    </div>
+    <ul class="bento">
+      <li class="tile tile-big">
+        <h3>Copy in one piece</h3>
+        <p>Copies a file to the drive in a single block. Handy for <code>.iso</code> or <code>.img</code> images and virtual disks.</p>
+        <figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif 1040w, ../img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 520px, 92vw"><source type="image/webp" srcset="../img/app-copia-claro.webp 1040w, ../img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 520px, 92vw"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Copy of a 12.6 MB ISO image to the drive, with the largest free gap marked on the map."></picture></span></a><figcaption>A 12.6 MB ISO image, into the largest free gap.</figcaption></figure>
+      </li>
+      <li class="tile tile-wide">
+        <h3>exFAT, FAT12, FAT16 and FAT32</h3>
+        <p>On partitions, disks with a single FAT or exFAT partition, and disk images.</p>
+      </li>
+      <li class="tile">
+        <canvas class="tile-map" data-scene="ordered" aria-hidden="true"></canvas>
+        <h3>Free space in one block</h3>
+        <p>Tick “Also gather the free space” and it ends up in a single gap. It moves more data and takes longer.</p>
+      </li>
+      <li class="tile">
+        <h3>Contiguous flag on exFAT</h3>
+        <p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that each file is in one piece and there’s no need to follow the FAT.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" id="preguntas" aria-labelledby="preguntas-titulo">
+  <div class="wrap faq">
+    <h2 id="preguntas-titulo">Questions</h2>
+    <div class="faq-list">
+      <details>
+        <summary>Why defragment an SD card or a USB drive?</summary>
+        <p>On an SD card or an SSD, fragmentation doesn’t slow it down. Defragmenting helps when you need a file in one piece, such as a disk image for an emulator or a device that requires it.</p>
+      </details>
+      <details>
+        <summary>Does it run on Windows?</summary>
+        <p>No. XFDefrag runs on macOS and on 64-bit Linux (x86_64 and ARM).</p>
+      </details>
+      <details>
+        <summary>Why does it ask for the administrator password?</summary>
+        <p>To read and write the drive directly. The app asks once per drive, when you pick it, and never runs as administrator. On Linux it asks even to analyse.</p>
+      </details>
+      <details>
+        <summary>What if I unplug the drive halfway?</summary>
+        <p>The files stay whole. When you open it again, the app takes you to repair it. There’s more in <a href="#cortes">If the power goes halfway</a>.</p>
+      </details>
+      <details>
+        <summary>Is there still a terminal version?</summary>
+        <p>v1.3.0 is the last version with the CLI. It’s still available, but it no longer gets updates. The links are in <a href="#cli">CLI (deprecated)</a>.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section closing" id="descargar" aria-labelledby="descargar-titulo">
+  <div class="wrap">
+    <div class="closing-head">
+      <h2 id="descargar-titulo">The app, for macOS and Linux</h2>
+      <p>Free and open source, under the MIT licence. The links always point to the latest release.</p>
     </div>
     <div class="dl-primary get" data-get></div>
-    <div class="backup">
+    <p class="backup">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-      <p><strong>Back up before you use it.</strong> XFDefrag never leaves a file half moved, but disks fail.</p>
-    </div>
+      <span><strong>Back up before you use it.</strong> XFDefrag never leaves a file half moved, but disks fail.</span>
+    </p>
 
     <table class="files" id="archivos">
       <caption>All downloads</caption>
-      <thead><tr><th scope="col">System</th><th scope="col">App</th><th scope="col">Terminal</th></tr></thead>
+      <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
       <tbody>
-        <tr data-os="mac"><th scope="row" data-mine="Your system">macOS<small>Apple Silicon and Intel</small></th><td data-label="App"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg">xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Terminal"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-macos-universal.tar.gz">xfdefrag-macos-universal.tar.gz</a></td></tr>
-        <tr data-os="linux-x64"><th scope="row" data-mine="Your system">Linux<small>x86_64 (Intel and AMD)</small></th><td data-label="App"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Terminal"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-x86_64.tar.gz">xfdefrag-linux-x86_64.tar.gz</a></td></tr>
-        <tr data-os="linux-arm64"><th scope="row" data-mine="Your system">Linux<small>64-bit ARM (aarch64)</small></th><td data-label="App"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Terminal"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-arm64.tar.gz">xfdefrag-linux-arm64.tar.gz</a></td></tr>
+        <tr data-os="mac"><th scope="row" data-mine="Your system">macOS<small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg">xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Needs">macOS 11 or later</td></tr>
+        <tr data-os="linux-x64"><th scope="row" data-mine="Your system">Linux<small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td></tr>
+        <tr data-os="linux-arm64"><th scope="row" data-mine="Your system">Linux<small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td></tr>
       </tbody>
     </table>
     <p class="sums">To check the downloads: <a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS">SHA256SUMS</a>. Release notes and earlier versions on <a href="https://github.com/dsancalm/xfdefrag/releases">Releases</a>.</p>
 
+    <div class="first-run">
+      <h3>Opening the app the first time</h3>
+      <ul>
+        <li><strong>macOS.</strong> The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</li>
+        <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</li>
+        <li><strong>Linux, permissions.</strong> The app uses udisks2 and a polkit agent, which common desktops such as GNOME or KDE include.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section legacy" id="cli" aria-labelledby="cli-titulo">
+  <div class="wrap">
+    <div class="section-head">
+      <h2 id="cli-titulo">CLI (deprecated)</h2>
+      <p>v1.3.0 is the last version of XFDefrag with the CLI. It’s still available, but it no longer gets updates: from v1.4 on, only the app is released. If you have a desktop, use the app.</p>
+    </div>
+
+    <table class="files" id="cli-archivos">
+      <caption>The v1.3.0 CLI</caption>
+      <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">macOS<small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-macos-universal.tar.gz">xfdefrag-macos-universal.tar.gz</a></td><td data-label="Needs">macOS 10.13 or later</td></tr>
+        <tr><th scope="row">Linux<small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz">xfdefrag-linux-x86_64.tar.gz</a></td><td data-label="Needs">Any distribution</td></tr>
+        <tr><th scope="row">Linux<small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-arm64.tar.gz">xfdefrag-linux-arm64.tar.gz</a></td><td data-label="Needs">Any distribution</td></tr>
+      </tbody>
+    </table>
+    <p class="sums">To check them: <a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/SHA256SUMS">v1.3.0 SHA256SUMS</a>. Notes on the <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0">v1.3.0 release page</a>.</p>
+
     <div class="install">
       <div>
-        <h3>Install the terminal version</h3>
+        <h3>Install the v1.3.0 CLI</h3>
         <p>On Linux (on ARM, change <code>x86_64</code> to <code>arm64</code>):</p>
         <div class="code">
-<pre tabindex="0"><code>curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-x86_64.tar.gz
+<pre tabindex="0"><code>curl -LO https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz
 tar xzf xfdefrag-linux-x86_64.tar.gz
 sudo install -m 755 xfdefrag-linux-x86_64/xfdefrag /usr/local/bin/</code></pre>
           <button class="copy" type="button" aria-label="Copy the Linux commands" data-done="Copied"><svg class="icon todo" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="icon done" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
         </div>
         <p>On macOS:</p>
         <div class="code">
-<pre tabindex="0"><code>curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-macos-universal.tar.gz
+<pre tabindex="0"><code>curl -LO https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-macos-universal.tar.gz
 tar xzf xfdefrag-macos-universal.tar.gz
 sudo mkdir -p /usr/local/bin
 sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pre>
           <button class="copy" type="button" aria-label="Copy the macOS commands" data-done="Copied"><svg class="icon todo" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><svg class="icon done" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></button>
         </div>
-        <p>Then <code>xfdefrag</code> without arguments opens a menu to pick the drive. On Linux, writing to it needs <code>sudo</code> or membership of the <code>disk</code> group.</p>
       </div>
       <div>
-        <h3>Opening the app the first time</h3>
+        <h3>Using it</h3>
         <ul>
-          <li><strong>macOS.</strong> The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</li>
-          <li><strong>Linux.</strong> Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</li>
-          <li><strong>Terminal on macOS.</strong> If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code>sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
+          <li><code>xfdefrag</code> without arguments opens a menu to pick the drive.</li>
+          <li>With <code>-n</code> it shows what it would do without touching anything; with <code>-c</code> it also packs the free space together; with <code>-f</code> it defragments only the files or folders you name.</li>
+          <li><code>xfdefrag copy</code> copies a file to the drive in one piece, and <code>xfdefrag recover</code> recovers a drive after a cut.</li>
+          <li>With <code>--json</code> it reports what it does in lines other programs can read.</li>
+          <li>On Linux, writing to the drive needs <code>sudo</code> or membership of the <code>disk</code> group.</li>
+          <li>If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code class="cmd">sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
     </div>
-
   </div>
 </section>
 
@@ -376,6 +376,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
       <li><a href="https://github.com/dsancalm/xfdefrag/releases/latest">Latest release</a></li>
       <li><a href="https://github.com/dsancalm/xfdefrag/issues">Report a problem</a></li>
       <li><a href="https://github.com/dsancalm/xfdefrag/blob/main/CONTRIBUTING.md">Contributing (in Spanish)</a></li>
+      <li><a href="#cli">CLI (deprecated)</a></li>
       <li><a href="../" hreflang="es" lang="es">Castellano</a></li>
     </ul>
   </div>
@@ -386,21 +387,21 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>Download for macOS<small>App for Apple Silicon and Intel (.dmg)</small></span>
   </a>
-  <p class="get-links"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-macos-universal.tar.gz">Terminal version (.tar.gz)</a><a href="#archivos">All downloads</a></p>
+  <p class="get-links"><a href="#archivos">All downloads</a></p>
 </template>
 <template id="get-linux-x64">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>Download for Linux<small>App for x86_64 (AppImage)</small></span>
   </a>
-  <p class="get-links"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-x86_64.tar.gz">Terminal version (.tar.gz)</a><a href="#archivos">All downloads</a></p>
+  <p class="get-links"><a href="#archivos">All downloads</a></p>
 </template>
 <template id="get-linux-arm64">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>Download for Linux<small>App for 64-bit ARM (AppImage)</small></span>
   </a>
-  <p class="get-links"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-linux-arm64.tar.gz">Terminal version (.tar.gz)</a><a href="#archivos">All downloads</a></p>
+  <p class="get-links"><a href="#archivos">All downloads</a></p>
 </template>
 <template id="get-arm-hint">
   <p class="get-note">Is your computer 64-bit ARM? <a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage">Download the app for ARM</a>.</p>
@@ -408,14 +409,14 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 <template id="get-linux-other">
   <a class="btn btn-primary" href="#archivos">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-    <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
+    <span>See the downloads<small>App for macOS and Linux</small></span>
   </a>
   <p class="get-note" data-note="linux-other">There’s no build for this processor. XFDefrag runs on 64-bit Linux (x86_64 and ARM) and on macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-    <span>See the downloads<small>App and terminal version, for macOS and Linux</small></span>
+    <span>See the downloads<small>App for macOS and Linux</small></span>
   </a>
   <p class="get-note">XFDefrag runs on macOS and Linux. You can browse the files from this device, but you’ll need a Mac or a Linux computer to use it.</p>
 </template>
