@@ -3,7 +3,7 @@
 # worktree outside the repository, and print the binary's path.
 #
 #   rust/eq/ref.sh [REV]     REV: tag or commit (default v1.3.0, or 240a191,
-#                            which is 1.3.0, while that tag does not exist)
+#                            the same commit, in a clone without that tag)
 # The binary goes to $EQ_DIR/bin/xfdefrag-REV (EQ_DIR as in eq.py).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

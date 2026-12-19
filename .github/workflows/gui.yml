@@ -66,10 +66,10 @@ jobs:
         working-directory: gui/src-tauri
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --locked -- -D warnings
       - name: Rust tests
         working-directory: gui/src-tauri
-        run: cargo test
+        run: cargo test --locked
       # The app's own way to open a drive on macOS, as a normal user, on a
       # device only root can open: rules in the authorization database stand
       # in for the password window (allowed, then denied).

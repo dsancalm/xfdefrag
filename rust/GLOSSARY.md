@@ -39,7 +39,7 @@ corresponde a su archivo `.c`.
 | `vol_t` recién puesto a cero | Volumen sin abrir con su disco | `Vol::new(disk)` |
 | `xmalloc_aligned` | Búfer alineado a 4096 para E/S directa | `util::AlignedBuf` |
 | `utf16_to_utf8` + fin en NUL | Conserva los NUL; córtalo tú | `util::utf16_to_utf8` + `util::until_nul` |
-| `NEEDS_RECOVER(dev)`, `NOTHING_MORE_CHANGED(verb)` | Textos con parámetro | `vol::needs_recover`, `vol::nothing_more_changed` |
+| `NEEDS_RECOVER(dev)`, `NOTHING_MORE_CHANGED(verb)` | Textos con parámetro (el primero, desde la v1.6.1, sin el dispositivo) | `vol::NEEDS_RECOVER`, `vol::nothing_more_changed` |
 | `REPAIR_HINT`, `DIRTY_KEPT`, `DIRTY_REFUSED` | Textos fijos | `vol::REPAIR_HINT` (y macro `repair_hint!` para `concat!`), `vol::DIRTY_KEPT`, `vol::DIRTY_REFUSED` |
 | `json_message` | `message` de un evento: ≤ 2047 bytes, sin `\n` final | `out::json_message` |
 | `put_string` (json.c) sobre bytes no UTF-8 | U+FFFD por cada byte inválido | `out::json_text` |
