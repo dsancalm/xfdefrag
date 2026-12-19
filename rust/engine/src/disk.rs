@@ -364,11 +364,6 @@ pub fn disk_media(d: &Disk) -> i32 {
 // I/O
 // ------------------------------------------------------------------
 
-/// The open file, or EBADF (C: pread on fd -1).
-fn file_of(fd: &Option<File>) -> Result<&File, i32> {
-    fd.as_ref().ok_or(libc::EBADF)
-}
-
 /// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
 /// the C (std's end-of-file error carries no errno).
 fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
@@ -382,7 +377,7 @@ fn full_pwrite(f: &File, buf: &[u8], off: u64) -> Result<(), i32> {
 
 /// The bounce buffer, at least `n` bytes (page aligned).
 fn bounce(b: &mut AlignedBuf, n: usize) -> &mut [u8] {
-    if b.len() < n {
+    if b.as_slice().len() < n {
         *b = AlignedBuf::new(n);
     }
     &mut b.as_mut_slice()[..n]
@@ -412,7 +407,8 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     if d.fail_read_at >= 0 && abs == d.fail_read_at as u64 {
         return Err((-1, libc::EIO)); // simulated bad sector (testing)
     }
-    let f = file_of(&d.fd).map_err(|e| (-1, e))?;
+    // a closed disk: EBADF, as C's pread on fd -1
+    let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
     let bs = u64::from(d.blksz);
     let len = buf.len() as u64;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
@@ -491,7 +487,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
         return Err((-1, libc::EIO)); // simulated bad sector (testing)
     }
 
-    let f = file_of(&d.fd).map_err(|e| (-1, e))?;
+    let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
         full_pwrite(f, buf, abs).map_err(|e| (-1, e))
     } else {
@@ -605,21 +601,18 @@ fn read_abs(d: &mut Disk, abs: u64, buf: &mut [u8], ioerr: &mut i32) -> i32 {
     }
 }
 
-/// The filesystem at `off`; `vbytes` = the size its boot sector claims.
-fn probe_at(d: &mut Disk, off: u64, vbytes: Option<&mut u64>, ioerr: &mut i32) -> i32 {
+/// The filesystem at `off` and the size its boot sector claims (0 if none).
+fn probe_at(d: &mut Disk, off: u64, ioerr: &mut i32) -> (i32, u64) {
     let mut b = AlignedBuf::new(4096);
-    let mut fs = FS_UNKNOWN;
     if (d.size == 0 || (off <= d.size && d.size - off >= 4096))
         && read_abs(d, off, b.as_mut_slice(), ioerr) == 0
     {
-        fs = vol_probe(b.as_slice());
-    }
-    if let Some(vb) = vbytes {
+        let fs = vol_probe(b.as_slice());
         if fs != FS_UNKNOWN {
-            *vb = vol_probe_bytes(b.as_slice(), fs);
+            return (fs, vol_probe_bytes(b.as_slice(), fs));
         }
     }
-    fs
+    (FS_UNKNOWN, 0)
 }
 
 /// Does MBR entry (lba, cnt), read with `sc`-byte LBAs, hold the
@@ -639,29 +632,23 @@ fn mbr_fat_type(t: u8) -> bool {
 /// untrusted), inside the device when its size is known: (offset, size).
 fn lba_range(d: &Disk, first: u64, last: u64, lb: u32) -> Option<(u64, u64)> {
     let lb = u64::from(lb);
-    if lb == 0 || last < first || first > u64::MAX / lb {
+    if lb == 0 || last < first {
         return None;
     }
-    let mut sectors = last - first;
-    if sectors == u64::MAX {
-        return None;
-    }
-    sectors += 1;
-    if sectors > u64::MAX / lb {
-        return None;
-    }
-    let start = first * lb;
-    let bytes = sectors * lb;
-    if bytes > u64::MAX - start || (d.size != 0 && (start > d.size || bytes > d.size - start)) {
+    let start = first.checked_mul(lb)?;
+    let bytes = (last - first).checked_add(1)?.checked_mul(lb)?;
+    start.checked_add(bytes)?;
+    if d.size != 0 && (start > d.size || bytes > d.size - start) {
         return None;
     }
     Some((start, bytes))
 }
 
-/// The partitions (at most `max`). `ioerr`: a failed read of the table
+/// The partitions (at most 128). `ioerr`: a failed read of the table
 /// itself; each entry's own read error is in its `err`. `ext`: an MBR
 /// extended partition was skipped.
-fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool) -> Vec<Part> {
+fn collect_partitions(d: &mut Disk, ioerr: &mut i32, ext: &mut bool) -> Vec<Part> {
+    const MAX: usize = 128;
     let mut sb = AlignedBuf::new(4096);
     let mut p: Vec<Part> = Vec::new();
     if read_abs(d, 0, sb.as_mut_slice(), ioerr) < 0 {
@@ -675,9 +662,6 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
     if !gpt {
         let mut vb512 = [0u64; 4];
         for i in 0..4 {
-            if p.len() >= max {
-                break;
-            }
             let e = &s[446 + 16 * i..446 + 16 * i + 16];
             let lba = rd32(&e[8..]);
             let cnt = rd32(&e[12..]);
@@ -698,7 +682,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                 err: 0,
                 esp: e[4] == 0xEF,
             };
-            part.fs = probe_at(d, part.off, Some(&mut vb512[n]), &mut part.err);
+            (part.fs, vb512[n]) = probe_at(d, part.off, &mut part.err);
             p.push(part);
         }
         // An image file of a 4Kn drive (its block size is not known): use
@@ -718,8 +702,8 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                 let e = &s[446 + 16 * k..446 + 16 * k + 16];
                 let lba = u64::from(rd32(&e[8..]));
                 let cnt = u64::from(rd32(&e[12..]));
-                let mut vb4k = 0u64;
-                fs4k[i] = probe_at(d, lba * 4096, Some(&mut vb4k), &mut err4k[i]);
+                let (fs, vb4k) = probe_at(d, lba * 4096, &mut err4k[i]);
+                fs4k[i] = fs;
                 any512 |= p[i].fs != FS_UNKNOWN;
                 any4k |= fs4k[i] != FS_UNKNOWN;
                 let f512 = mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
@@ -777,15 +761,13 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         let bytes = u64::from(ecnt) * u64::from(esz);
         let abytes = bytes.div_ceil(4096) * 4096;
         // The primary partition array must not be in the protective MBR or
-        // GPT header. Check its byte offset before multiplying: a corrupt
-        // LBA can wrap back into the image. Like Linux, its place relative
-        // to the usable range is not checked.
-        if elba > u64::MAX / u64::from(lb) {
+        // GPT header, nor wrap back into the image (a corrupt LBA). Like
+        // Linux, its place relative to the usable range is not checked.
+        let Some(table_off) = elba.checked_mul(u64::from(lb)) else {
             continue;
-        }
-        let table_off = elba * u64::from(lb);
+        };
         if elba <= 1
-            || abytes > u64::MAX - table_off
+            || table_off.checked_add(abytes).is_none()
             || (d.size != 0 && (table_off > d.size || abytes > d.size - table_off))
         {
             continue;
@@ -794,7 +776,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         if read_abs(d, table_off, tab.as_mut_slice(), ioerr) == 0 {
             let tab = tab.as_slice();
             for i in 0..ecnt as usize {
-                if p.len() >= max {
+                if p.len() >= MAX {
                     break;
                 }
                 let e = &tab[i * esz as usize..];
@@ -816,7 +798,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                     err: 0,
                     esp: e[..16] == ESP_GUID,
                 };
-                part.fs = probe_at(d, part.off, None, &mut part.err);
+                part.fs = probe_at(d, part.off, &mut part.err).0;
                 p.push(part);
             }
         }
@@ -841,14 +823,14 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
     let mut ioerr = 0;
     if partno <= 0 {
-        d.fs = probe_at(d, 0, None, &mut ioerr);
+        d.fs = probe_at(d, 0, &mut ioerr).0;
         if d.fs != FS_UNKNOWN {
             return 0;
         }
     }
 
     let mut ext = false;
-    let p = collect_partitions(d, 128, &mut ioerr, &mut ext);
+    let p = collect_partitions(d, &mut ioerr, &mut ext);
     let n = p.len();
     let mut pick: Option<usize> = None;
     let (mut cand, mut unread) = (0, 0);
