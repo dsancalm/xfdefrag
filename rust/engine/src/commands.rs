@@ -323,11 +323,10 @@ fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     0
 }
 
-/// `count_work`: movable items to defragment (the result) and contiguous
-/// files to flag (`flags`), among the selected ones with -f.
-fn count_work(v: &Vol, o: &Opts, flags: &mut u32) -> u32 {
-    let mut frag = 0;
-    *flags = 0;
+/// `count_work`: movable items to defragment and contiguous files to
+/// flag, among the selected ones with -f.
+fn count_work(v: &Vol, o: &Opts) -> (u32, u32) {
+    let (mut frag, mut flags) = (0, 0);
     for n in v.nodes.iter().skip(1) {
         if !o.files.is_empty() && n.flags & NF_SELECTED == 0 {
             continue;
@@ -338,13 +337,12 @@ fn count_work(v: &Vol, o: &Opts, flags: &mut u32) -> u32 {
         if n.ext.len() > 1 {
             frag += 1;
         } else if !o.keep_chains && node_needs_flag(v, n) {
-            *flags += 1;
+            flags += 1;
         }
     }
-    frag
+    (frag, flags)
 }
 
-/// `recheck_event`
 fn recheck_event(consistent: bool, fragmented: u32) {
     Event::new("recheck")
         .bool("consistent", consistent)
@@ -352,7 +350,6 @@ fn recheck_event(consistent: bool, fragmented: u32) {
         .emit();
 }
 
-/// `result_event`
 fn result_event(dry_run: bool, stopped: bool, st: &DfStats, el: f64) {
     Event::new("result")
         .bool("dry_run", dry_run)
@@ -414,7 +411,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             );
         }
     }
-    report_volume(&mut v);
+    report_volume(&v);
     if !map_only {
         if !o.files.is_empty() {
             if select_files(&mut v, o, None) < 0 {
@@ -490,8 +487,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         report_fragmentation(v);
     }
 
-    let mut flags = 0u32;
-    let frag = count_work(v, o, &mut flags);
+    let (frag, flags) = count_work(v, o);
     let nruns = free_runs(v, None, None);
     // defragmenting frees the old pieces, so with -c there is then free
     // space to pack even if it is in one piece now
@@ -670,8 +666,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
             return true;
         }
         msg!("Re-checked the volume: consistent.");
-        let mut fl2 = 0u32;
-        let fr2 = count_work(v, o, &mut fl2);
+        let (fr2, _) = count_work(v, o);
         if fr2 != 0 {
             msg!(" {} item{} still fragmented.", fr2, plural(fr2));
         }
@@ -685,7 +680,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     true
 }
 
-/// `cmd_recover`
 fn cmd_recover(o: &Opts) -> i32 {
     let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
@@ -723,7 +717,6 @@ fn cmd_recover(o: &Opts) -> i32 {
     }
 }
 
-/// `cmd_copy`
 fn cmd_copy(o: &Opts) -> i32 {
     let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
@@ -1400,11 +1393,9 @@ mod tests {
             keep_chains: true,
             ..Opts::default()
         };
-        let mut flags = 9;
-        assert_eq!(count_work(&v, &o, &mut flags), 2);
-        assert_eq!(flags, 0);
+        assert_eq!(count_work(&v, &o), (2, 0));
         o.files = vec!["/a".into()]; // -f: only the selected ones
-        assert_eq!(count_work(&v, &o, &mut flags), 1);
+        assert_eq!(count_work(&v, &o), (1, 0));
     }
 
     #[test]
