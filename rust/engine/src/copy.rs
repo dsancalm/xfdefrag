@@ -69,13 +69,11 @@ struct Tm {
     gmtoff: i64,
 }
 
-/// `time(NULL)`
-// time_t is i64 on every target we build for; the conversion keeps that
-// visible
-#[allow(clippy::useless_conversion)]
+/// `time(NULL)`; a clock before 1970 reads as 1970 (DOS dates start in 1980).
 fn time_now() -> i64 {
-    // SAFETY: time() with a null pointer only returns the time.
-    i64::from(unsafe { libc::time(std::ptr::null_mut()) })
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// `localtime_r(&t, &tm)`; on failure the fields stay zero (C left them
