@@ -750,7 +750,7 @@ def cli_guards_linux(ctx, label):
         for path in (fat, ext):
             with open(path, "wb") as f:
                 f.write(b"x")
-        for src, said in ((fat, "use xfdefrag defrag -f PATH"),
+        for src, said in ((fat, "defragment the drive to put it in one piece"),
                           (ext, "copy it to another drive first")):
             r = ctx.xfdefrag("copy", src, disk + ":/x", check=False)
             assert r.returncode == 2 and codes(r.events) == ["source_on_dest"] and \
@@ -2049,7 +2049,7 @@ def case_recover_fsck(ctx):
     """When recovery after a failed copy finds the volume unreadable (here: a
     read error on the root folder's new cluster), 'recover' cannot do better:
     exit 1 with one error that says so ("inconsistent", fsck), not exit 4 with
-    a second one that sends the user to 'xfdefrag recover'."""
+    a second one that sends the user to 'Repair now'."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "rfsck.img")
@@ -2085,7 +2085,7 @@ def case_recover_fsck(ctx):
     assert rc == 1, (rc, err)
     assert errs and errs[-1]["code"] == "inconsistent", errs
     assert codes(ev).count("inconsistent") == 1, errs
-    assert not any("xfdefrag recover" in e["message"] for e in errs), errs
+    assert not any("Repair now" in e["message"] for e in errs), errs
     for p in (img, small, big):
         os.remove(p)
     return "exit 1, one 'inconsistent' error, no 'recover' advice"

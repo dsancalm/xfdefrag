@@ -873,10 +873,9 @@ fn pick_space(v: &Vol, ncl: u64, size: u64, first: &mut u32) -> i32 {
             );
         } else {
             errmsg!(
-                "no contiguous free space for {} (largest free piece: {}).\n       Run 'xfdefrag defrag -c {}' to consolidate free space first.\n",
+                "no contiguous free space for {} (largest free piece: {}).\n       Defragment the drive with 'Also gather the free space' first.\n",
                 human_size(size),
-                human_size(u64::from(largest) * u64::from(v.cs)),
-                v.d.spec
+                human_size(u64::from(largest) * u64::from(v.cs))
             );
         }
         return -1;

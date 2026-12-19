@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,48 @@ DROPPED_EVENTS = ("progress",)
 IGNORED_FIELDS = {
     ("version", "version"): "the engine reports its own version, 1.5.0",
 }
+# Texts of "message" that since v1.6.1 say what to do in the app, not in
+# the v1.3 CLI: (v1.3 text, new text), each an exact piece of a message;
+# "{}" is the device the v1.3 text named and the new one leaves out.
+# Applied to both outputs, as the paths are, so REF against REF stays equal.
+NO_CLI_TEXTS = (
+    ("and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
+     "         Run it on the computer",
+     "and the volume was changed since: 'Repair now' cannot apply it.\n"
+     "         Use it on the computer"),
+    ("here:\n         'xfdefrag recover' cannot apply it.",
+     "here:\n         'Repair now' cannot apply it."),
+    ("Your files are intact; run 'xfdefrag recover {}' to tidy up.",
+     "Your files are intact; choose 'Repair now' in XFDefrag to tidy up."),
+    ("Run\n         'xfdefrag recover {}' to finish tidying up.",
+     "Choose\n         'Repair now' in XFDefrag to finish tidying up."),
+    ("why it cannot be read. Run 'xfdefrag recover {}' first.",
+     "why it cannot be read. Choose 'Repair now' in XFDefrag first."),
+    ("the volume is marked dirty; run 'xfdefrag recover {}' first",
+     "the volume is marked dirty; choose 'Repair now' in XFDefrag first"),
+    ("the volume is marked dirty; run 'xfdefrag recover {}' before defragmenting",
+     "the volume is marked dirty; choose 'Repair now' in XFDefrag before defragmenting"),
+    ("the volume needs 'xfdefrag recover {}'.",
+     "the volume needs repairing ('Repair now' in XFDefrag)."),
+    ("),\n       or use --force if you are sure it is consistent.", ")."),
+    ("back with 'xfdefrag copy'.", "back with 'Copy a file in one piece'."),
+    ("Run 'xfdefrag defrag -c {}' to consolidate free space first.",
+     "Defragment the drive with 'Also gather the free space' first."),
+    ("give its DEVICE instead (see xfdefrag list)", "choose the drive itself instead"),
+    ("usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE /Volumes/MYDRIVE/PATH",
+     "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH"),
+    ("; use xfdefrag defrag -f PATH to put it in one piece",
+     "; defragment the drive to put it in one piece"),
+    ("; choose one with --partition N:", "; choose a partition, not the whole disk:"),
+    ("it. Fix it, or choose one with --journal-dir.", "it. Fix it."),
+    ("Run xfdefrag recover on the computer that last ran it on this",
+     "Use 'Repair now' on the computer that last ran XFDefrag on this"),
+    ("not running interactively; run 'xfdefrag recover' or add --yes",
+     "not running interactively; run 'recover' or add --yes"),
+    ("'xfdefrag check' tells whether", "'check' tells whether"),
+)
+NO_CLI_RE = [(re.compile("([^'\n]+)".join(map(re.escape, old.split("{}")))), new)
+             for old, new in NO_CLI_TEXTS]
 
 IMAGES = [  # fs, size_mb, spc, seed, fill
     ("fat12", 2, 1, 1, 0.6), ("fat12", 4, 2, 2, 0.9),
@@ -209,7 +252,11 @@ def events(stdout, subst):
         for (ev, k) in IGNORED_FIELDS:
             if e.get("event") == ev:
                 e.pop(k, None)
-        out.append(normalize(e, subst))
+        e = normalize(e, subst)
+        if isinstance(e.get("message"), str):
+            for pat, new in NO_CLI_RE:
+                e["message"] = pat.sub(lambda _: new, e["message"])
+        out.append(e)
     return out
 
 

@@ -1194,7 +1194,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             warnmsg!(
                 "could not defragment {}: it needs {} in one piece, but the largest free \
                  piece is {}\n         ({} free in all). Free up some space, or copy the \
-                 file off the drive and back with 'xfdefrag copy'.\n",
+                 file off the drive and back with 'Copy a file in one piece'.\n",
                 path,
                 human_size(need),
                 human_size(big),

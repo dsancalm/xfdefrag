@@ -973,12 +973,12 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
             errmsg!("no FAT or exFAT partition found on {}\n", d.spec);
         } else if cand == 1 {
             errmsg!(
-                "{} has partitions that could not be read; choose one with --partition N:\n",
+                "{} has partitions that could not be read; choose a partition, not the whole disk:\n",
                 d.spec
             );
         } else {
             errmsg!(
-                "{} has several FAT/exFAT partitions; choose one with --partition N:\n",
+                "{} has several FAT/exFAT partitions; choose a partition, not the whole disk:\n",
                 d.spec
             );
         }

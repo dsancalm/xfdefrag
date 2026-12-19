@@ -31,10 +31,10 @@ use crate::plat;
 use crate::util::{crc32_update, rd16, rd32, rd64, strerror, wr16, wr32, wr64, AlignedBuf};
 use crate::vol::{
     boot_parse, cl_busy, cl_valid, fat1_dirty, fat_bad, fat_get, fat_read_copy, is_journal_attr,
-    needs_recover, vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open,
-    vol_release, vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT,
-    EXFAT_VOLFLAG_DIRTY, EX_FILE, EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32,
-    MAX_SPANS, OWNER_NONE, REPAIR_HINT,
+    vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open, vol_release,
+    vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT, EXFAT_VOLFLAG_DIRTY, EX_FILE,
+    EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32, MAX_SPANS, NEEDS_RECOVER, OWNER_NONE,
+    REPAIR_HINT,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -537,7 +537,7 @@ fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
 /// UNSAFE_DIR_MSG with its %s.
 fn unsafe_dir_msg(d: &[u8]) -> String {
     format!(
-        "{}:\n       it is a symbolic link, belongs to another user or others can write to\n       it. Fix it, or choose one with --journal-dir.\n",
+        "{}:\n       it is a symbolic link, belongs to another user or others can write to\n       it. Fix it.\n",
         disp(d)
     )
 }
@@ -1623,7 +1623,7 @@ fn recover(
             if !dry {
                 errcode("inconsistent");
                 errmsg!(
-                    "the journal on this computer is from a run that was recovered elsewhere,\n       and the volume was changed since, so the journal cannot be applied\n       safely. Run xfdefrag recover on the computer that last ran it on this\n       volume, or repair the volume ({REPAIR_HINT}). Journal: {}\n",
+                    "the journal on this computer is from a run that was recovered elsewhere,\n       and the volume was changed since, so the journal cannot be applied\n       safely. Use 'Repair now' on the computer that last ran XFDefrag on this\n       volume, or repair the volume ({REPAIR_HINT}). Journal: {}\n",
                     disp(&path)
                 );
             }
@@ -1673,7 +1673,7 @@ fn recover(
     // asking, and stdin is not a terminal to it.
     if interactive {
         errcode("usage");
-        errmsg!("not running interactively; run 'xfdefrag recover' or add --yes\n");
+        errmsg!("not running interactively; run 'recover' or add --yes\n");
         return JR_UNCONFIRMED;
     }
 
@@ -2043,7 +2043,7 @@ pub fn journal_finish(v: &mut Vol) -> i32 {
         || disk_sync(&mut v.d) < 0
     {
         errcode("io");
-        errmsg!("could not finish writing; {}", needs_recover(&v.d.spec));
+        errmsg!("could not finish writing; {NEEDS_RECOVER}");
         rc = MV_FATAL;
     }
     end_run_journal(v, rc == MV_OK);
@@ -2064,7 +2064,7 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
     }
     if r < 0 {
         errcode("io");
-        errmsg!("automatic recovery failed; {}", needs_recover(&v.d.spec));
+        errmsg!("automatic recovery failed; {NEEDS_RECOVER}");
         return MV_FATAL;
     }
     out::set_writing(false);
@@ -2075,7 +2075,7 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
 /// volume to 'xfdefrag recover'. MV_FATAL (said).
 pub fn journal_fail(v: &mut Vol) -> i32 {
     errcode("io");
-    errmsg!("failed while committing; {}", needs_recover(&v.d.spec));
+    errmsg!("failed while committing; {NEEDS_RECOVER}");
     end_run_journal(v, false);
     MV_FATAL
 }

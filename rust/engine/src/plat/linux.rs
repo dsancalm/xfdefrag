@@ -263,7 +263,7 @@ pub fn plat_open(d: &Disk, mode: i32) -> std::io::Result<File> {
 
 /// `plat_access_hint`: what to do when the device cannot be opened.
 pub fn plat_access_hint() -> &'static str {
-    "Run with sudo, or add yourself to the 'disk' group."
+    "Allow access when the system asks for it, or add yourself to the 'disk' group."
 }
 
 /// `plat_geometry`: block size and device size from the device.
@@ -799,7 +799,7 @@ pub fn plat_is_root() -> bool {
 
 /// `plat_list_hint`: a hint when `list` finds nothing, or None.
 pub fn plat_list_hint() -> Option<&'static str> {
-    Some("run with sudo to see devices you cannot read")
+    Some("drives this user cannot read are not listed")
 }
 
 thread_local! {
@@ -1127,7 +1127,7 @@ mod tests {
         }
         assert_eq!(
             plat_list_hint(),
-            Some("run with sudo to see devices you cannot read")
+            Some("drives this user cannot read are not listed")
         );
     }
 

@@ -438,7 +438,7 @@ pub fn plat_open(d: &Disk, mode: i32) -> std::io::Result<File> {
 
 /// `plat_access_hint`: what to do when the device cannot be opened.
 pub fn plat_access_hint() -> &'static str {
-    "Try again and allow access, or run with sudo."
+    "Try again and allow access when the system asks for it."
 }
 
 /// `plat_geometry`: block size and device size from the device.

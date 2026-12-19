@@ -91,10 +91,8 @@ macro_rules! repair_hint {
 pub const REPAIR_HINT: &str = repair_hint!();
 
 /// The end of an error after "<what failed>; " (with errcode "io"); the
-/// command then exits with 4 (C: NEEDS_RECOVER with %s = the device).
-pub fn needs_recover(dev: &str) -> String {
-    format!("the volume needs 'xfdefrag recover {dev}'.\n")
-}
+/// command then exits with 4 (C: NEEDS_RECOVER).
+pub const NEEDS_RECOVER: &str = "the volume needs repairing ('Repair now' in XFDefrag).\n";
 
 /// A run on a volume that was dirty before it (--force) ends.
 pub const DIRTY_KEPT: &str = concat!(
@@ -108,8 +106,7 @@ pub const DIRTY_REFUSED: &str = concat!(
     "the volume is marked as not cleanly unmounted (dirty).\n",
     "       Repair it first (",
     repair_hint!(),
-    "),\n",
-    "       or use --force if you are sure it is consistent.\n"
+    ").\n"
 );
 
 /// A write command that stops or is cancelled before touching the volume

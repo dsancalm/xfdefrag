@@ -26,8 +26,8 @@ use crate::report::{
 };
 use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
 use crate::vol::{
-    disk_old_fat_refused, needs_recover, node_path, nothing_more_changed, vol_close, vol_find_path,
-    vol_open, Vol, DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
+    disk_old_fat_refused, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
+    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
     N_ROOT, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, vmsg, warnmsg};
@@ -287,8 +287,8 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
             errcode("inconsistent");
             warnmsg!(
                 "the journal on this computer is from a run that was recovered elsewhere,\n\
-                 \x20        and the volume was changed since: 'xfdefrag recover' cannot apply it.\n\
-                 \x20        Run it on the computer that last ran XFDefrag on this volume, or\n\
+                 \x20        and the volume was changed since: 'Repair now' cannot apply it.\n\
+                 \x20        Use it on the computer that last ran XFDefrag on this volume, or\n\
                  \x20        repair the volume ({REPAIR_HINT}).\n"
             );
             return false;
@@ -298,7 +298,7 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
             warnmsg!(
                 "the journal kept on the drive is incomplete (the interrupted step was too\n\
                  \x20        large for it) and the one on the computer that ran it is not here:\n\
-                 \x20        'xfdefrag recover' cannot apply it. Run XFDefrag on that computer, or\n\
+                 \x20        'Repair now' cannot apply it. Run XFDefrag on that computer, or\n\
                  \x20        repair the volume ({REPAIR_HINT}).\n"
             );
             return false;
@@ -316,16 +316,14 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
         errcode("interrupted_run");
         warnmsg!(
             "an interrupted XFDefrag run was recorded for this volume.\n\
-             \x20        Your files are intact; run 'xfdefrag recover {}' to tidy up.\n",
-            o.dev
+             \x20        Your files are intact; choose 'Repair now' in XFDefrag to tidy up.\n"
         );
     } else {
         errcode("interrupted_clean");
         warnmsg!(
             "an XFDefrag run on this volume was interrupted, and the volume has been\n\
-             \x20        marked clean since (the system checked or mounted it). Run\n\
-             \x20        'xfdefrag recover {}' to finish tidying up.\n",
-            o.dev
+             \x20        marked clean since (the system checked or mounted it). Choose\n\
+             \x20        'Repair now' in XFDefrag to finish tidying up.\n"
         );
     }
     true
@@ -346,8 +344,7 @@ fn journal_hint_unreadable(d: &mut Disk, o: &Opts) {
     });
     warnmsg!(
         "an interrupted XFDefrag run was recorded for this volume, which may be\n\
-         \x20        why it cannot be read. Run 'xfdefrag recover {}' first.\n",
-        o.dev
+         \x20        why it cannot be read. Choose 'Repair now' in XFDefrag first.\n"
     );
 }
 
@@ -376,10 +373,7 @@ fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     if v.was_dirty && !o.force && v.d.mountpoint.is_empty() {
         errcode("dirty");
         if pending {
-            errmsg!(
-                "the volume is marked dirty; run 'xfdefrag recover {}' first\n",
-                o.dev
-            );
+            errmsg!("the volume is marked dirty; choose 'Repair now' in XFDefrag first\n");
         } else {
             errmsg!("{}", DIRTY_REFUSED);
         }
@@ -480,8 +474,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
         errcode("dirty");
         if pending {
             warnmsg!(
-                "the volume is marked dirty; run 'xfdefrag recover {}' before defragmenting\n",
-                o.dev
+                "the volume is marked dirty; choose 'Repair now' in XFDefrag before defragmenting\n"
             );
         } else {
             warnmsg!(
@@ -654,10 +647,7 @@ fn defrag_on(s: &mut Session, v: &mut Vol, o: &Opts, write: bool) -> bool {
 
     if r == MV_FATAL {
         errcode("io");
-        errmsg!(
-            "stopped because of a write error; {}",
-            needs_recover(&o.dev)
-        );
+        errmsg!("stopped because of a write error; {NEEDS_RECOVER}");
         if let Some(mut j) = v.j.take() {
             journal_end(&mut j, false);
         }
@@ -1269,7 +1259,7 @@ pub fn main_cmd(argv: &[String]) -> i32 {
     }
     if o.dry_run && o.cmd == "recover" {
         errcode("usage");
-        errmsg!("recover has no --dry-run; 'xfdefrag check' tells whether a run was interrupted\n");
+        errmsg!("recover has no --dry-run; 'check' tells whether a run was interrupted\n");
         return EXIT_USAGE;
     }
 

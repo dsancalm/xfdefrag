@@ -173,8 +173,8 @@ fn not_fat_hint(path: &str) -> bool {
     errcode(if fat { "usage" } else { "not_fat" }); // on FAT, the fix is to give its DEVICE
     if fat {
         errmsg!(
-            "{path} is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; give its \
-             DEVICE instead (see xfdefrag list)\n"
+            "{path} is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; choose \
+             the drive itself instead\n"
         );
     } else if st.is_file() {
         errmsg!(
@@ -244,8 +244,8 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
         if args.len() != 2 {
             errcode("usage");
             errmsg!(
-                "usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE \
-                 /Volumes/MYDRIVE/PATH\n       (Linux: /media/USER/MYDRIVE/PATH)\n"
+                "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH\n       \
+                 (Linux: /media/USER/MYDRIVE/PATH)\n"
             );
             return EXIT_USAGE;
         }
@@ -292,8 +292,8 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
                 errcode("source_on_dest");
                 if on_mounted_volume(a0, false).is_some() {
                     errmsg!(
-                        "{a0} is on the destination drive; use xfdefrag defrag -f PATH to \
-                         put it in one piece\n"
+                        "{a0} is on the destination drive; defragment the drive to put it \
+                         in one piece\n"
                     );
                 } else {
                     // defrag -f takes only FAT/exFAT
@@ -728,7 +728,7 @@ mod tests {
         refused(
             &resolve("copy", &[&tr.p("usb/dir/a.txt"), "/dev/sdb1:/a2.txt"], &[]),
             "source_on_dest",
-            "is on the destination drive; use xfdefrag defrag -f PATH to put it in one piece",
+            "is on the destination drive; defragment the drive to put it in one piece",
         );
         // ... and so would one on another partition of the same disk
         refused(
@@ -754,8 +754,8 @@ mod tests {
         refused(
             &resolve("copy", &[&src], &[]),
             "usage",
-            "usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE \
-             /Volumes/MYDRIVE/PATH\n       (Linux: /media/USER/MYDRIVE/PATH)",
+            "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH\n       \
+             (Linux: /media/USER/MYDRIVE/PATH)",
         );
     }
 

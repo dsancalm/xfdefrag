@@ -73,9 +73,11 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 - `plat/macos.rs` corre en el CI de macOS desde el PR #35 (`cargo test` y
   `run_tests.py --short`, 39/39 en la primera pasada). Las constantes DKIOC*
   no las comprueba nadie: un error de ioctl se ignora.
-- Los mensajes en inglés del motor (que la app enseña en Detalles) aún dicen
-  `xfdefrag recover`, `xfdefrag defrag -c` o «run with sudo», como el C: se
-  quedan así mientras el banco compare los textos con la v1.3.0.
+- Los mensajes en inglés del motor (que la app enseña en Detalles) dicen qué
+  hacer en la app ('Repair now', 'Also gather the free space'…), no en el CLI
+  de la v1.3 (v1.6.1). El banco traduce los textos viejos de la referencia con
+  `NO_CLI_TEXTS` (`rust/eq/eq.py`): un texto nuevo que cambie va también ahí.
+  Los de uso de argumentos (`--yes`, `--fd`…) siguen nombrando los del motor.
 - `rust/eq` fija `/dev/urandom` con `unshare -m` (root). En una CI sin ese
   permiso los casos con imagen distinta se comparan con `fsinspect` (`ok~`).
 - `format` (v1.6, ADR-017) no existe en la v1.3.0: `rust/eq` no lo compara.
