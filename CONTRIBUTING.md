@@ -122,7 +122,8 @@ la imagen directamente.
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions ejecuta en
 cada PR que toca `rust/` o `tests/` las pruebas del motor, el banco 1:1, `--quick` en Linux y
 `--short` en macOS (`.github/workflows/ci.yml`), así que verás si se rompe el sistema que no
-tienes. Al llegar a `main`, y antes de publicar una versión, ejecuta `--quick` también en macOS.
+tienes. En macOS se queda en `--short` también en `main` y al publicar, para que no pase de unos
+30 minutos.
 Si tocas el planificador, el diario, `fat.rs`/`exfat.rs` o `copy.rs`, ejecuta la batería completa
 y `stress_full.py`.
 

@@ -62,8 +62,9 @@ jobs:
   eq:
     name: 1:1 with v1.3.0 (rust/eq)
     runs-on: ubuntu-latest
-    # All 10 images (no --quick): 6.5 min locally, --quick 4.7 min.
-    timeout-minutes: 40
+    # eq.py on all 10 images: 6.5 min locally, 10.5 in CI; eq_more.py
+    # --quick: about 5 min plus 10 to build its images.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,15 +92,23 @@ jobs:
       # root: unshare -m pins /dev/urandom, so that images compare byte for byte
       - name: Compare every case
         run: sudo python3 rust/eq/eq.py "$REF" rust/target/release/xfdefrag-json --dir "$EQ_DIR"
+      # The wider bench (rust/eq/eq_more.py): journal on the drive, recovery,
+      # hooks, partitions, --fd, stop, copy, damage; --quick: about 1300
+      # cases, 5 min plus building its images.
+      - name: Compare the wider bench (--quick)
+        if: success() || failure()
+        run: sudo python3 rust/eq/eq_more.py "$REF" rust/target/release/xfdefrag-json --quick --random 0 --dir "$EQ_DIR/more"
       - name: Show the differences
         if: failure()
-        run: cat "$EQ_DIR"/diffs/*.diff || true
+        run: cat "$EQ_DIR"/diffs/*.diff "$EQ_DIR"/more/diffs-more/* 2>/dev/null || true
       - name: Keep the differences
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: eq-diffs
-          path: ${{ runner.temp }}/eq/diffs/
+          path: |
+            ${{ runner.temp }}/eq/diffs/
+            ${{ runner.temp }}/eq/more/diffs-more/
           if-no-files-found: ignore
 
   linux:
@@ -128,8 +137,10 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-latest
-    # --quick took 40-60 min (median ~56) here with the C CLI, --short ~28.
-    timeout-minutes: 90
+    # Kept to about 30 min: --short took 27 min of tests here (v1.4, Rust);
+    # --quick took 40-60 min with the C CLI.  The rest of --quick runs on
+    # Linux, and the 1:1 benches compare every path with v1.3.0 there.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -146,7 +157,7 @@ jobs:
         run: cargo test --locked
       - name: Build the engine's test driver
         run: cargo build --release --locked --manifest-path rust/Cargo.toml -p xfdefrag-json
-      # Pull requests run --short; pushes to main and the Release workflow
-      # (whose github.event_name is never pull_request) run --quick.
+      # --short everywhere (pull requests, main and the Release workflow):
+      # what depends most on macOS, in about 30 min.
       - name: Tests (hdiutil disk images, no root needed)
-        run: python3 tests/run_tests.py ${{ github.event_name == 'pull_request' && '--short' || '--quick' }}
+        run: python3 tests/run_tests.py --short
