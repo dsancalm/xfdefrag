@@ -6,8 +6,8 @@ Decisiones: `DECISIONS.md` (mandan). Nombres: `GLOSSARY.md`.
 ## Estado
 
 - `rust/` es un workspace: `engine` (crate `xfdefrag-engine`, lib
-  `xfdefrag_engine`, 1.4.0-rc.1) y `xfdefrag-json` (binario de pruebas,
-  ADR-007). Dependencias: `libc`, `serde_json` con `preserve_order`.
+  `xfdefrag_engine`, con la versión de la app) y `xfdefrag-json` (binario de
+  pruebas, ADR-007). Dependencias: `libc`, `serde_json` con `preserve_order`.
 - El motor está entero (sin `todo!`): igual que la v1.3.0 en `rust/eq/eq.py`
   (299 casos) y `rust/eq/eq_more.py` (U7, ~4200 casos). Un pánico dentro de
   `run` acaba en código 1 sin `done` (un CLI muerto).
@@ -87,4 +87,4 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   escribiera antes uno de ellos, un exFAT viejo cortado a mitad dejaría de
   cuadrar su suma de control y desaparecería de la lista (blkid no lo ve).
 - El campo `version` del evento `version` se ignora en el banco: el motor
-  dice la suya (1.4.x) y la referencia 1.3.0.
+  dice la suya y la referencia 1.3.0.
