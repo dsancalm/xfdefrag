@@ -78,27 +78,21 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	/** mounted again when going back to the list ('later'), nothing to
-	 * mount, kept unmounted (the app found a problem), or mounting failed */
 	remount: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
 
-/** How release() left the drive: 'ok' (mounted again), 'none' (nothing to
- * mount: the app did not unmount it, or an image), 'kept' unmounted after a
- * run that found a problem, or mounting 'failed'; 'later': still held, it
- * is mounted again when going back to the list. */
-export type Released = 'ok' | 'none' | 'kept' | 'failed' | 'later';
+/** How going back to the list will leave the held drive: mounted again
+ * ('later'), kept unmounted after a run that found a problem ('kept'), or
+ * nothing to mount ('none': the app did not unmount it, or an image). */
+export type Released = 'later' | 'kept' | 'none';
 
-/** The line that says how the drive was left; with `mounted`, also that it
- * was mounted again. */
-export function releasedNote(r: Released, mounted = false) {
+/** The line that says how going back to the list will leave the drive. */
+export function releasedNote(r: Released) {
 	if (r === 'kept') return t('result.kept');
-	if (r === 'failed') return t('result.notMounted');
-	if (r === 'later') return t('result.mountLater');
-	return mounted && r === 'ok' ? t('result.mounted') : '';
+	return r === 'later' ? t('result.mountLater') : '';
 }
 
 export interface CopySource {
@@ -144,7 +138,7 @@ class App {
 	problemDuringWork = $state(false);
 	details = $state('');
 	/** how the drive was left with the problem shown (analysis or copy screen) */
-	released = $state<Released>('ok');
+	released = $state<Released>('none');
 
 	// 2–3 · plan
 	consolidate = $state(false);
@@ -281,13 +275,8 @@ class App {
 	/** Lets go of the drive; with `remount`, mounts it again if the app
 	 * unmounted it, unless it keeps it unmounted after a run that found a
 	 * problem ('kept'). */
-	private async release(remount: boolean): Promise<Released> {
-		if (!this.isDevice) return 'none';
-		try {
-			return await api.releaseDrive(this.drive!.device, remount);
-		} catch {
-			return 'failed';
-		}
+	private async release(remount: boolean) {
+		if (this.isDevice) await api.releaseDrive(this.drive!.device, remount).catch(() => {});
 	}
 
 	/** Opens the drive for the runs that follow, once (nothing to do if it
@@ -375,7 +364,7 @@ class App {
 		this.drive = null;
 		this.analysis = null;
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.screen = 'drives';
 		await this.refresh();
 	}
@@ -407,7 +396,7 @@ class App {
 		this.repaired = null;
 		this.formatted = null;
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.work = null;
 		this.busy = true;
 		try {
@@ -465,7 +454,7 @@ class App {
 		this.repaired = null;
 		this.screen = 'plan';
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.work = null;
 		this.plan = null;
 		this.planResult = null;
@@ -509,7 +498,7 @@ class App {
 		this.speed = 0;
 		this.samples = [];
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.screen = 'progress';
 	}
 

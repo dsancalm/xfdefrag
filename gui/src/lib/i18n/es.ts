@@ -149,8 +149,6 @@ export const es = {
 	'result.doneN': '{n} archivos siguen en piezas',
 	'result.done1': '1 archivo sigue en piezas',
 	'result.lead': 'Terminado en {a}.',
-	'result.mounted': 'La unidad vuelve a estar montada.',
-	'result.notMounted': 'No se pudo volver a montar la unidad. Móntala desde el gestor de archivos.',
 	'result.mountLater': 'La unidad se volverá a montar al volver a la lista de unidades.',
 	'result.kept': 'XFDefrag dejó la unidad sin montar porque encontró un problema. Vuelve a analizarla para ver qué necesita.',
 	'result.stoppedTitle': 'Detenido antes de terminar',

@@ -18,7 +18,7 @@
 	const before = $derived(w.before);
 	const after = $derived(w.after);
 	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
-	const mountNote = $derived(releasedNote(w.remount, true));
+	const mountNote = $derived(releasedNote(w.remount));
 	const th = 'py-2 text-left text-[13px] font-normal text-muted-foreground';
 	const td = 'py-2 pl-3 text-right font-medium whitespace-nowrap';
 	const was = 'py-2 pl-3 text-right whitespace-nowrap text-muted-foreground';

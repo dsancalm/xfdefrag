@@ -142,8 +142,6 @@ export const en: Record<keyof typeof es, string> = {
 	'result.doneN': '{n} files are still in pieces',
 	'result.done1': '1 file is still in pieces',
 	'result.lead': 'Finished in {a}.',
-	'result.mounted': 'The drive is mounted again.',
-	'result.notMounted': 'The drive couldn’t be mounted again. Mount it from the file manager.',
 	'result.mountLater': 'The drive will be mounted again when you go back to the list of drives.',
 	'result.kept': 'XFDefrag left the drive unmounted because it found a problem. Analyze it again to see what it needs.',
 	'result.stoppedTitle': 'Stopped before finishing',
