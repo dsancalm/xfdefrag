@@ -553,7 +553,10 @@ class Writes:
     def __init__(self, ref, cache):
         self.ref, self.path = ref, os.path.join(cache, "writes.json")
         self.lock = threading.Lock()
-        self.db = json.load(open(self.path)) if os.path.exists(self.path) else {}
+        self.db = {}
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                self.db = json.load(f)
         self.tmp = os.path.join(cache, "writes.tmp")
 
     def count(self, base, args):
@@ -563,7 +566,9 @@ class Writes:
                 return self.db[key]
             n = self._count(base, args)
             self.db[key] = n
-            json.dump(self.db, open(self.path, "w"), indent=0, sort_keys=True)
+            with open(self.path + ".new", "w") as f:  # a run killed here keeps the old file
+                json.dump(self.db, f, indent=0, sort_keys=True)
+            os.replace(self.path + ".new", self.path)
             return n
 
     def _count(self, base, args):
