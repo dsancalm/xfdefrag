@@ -1,5 +1,5 @@
 //! fat.c: FAT32 boot sector, folders and dirty marks (U2). FAT12/16 are
-//! refused before this (vol::old_fat_refused, ADR-012).
+//! refused before this (vol::old_fat_refused, ADR-016).
 
 use crate::disk::{disk_read_quiet, disk_write_quiet};
 use crate::journal::JOURNAL_FILE_SFN;

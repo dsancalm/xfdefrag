@@ -18,8 +18,9 @@ not the first python3 in PATH).
     shots.py APP IMAGES OUT [--lang es|en] [--theme light|dark]
 
 IMAGES holds pendrive.img, sd.img, nolabel.img (the drive list and the main
-flow), interrupted.img and dirty.img (repair screens), and journal/ (the
-computer's journal of the interrupted run). They are copied, never changed.
+flow), interrupted.img and dirty.img (repair screens), journal/ (the
+computer's journal of the interrupted run) and old.img (a FAT16 drive, which
+cannot be chosen since v1.5). They are copied, never changed.
 """
 import argparse
 import json
@@ -350,6 +351,19 @@ def main():
         shot(s, args.out, "02c-analisis-sin-piezas-moviles" + suffix)
         e.stop_app(s)
         del e.env["XFDEFRAG_MEDIA"]
+
+        # ---- FAT16: listed, but it cannot be chosen (v1.5) -----------------
+        old = e.loop("old.img")
+        e.udisks([{"device": old, "removable": True}])
+        s = e.app()
+        s.wait_text(tx("XFDefrag ya no admite FAT16", "XFDefrag no longer supports FAT16"))
+        expect(s.js("return [...document.querySelectorAll('main ul button')].map(b => b.disabled)") == [True],
+               "the FAT16 drive can be chosen")
+        s.js("document.querySelector('main ul button').click()")
+        time.sleep(1)
+        expect(e.calls() == [], e.calls())  # nothing opened
+        shot(s, args.out, "01c-unidades-fat16" + suffix)
+        e.stop_app(s)
 
         # ---- no drives -----------------------------------------------------
         e.udisks([])

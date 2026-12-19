@@ -3,8 +3,9 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
 	device: string;
-	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or not
-	 * known: the check gives it) or exFAT; '' for an image not yet read */
+	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it; FAT12/16 are
+	 * listed but cannot be chosen), FAT (macOS, or not known: the check gives
+	 * it) or exFAT; '' for an image not yet read */
 	fs: string;
 	label: string;
 	mounted_at: string;

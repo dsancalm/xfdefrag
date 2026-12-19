@@ -386,7 +386,7 @@ pub fn vol_probe(b: &[u8]) -> i32 {
     }
 }
 
-/// FAT12 and FAT16 are no longer handled (v1.5, ADR-012): says so with
+/// FAT12 and FAT16 are no longer handled (v1.5, ADR-016): says so with
 /// errcode "old_fat" and returns true for them, false for anything else.
 pub fn old_fat_refused(spec: &str, fs: i32) -> bool {
     if fs != FS_FAT12 && fs != FS_FAT16 {

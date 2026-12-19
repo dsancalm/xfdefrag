@@ -25,6 +25,10 @@ random generation is the same in both runs and the images can be compared
 byte for byte. Without unshare (no privilege), images that differ are
 compared by layout and content of their files (tests/fsinspect.py), as
 ADR-004 allows, and such a pass is reported as "ok~".
+
+FAT12 and FAT16 (ADR-016): since v1.5 BIN_B refuses them, so on those
+images BIN_A is not run: every step of BIN_B must end with exit code 1,
+one "old_fat" error and "done", and leave the image as it was ("old").
 """
 import difflib
 import hashlib
@@ -51,7 +55,7 @@ TIME_FIELDS = ("elapsed",)
 DROPPED_EVENTS = ("progress",)
 # (event, field) left out on purpose, with why.
 IGNORED_FIELDS = {
-    ("version", "version"): "the engine reports its own version, 1.4.0-rc.1",
+    ("version", "version"): "the engine reports its own version, 1.5.0",
 }
 
 IMAGES = [  # fs, size_mb, spc, seed, fill
@@ -62,6 +66,21 @@ IMAGES = [  # fs, size_mb, spc, seed, fill
     ("exfat", 64, 64, 9, 0.6), ("exfat", 8, 1, 10, 0.97),
 ]
 QUICK = [IMAGES[0], IMAGES[3], IMAGES[5], IMAGES[7], IMAGES[9]]
+OLD_FAT = ("fat12", "fat16")  # refused since v1.5 (ADR-016)
+
+
+def is_refusal(r):
+    """Exit code 1 and one "old_fat" error, then "done" (after the warnings
+    of the testing hooks, if any)."""
+    ev = [e for e in r["events"] if not (e.get("event") == "warning"
+                                         and e.get("message", "").startswith("XFDEFRAG_"))]
+    return (r["rc"] == 1 and [e.get("event") for e in ev] == ["error", "done"]
+            and ev[0].get("code") == "old_fat" and ev[1].get("exit") == 1)
+
+
+def refused(res, h, base_h):
+    """Every step was refused (is_refusal) and the image is as it was."""
+    return h == base_h and all(is_refusal(r) for r in res)
 
 
 def image(cache, spec):
@@ -306,11 +325,14 @@ def main():
             f.write(random.Random(99).randbytes(300000))
     fails = total = 0
     specs = QUICK if quick else IMAGES
-    for i, spec in enumerate(specs):
+    once = True
+    for spec in specs:
         base = image(cache, spec)
         tagbase = "%s_%d_%d_%d" % spec[:4]
         groups = list(scenarios(spec, base))
-        if i == 0:
+        old = spec[0] in OLD_FAT
+        if once and not old:
+            once = False
             groups = [("once_" + s[0],) + tuple(s[1:]) for s in once_scenarios()] + groups
         for sc in groups:
             name, args, env = sc[0], sc[1], sc[2]
@@ -319,6 +341,20 @@ def main():
                 continue
             steps = [(args, env)] + ([(sc[3], {})] if len(sc) > 3 else [])
             da, db = os.path.join(work, tag + ".A"), os.path.join(work, tag + ".B")
+            if old:
+                ib, hb, rb = run_one(b, db, base, steps, src, pin)
+                with open(base, "rb") as f:
+                    ok = refused(rb, hb, hashlib.sha256(f.read()).hexdigest())
+                total += 1
+                print("%-50s %s" % (tag, "old" if ok else "DIFF not refused"), flush=True)
+                if not ok:
+                    fails += 1
+                    with open(os.path.join(diffs, tag + ".diff"), "w") as f:
+                        f.write("# %s: B must refuse it (old_fat)\n# image B %s\n" % (tag, hb))
+                        f.write("\n".join(dump(rb)) + "\n")
+                if ok or not keep:
+                    shutil.rmtree(db, ignore_errors=True)
+                continue
             ia, ha, ra = run_one(a, da, base, steps, src, pin)
             ib, hb, rb = run_one(b, db, base, steps, src, pin)
             total += 1

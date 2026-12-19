@@ -24,6 +24,12 @@ casos que fallan). En `DIR`: `cache/` imágenes generadas (~280 MB con las 10;
 se pueden borrar), `work/` ejecuciones, `diffs/` un `.diff` legible por caso
 distinto. Sale 0 si todos los casos son iguales.
 
+FAT12 y FAT16 (ADR-016): desde la v1.5 el binario B los rechaza. En esas
+imágenes cada paso cuenta como bueno (`old`) solo si B sale con 1, da el error
+`old_fat` y deja la imagen igual; los escenarios de una sola vez pasan a la
+primera imagen FAT32 o exFAT. `eq_more.py` hace lo mismo con cada paso en que
+la v1.3 vio un FAT12/16.
+
 `mkimg.py` es copia exacta de `herramientas/equivalencia/mkimg.py` de los
 archivos del proyecto (banco de la v1.3): no la cambies, o las imágenes dejan de ser las mismas.
 

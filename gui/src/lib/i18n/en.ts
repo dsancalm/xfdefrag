@@ -3,11 +3,12 @@ import type { es } from './es';
 
 export const en: Record<keyof typeof es, string> = {
 	'drives.title': 'Choose a drive',
-	'drives.lead': 'USB sticks, SD cards and external disks with FAT or exFAT.',
+	'drives.lead': 'USB sticks, SD cards and external disks with FAT32 or exFAT.',
 	'drives.refresh': 'Refresh',
 	'drives.noName': 'No name',
 	'drives.mountedAt': 'mounted at {a}',
 	'drives.notMounted': 'not mounted',
+	'drives.oldFat': 'XFDefrag no longer supports {a}',
 	'drives.openImage': 'Open a disk image…',
 	'drives.showAll': 'Also show non-removable disks',
 	'drives.password': 'When you choose a drive, the system will ask once for permission to use it.',
@@ -22,7 +23,7 @@ export const en: Record<keyof typeof es, string> = {
 	'drives.error': 'Couldn’t read the list of drives',
 	'about.title': 'What XFDefrag does',
 	'about.p1':
-		'It puts the fragmented files on FAT and exFAT drives back into one piece each. That matters most for large files that have to be in one piece, such as .iso or .img images and virtual disks.',
+		'It puts the fragmented files on FAT32 and exFAT drives back into one piece each. That matters most for large files that have to be in one piece, such as .iso or .img images and virtual disks.',
 	'about.before': 'Before: files in pieces',
 	'about.after': 'After: each file in one block',
 	'about.p2':
@@ -239,6 +240,7 @@ export const en: Record<keyof typeof es, string> = {
 		'This image is inside a mounted FAT or exFAT drive, and XFDefrag would work on that drive instead of the image. Copy the image to another drive and open it from there.',
 	'err.not_fat': 'It doesn’t have a FAT or exFAT file system.',
 	'err.unsupported': 'XFDefrag doesn’t support this kind of FAT or exFAT.',
+	'err.old_fat': 'It’s a FAT12 or FAT16 drive, and XFDefrag only supports FAT32 and exFAT since version 1.5. Version 1.4 still supports them.',
 	'err.several_partitions': 'It has several FAT or exFAT partitions, or one that can’t be read. Choose a partition, not the whole disk.',
 	'err.mounted': 'The drive is mounted. Unmount it first.',
 	'err.unmount_failed': 'It couldn’t be unmounted because a program is using the drive. Close it and try again.',

@@ -22,6 +22,13 @@ Images are built once into DIR/cache (from mkimg.py, with the changes each
 family needs: free space kept in one piece, 4096-byte sectors, a small FAT
 root, partition tables, damage); cut counts of the reference are cached in
 DIR/cache/writes.json. Exit code 0 when every case is equal.
+
+FAT12 and FAT16 (ADR-016): since v1.5 BIN_B refuses them. In a case whose
+image holds one (at its start or in a partition), a step of BIN_B may
+differ from BIN_A's only by being that refusal: exit code 1, one "old_fat"
+error and "done", the image as the step found it. Where the image starts
+with one, every step in which BIN_A reported such a volume ("info") must
+be refused. Such a case is reported "old".
 """
 import concurrent.futures
 import difflib
@@ -49,6 +56,78 @@ F_SETPIPE_SZ = 1031
 BLOCK_SIZES = (4096, 8192, 16384, 32768)
 
 # ------------------------------------------------------------------ images
+
+
+def fat_kind(b):
+    """vol_probe in Python: "fat12", "fat16", "fat32", "exfat" or None."""
+    if len(b) < 512:
+        return None
+    if b[3:11] == b"EXFAT   ":
+        return "exfat"
+    if b[510:512] != b"\x55\xaa" or b[0] not in (0xEB, 0xE9):
+        return None
+    bps, spc, rsvd, nf, rootent, tot16, fat16 = struct.unpack_from("<HBHBHHxH", b, 11)
+    tot = tot16 or struct.unpack_from("<I", b, 32)[0]
+    fatsz = fat16 or struct.unpack_from("<I", b, 36)[0]
+    if bps not in (512, 1024, 2048, 4096) or not spc or spc & (spc - 1) or not rsvd or not nf:
+        return None
+    if not tot or not fatsz:
+        return None
+    first = rsvd + nf * fatsz + (rootent * 32 + bps - 1) // bps
+    if first >= tot:
+        return None
+    ncl = (tot - first) // spc
+    return "fat12" if ncl < 4085 else "fat16" if ncl < 65525 else "fat32"
+
+
+def old_fat(path):
+    """(at the start, anywhere): does the image hold a FAT12/16 volume at its
+    start, or at the start of an MBR or GPT partition (512- or 4096-byte
+    sectors)?"""
+    if not path or not os.path.isfile(path):
+        return False, False
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        def at(off):
+            if off >= size:  # a damaged table's LBAs can point anywhere
+                return False
+            f.seek(off)
+            return fat_kind(f.read(4096)) in eq.OLD_FAT
+        f.seek(0)
+        head = f.read(8192)
+        start = at(0)
+        offs = []
+        if head[510:512] == b"\x55\xaa":
+            for k in range(4):
+                lba = struct.unpack_from("<I", head, 446 + 16 * k + 8)[0]
+                offs += [lba * 512, lba * 4096]
+        for lb in (512, 4096):
+            if head[lb:lb + 8] == b"EFI PART":
+                lba, n, sz = struct.unpack_from("<QII", head, lb + 72)
+                if lba * lb >= size or not sz:
+                    continue
+                f.seek(lba * lb)
+                arr = f.read(min(n, 128) * sz)
+                for k in range(len(arr) // sz):
+                    offs.append(struct.unpack_from("<Q", arr, k * sz + 32)[0] * lb)
+        return start, start or any(at(o) for o in offs if o)
+
+
+def is_refusal(step):
+    return eq.is_refusal(step) and step["before"] == step["image"]
+
+
+def same_after_refusal(s, t):
+    """Equal, or equal but for the image: once B has refused a step that A
+    carried out, the two images differ, and a later step that writes on
+    neither of them must only say the same."""
+    return s == t or (s["rc"] == t["rc"] and s["events"] == t["events"]
+                      and s["before"] == s["image"] and t["before"] == t["image"])
+
+
+def reports_old(step):
+    return any(e.get("event") == "info" and e.get("fs") in ("FAT12", "FAT16")
+               for e in step["events"])
 
 
 class Img:
@@ -1655,6 +1734,7 @@ def run_case(binary, d, case, pin):
                 for k, v in sub.items():
                     x = x.replace(k, v)
                 a.append(x)
+            before = sha(img) if pin.ok else None
             try:
                 rc, out = run_step(binary, a, env, pin, os.path.join(d, "stderr.txt"), st.stdin,
                                    tuple(fds))
@@ -1666,7 +1746,7 @@ def run_case(binary, d, case, pin):
             subst = ctx["subst"] + [(v, "<%s>" % k) for k, v in SRCS.items()]
             res.append({"args": eq.normalize(" ".join(a), subst), "rc": rc,
                         "events": eq.events(out, subst),
-                        "image": sha(img) if pin.ok else None})
+                        "before": before, "image": sha(img) if pin.ok else None})
     finally:
         for c in ctx["cleanup"]:
             c()
@@ -1726,10 +1806,19 @@ def main():
         ia, ra = run_case(a, da, c, pin)
         ib, rb = run_case(b, db, c, pin)
         ok = ra == rb
+        old = False
+        if not ok and pin.ok:
+            starts, holds = old_fat(c.base)
+            if holds and any(is_refusal(t) for t in rb):
+                old = ok = all(is_refusal(t) or same_after_refusal(s, t)
+                               for s, t in zip(ra, rb)) and not any(
+                    starts and reports_old(s) and not is_refusal(t) for s, t in zip(ra, rb))
+        elif ok and pin.ok and old_fat(c.base)[0] and any(reports_old(s) for s in ra):
+            ok = False  # B read a FAT12/16 volume as A did: not refused
         approx = False
         if not pin.ok and ok and c.base:
             ok = approx = eq.layout(ia) == eq.layout(ib)
-        msg = ("ok~" if approx else "ok ") if ok else "DIFF"
+        msg = ("old" if old else "ok~" if approx else "ok ") if ok else "DIFF"
         if not ok:
             outs = [s["rc"] != t["rc"] or s["events"] != t["events"] for s, t in zip(ra, rb)]
             imgs = [s["image"] != t["image"] for s, t in zip(ra, rb)]

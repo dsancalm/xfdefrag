@@ -188,7 +188,7 @@ class App {
 		return this.analysis?.info.label || this.drive?.label || this.drive?.device || '';
 	}
 
-	/** The drive's fs as precisely as known (check gives FAT12/16/32). */
+	/** The drive's fs as precisely as known (check gives FAT32). */
 	get fs() {
 		return this.analysis?.info.fs || this.drive?.fs || '';
 	}

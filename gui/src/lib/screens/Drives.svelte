@@ -16,6 +16,9 @@
 	import { openRepo, type Drive } from '$lib/api';
 
 	const isSd = (d: Drive) => /mmcblk|sdcard|sd[-_ ]?card/i.test(d.device + ' ' + d.label);
+	// FAT12/16 are refused since v1.5 (the engine's "old_fat"); only udisks2
+	// (Linux) tells them apart before a check, so on macOS the check says so.
+	const isOld = (d: Drive) => d.fs === 'FAT12' || d.fs === 'FAT16';
 
 	// The two small maps of "what XFDefrag does": an illustration, the same
 	// on every computer (32 × 4 cells, fixed seed), not data of a drive.
@@ -53,7 +56,8 @@
 				{#each app.drives as d (d.device)}
 					<li class="border-t first:border-t-0">
 						<button
-							class="-mx-3 grid w-[calc(100%+24px)] cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+							class="-mx-3 grid w-[calc(100%+24px)] cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent"
+							disabled={isOld(d)}
 							onclick={() => app.choose(d)}
 						>
 							<span class="row-span-2 text-muted-foreground">
@@ -61,10 +65,11 @@
 							</span>
 							<b class="truncate text-base leading-6 font-semibold">{d.label || t('drives.noName')}</b>
 							<span class="col-start-3 row-span-2 row-start-1 font-mono text-[13px] text-muted-foreground">{d.device}</span>
-							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground" />
+							{#if !isOld(d)}<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground" />{/if}
 							<span class="col-start-2 flex min-w-0 gap-3.5 text-[13px] text-muted-foreground">
 								<span>{d.fs}</span><span>{bytes(d.size)}</span>
-								<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>
+								{#if isOld(d)}<span class="truncate">{t('drives.oldFat', { a: d.fs })}</span>
+								{:else}<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
 							</span>
 						</button>
 					</li>

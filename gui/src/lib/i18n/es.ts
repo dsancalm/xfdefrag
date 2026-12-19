@@ -3,11 +3,12 @@
 export const es = {
 	// Pantalla 1: unidades
 	'drives.title': 'Elige una unidad',
-	'drives.lead': 'Pendrives, tarjetas SD y discos externos con FAT o exFAT.',
+	'drives.lead': 'Pendrives, tarjetas SD y discos externos con FAT32 o exFAT.',
 	'drives.refresh': 'Actualizar',
 	'drives.noName': 'Sin nombre',
 	'drives.mountedAt': 'montada en {a}',
 	'drives.notMounted': 'sin montar',
+	'drives.oldFat': 'XFDefrag ya no admite {a}',
 	'drives.openImage': 'Abrir una imagen de disco…',
 	'drives.showAll': 'Mostrar también discos no extraíbles',
 	'drives.password': 'Al elegir una unidad, el sistema te pedirá permiso una vez para usarla.',
@@ -22,7 +23,7 @@ export const es = {
 	'drives.error': 'No se pudo leer la lista de unidades',
 	'about.title': 'Qué hace XFDefrag',
 	'about.p1':
-		'Junta en una sola pieza los archivos troceados de las unidades FAT y exFAT. Sirve sobre todo para archivos grandes que tienen que estar en una pieza, como imágenes .iso o .img y discos virtuales.',
+		'Junta en una sola pieza los archivos troceados de las unidades FAT32 y exFAT. Sirve sobre todo para archivos grandes que tienen que estar en una pieza, como imágenes .iso o .img y discos virtuales.',
 	'about.before': 'Antes: archivos en piezas',
 	'about.after': 'Después: cada archivo en un bloque',
 	'about.p2':
@@ -250,6 +251,7 @@ export const es = {
 		'Esta imagen está dentro de una unidad FAT o exFAT montada, y XFDefrag trabajaría sobre esa unidad en vez de sobre la imagen. Copia la imagen a otra unidad y ábrela desde allí.',
 	'err.not_fat': 'No tiene un sistema de archivos FAT ni exFAT.',
 	'err.unsupported': 'XFDefrag no admite este tipo de FAT o exFAT.',
+	'err.old_fat': 'Es una unidad FAT12 o FAT16, y XFDefrag solo admite FAT32 y exFAT desde la versión 1.5. La versión 1.4 todavía las admite.',
 	'err.several_partitions': 'Tiene varias particiones FAT o exFAT, o alguna que no se puede leer. Elige una partición, no el disco entero.',
 	'err.mounted': 'La unidad está montada y hay que desmontarla primero.',
 	'err.unmount_failed': 'No se pudo desmontar porque algún programa está usando la unidad. Ciérralo y prueba otra vez.',
