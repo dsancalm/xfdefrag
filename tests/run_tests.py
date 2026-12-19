@@ -2976,7 +2976,7 @@ def main():
     add("crash-jdrive", case_journal_drive_copy, (), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
-    add("crash", case_crash, ("exfat", 32, 1, 16, True, False, 4096))
+    add("crash", case_crash, ("exfat", 32, 8, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
     add("gpt", case_gpt, ())
     add("fsinfo", case_fsinfo, ())
