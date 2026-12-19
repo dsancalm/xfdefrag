@@ -35,8 +35,8 @@ use crate::vol::{
 use crate::{errmsg, msg, warnmsg};
 
 /// Journal one step whose data is already written, then step_commit it.
-/// MV_FATAL (the commit write failed) is left to 'xfdefrag recover'
-/// (journal_fail) instead of recovered right away.
+/// MV_FATAL (the commit write failed) is left to recovery (journal_fail)
+/// instead of recovered right away.
 fn do_commit(
     v: &mut Vol,
     c: &mut Commit,
@@ -100,7 +100,7 @@ fn local_tm(t: i64) -> Tm {
 }
 
 /// A DOS date and time (date << 16 | time), its 10 ms part and the UTC
-/// offset in 15-minute steps (C: dos_stamp's return value, *tenms, *tz15).
+/// offset in 15-minute steps.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct DosTime {
     stamp: u32,
@@ -194,8 +194,6 @@ fn find_child(v: &Vol, dir: u32, u: &[u16]) -> u32 {
 fn sfn_char(c: u16) -> bool {
     (u16::from(b'A')..=u16::from(b'Z')).contains(&c)
         || (u16::from(b'0')..=u16::from(b'9')).contains(&c)
-        // C: strchr() also finds the terminating NUL
-        || c == 0
         || (c < 128 && b"!#$%&'()-@^_`{}~".contains(&(c as u8)))
 }
 
@@ -451,7 +449,6 @@ fn patch_copy(b: &mut [u8], ne: &[u8]) {
     b[..l].copy_from_slice(&ne[..l]);
 }
 
-/// `repl_t`
 #[derive(Debug, Clone, Copy, Default)]
 struct Repl {
     first: u32,
@@ -817,7 +814,6 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
         return MV_ERR;
     }
     let cr = do_commit(v, &mut c, first, n + 1, &old, &vc);
-    drop(vc);
     if cr != MV_OK {
         return cr;
     }
@@ -826,7 +822,6 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
         fat_entry_clean(v, last);
     }
     vol_free_extents(v, &old);
-    drop(old);
     let cs = v.cs;
     let d = &mut v.nodes[dir as usize];
     d.ext.clear();
@@ -1429,14 +1424,9 @@ pub fn copy_into(
         if existing == OWNER_NONE {
             let mut sfn = [0u8; 11];
             let mut lfn = true;
-            // set in both branches below, as in the C (one of them breaks out)
-            #[allow(clippy::needless_late_init)]
-            let count: u32;
-            if v.fs == FS_EXFAT {
-                count = 2 + u.len().div_ceil(15) as u32;
+            let count = if v.fs == FS_EXFAT {
+                2 + u.len().div_ceil(15) as u32
             } else {
-                // 8.3 alias: the name itself if it is a free upper-case 8.3
-                // name, else NAME~N.EXT with the first free N
                 let mut cur = Vec::new();
                 if node_read_data(v, dir, &mut cur) < 0 {
                     break 'out MV_ERR;
@@ -1449,8 +1439,8 @@ pub fn copy_into(
                         break 'out MV_ERR;
                     }
                 }
-                count = if lfn { u.len().div_ceil(13) as u32 } else { 0 } + 1;
-            }
+                (if lfn { u.len().div_ceil(13) as u32 } else { 0 }) + 1
+            };
             // growing the folder must not take the space the file will need
             let mut keep = file_reserve(v, ncl);
             let mut slot: u64 = 0;
@@ -1546,8 +1536,6 @@ pub fn copy_into(
             let mut buf = AlignedBuf::new(chunk);
             let mut done: u64 = 0;
             let mut vc: Vec<VChunk> = Vec::new();
-            // C: the terminal progress line (not with --json) is not ported
-            // (ADR-003)
             let t0 = now_seconds();
             let mut last = 0.0;
             let cs = u64::from(v.cs);
@@ -1607,7 +1595,6 @@ pub fn copy_into(
             fat_link_run(v, first, ncl, eoc);
             // 3. commit: the entry now points at the data
             let vr = step_commit(v, &c, &vc);
-            drop(vc);
             if vr == MV_STOPPED {
                 msg!("\nStopped. The file was not copied.\n");
                 stopped = true;
@@ -1627,7 +1614,6 @@ pub fn copy_into(
         MV_OK
     };
     commit_free(&mut c);
-    drop(sfd);
     // on failure the newly allocated clusters (if any) are released again by
     // recovery; on success old clusters are freed here
     if rc == MV_OK {
