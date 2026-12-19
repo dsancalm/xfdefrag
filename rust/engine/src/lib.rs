@@ -92,6 +92,9 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
         let Ok(engine) = engine else {
             return EXIT_ERR;
         };
+        // owned here, so that a panic in `sink` drops it and the engine
+        // stops waiting for acknowledgements
+        let ack_tx = ack_tx;
         // ends when the engine's context (and its sender) is gone, also
         // after a panic
         for o in rx {
@@ -174,6 +177,23 @@ mod tests {
             ev[0]["message"],
             "--fd needs a file descriptor number (not 0, 1 or 2)"
         );
+    }
+
+    #[test]
+    fn a_sink_that_panics_does_not_hang_the_run() {
+        // the engine waits for each item to be acknowledged: if the caller
+        // dies handing one on, the engine must not wait for it forever
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = std::panic::catch_unwind(|| {
+                run(&["--version".to_string()], RunOpts::default(), &mut |_| {
+                    panic!("the sink fails")
+                })
+            });
+            let _ = tx.send(r.is_err());
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(got, Ok(true), "run() hung after its sink panicked");
     }
 
     #[test]
