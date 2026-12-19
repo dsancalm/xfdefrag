@@ -52,11 +52,7 @@ pub const CHUNK: usize = 8 << 20;
 /// `io_chunk`: CHUNK in whole clusters (at least one).
 pub fn io_chunk(v: &Vol) -> usize {
     let cs = v.cs as usize;
-    if CHUNK < cs {
-        cs
-    } else {
-        CHUNK / cs * cs
-    }
+    (CHUNK / cs).max(1) * cs
 }
 
 /// A piece of copied data and the hash of what was written.
@@ -172,24 +168,17 @@ fn copy_data(
     let mut vc: Vec<VChunk> = Vec::new();
     for e in old {
         let l = e.lstart;
-        let mut len = e.len;
         if u64::from(l) >= valid_cl {
             continue; // beyond the valid data: contents are undefined
         }
-        if u64::from(l) + u64::from(len) > valid_cl {
-            len = (valid_cl - u64::from(l)) as u32;
-        }
         let mut sc = e.pstart;
         let mut dc = dst.wrapping_add(l.wrapping_sub(lidx));
-        let mut left = len;
+        let mut left = u64::from(e.len).min(valid_cl - u64::from(l)) as u32;
         while left != 0 {
             if out::stopped() {
                 return MV_STOPPED;
             }
-            let mut k = (chunk / v.cs as usize) as u32;
-            if k > left {
-                k = left;
-            }
+            let k = ((chunk / v.cs as usize) as u32).min(left);
             let bytes = k as usize * v.cs as usize;
             let b = buf.start..buf.start + bytes;
             ui_cells(v, EV_READ, sc, k);
