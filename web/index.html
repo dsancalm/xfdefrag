@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
-<title>XFDefrag: desfragmentador de exFAT y FAT para macOS y Linux</title>
-<meta name="description" content="Desfragmenta pendrives, tarjetas SD y discos externos exFAT y FAT en macOS y Linux con una app gratis y de código abierto.">
+<title>XFDefrag: desfragmentador de exFAT y FAT32 para macOS y Linux</title>
+<meta name="description" content="Desfragmenta pendrives, tarjetas SD y discos externos exFAT y FAT32 en macOS y Linux con una app gratis y de código abierto.">
 <link rel="canonical" href="https://dsancalm.github.io/xfdefrag/">
 <link rel="alternate" hreflang="es" href="https://dsancalm.github.io/xfdefrag/">
 <link rel="alternate" hreflang="en" href="https://dsancalm.github.io/xfdefrag/en/">
@@ -16,7 +16,7 @@
 <meta property="og:site_name" content="XFDefrag">
 <meta property="og:locale" content="es_ES">
 <meta property="og:locale:alternate" content="en_US">
-<meta property="og:title" content="XFDefrag: desfragmentador de exFAT y FAT para macOS y Linux">
+<meta property="og:title" content="XFDefrag: desfragmentador de exFAT y FAT32 para macOS y Linux">
 <meta property="og:description" content="Deja cada archivo de tu pendrive, tarjeta SD o disco externo en una sola pieza, sin arriesgarlo si se va la luz.">
 <meta property="og:url" content="https://dsancalm.github.io/xfdefrag/">
 <meta property="og:image" content="https://dsancalm.github.io/xfdefrag/img/og.png">
@@ -38,7 +38,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "App de escritorio que desfragmenta volúmenes exFAT y FAT12/16/32 en macOS y Linux.",
+  "description": "App de escritorio que desfragmenta volúmenes exFAT y FAT32 en macOS y Linux.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS, Linux",
   "url": "https://dsancalm.github.io/xfdefrag/",
@@ -92,7 +92,7 @@
   <div class="wrap">
     <h1 id="titulo">Desfragmenta pendrives, tarjetas SD y discos externos</h1>
     <div class="hero-row">
-      <p class="lede">XFDefrag deja cada archivo de un volumen <strong>exFAT o FAT</strong> en una sola pieza, en <strong>macOS y Linux</strong>. Apunta cada movimiento antes de hacerlo, así que si se va la luz ningún archivo se queda a medias.</p>
+      <p class="lede">XFDefrag deja cada archivo de un volumen <strong>exFAT o FAT32</strong> en una sola pieza, en <strong>macOS y Linux</strong>. Apunta cada movimiento antes de hacerlo, así que si se va la luz ningún archivo se queda a medias.</p>
       <div class="hero-act">
         <div class="get" data-get>
           <a class="btn btn-primary" href="#descargar">
@@ -201,7 +201,7 @@
           <p>Cada movimiento queda escrito en un diario:</p>
           <dl>
             <div><dt>En el ordenador</dt><dd><code>~/.xfdefrag</code>, en Linux y en macOS</dd></div>
-            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar (salvo en FAT12 o si no cabe)</dd></div>
+            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar (salvo si no cabe)</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
@@ -235,8 +235,8 @@
         <figure><a class="zoom" href="img/app-copia-claro.png" data-big="img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif 1040w, img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 520px, 92vw"><source type="image/webp" srcset="img/app-copia-claro.webp 1040w, img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 520px, 92vw"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Copia de una imagen ISO de 12,6 MB a la unidad, con el hueco libre más grande marcado en el mapa."></picture></span></a><figcaption>Una imagen ISO de 12,6 MB, al hueco libre más grande.</figcaption></figure>
       </li>
       <li class="tile tile-wide">
-        <h3>exFAT, FAT12, FAT16 y FAT32</h3>
-        <p>En particiones, discos con una sola partición FAT o exFAT, e imágenes de disco.</p>
+        <h3>exFAT y FAT32</h3>
+        <p>En particiones, discos con una sola partición FAT32 o exFAT, e imágenes de disco.</p>
       </li>
       <li class="tile">
         <canvas class="tile-map" data-scene="ordered" aria-hidden="true"></canvas>
@@ -274,6 +274,10 @@
       <details>
         <summary>¿Sigue existiendo la versión de terminal?</summary>
         <p>La v1.3.0 es la última versión con CLI. Sigue disponible, pero ya no se actualiza. Los enlaces están en <a href="#cli">CLI (obsoleto)</a>.</p>
+      </details>
+      <details>
+        <summary>¿Y las unidades FAT12 o FAT16?</summary>
+        <p>Desde la v1.5, XFDefrag solo trabaja con FAT32 y exFAT. La app no deja desfragmentar las FAT12 y FAT16, y te dice por qué. Si necesitas desfragmentar una, la <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> todavía las admite.</p>
       </details>
     </div>
   </div>

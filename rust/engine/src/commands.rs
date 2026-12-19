@@ -26,9 +26,9 @@ use crate::report::{
 };
 use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
 use crate::vol::{
-    needs_recover, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
-    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE, N_ROOT,
-    OWNER_NONE, REPAIR_HINT,
+    disk_old_fat_refused, needs_recover, node_path, nothing_more_changed, vol_close, vol_find_path,
+    vol_open, Vol, DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
+    N_ROOT, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, vmsg, warnmsg};
 
@@ -85,7 +85,7 @@ fn open_volume(o: &Opts, d: &mut Disk, mode: i32) -> i32 {
     if disk_open(d, &o.dev, mode) < 0 {
         return -1;
     }
-    if disk_select_partition(d, o.partition) < 0 {
+    if disk_select_partition(d, o.partition) < 0 || disk_old_fat_refused(d) {
         disk_close(d);
         return -1;
     }
@@ -1506,9 +1506,158 @@ mod tests {
 
     // ---- whole commands on an image (the other units must be merged) ----
 
-    /// A FAT12 image from rust/eq/mkimg.py (deterministic), in a temporary
+    /// An empty, valid FAT12 or FAT16 volume (fsck.vfat accepts it): boot
+    /// sector, two FATs and a fixed root folder of 512 entries.
+    fn old_fat_image(fat16: bool) -> Vec<u8> {
+        let (tot, fatsz): (u32, u16) = if fat16 { (20000, 80) } else { (4000, 12) };
+        let mut img = vec![0u8; tot as usize * 512];
+        let b = &mut img[..512];
+        b[..3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+        b[3..11].copy_from_slice(b"MSWIN4.1");
+        b[11..13].copy_from_slice(&512u16.to_le_bytes());
+        b[13] = 1; // sectors per cluster
+        b[14..16].copy_from_slice(&1u16.to_le_bytes()); // reserved
+        b[16] = 2; // FATs
+        b[17..19].copy_from_slice(&512u16.to_le_bytes()); // root entries
+        b[19..21].copy_from_slice(&(tot as u16).to_le_bytes());
+        b[21] = 0xF8;
+        b[22..24].copy_from_slice(&fatsz.to_le_bytes());
+        b[36] = 0x80;
+        b[38] = 0x29;
+        b[39..43].copy_from_slice(&0x1234_ABCDu32.to_le_bytes());
+        b[43..54].copy_from_slice(b"OLDFAT     ");
+        b[54..62].copy_from_slice(if fat16 { b"FAT16   " } else { b"FAT12   " });
+        b[510] = 0x55;
+        b[511] = 0xAA;
+        for k in 0..2 {
+            let f = 512 + k * usize::from(fatsz) * 512;
+            let head: &[u8] = if fat16 {
+                &[0xF8, 0xFF, 0xFF, 0xFF]
+            } else {
+                &[0xF8, 0xFF, 0xFF]
+            };
+            img[f..f + head.len()].copy_from_slice(head);
+        }
+        img
+    }
+
+    /// v1.5 handles only FAT32 and exFAT: every command that opens a
+    /// FAT12/16 volume says so ("old_fat", which the app shows as such)
+    /// and leaves it exactly as it was.
+    #[test]
+    fn fat12_and_fat16_volumes_are_refused_and_left_as_they_were() {
+        let dir = std::env::temp_dir().join(format!("xfdefrag-oldfat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let src = dir.join("src.bin");
+        std::fs::write(&src, vec![7u8; 3000]).expect("source");
+        let src = src.to_str().unwrap_or("");
+        for fat16 in [false, true] {
+            let raw = old_fat_image(fat16);
+            let img = dir.join(if fat16 { "fat16.img" } else { "fat12.img" });
+            std::fs::write(&img, &raw).expect("image");
+            let i = img.to_str().unwrap_or("");
+            let dst = format!("{i}:/NEW.BIN");
+            let cmds: [&[&str]; 7] = [
+                &["check", i],
+                &["map", i],
+                &["defrag", "-y", "-c", i],
+                &["defrag", "-n", i],
+                &["recover", "-y", i],
+                &["copy", src, &dst],
+                &["copy", "-n", src, &dst],
+            ];
+            for args in cmds {
+                let (rc, ev) = run_events(args);
+                let codes: Vec<&str> = ev
+                    .iter()
+                    .filter(|e| e["event"] == "error")
+                    .map(|e| e["code"].as_str().unwrap_or(""))
+                    .collect();
+                assert_eq!((rc, codes), (EXIT_ERR, vec!["old_fat"]), "{args:?}");
+                let msg = ev
+                    .iter()
+                    .find(|e| e["event"] == "error")
+                    .and_then(|e| e["message"].as_str())
+                    .unwrap_or("");
+                assert!(
+                    msg.contains(if fat16 { "FAT16" } else { "FAT12" }) && msg.contains("1.4"),
+                    "{msg}"
+                );
+                assert!(
+                    std::fs::read(&img).unwrap_or_default() == raw,
+                    "{args:?} changed the image"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A volume laid out as FAT32 but with too few clusters for it is FAT16
+    /// by Microsoft's rule, the one the engine goes by. It is not an old
+    /// FAT: v1.3's refusal stays, and the image is left as it was.
+    #[test]
+    fn a_fat32_layout_with_too_few_clusters_is_unsupported_not_old() {
+        let (tot, fatsz) = (20000u32, 160u32);
+        let mut raw = vec![0u8; tot as usize * 512];
+        let b = &mut raw[..512];
+        b[..3].copy_from_slice(&[0xEB, 0x58, 0x90]);
+        b[3..11].copy_from_slice(b"MSWIN4.1");
+        b[11..13].copy_from_slice(&512u16.to_le_bytes());
+        b[13] = 1; // sectors per cluster
+        b[14..16].copy_from_slice(&32u16.to_le_bytes()); // reserved
+        b[16] = 2; // FATs; root entries, 16-bit size and FAT size stay 0
+        b[21] = 0xF8;
+        b[32..36].copy_from_slice(&tot.to_le_bytes());
+        b[36..40].copy_from_slice(&fatsz.to_le_bytes());
+        b[44..48].copy_from_slice(&2u32.to_le_bytes()); // root cluster
+        b[66] = 0x29;
+        b[82..90].copy_from_slice(b"FAT32   ");
+        b[510] = 0x55;
+        b[511] = 0xAA;
+        let ncl = tot - 32 - 2 * fatsz; // 1 sector per cluster: 19648 < 65525
+        let dir = std::env::temp_dir().join(format!("xfdefrag-smallf32-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let img = dir.join("small.img");
+        std::fs::write(&img, &raw).expect("image");
+        let i = img.to_str().unwrap_or("");
+        for args in [
+            &["check", i][..],
+            &["defrag", "-y", i],
+            &["recover", "-y", i],
+        ] {
+            let (rc, ev) = run_events(args);
+            let err: Vec<(&str, &str)> = ev
+                .iter()
+                .filter(|e| e["event"] == "error")
+                .map(|e| {
+                    (
+                        e["code"].as_str().unwrap_or(""),
+                        e["message"].as_str().unwrap_or(""),
+                    )
+                })
+                .collect();
+            let want = format!(
+                "FAT32 volume with only {ncl} clusters (FAT32 needs at least 65525); this layout \
+                 is not supported"
+            );
+            assert_eq!(
+                (rc, err),
+                (EXIT_ERR, vec![("unsupported", want.as_str())]),
+                "{args:?}"
+            );
+            assert!(
+                std::fs::read(&img).unwrap_or_default() == raw,
+                "{args:?} changed the image"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A FAT32 image from rust/eq/mkimg.py (deterministic), in a temporary
     /// folder of its own.
-    fn fat12_image(tag: &str) -> std::path::PathBuf {
+    fn fat32_image(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("xfdefrag-u4-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -1518,11 +1667,11 @@ mod tests {
             .args([
                 mk,
                 img.to_str().unwrap_or(""),
-                "fat12",
-                "2",
+                "fat32",
+                "40",
                 "1",
-                "1",
-                "0.6",
+                "6",
+                "0.93",
             ])
             .status()
             .expect("python3");
@@ -1543,22 +1692,27 @@ mod tests {
         info["device"] = "t.img".into();
         assert_eq!(
             info,
-            serde_json::json!({"v":1,"event":"info","device":"t.img","fs":"FAT12",
-                "label":"TESTVOL","cluster_size":512,"clusters":4039,"total_bytes":2067968,
-                "free_bytes":1514496,"files":48,"folders":6,"free_pieces":310,
-                "largest_free":27648,"lost_clusters":0,"bad_clusters":0,"media":"unknown"})
+            serde_json::json!({"v":1,"event":"info","device":"t.img","fs":"FAT32",
+                "label":"TESTVOL","cluster_size":512,"clusters":80628,"total_bytes":41281536,
+                "free_bytes":21931008,"files":1771,"folders":6,"free_pieces":8983,
+                "largest_free":18432,"lost_clusters":0,"bad_clusters":0,"media":"unknown"})
         );
         assert_eq!(
             ev[1],
-            serde_json::json!({"v":1,"event":"fragmentation","files":24,"folders":0,
-                "bytes":397469,"pieces":346,"unflagged":0,"left_in_place":6,"listed":24})
+            serde_json::json!({"v":1,"event":"fragmentation","files":779,"folders":0,
+                "bytes":13341312,"pieces":12134,"unflagged":0,"left_in_place":7,"listed":500})
         );
         assert_eq!(
             ev[2],
-            serde_json::json!({"v":1,"event":"file","path":"/DEEP/a/b/F0087.BIN",
-                "folder":false,"size":78617,"pieces":68,"movable":true,"unflagged":false})
+            serde_json::json!({"v":1,"event":"file",
+                "path":"/file number 1143 with a long name.dat",
+                "folder":false,"size":96887,"pieces":95,"movable":true,"unflagged":false})
         );
-        assert_eq!(ev[25]["path"], "/F0024.BIN"); // the 24th and last file
+        // the 500th and last file listed
+        assert_eq!(
+            ev[501]["path"],
+            "/Docs/Sub Folder/file number 2101 with a long name.dat"
+        );
     }
 
     fn digits(cells: &serde_json::Value) -> [usize; 6] {
@@ -1572,7 +1726,7 @@ mod tests {
     #[test]
     #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn check_map_gives_what_the_c_cli_gives() {
-        let img = fat12_image("check");
+        let img = fat32_image("check");
         let (rc, ev) = run_events(&["check", "--map", img.to_str().unwrap_or("")]);
         assert_eq!(rc, 0);
         info_and_fragmentation(&ev);
@@ -1580,8 +1734,8 @@ mod tests {
             .iter()
             .map(|e| e["event"].as_str().unwrap_or(""))
             .collect();
-        assert_eq!(names.len(), 2 + 24 + 6 + 2);
-        let folders: Vec<&str> = ev[26..32]
+        assert_eq!(names.len(), 2 + 500 + 6 + 2);
+        let folders: Vec<&str> = ev[502..508]
             .iter()
             .map(|e| e["path"].as_str().unwrap_or(""))
             .collect();
@@ -1596,42 +1750,42 @@ mod tests {
                 "/DEEP/a/b"
             ]
         );
-        assert_eq!(ev[32]["per"], 2);
-        assert_eq!(ev[32]["clusters"], 4039);
-        assert_eq!(digits(&ev[32]["cells"]), [1328, 155, 537, 0, 0, 0]);
-        assert_eq!(names[33], "done");
+        assert_eq!(ev[508]["per"], 40);
+        assert_eq!(ev[508]["clusters"], 80628);
+        assert_eq!(digits(&ev[508]["cells"]), [0, 129, 1887, 0, 0, 0]);
+        assert_eq!(names[509], "done");
         let _ = std::fs::remove_dir_all(img.parent().unwrap_or(&img));
     }
 
     #[test]
     #[ignore = "needs python3, mkfs.vfat and mtools (rust/eq/mkimg.py)"]
     fn dry_run_gives_what_the_c_cli_gives() {
-        let img = fat12_image("dry");
+        let img = fat32_image("dry");
         let (rc, ev) = run_events(&["defrag", "-n", "-c", img.to_str().unwrap_or("")]);
         assert_eq!(rc, 0);
         info_and_fragmentation(&ev);
         assert_eq!(
-            ev[26],
-            serde_json::json!({"v":1,"event":"plan","defragment":24,"mark_contiguous":0,
+            ev[502],
+            serde_json::json!({"v":1,"event":"plan","defragment":779,"mark_contiguous":0,
                 "consolidate":true,"nothing_to_do":false,"dry_run":true})
         );
-        assert_eq!(ev[27]["event"], "map");
-        assert_eq!(digits(&ev[27]["cells"]), [1328, 155, 537, 0, 0, 0]);
+        assert_eq!(ev[503]["event"], "map");
+        assert_eq!(digits(&ev[503]["cells"]), [0, 129, 1887, 0, 0, 0]);
         let n = ev.len();
-        assert_eq!(ev[28]["phase"], "start");
-        assert_eq!(ev[28]["cells"], ev[27]["cells"]);
+        assert_eq!(ev[504]["phase"], "start");
+        assert_eq!(ev[504]["cells"], ev[503]["cells"]);
         let last = &ev[n - 3];
         assert_eq!(last["phase"], "done");
-        assert_eq!(last["files_done"], 24);
-        assert_eq!(digits(&last["cells"]), [1476, 544, 0, 0, 0, 0]);
-        assert!(ev[28..n - 2].iter().all(|e| e["event"] == "progress"));
+        assert_eq!(last["files_done"], 779);
+        assert_eq!(digits(&last["cells"]), [914, 1088, 0, 14, 0, 0]);
+        assert!(ev[504..n - 2].iter().all(|e| e["event"] == "progress"));
         let mut result = ev[n - 2].clone();
         result["elapsed"] = 0.into();
         assert_eq!(
             result,
             serde_json::json!({"v":1,"event":"result","dry_run":true,"stopped":false,
-                "defragmented":24,"failed":0,"bytes_copied":1092608,"steps":133,"packed":59,
-                "marked_contiguous":0,"elapsed":0})
+                "defragmented":779,"failed":0,"bytes_copied":58967552,"steps":5210,
+                "packed":1849,"marked_contiguous":0,"elapsed":0})
         );
         assert_eq!(
             ev[n - 1],

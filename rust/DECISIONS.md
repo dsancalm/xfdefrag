@@ -132,7 +132,7 @@ a los de la v1.3.0. La v1.4 recupera un corte de la v1.3 y al revés.
 Consequences: `journal.rs` es una traducción literal de `journal.c`.
 
 ## ADR-010: FAT12 y FAT16 se portan tal cual
-Status: accepted (2026-12-18)
+Status: accepted (2026-12-18); en la v1.5 la sustituye ADR-016
 Context: La v1.5 los quitará (Dioni lo eligió en el hilo de la v1.5).
 Decision: Se portan para poder comparar 1:1 con la v1.3, con lo propio de
 FAT12/16 (raíz fija, entradas de 12/16 bits, bit de limpio de FAT16) en ramas
@@ -181,3 +181,22 @@ puede abrir. La app ya abre la unidad con authopen y pasa `--fd`
 Decision: En el motor, `plat_open` de macOS solo hace `open()`; si falla, el
 error de permiso de siempre.
 Consequences: Sin ventanas de permiso dentro del motor; las da la app.
+
+## ADR-016: Sin FAT12 ni FAT16 desde la v1.5
+Status: accepted (2026-12-19); sustituye a ADR-010
+Context: Dioni pidió quitarlos en la v1.5 y dejar solo FAT32 y exFAT.
+Decision: Un volumen FAT12 o FAT16 se rechaza con el código `old_fat` antes de
+leer nada más de él y sin escribir: en `open_volume` (tras elegir partición) y
+en `vol_load`. El mensaje dice que la v1.4 todavía los admite. `vol_probe` los
+sigue reconociendo y la elección de partición los sigue contando, para no
+cambiar qué partición se usa; para eso `Disk` guarda el tipo que encontró
+(`fs`), que el C no tenía. Un volumen con forma de FAT32 pero con menos de
+65525 clústeres es FAT16 por la regla de Microsoft, pero no es un FAT antiguo:
+se rechaza como en la v1.3 (`unsupported`, con su mensaje). Se borra todo lo
+demás que solo usaban FAT12/16 (raíz fija, entradas de 12/16 bits, bit de
+limpio de FAT16). En Linux la app las muestra en la lista de unidades,
+desactivadas y con el motivo (udisks2 da el tipo); en macOS DiskArbitration
+solo dice «msdos», así que el motivo sale al elegirla (`err.old_fat`).
+Consequences: Con FAT32 y exFAT, `rust/eq` debe dar igual que la v1.3.0; con
+FAT12/16 cada paso debe ser ese rechazo, sin tocar la imagen. Recuperar un
+corte de una v1.4 en FAT12/16 pide la v1.4.

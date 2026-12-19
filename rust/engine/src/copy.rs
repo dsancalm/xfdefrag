@@ -29,8 +29,8 @@ use crate::vol::{
     node_read_data, nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path,
     vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE,
     ATTR_HIDDEN, ATTR_LFN, ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN,
-    EX_NAME, EX_STREAM, FAT_DIR_MAX, FS_EXFAT, FS_FAT12, FS_FAT32, NF_FIXEDROOT, NF_NOFATCHAIN,
-    N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    EX_NAME, EX_STREAM, FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS,
+    OWNER_NONE,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -387,15 +387,7 @@ fn exfat_entries(u: &[u16], hash: u16, nofat: bool, ed: &EntryData) -> Vec<u8> {
 
 /// `build_fat`: the long-name entries (if lfn) and the short entry of a new
 /// file.
-fn build_fat(
-    v: &Vol,
-    u: &[u16],
-    sfn: &[u8; 11],
-    lfn: bool,
-    first: u32,
-    size: u32,
-    mtime: i64,
-) -> Vec<u8> {
+fn build_fat(u: &[u16], sfn: &[u8; 11], lfn: bool, first: u32, size: u32, mtime: i64) -> Vec<u8> {
     let cks = sfn_checksum(sfn);
     let now = dos_stamp(time_now());
     let modt = dos_stamp(mtime);
@@ -405,18 +397,11 @@ fn build_fat(
         now,
         modt,
     };
-    fat_entries(v.fs == FS_FAT32, u, sfn, lfn, cks, &ed)
+    fat_entries(u, sfn, lfn, cks, &ed)
 }
 
 /// build_fat without the time and the checksum.
-fn fat_entries(
-    fat32: bool,
-    u: &[u16],
-    sfn: &[u8; 11],
-    lfn: bool,
-    cks: u8,
-    ed: &EntryData,
-) -> Vec<u8> {
+fn fat_entries(u: &[u16], sfn: &[u8; 11], lfn: bool, cks: u8, ed: &EntryData) -> Vec<u8> {
     let n = u.len();
     let nl = if lfn { n.div_ceil(13) } else { 0 };
     let mut p = vec![0u8; 32 * (nl + 1)];
@@ -447,10 +432,7 @@ fn fat_entries(
     wr16(&mut e[14..], now as u16);
     wr16(&mut e[16..], (now >> 16) as u16);
     wr16(&mut e[18..], (now >> 16) as u16);
-    wr16(
-        &mut e[20..],
-        if fat32 { (ed.first >> 16) as u16 } else { 0 },
-    );
+    wr16(&mut e[20..], (ed.first >> 16) as u16);
     wr16(&mut e[22..], modt as u16);
     wr16(&mut e[24..], (modt >> 16) as u16);
     wr16(&mut e[26..], ed.first as u16);
@@ -494,14 +476,7 @@ fn patch_replace(v: &Vol, e: &mut [u8], r: &Repl) {
         wr16(&mut e[2..], cks);
     } else {
         let modt = dos_stamp(r.mtime).stamp;
-        wr16(
-            &mut e[20..],
-            if v.fs == FS_FAT32 {
-                (r.first >> 16) as u16
-            } else {
-                0
-            },
-        );
+        wr16(&mut e[20..], (r.first >> 16) as u16);
         wr16(&mut e[22..], modt as u16);
         wr16(&mut e[24..], (modt >> 16) as u16);
         wr16(&mut e[26..], r.first as u16);
@@ -729,11 +704,6 @@ fn dir_at_max(v: &Vol, d: &Node) -> bool {
 fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
     let mut c = Commit::default();
     let d = &v.nodes[dir as usize];
-    if d.flags & NF_FIXEDROOT != 0 {
-        errcode("no_space");
-        errmsg!("the root directory of this FAT12/16 volume is full\n");
-        return MV_ERR;
-    }
     if dir_at_max(v, d) {
         errcode("no_space");
         errmsg!("the folder is full (it has the largest size the file system allows)\n");
@@ -1094,7 +1064,7 @@ fn host_journal_only(why: &str) -> i32 {
 /// volume and attach it to `v.j`; `keep` free clusters must stay available
 /// in one run. 0 also when there is no room; MV_ERR, or MV_FATAL.
 pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
-    if v.j.is_none() || v.fs == FS_FAT12 || v.d.dry_run {
+    if v.j.is_none() || v.d.dry_run {
         return 0;
     }
     let cs = u64::from(v.cs);
@@ -1155,7 +1125,7 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
         if fsr != 1 {
             break;
         }
-        if v.nodes[0].flags & NF_FIXEDROOT != 0 || dir_at_max(v, &v.nodes[0]) {
+        if dir_at_max(v, &v.nodes[0]) {
             return host_journal_only("the root folder is full");
         }
         // a failure here may have left the step half done (on disk and in
@@ -1188,7 +1158,7 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
         ne
     } else {
         let sfn: [u8; 11] = *JOURNAL_FILE_SFN;
-        let mut ne = build_fat(v, &u, &sfn, false, first, cap as u32, time_now());
+        let mut ne = build_fat(&u, &sfn, false, first, cap as u32, time_now());
         ne[11] = (ATTR_ARCHIVE | ATTR_SYSTEM | ATTR_HIDDEN) as u8;
         ne
     };
@@ -1502,7 +1472,7 @@ pub fn copy_into(
             let ne = if v.fs == FS_EXFAT {
                 build_exfat(v, &u, first, size, mtime, !v.keep_chains)
             } else {
-                build_fat(v, &u, &sfn, lfn, first, size as u32, mtime)
+                build_fat(&u, &sfn, lfn, first, size as u32, mtime)
             };
             if dir_patch(
                 v,
@@ -1685,6 +1655,7 @@ mod tests {
     use super::*;
     use crate::out::{install, uninstall, Out, Run};
     use crate::util::bit_set;
+    use crate::vol::FS_FAT32;
 
     fn units(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
@@ -1891,13 +1862,7 @@ mod tests {
         "01480065006c006c006f000f001b200057006f0072006c00640000002c002000",
         "48454c4c4f577e31545854200064c328645864581200aab16e575634e8030000",
     );
-    const FAT16: &str = concat!(
-        "43780074000000ffffffff0f001bffffffffffffffffffffffff0000ffffffff",
-        "02610020006c006f006e000f001b670020006e0061006d00650000002e007400",
-        "01480065006c006c006f000f001b200057006f0072006c00640000002c002000",
-        "48454c4c4f577e31545854200064c328645864580000aab16e575634e8030000",
-    );
-    const FAT16SHORT: &str = "524541444d4520204d4420200064c328645864580000aab16e574d0005000000";
+    const FAT32SHORT: &str = "524541444d4520204d4420200064c328645864580000aab16e574d0005000000";
     const EXFAT: &str = concat!(
         "8504b39920000000c3286458aab16e57c3286458640080808000000000000000",
         "c003002670d3000015cd5b070000000000000000efcdab0015cd5b0700000000",
@@ -1931,7 +1896,7 @@ mod tests {
     fn fat_entries_are_byte_for_byte_those_of_c() {
         // the image is compared byte for byte with v1.3.0's: the long-name
         // entries (order, checksum, 0x0000 then 0xFFFF padding), the short
-        // entry's times and the high word of the cluster only on FAT32
+        // entry's times and the high word of the cluster
         let u = units("Hello World, a long name.txt");
         let sfn = b"HELLOW~1TXT";
         let cks = sfn_checksum_ref(sfn);
@@ -1940,16 +1905,15 @@ mod tests {
             size: 1000,
             ..rust_clock()
         };
-        assert_eq!(fat_entries(true, &u, sfn, true, cks, &ed), unhex(FAT32));
-        assert_eq!(fat_entries(false, &u, sfn, true, cks, &ed), unhex(FAT16));
+        assert_eq!(fat_entries(&u, sfn, true, cks, &ed), unhex(FAT32));
         let ed = EntryData {
             first: 77,
             size: 5,
             ..rust_clock()
         };
         let sfn = b"README  MD ";
-        let got = fat_entries(false, &units("R"), sfn, false, sfn_checksum_ref(sfn), &ed);
-        assert_eq!(got, unhex(FAT16SHORT));
+        let got = fat_entries(&units("R"), sfn, false, sfn_checksum_ref(sfn), &ed);
+        assert_eq!(got, unhex(FAT32SHORT));
     }
 
     #[test]

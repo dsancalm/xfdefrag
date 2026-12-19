@@ -51,6 +51,8 @@ pub struct Disk {
     pub dry_run: bool,
     /// Byte offset of the filesystem.
     pub base: u64,
+    /// The filesystem disk_select_partition found there (FS_*).
+    pub fs: i32,
     /// Size of the device/file in bytes (0: unknown).
     pub size: u64,
     /// Device logical block size (I/O alignment).
@@ -83,6 +85,7 @@ impl Default for Disk {
             writable: false,
             dry_run: false,
             base: 0,
+            fs: FS_UNKNOWN,
             size: 0,
             blksz: 512,
             crash_after: -1,
@@ -879,8 +882,11 @@ fn fs_name(fs: i32) -> &'static str {
 pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
     let mut ioerr = 0;
-    if partno <= 0 && probe_at(d, 0, None, &mut ioerr) != FS_UNKNOWN {
-        return 0;
+    if partno <= 0 {
+        d.fs = probe_at(d, 0, None, &mut ioerr);
+        if d.fs != FS_UNKNOWN {
+            return 0;
+        }
     }
 
     let mut ext = false;
@@ -999,6 +1005,7 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     let Some(k) = pick else { return -1 };
     let pk = p[k];
     d.base = pk.off;
+    d.fs = pk.fs;
     // every read and write stays inside the partition, whatever the
     // (untrusted) filesystem in it claims about its own size
     // wrapping as in C: an MBR entry is not checked against the size

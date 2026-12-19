@@ -1,4 +1,4 @@
-//! XFDefrag engine: defragments exFAT and FAT12/16/32 volumes.
+//! XFDefrag engine: defragments exFAT and FAT32 volumes.
 //!
 //! The port of the v1.3.0 C CLI (`src/`) in its `--json` mode
 //! (`rust/DECISIONS.md`, ADR-001..003). [`run`] takes the CLI's arguments

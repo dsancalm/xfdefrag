@@ -76,13 +76,15 @@ class Image:
         self.dev = None
         self.mnt = None
 
-    def attach(self):
+    def attach(self, ss=None):
+        """'ss': the loop device's sector size (Linux only)."""
         if IS_MAC:
             out = run(["hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage",
                        "-nomount", self.path]).stdout
             self.dev = re.search(r"(/dev/disk\d+)", out).group(1)
         else:
-            self.dev = run(["losetup", "--show", "-f", self.path]).stdout.strip()
+            self.dev = run(["losetup", "--show", "-f", *(["-b", str(ss)] if ss else []),
+                            self.path]).stdout.strip()
         return self.dev
 
     def detach(self):
@@ -104,7 +106,8 @@ class Image:
         return self.dev.replace("/dev/disk", "/dev/rdisk") if IS_MAC else self.dev
 
     def mkfs(self, fs, label, spc=None, ss=None):
-        self.attach()
+        # mkfs.exfat has no sector size option: it takes the device's
+        self.attach(ss if fs == "exfat" else None)
         try:
             if IS_MAC:
                 if fs == "exfat":
@@ -132,8 +135,7 @@ class Image:
 
     def mount(self, readonly=False):
         """Mount the volume.  Checks that only read use readonly: on a
-        read-write mount macOS writes .fseventsd, whose new entries
-        can collide with existing ones (see macos_misread)."""
+        read-write mount macOS writes .fseventsd."""
         self.attach()
         try:
             if IS_MAC:
@@ -262,7 +264,7 @@ def fragment(mnt, seed, budget, cs):
     try:
         _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs)
     except (DiskFull, OSError):
-        pass  # volume (or a small FAT12/16 root directory) is full: good enough
+        pass  # volume is full: good enough
 
 
 def _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs):
@@ -314,19 +316,15 @@ def _fragment_rounds(rnd, dirs, made, newname, alloc, budget, cs):
             raise DiskFull() from e
 
 
-def manifest(mnt, skip=frozenset()):
-    """{path: sha256} as the OS reads it.  'skip': paths (see macos_misread)
-    not to read, nor descend into."""
+def manifest(mnt):
+    """{path: sha256} as the OS reads it."""
     m = {}
     for root, ds, fs in os.walk(mnt):
-        ds[:] = [d for d in ds if d not in SKIP_DIRS and
-                 vkey("/" + os.path.relpath(os.path.join(root, d), mnt)) not in skip]
+        ds[:] = [d for d in ds if d not in SKIP_DIRS]
         rel = os.path.relpath(root, mnt)
         m[rel + "/"] = "dir"
         for f in fs:
             if f.startswith("._") or f == ".DS_Store":
-                continue
-            if vkey("/" + os.path.relpath(os.path.join(root, f), mnt)) in skip:
                 continue
             p = os.path.join(root, f)
             h = hashlib.sha256()
@@ -354,64 +352,6 @@ def image_contents(path):
     return out
 
 
-def vkey(p):
-    """A path on the volume, "/folder/file", in one form for comparing."""
-    import unicodedata
-    return unicodedata.normalize("NFC", p).lower()
-
-
-def macos_misread(path):
-    """Paths whose contents macOS may get wrong on this FAT12/16 image.
-
-    This is a bug in macOS, not damage: fsck, Linux and fsinspect read these
-    volumes correctly.  macOS's msdos driver (FSKit module msdos_appex in
-    Apple's msdosfs sources, checked at tag msdosfs-788.0.6.0.1) caches the
-    items it has looked up under the position of their short-name entry:
-    ItemCache.m insertItem uses calcFirstEntryOffsetInVolume, which
-    msdosItem.m computes as dosDirEntryDirBlockNum * dirBlockSize + offset.
-    In a folder that is cluster * cluster size + offset in the cluster, but in
-    the FAT12/16 root directory the block number is always 0
-    (msdosItem.m iterateFromOffset: "start = end = 0"), so the key is just the
-    offset in the root.  An entry in a folder stored in cluster C with
-    C * cluster size < root directory size therefore gets the same key as a
-    root entry, and macOS hands out whichever of the two it looked up first:
-    another file's data, or a folder where a file is.
-
-    Returns the colliding paths in vkey form (on Linux and on other file
-    systems, none).  Their contents are still checked by reading the image
-    directly; only the comparison through the OS skips them and what is
-    inside them."""
-    if not IS_MAC:
-        return frozenset()
-    fs = fsinspect.FS(path)
-    if fs.kind not in ("fat12", "fat16"):
-        return frozenset()
-    by_key = {}
-    for f in fs.files():
-        dircl, off = fs.where[f[0]]
-        key = off if dircl is None else dircl[off // fs.cs] * fs.cs + off % fs.cs
-        by_key.setdefault(key, []).append(f[0])
-    return frozenset(vkey(p) for ps in by_key.values() if len(ps) > 1 for p in ps)
-
-
-def trusted(m, bad):
-    """The entries of manifest 'm' that macos_misread did not flag, nor are
-    inside a flagged folder."""
-    def ok(k):
-        k = k.rstrip("/")
-        p = vkey(k[1:] if k.startswith("./") else "" if k == "." else "/" + k)
-        return not any(p == b or p.startswith(b + "/") for b in bad)
-    return {k: v for k, v in m.items() if ok(k)}
-
-
-def note_misread(ctx, label, bad):
-    if bad:
-        ctx.misread += 1
-        print("      %s: macOS misreads %d path(s) here (macOS bug, see macos_misread); "
-              "checked by reading the image only: %s" % (label, len(bad), sorted(bad)[:6]),
-              flush=True)
-
-
 def norm(m):
     # macOS may decompose Unicode names; compare normalised
     import unicodedata
@@ -437,7 +377,6 @@ class Ctx:
         self.skipped = 0
         self.refused = 0   # OS-corrupted volumes xfdefrag correctly refused
         self.repaired = 0
-        self.misread = 0   # checks that had to skip paths macOS misreads
 
     def env(self, **kw):
         e = dict(os.environ)
@@ -513,10 +452,9 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7, ss=None):
             raise OSCorrupted(img, fs, out)
         ctx.repaired += 1
     # reference = what actually reached the disk (fresh mount, no caches)
-    img.misread = macos_misread(img.path)
     mnt = img.mount(readonly=True)
     try:
-        man = norm(manifest(mnt, img.misread))
+        man = norm(manifest(mnt))
     finally:
         img.unmount()
     img.contents = image_contents(img.path)
@@ -532,14 +470,11 @@ def verify(ctx, img, fs, man, label):
     ok, out = img.fsck(fs)
     if not ok:
         raise AssertionError("%s: fsck failed:\n%s" % (label, out))
-    bad = img.misread | macos_misread(img.path)
-    note_misread(ctx, label, bad)
     mnt = img.mount(readonly=True)
     try:
-        got = trusted(norm(manifest(mnt, bad)), bad)
+        got = norm(manifest(mnt))
     finally:
         img.unmount()
-    man = trusted(man, bad)
     if got != man:
         missing = set(man) - set(got)
         extra = set(got) - set(man)
@@ -602,17 +537,12 @@ def fat_copies_equal(path):
 
 def dirty_flags(path):
     """(offset, bit, set_means_dirty) of every place the volume's dirty state
-    is kept.  exFAT: VolumeDirty in VolumeFlags; FAT16/32: the "clean
-    shutdown" bit of FAT[1], in every copy of the FAT; FAT12: the boot
-    sector's state byte, only kept with an extended boot signature (as
-    fat_set_dirty does)."""
+    is kept.  exFAT: VolumeDirty in VolumeFlags; FAT32: the "clean shutdown"
+    bit of FAT[1], in every copy of the FAT."""
     insp = fsinspect.FS(path)
     if insp.kind == "exfat":
         return [(106, 0x02, True)]
-    if insp.kind == "fat12":
-        return [(37, 0x01, True)] if insp.read(38, 1)[0] in (0x28, 0x29) else []
-    at, bit = (7, 0x08) if insp.kind == "fat32" else (3, 0x80)
-    return [((insp.rsvd + k * insp.fatsz) * insp.ss + at, bit, False) for k in range(insp.nf)]
+    return [((insp.rsvd + k * insp.fatsz) * insp.ss + 7, 0x08, False) for k in range(insp.nf)]
 
 
 def is_dirty(path, every=False):
@@ -1005,27 +935,22 @@ def case_copy(ctx, fs, size_mb, spc, seed):
         f = files[key]
         assert hashlib.sha256(insp.data(f[3])[:f[2]]).hexdigest() == h, dst + " differs"
         assert len(fsinspect.extents(f[3])) <= 1, dst + " is fragmented"
-    # the existing files are untouched, read from the image (the check
-    # through the OS below skips the paths macOS misreads)
+    # the existing files are untouched, read from the image
     got_img = image_contents(img.path)
     for k, v in img.contents.items():
         assert got_img.get(k) == v, "pre-existing %s changed (raw comparison)" % k
-    bad = img.misread | macos_misread(img.path)
-    note_misread(ctx, label, bad)
     mnt = img.mount(readonly=True)
     try:
-        got = trusted(norm(manifest(mnt, bad)), bad)
+        got = norm(manifest(mnt))
     finally:
         img.unmount()
     import unicodedata
     for dst, h in expect.items():
         k = unicodedata.normalize("NFC", "." + dst if dst.count("/") == 1 else dst.lstrip("/"))
-        if not trusted({k: h}, bad):
-            continue
         k = k if k in got else next((x for x in got if x.lower() == k.lower()), k)
         assert got.get(k) == h, "%s: wrong content via the OS (%s)" % (dst, k)
     # the existing files are untouched
-    for k, v in trusted(man, bad).items():
+    for k, v in man.items():
         assert got.get(k) == v, "pre-existing %s changed" % k
     os.remove(img.path)
     return "%d files copied" % len(expect)
@@ -1609,13 +1534,21 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     return "mounted image refused; own file named like the journal kept; dirty flag kept"
 
 
+def picked_old(r, no, fs, off):
+    """A run with -v found FAT12/16 partition 'no' at byte 'off' and then
+    refused it (old_fat, v1.5): the partition is still found, only not
+    opened.  These small FATs keep the partition images small."""
+    return r.returncode == 1 and codes(r.events) == ["old_fat"] and \
+        "Using partition %d (%s) at offset %d" % (no, fs, off) in r.log
+
+
 def case_mbr4k(ctx):
     """A whole 4Kn disk with an MBR: its LBAs count 4096-byte sectors, both
     on the device and in an image file of it (whose block size is unknown).
     An image with a 512-byte table is not read with 4096-byte LBAs, and one
     entry that finds another partition's filesystem at 512-byte LBAs does
     not keep a 4Kn image's table at 512.  A tie goes to the scale whose
-    fitting entry has a FAT/exFAT type."""
+    fitting entry has a FAT/exFAT type.  (FAT12/16 partitions: picked_old.)"""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     fsimg = os.path.join(ctx.tmp, "fs4k.img")
@@ -1631,16 +1564,16 @@ def case_mbr4k(ctx):
     with open(disk, "wb") as f:
         f.write(mbr)
         f.write(open(fsimg, "rb").read())
-    r = ctx.xfdefrag("check", disk)
-    assert fs_label(r) == ("FAT16", "MBR4K"), r.out
+    r = ctx.xfdefrag("check", disk, "-v", check=False)
+    assert picked_old(r, 1, "FAT16", 1 << 20), r.out
     done = "image file"
     if not IS_MAC:  # losetup -b: Linux only
         dev = run(["losetup", "-b", "4096", "--show", "-f", disk]).stdout.strip()
         try:
-            r = ctx.xfdefrag("check", dev)
+            r = ctx.xfdefrag("check", dev, "-v", check=False)
         finally:
             run(["losetup", "-d", dev], check=False)
-        assert fs_label(r) == ("FAT16", "MBR4K"), r.out
+        assert picked_old(r, 1, "FAT16", 1 << 20), r.out
         done += " and device"
     # A 512-byte table must not be read with 4096-byte LBAs: partition 1 is
     # not FAT at LBA 2048, while 2048 x 4096 = 8 MiB is where partition 2's
@@ -1656,8 +1589,8 @@ def case_mbr4k(ctx):
     with open(disk, "wb") as f:
         f.write(mbr)
         f.write(open(fsimg, "rb").read())
-    r = ctx.xfdefrag("check", disk)
-    assert fs_label(r) == ("FAT16", "MBR512"), r.out
+    r = ctx.xfdefrag("check", disk, "-v", check=False)
+    assert picked_old(r, 2, "FAT16", 16384 * 512), r.out
     r = ctx.xfdefrag("check", disk, "--partition", "1", check=False)
     assert r.returncode != 0 and codes(r.events) == ["not_fat"] and "partition 1 of" in \
         messages(r.events) and "is not a FAT/exFAT filesystem" in messages(r.events), r.out
@@ -1681,9 +1614,9 @@ def case_mbr4k(ctx):
         f.write(mbr)
         for b in parts:
             f.write(b)
-    for no, label in ((1, "P1"), (2, "P2")):
-        r = ctx.xfdefrag("check", disk, "--partition", str(no))
-        assert fs_label(r)[1] == label, r.out
+    for no, fs, lba in ((1, "FAT12", 256), (2, "FAT16", 2048)):
+        r = ctx.xfdefrag("check", disk, "--partition", str(no), "-v", check=False)
+        assert picked_old(r, no, fs, lba * 4096), r.out
     # A tie: a FAT at 1 MiB fits entry 1 (LBA 256, 1792) at 4096-byte LBAs
     # and entry 2 (LBA 2048, 14336) at 512-byte LBAs.  Only the types tell
     # which: the FAT/exFAT-typed entry is the one, and the FAT must open
@@ -1703,8 +1636,8 @@ def case_mbr4k(ctx):
         with open(disk, "wb") as f:
             f.write(mbr)
         # which entry was used is only said in the log (-v), the texts for people
-        r = ctx.xfdefrag("check", disk, "-v")
-        assert "Using partition %d (FAT12)" % fatno in r.log, r.out
+        r = ctx.xfdefrag("check", disk, "-v", check=False)
+        assert picked_old(r, fatno, "FAT12", 1 << 20), r.out
         r = ctx.xfdefrag("check", disk, "--partition", str(3 - fatno), check=False)
         assert r.returncode != 0 and codes(r.events) == ["not_fat"] and \
             "is not a FAT/exFAT filesystem" in messages(r.events), r.out
@@ -1719,7 +1652,8 @@ def case_mbr4k(ctx):
 
 def case_gpt(ctx):
     """Valid 512- and 4Kn GPTs work, but overflowing table and partition
-    LBAs must not wrap around and make an unrelated FAT volume selectable."""
+    LBAs must not wrap around and make an unrelated FAT volume selectable.
+    (Their FAT12 partitions are found, then refused: picked_old.)"""
     def put_fat12(image, offset, ss, sectors, label):
         fatsz = 9 if ss == 512 else 1
         boot = bytearray(ss)
@@ -1798,8 +1732,8 @@ def case_gpt(ctx):
                                     (4096, 16, 320, "GPT4K")):
         path = os.path.join(ctx.tmp, label + ".img")
         make_gpt(path, lb, start, count, label)
-        r = ctx.xfdefrag("check", path)
-        assert fs_label(r) == ("FAT12", label), r.out
+        r = ctx.xfdefrag("check", path, "-v", check=False)
+        assert picked_old(r, 1, "FAT12", start * lb), r.out
         os.remove(path)
 
     # Linux (is_pte_valid in block/partitions/efi.c) keeps an entry outside
@@ -1810,8 +1744,8 @@ def case_gpt(ctx):
     for first_usable in (1, 20, 4000):
         path = os.path.join(ctx.tmp, "gpt-usable-%d.img" % first_usable)
         make_gpt(path, 512, 2048, 2847, "USABLE", first_usable=first_usable)
-        r = ctx.xfdefrag("check", path)
-        assert fs_label(r) == ("FAT12", "USABLE"), r.out
+        r = ctx.xfdefrag("check", path, "-v", check=False)
+        assert picked_old(r, 1, "FAT12", 2048 * 512), r.out
         os.remove(path)
 
     alias_lba = (1 << 55) + 2048  # x 512 wraps to the FAT volume at 1 MiB
@@ -1872,10 +1806,42 @@ def case_fsinfo(ctx):
     return "FSInfo read and write errors: exit 0, one warning, no error event, clean"
 
 
+def case_old_fat(ctx, fs):
+    """FAT12 and FAT16 are refused since v1.5, by every command and before
+    anything is written: "old_fat" (which the app explains), the image
+    untouched. The volume is the OS's own, with a file in it."""
+    label = "old-%s" % fs
+    path = os.path.join(ctx.tmp, label + ".img")
+    with open(path, "wb") as f:
+        f.truncate((4 if fs == "fat12" else 32) << 20)
+    img = Image(path)
+    img.mkfs(fs, "OLDFAT")
+    mnt = img.mount()
+    try:
+        with open(os.path.join(mnt, "A.BIN"), "wb") as f:
+            f.write(os.urandom(100000))
+    finally:
+        img.unmount()
+    before = open(path, "rb").read()
+    src = os.path.join(ctx.tmp, label + ".src")
+    with open(src, "wb") as f:
+        f.write(os.urandom(5000))
+    for args in (["check", path], ["map", path], ["defrag", "-y", "-c", path],
+                 ["defrag", "-n", path], ["recover", "-y", path],
+                 ["copy", src, path + ":/NEW.BIN"]):
+        r = ctx.xfdefrag(*args, check=False)
+        assert r.returncode == 1 and codes(r.events) == ["old_fat"], r.out
+        assert fs.upper() in messages(r.events), r.out
+        assert open(path, "rb").read() == before, "%s changed the image" % args[0]
+    for p in (path, src):
+        os.remove(p)
+    return "check, map, defrag, recover and copy refused it; image untouched"
+
+
 def case_closed_fds(ctx):
     """Started with stdout or stderr closed, the engine must not let the
     device take fd 1 or 2: its own output (written at offset 0) would destroy
-    the boot sector, and FAT12/16 have no backup of it."""
+    the boot sector."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "closedfd.img")
@@ -2136,7 +2102,7 @@ def case_recover_rerun(ctx, fs):
 
 
 def case_recover_fat1(ctx, fs):
-    """A run cut off on FAT16/32 leaves the volume marked dirty in FAT[1]
+    """A run cut off on FAT32 leaves the volume marked dirty in FAT[1]
     only.  When 'recover' cannot read that sector it cannot tell whether the
     volume was cleanly unmounted since, so it must keep the journal (the only
     record that can roll back the cut-off step), not discard it as old.
@@ -2648,7 +2614,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
         c = Image(img.path + "." + tag)
         with open(c.path, "wb") as f:
             f.write(pristine)
-        c.contents, c.misread = img.contents, img.misread
+        c.contents = img.contents
         return c
 
     # analysis: what the GUI shows before asking
@@ -2983,12 +2949,8 @@ def main():
         add("defrag", case_defrag, ("exfat", 96, 8, s))      # 4 KiB clusters
         add("defrag", case_defrag, ("exfat", 128, 64, s, ("-c",)))
         add("defrag", case_defrag, ("fat32", 96, 1, s))
-        add("defrag", case_defrag, ("fat16", 48, 4, s))
-        # < 4085 clusters. Left out on macOS for seed 2: there macOS itself
-        # leaves that image with an orphan long-name entry and lost clusters,
-        # so the test fails without xfdefrag doing anything wrong.
-        if not (IS_MAC and s == 2):
-            add("defrag", case_defrag, ("fat12", 6, 4, s))
+    add("old-fat", case_old_fat, ("fat12",))
+    add("old-fat", case_old_fat, ("fat16",))
     add("defrag", case_defrag, ("exfat", 64, 8, 77, ("--keep-chains",)), short=False)
     add("defrag", case_defrag, ("fat32", 96, 2, 78, ("-c",)), short=False)
     add("args", case_args, ("exfat", 64, 8, 51), short=False)
@@ -3000,7 +2962,6 @@ def main():
     add("copy", case_copy, ("exfat", 64, 1, 5), short=False)
     add("copy", case_copy, ("exfat", 64, 8, 6))
     add("copy", case_copy, ("fat32", 96, 1, 7))
-    add("copy", case_copy, ("fat16", 32, 1, 8), short=False)
     add("copy", case_copy_verify, ("exfat", 48, 4, 23))
     add("copy-grow", case_copy_grow, (32, 8), short=False)
     add("copy-exact", case_copy_grow_exact, (32, 8), short=False)
@@ -3015,7 +2976,7 @@ def main():
     add("crash-jdrive", case_journal_drive_copy, (), short=False)
     add("guards", case_guards, ("exfat", 64, 8, 61))
     add("guards", case_guards, ("fat32", 96, 1, 62), short=False)
-    add("crash", case_crash, ("fat16", 32, 1, 16, True, False, 4096))
+    add("crash", case_crash, ("exfat", 32, 8, 16, True, False, 4096))
     add("mbr4k", case_mbr4k, ())
     add("gpt", case_gpt, ())
     add("fsinfo", case_fsinfo, ())
@@ -3025,7 +2986,6 @@ def main():
     add("recover", case_recover_fsck, ())
     add("recover-rerun", case_recover_rerun, ("fat32",))
     add("recover-rerun", case_recover_rerun, ("exfat",))
-    add("recover-fat1", case_recover_fat1, ("fat16",))
     add("recover-fat1", case_recover_fat1, ("fat32",))
     add("recover-stale", case_recover_stale, ())
     add("recover-clean", case_recover_clean, ("fat32", 64, 1, 81))
@@ -3041,8 +3001,6 @@ def main():
         add("crash", case_crash, ("fat32", 64, 1, 12, torn))
         add("crash", case_crash, ("exfat", 32, 4, 14, torn, True), short=torn)
         add("crash", case_crash, ("fat32", 64, 1, 15, torn, True), short=torn)
-        if not args.quick:
-            add("crash", case_crash, ("fat16", 32, 4, 13, torn))
 
     for kind, fn, a in cases:
         name = "%s %s" % (kind, " ".join(str(x) for x in a))
@@ -3072,10 +3030,6 @@ def main():
         print("\nThe OS driver corrupted %d test volume(s) while filling them; xfdefrag refused "
               "each one and left it untouched (%d were then repaired with fsck and tested)."
               % (ctx.refused, ctx.repaired))
-    if ctx.misread:
-        print("\nIn %d check(s) macOS misread some paths of a FAT12/16 volume (a macOS bug, "
-              "see macos_misread in this file); those paths were checked by reading the image only."
-              % ctx.misread)
     print("\n%d passed, %d skipped, %d failed" % (ctx.passed, ctx.skipped, len(ctx.failures)))
     if not ctx.failures:
         shutil.rmtree(ctx.tmp, ignore_errors=True)
