@@ -981,7 +981,7 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use serde_json::Value;
     use std::io::Write;
 
@@ -1010,15 +1010,7 @@ mod tests {
     }
 
     fn events() -> Vec<Value> {
-        uninstall()
-            .unwrap_or_default()
-            .captured
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect()
+        uninstall().unwrap_or_default().events()
     }
 
     fn open(path: &std::path::Path, mode: i32) -> Disk {
