@@ -20,19 +20,15 @@ export interface Platform {
 }
 
 export interface Info {
-	device: string;
 	fs: string;
 	label: string;
 	cluster_size: number;
-	clusters: number;
 	total_bytes: number;
 	free_bytes: number;
 	files: number;
 	folders: number;
 	free_pieces: number;
 	largest_free: number;
-	lost_clusters: number;
-	bad_clusters: number;
 	/** 'solid' only when sure the drive has no moving parts (engine event info) */
 	media?: 'hdd' | 'solid' | 'unknown';
 }
@@ -41,22 +37,17 @@ export interface Fragmentation {
 	folders: number;
 	bytes: number;
 	pieces: number;
-	unflagged: number;
-	left_in_place: number;
 	listed: number;
 }
 export interface FileEv {
 	path: string;
-	folder: boolean;
 	size: number;
 	pieces: number;
 	movable: boolean;
-	unflagged: boolean;
 }
 export interface MapEv {
 	per: number;
 	cluster_size: number;
-	clusters: number;
 	cells: string;
 }
 export interface PlanEv {
@@ -64,11 +55,8 @@ export interface PlanEv {
 	mark_contiguous: number;
 	consolidate: boolean;
 	nothing_to_do: boolean;
-	dry_run: boolean;
 }
 export interface ResultEv {
-	dry_run: boolean;
-	stopped: boolean;
 	defragmented: number;
 	failed: number;
 	bytes_copied: number;
@@ -83,10 +71,6 @@ export interface ProgressEv {
 	phase: string;
 	/** defrag */
 	path?: string;
-	/** defrag */
-	item?: number;
-	/** defrag */
-	items?: number;
 	bytes_copied: number;
 	/** copy */
 	bytes_total?: number;
@@ -102,13 +86,8 @@ export interface ProgressEv {
 	cells?: string;
 }
 export interface CopyEv {
-	source: string;
 	dest: string;
 	size: number;
-	first_cluster: number;
-	clusters: number;
-	replace: boolean;
-	dry_run: boolean;
 }
 export interface RecheckEv {
 	consistent: boolean;
@@ -117,11 +96,8 @@ export interface RecheckEv {
 export interface RecoverEv {
 	found: boolean;
 	dirty: boolean;
-	/** with found */
-	steps?: number;
 	rolled_back?: boolean;
 	released_clusters?: number;
-	resynced?: boolean;
 	/** the volume was changed since the cut (marked clean): the step was left as it was */
 	system_changed?: boolean;
 }
@@ -129,14 +105,12 @@ export interface RecoverEv {
 export interface FormatSize {
 	unit: number;
 	ok: boolean;
-	clusters?: number;
 	/** 'unit': the file system has no such size, or it is below the
 	 * sector size; 'too_small' / 'too_big': too few or too many clusters */
 	reason?: 'unit' | 'too_small' | 'too_big';
 }
 export interface FormatSizesEv {
 	fs: 'FAT32' | 'exFAT';
-	sector_size: number;
 	volume_bytes: number;
 	/** 64 KB, or the largest below it that fits; null: none fits */
 	default: number | null;
@@ -145,10 +119,7 @@ export interface FormatSizesEv {
 export interface FormatEv {
 	fs: 'FAT32' | 'exFAT';
 	cluster_size: number;
-	clusters: number;
-	total_bytes: number;
 	label: string;
-	dry_run: boolean;
 }
 export interface Problem {
 	code: string;
