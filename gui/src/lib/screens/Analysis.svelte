@@ -100,8 +100,9 @@
 
 			{#if list.length}
 				<h2 class="mt-6 mb-2 text-sm font-semibold">{t('analysis.top')}</h2>
+				<!-- not keyed by path: a damaged volume can repeat one -->
 				<ul>
-					{#each shown as f (f.path)}
+					{#each shown as f}
 						<li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-t py-2 first:border-t-0">
 							<span class="truncate font-medium" title={f.path}>{base(f.path)}</span>
 							<span class="col-start-1 truncate text-xs text-muted-foreground">{dirOf(f.path)}</span>

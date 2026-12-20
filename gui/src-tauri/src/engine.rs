@@ -328,31 +328,30 @@ mod tests {
 
     #[test]
     fn only_a_finished_format_clears_the_repair_hold() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // `format -n` (the sizes the drive allows) after `check` found it
         // inconsistent: going back must not mount it.
         assert!(format_wrote_nothing(
-            &args(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
+            &strings(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
             0
         ));
         // a dry run, whatever else it says
         assert!(format_wrote_nothing(
-            &args(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
             0
         ));
         // stopped before writing
         assert!(format_wrote_nothing(
-            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
             3
         ));
         // a new file system: nothing left to repair
         assert!(!format_wrote_nothing(
-            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
             0
         ));
         // the name typed for the drive is not an option
         assert!(!format_wrote_nothing(
-            &args(&[
+            &strings(&[
                 "format",
                 "-y",
                 "--type",
@@ -364,7 +363,7 @@ mod tests {
             0
         ));
         assert!(!format_wrote_nothing(
-            &args(&["check", "-n", "/dev/sdb1"]),
+            &strings(&["check", "-n", "/dev/sdb1"]),
             0
         ));
     }
