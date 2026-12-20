@@ -1677,9 +1677,10 @@ def run_step(binary, args, env, pin, errpath, stdin, fds):
             # the writes into the pipe's pages then depends on them alone
             fcntl.fcntl(w, F_SETPIPE_SZ, stdin[1])
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if stdin == "null" else subprocess.PIPE,
-                             stdout=w, stderr=err, env=env, pass_fds=fds)
+                             stdout=w, stderr=err, env=env, pass_fds=fds,
+                             start_new_session=True)
         os.close(w)
-        timer = threading.Timer(eq.TIMEOUT, p.kill)
+        timer = threading.Timer(eq.TIMEOUT, eq.kill_all, (p,))
         timer.start()
         chunks = []
         try:

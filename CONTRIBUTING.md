@@ -199,7 +199,7 @@ También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run
 `main` (falla sin publicar nada si la etiqueta ya existe).
 
 Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
-compila la app (AppImage de x86_64 y arm64, `.dmg` universal), comprueba que arranca y pasa las
+compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete y pasa las
 pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release* con las dos
 AppImage, el `.dmg`, `SHA256SUMS` y notas generadas a partir de los PR fusionados. Una versión
 con guion (`1.4.0-rc.1`) se publica como *pre-release*. Los PR que cambian `gui/`,
