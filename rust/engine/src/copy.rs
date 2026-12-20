@@ -604,7 +604,7 @@ fn zero_clusters(v: &mut Vol, c: u32, n: u32) -> i32 {
     rc
 }
 
-/// The first cluster of node `d` (C: d->ext[0].pstart).
+/// The first cluster of node `d` (0 if it has none).
 fn first_cluster(d: &Node) -> u32 {
     d.ext.first().map_or(0, |e| e.pstart)
 }
@@ -829,45 +829,6 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
         v.owner[(first + i - 2) as usize] = dir;
     }
     MV_OK
-}
-
-// ------------------------------------------------------------------
-// copy
-// ------------------------------------------------------------------
-
-/// Best-fit contiguous free run for ncl clusters: its first cluster (0
-/// when ncl is 0), or None (said).
-fn pick_space(v: &Vol, ncl: u64, size: u64) -> Option<u32> {
-    if ncl == 0 {
-        return Some(0);
-    }
-    let nfree = vol_free_count(v);
-    let first = if ncl <= u64::from(nfree) {
-        best_fit(v, ncl as u32, FreeRun::default())
-    } else {
-        0
-    };
-    if first == 0 {
-        let largest = largest_free_run(v);
-        errcode("no_space");
-        if ncl > u64::from(nfree) {
-            // consolidating free space cannot help
-            errmsg!(
-                "not enough free space for {} (largest free piece: {}, {} free in all).\n       Free up some space on the volume first.\n",
-                human_size(size),
-                human_size(u64::from(largest) * u64::from(v.cs)),
-                human_size(u64::from(nfree) * u64::from(v.cs))
-            );
-        } else {
-            errmsg!(
-                "no contiguous free space for {} (largest free piece: {}).\n       Defragment the drive with 'Also gather the free space' first.\n",
-                human_size(size),
-                human_size(u64::from(largest) * u64::from(v.cs))
-            );
-        }
-        return None;
-    }
-    Some(first)
 }
 
 // ------------------------------------------------------------------
@@ -1197,6 +1158,41 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
 // ------------------------------------------------------------------
 // copy
 // ------------------------------------------------------------------
+
+/// Best-fit contiguous free run for ncl clusters: its first cluster (0
+/// when ncl is 0), or None (said).
+fn pick_space(v: &Vol, ncl: u64, size: u64) -> Option<u32> {
+    if ncl == 0 {
+        return Some(0);
+    }
+    let nfree = vol_free_count(v);
+    let first = if ncl <= u64::from(nfree) {
+        best_fit(v, ncl as u32, FreeRun::default())
+    } else {
+        0
+    };
+    if first == 0 {
+        let largest = largest_free_run(v);
+        errcode("no_space");
+        if ncl > u64::from(nfree) {
+            // consolidating free space cannot help
+            errmsg!(
+                "not enough free space for {} (largest free piece: {}, {} free in all).\n       Free up some space on the volume first.\n",
+                human_size(size),
+                human_size(u64::from(largest) * u64::from(v.cs)),
+                human_size(u64::from(nfree) * u64::from(v.cs))
+            );
+        } else {
+            errmsg!(
+                "no contiguous free space for {} (largest free piece: {}).\n       Defragment the drive with 'Also gather the free space' first.\n",
+                human_size(size),
+                human_size(u64::from(largest) * u64::from(v.cs))
+            );
+        }
+        return None;
+    }
+    Some(first)
+}
 
 fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bool, dry_run: bool) {
     Event::new("copy")
@@ -1538,7 +1534,7 @@ pub fn copy_into(
                     match sfd.read_at(&mut b[got..want], done + got as u64) {
                         Ok(0) => {
                             errcode("source_io");
-                            errmsg!("reading {}: {}\n", src, "the file shrank during the copy");
+                            errmsg!("reading {}: the file shrank during the copy\n", src);
                             break 'out MV_ERR;
                         }
                         Ok(r) => got += r,
@@ -1595,7 +1591,7 @@ pub fn copy_into(
     };
     commit_free(&mut c);
     // on failure the newly allocated clusters (if any) are released again by
-    // recovery; on success old clusters are freed here
+    // recovery; on success the old ones were freed above
     if rc == MV_OK {
         if journal_finish(v) != MV_OK {
             return MV_FATAL;
@@ -2163,7 +2159,7 @@ mod tests {
     }
 
     #[test]
-    fn a_source_that_is_missing_or_not_a_file_is_refused_with_cs_codes() {
+    fn a_source_that_is_missing_or_not_a_file_is_refused_with_the_c_codes() {
         // the app shows these codes: they must be those of v1.3.0
         let d = scratch("src");
         let missing = d.join("nope");
