@@ -106,10 +106,10 @@ sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor c
 
 `rust/eq` compara el motor con el C de la v1.3.0: mismos eventos, mismo código de salida y la
 misma imagen byte a byte, en unos 300 escenarios (`eq.py`) y unos 4200 más (`eq_more.py`)
-([rust/eq/README.md](rust/eq/README.md)). Si
-tocas el motor, tiene que seguir dando todo igual, salvo que el cambio sea justo para cambiar
-ese comportamiento. FAT12 y FAT16 son la excepción: desde la v1.5 el motor los rechaza
-(`old_fat`) y el banco comprueba que lo haga sin tocar la imagen.
+([rust/eq/README.md](rust/eq/README.md)). Si tocas el motor, tiene que seguir dando todo igual,
+salvo que el cambio sea justo para cambiar ese comportamiento. FAT12 y FAT16 son la excepción:
+desde la v1.5 el motor los rechaza (`old_fat`) y el banco comprueba que lo haga sin tocar la
+imagen.
 
 Antes de abrir un PR, como mínimo debe pasar `--quick` en tu sistema. GitHub Actions ejecuta en
 cada PR que toca `rust/` o `tests/` las pruebas del motor, el banco 1:1, `--quick` en Linux y
@@ -199,10 +199,10 @@ También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run
 `main` (falla sin publicar nada si la etiqueta ya existe).
 
 Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
-compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete y pasa las
-pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release* con las dos
-AppImage, el `.dmg`, `SHA256SUMS` y notas generadas a partir de los PR fusionados. Una versión
-con guion (`1.4.0-rc.1`) se publica como *pre-release*. Los PR que cambian `gui/`,
+compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete
+y pasa las pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release*
+con las dos AppImage, el `.dmg`, `SHA256SUMS` y notas generadas a partir de los PR fusionados.
+Una versión con guion (`1.4.0-rc.1`) se publica como *pre-release*. Los PR que cambian `gui/`,
 `rust/engine/` o ese workflow lo ejecutan también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
