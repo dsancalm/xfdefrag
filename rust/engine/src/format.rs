@@ -14,6 +14,7 @@
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format).
 
+use crate::copy::bytes_progress;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
@@ -474,13 +475,7 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
         let now = now_seconds();
         if end || now - last >= PROGRESS_EVERY {
             last = now;
-            Event::new("progress")
-                .str("phase", "format")
-                .u64("bytes_copied", done)
-                .u64("bytes_total", total)
-                .num("elapsed", now - t0)
-                .bool("stopping", false)
-                .emit();
+            bytes_progress("format", done, total, now - t0, false);
         }
     };
     let zeros = AlignedBuf::new(CHUNK);
