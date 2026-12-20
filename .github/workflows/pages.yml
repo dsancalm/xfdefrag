@@ -63,7 +63,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Look for UI slop
-        run: npx --yes unslop-anything@4.0.0 detect web --platform web
+        run: npx --yes unslop-anything@4.0.0 detect web --platform web --fail-on noticeable
 
   deploy:
     name: Deploy
