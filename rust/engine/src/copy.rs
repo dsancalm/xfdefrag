@@ -1206,13 +1206,14 @@ fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bo
         .emit();
 }
 
-fn copy_progress(done: u64, size: u64, elapsed: f64) {
+/// The `progress` event of `copy` and `format`: `done` bytes of `total`.
+pub(crate) fn bytes_progress(phase: &str, done: u64, total: u64, elapsed: f64, stopping: bool) {
     Event::new("progress")
-        .str("phase", "copy")
+        .str("phase", phase)
         .u64("bytes_copied", done)
-        .u64("bytes_total", size)
+        .u64("bytes_total", total)
         .num("elapsed", elapsed)
-        .bool("stopping", stop_requested())
+        .bool("stopping", stopping)
         .emit();
 }
 
@@ -1520,7 +1521,7 @@ pub fn copy_into(
             while done < size {
                 if done == 0 || now_seconds() - last >= 0.25 {
                     last = now_seconds();
-                    copy_progress(done, size, last - t0);
+                    bytes_progress("copy", done, size, last - t0, stop_requested());
                 }
                 if stop_requested() {
                     msg!("\nStopped. The file was not copied.\n");
@@ -1563,7 +1564,7 @@ pub fn copy_into(
                 done += got as u64;
             }
             drop(buf);
-            copy_progress(done, size, now_seconds() - t0);
+            bytes_progress("copy", done, size, now_seconds() - t0, stop_requested());
             for k in 0..ncl {
                 vol_alloc(v, first + k);
             }

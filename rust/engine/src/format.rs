@@ -14,6 +14,7 @@
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format).
 
+use crate::copy::bytes_progress;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
@@ -474,13 +475,7 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
         let now = now_seconds();
         if end || now - last >= PROGRESS_EVERY {
             last = now;
-            Event::new("progress")
-                .str("phase", "format")
-                .u64("bytes_copied", done)
-                .u64("bytes_total", total)
-                .num("elapsed", now - t0)
-                .bool("stopping", false)
-                .emit();
+            bytes_progress("format", done, total, now - t0, false);
         }
     };
     let zeros = AlignedBuf::new(CHUNK);
@@ -990,6 +985,46 @@ mod tests {
             assert_eq!(rc, 0, "{ty}: {evs:?}");
             assert_eq!(ev(&evs, "info")["files"], 1);
             assert_eq!(ev(&evs, "fragmentation")["files"], 0);
+        }
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn format_and_copy_progress_ends_with_every_byte_written() {
+        // The app draws its bar from these keys and the last event closes it
+        let p = start_image("progress", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 300_000]).unwrap();
+        let (rc, fmt) = engine(&["format", "-y", "--type", "exfat", img]);
+        assert_eq!(rc, 0);
+        let (rc, cp) = engine(&["copy", "-y", src.to_str().unwrap(), &format!("{img}:/")]);
+        assert_eq!(rc, 0, "{cp:?}");
+        for (phase, evs) in [("format", fmt), ("copy", cp)] {
+            let pr: Vec<&Value> = evs.iter().filter(|e| e["event"] == "progress").collect();
+            assert!(!pr.is_empty(), "{phase}");
+            for e in &pr {
+                let keys: Vec<&str> = e.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+                assert_eq!(
+                    keys,
+                    [
+                        "v",
+                        "event",
+                        "phase",
+                        "bytes_copied",
+                        "bytes_total",
+                        "elapsed",
+                        "stopping"
+                    ]
+                );
+                assert_eq!(
+                    (&e["phase"], &e["stopping"]),
+                    (&json!(phase), &json!(false))
+                );
+            }
+            let last = pr.last().unwrap();
+            assert_eq!(last["bytes_copied"], last["bytes_total"], "{phase}");
         }
         std::fs::remove_file(&p).unwrap();
         std::fs::remove_file(&src).unwrap();
