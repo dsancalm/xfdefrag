@@ -56,14 +56,16 @@ export interface Analysis {
 }
 
 /** What one engine run said. */
-interface Collected {
-	exit: number;
-	/** the engine sent "done" (as Rust saw it) */
-	done: boolean;
-	stderr: string;
+interface Collected extends api.RunEnd {
 	events: Ev[];
 	errors: Problem[];
 	warnings: Problem[];
+}
+
+/** The run's last error; without one, 'crashed' if it died (no "done": a
+ * panic, or the app was killed), else 'error'. */
+function problemOf(c: Collected): Problem {
+	return c.errors.at(-1) ?? { code: c.done ? 'error' : 'crashed', message: c.stderr };
 }
 
 export interface WorkResult {
@@ -76,27 +78,21 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	/** mounted again when going back to the list ('later'), nothing to
-	 * mount, kept unmounted (the app found a problem), or mounting failed */
 	remount: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
 }
 
-/** How release() left the drive: 'ok' (mounted again), 'none' (nothing to
- * mount: the app did not unmount it, or an image), 'kept' unmounted after a
- * run that found a problem, or mounting 'failed'; 'later': still held, it
- * is mounted again when going back to the list. */
-export type Released = 'ok' | 'none' | 'kept' | 'failed' | 'later';
+/** How going back to the list will leave the held drive: mounted again
+ * ('later'), kept unmounted after a run that found a problem ('kept'), or
+ * nothing to mount ('none': the app did not unmount it, or an image). */
+export type Released = 'later' | 'kept' | 'none';
 
-/** The line that says how the drive was left; with `mounted`, also that it
- * was mounted again. */
-export function releasedNote(r: Released, mounted = false) {
+/** The line that says how going back to the list will leave the drive. */
+export function releasedNote(r: Released) {
 	if (r === 'kept') return t('result.kept');
-	if (r === 'failed') return t('result.notMounted');
-	if (r === 'later') return t('result.mountLater');
-	return mounted && r === 'ok' ? t('result.mounted') : '';
+	return r === 'later' ? t('result.mountLater') : '';
 }
 
 export interface CopySource {
@@ -109,20 +105,24 @@ export interface CopySource {
 export const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 export const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
+/** The first `name` event of a run. */
+function first<T>(events: Ev[], name: string): T | null {
+	return (events.find((e) => e.event === name) as T | undefined) ?? null;
+}
+
 function analysisFrom(events: Ev[]): Analysis | null {
-	const info = events.find((e) => e.event === 'info') as unknown as Info | undefined;
+	const info = first<Info>(events, 'info');
 	if (!info) return null;
 	return {
 		info,
-		frag: (events.find((e) => e.event === 'fragmentation') as unknown as Fragmentation) ?? null,
+		frag: first<Fragmentation>(events, 'fragmentation'),
 		files: events.filter((e) => e.event === 'file') as unknown as FileEv[],
 		folders: events.filter((e) => e.event === 'folder').map((e) => e.path as string),
-		map: (events.find((e) => e.event === 'map') as unknown as MapEv) ?? null
+		map: first<MapEv>(events, 'map')
 	};
 }
 
 class App {
-	os = $state('linux');
 	version = $state('');
 	ready = $state(false);
 
@@ -143,7 +143,7 @@ class App {
 	problemDuringWork = $state(false);
 	details = $state('');
 	/** how the drive was left with the problem shown (analysis or copy screen) */
-	released = $state<Released>('ok');
+	released = $state<Released>('none');
 
 	// 2–3 · plan
 	consolidate = $state(false);
@@ -192,12 +192,11 @@ class App {
 	// closing the window with work in progress
 	closeAsked = $state(false);
 	closing = $state(false);
-	private current: Promise<api.RunEnd | null> | null = null;
+	private current: Promise<unknown> | null = null;
 
 	async init() {
 		const p = await api.platform();
 		setLang(p.lang);
-		this.os = p.os;
 		this.version = p.version;
 		this.ready = true;
 		await listen('close-requested', () => {
@@ -225,32 +224,37 @@ class App {
 	// ---- running the engine ---------------------------------------------
 
 	private async collect(args: string[], onEvent?: (e: Ev) => void): Promise<Collected> {
-		const c: Collected = { exit: -1, done: false, stderr: '', events: [], errors: [], warnings: [] };
+		const events: Ev[] = [];
+		const errors: Problem[] = [];
+		const warnings: Problem[] = [];
 		const dev = this.drive!.device;
-		const start = () =>
-			api.runCli(args, dev, (e) => {
-				c.events.push(e);
-				if (e.event === 'error') c.errors.push({ code: e.code, message: e.message });
-				if (e.event === 'warning') c.warnings.push({ code: e.code, message: e.message });
-				onEvent?.(e);
-			});
+		const start = (again = false) =>
+			api.runCli(
+				args,
+				dev,
+				(e) => {
+					events.push(e);
+					if (e.event === 'error') errors.push({ code: e.code, message: e.message });
+					if (e.event === 'warning') warnings.push({ code: e.code, message: e.message });
+					onEvent?.(e);
+				},
+				again
+			);
 		// The drive was unplugged and plugged in again (the old descriptor no
-		// longer reads): open it again, which asks for the password again.
-		// Closing while the system asks: no new run, which stopAndClose
-		// could not stop (its stop went to the run that failed).
+		// longer reads): open it again, which asks for the password again,
+		// and run it again as the same run, so that a Stop pressed meanwhile
+		// still stops it. Closing while the system asks: no new run, which
+		// stopAndClose could not stop (its stop went to the run that failed).
 		const run = start().catch(async (e) => {
 			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
 			await api.openDrive(dev);
 			if (this.closing) throw e;
-			return start();
+			return start(true);
 		});
 		this.current = run.catch(() => null);
 		const end = await run;
 		this.current = null;
-		c.exit = end.exit;
-		c.done = end.done;
-		c.stderr = end.stderr;
-		return c;
+		return { ...end, events, errors, warnings };
 	}
 
 	private fail(p: Problem, details = '', duringWork = false) {
@@ -259,39 +263,20 @@ class App {
 		this.problemDuringWork = duringWork;
 	}
 
-	/** The engine run died (a panic, or the app was killed): it sent no "done". */
-	private died(c: Collected) {
-		return c.exit < 0 || !c.done;
-	}
-
 	/** How going back to the list will leave the held drive. */
 	private async heldState(): Promise<Released> {
-		if (!this.isDevice) return 'none';
-		try {
-			return await api.driveState(this.drive!.device);
-		} catch {
-			return 'none';
-		}
+		return this.isDevice ? api.driveState(this.drive!.device).catch(() => 'none' as const) : 'none';
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
-		const e = c.errors[c.errors.length - 1];
-		if (e) this.fail(e, c.stderr, duringWork);
-		else if (this.died(c))
-			this.fail({ code: 'crashed', message: '' }, c.stderr, duringWork);
-		else this.fail({ code: 'error', message: '' }, c.stderr, duringWork);
+		this.fail(problemOf(c), c.stderr, duringWork);
 	}
 
 	/** Lets go of the drive; with `remount`, mounts it again if the app
 	 * unmounted it, unless it keeps it unmounted after a run that found a
 	 * problem ('kept'). */
-	private async release(remount: boolean): Promise<Released> {
-		if (!this.isDevice) return 'none';
-		try {
-			return await api.releaseDrive(this.drive!.device, remount);
-		} catch {
-			return 'failed';
-		}
+	private async release(remount: boolean) {
+		if (this.isDevice) await api.releaseDrive(this.drive!.device, remount).catch(() => {});
 	}
 
 	/** Opens the drive for the runs that follow, once (nothing to do if it
@@ -300,10 +285,7 @@ class App {
 	private async openDrive(): Promise<boolean> {
 		if (!this.isDevice) return true;
 		const run = api.openDrive(this.drive!.device);
-		this.current = run.then(
-			() => null,
-			() => null
-		);
+		this.current = run.catch(() => null);
 		try {
 			await run;
 			return true;
@@ -351,12 +333,8 @@ class App {
 	async openImage() {
 		const path = await openDialog({ multiple: false, directory: false });
 		if (typeof path !== 'string') return;
-		let size = 0;
-		try {
-			size = await api.fileSize(path);
-		} catch {
-			/* the engine says what is wrong */
-		}
+		// a file that cannot be read: the engine says what is wrong
+		const size = await api.fileSize(path).catch(() => 0);
 		const image = !(await api.isDevice(path));
 		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image });
 	}
@@ -379,7 +357,7 @@ class App {
 		this.drive = null;
 		this.analysis = null;
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.screen = 'drives';
 		await this.refresh();
 	}
@@ -396,10 +374,10 @@ class App {
 		this.screen = 'recover';
 	}
 
-	/** check --map --json: the volume, what is in pieces, the folders, the map. */
+	/** check --map: the volume, what is in pieces, the folders, the map. */
 	private async check(): Promise<Collected | null> {
 		try {
-			return await this.collect(['check', '--map', '--json', this.drive!.device]);
+			return await this.collect(['check', '--map', this.drive!.device]);
 		} catch (e) {
 			this.fail(api.codeOf(e));
 			return null;
@@ -411,80 +389,68 @@ class App {
 		this.repaired = null;
 		this.formatted = null;
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.work = null;
 		this.busy = true;
-		if (this.drive!.image) {
-			let onFat = false;
-			try {
-				onFat = await api.onFatVolume(this.drive!.device);
-			} catch (e) {
-				this.busy = false;
-				this.fail(api.codeOf(e));
+		try {
+			if (this.drive!.image) {
+				let onFat: boolean;
+				try {
+					onFat = await api.onFatVolume(this.drive!.device);
+				} catch (e) {
+					this.fail(api.codeOf(e));
+					return;
+				}
+				if (onFat) {
+					// The engine would take it for a file on that drive and work on the drive.
+					this.fail({ code: 'image_on_fat', message: '' });
+					return;
+				}
+			}
+			// closing the window while the system asked: quit lets the drive go
+			if (!(await this.openDrive()) || this.closing) return;
+			// busy until the drive is let go, so that no Retry or Back runs
+			// while it is being mounted again
+			const c = await this.check();
+			if (!c) return;
+			const codes = c.warnings.map((w) => w.code);
+			if (codes.includes('interrupted_run') || codes.includes('interrupted_clean')) {
+				// Kept open (and unmounted) for the repair.
+				this.recoverKind = 'interrupted';
+				this.recoverClean = !codes.includes('interrupted_run');
+				this.screen = 'recover';
 				return;
 			}
-			if (onFat) {
-				// The engine would take it for a file on that drive and work on the drive.
-				this.busy = false;
-				this.fail({ code: 'image_on_fat', message: '' });
+			if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
+				await this.toDirty();
 				return;
 			}
-		}
-		// closing the window while the system asked: quit lets the drive go
-		if (!(await this.openDrive()) || this.closing) {
+			const a = analysisFrom(c.events);
+			if (c.exit !== 0 || !a) {
+				this.analysis = null;
+				this.failFrom(c);
+				return;
+			}
+			this.analysis = a;
+		} finally {
 			this.busy = false;
-			return;
 		}
-		// busy until the drive is let go, so that no Retry or Back runs
-		// while it is being mounted again
-		const c = await this.check();
-		if (!c) {
-			this.busy = false;
-			return;
-		}
-		const codes = c.warnings.map((w) => w.code);
-		if (codes.includes('interrupted_run') || codes.includes('interrupted_clean')) {
-			// Kept open (and unmounted) for the repair.
-			this.busy = false;
-			this.recoverKind = 'interrupted';
-			this.recoverClean = !codes.includes('interrupted_run');
-			this.screen = 'recover';
-			return;
-		}
-		if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
-			await this.toDirty();
-			this.busy = false;
-			return;
-		}
-		const a = analysisFrom(c.events);
-		if (c.exit !== 0 || !a) {
-			this.analysis = null;
-			this.busy = false;
-			this.failFrom(c);
-			return;
-		}
-		this.busy = false;
-		this.analysis = a;
 	}
 
 	// ---- 3 · plan -------------------------------------------------------
-
-	private consolidateArgs() {
-		return this.consolidate ? ['-c'] : [];
-	}
 
 	async makePlan() {
 		this.repaired = null;
 		this.screen = 'plan';
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.work = null;
 		this.plan = null;
 		this.planResult = null;
 		this.busy = true;
 		let c: Collected;
 		try {
-			c = await this.collect(['defrag', '-n', ...this.consolidateArgs(), '--json', this.drive!.device]);
+			c = await this.collect(['defrag', '-n', ...(this.consolidate ? ['-c'] : []), this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.fail(api.codeOf(e));
@@ -492,8 +458,8 @@ class App {
 			return;
 		}
 		this.busy = false;
-		const plan = c.events.find((e) => e.event === 'plan') as unknown as PlanEv | undefined;
-		const res = c.events.find((e) => e.event === 'result') as unknown as ResultEv | undefined;
+		const plan = first<PlanEv>(c.events, 'plan');
+		const res = first<ResultEv>(c.events, 'result');
 		if (c.errors.some((e) => e.code === 'dirty')) {
 			await this.toDirty();
 			return;
@@ -507,7 +473,7 @@ class App {
 		// With nothing to do the dry run sends no map: keep the analysis one.
 		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [], map: a.map ?? this.analysis?.map ?? null };
 		this.plan = plan;
-		this.planResult = res ?? null;
+		this.planResult = res;
 	}
 
 	// ---- 4 · work -------------------------------------------------------
@@ -521,7 +487,7 @@ class App {
 		this.speed = 0;
 		this.samples = [];
 		this.problem = null;
-		this.released = 'ok';
+		this.released = 'none';
 		this.screen = 'progress';
 	}
 
@@ -544,7 +510,7 @@ class App {
 		let mismatch = false;
 		let c: Collected;
 		try {
-			c = await this.collect(['defrag', '-y', ...this.consolidateArgs(), '--json', this.drive!.device], (e) => {
+			c = await this.collect(['defrag', '-y', ...(this.consolidate ? ['-c'] : []), this.drive!.device], (e) => {
 				if (e.event === 'plan' && dry) {
 					// Compare the counts of files only (the real run reserves room
 					// for the on-disk journal, so bytes and steps may differ).
@@ -573,8 +539,8 @@ class App {
 	 * "now" figures; the drive stays held (mounted again when going back). */
 	private async afterWork(kind: 'defrag' | 'copy', c: Collected, before: Analysis | null, mismatch = false) {
 		this.finishing = true;
-		const result = (c.events.find((e) => e.event === 'result') as unknown as ResultEv) ?? null;
-		const recheck = (c.events.find((e) => e.event === 'recheck') as unknown as RecheckEv) ?? null;
+		const result = first<ResultEv>(c.events, 'result');
+		const recheck = first<RecheckEv>(c.events, 'recheck');
 		const last = this.progress;
 
 		if (c.exit === 4) {
@@ -593,7 +559,7 @@ class App {
 			await this.toDirty();
 			return;
 		}
-		if (this.died(c)) {
+		if (!c.done) {
 			// The engine run died (a panic), also after a changed plan (a move
 			// may have been cut off): read the volume again, still held, which
 			// shows the repair screen if a move was left half-done.
@@ -625,7 +591,7 @@ class App {
 		}
 		if (c.exit !== 0 && c.exit !== 3) {
 			if (kind === 'copy') {
-				this.copyProblem = c.errors[c.errors.length - 1] ?? { code: 'error', message: c.stderr };
+				this.copyProblem = problemOf(c);
 				this.screen = 'copy';
 				return;
 			}
@@ -633,7 +599,7 @@ class App {
 			this.screen = 'analysis';
 			return;
 		}
-		const copyEv = c.events.find((e) => e.event === 'copy') as unknown as CopyEv | undefined;
+		const copyEv = first<CopyEv>(c.events, 'copy');
 		this.work = {
 			kind,
 			exit: c.exit,
@@ -657,7 +623,7 @@ class App {
 		this.busy = true;
 		let c: Collected;
 		try {
-			c = await this.collect(['recover', '--json', this.drive!.device]);
+			c = await this.collect(['recover', this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.fail(api.codeOf(e));
@@ -667,10 +633,10 @@ class App {
 			this.busy = false;
 			return;
 		}
-		const r = c.events.find((e) => e.event === 'recover') as unknown as RecoverEv | undefined;
+		const r = first<RecoverEv>(c.events, 'recover');
 		if (c.exit !== 0) {
 			this.failFrom(c);
-			const code = c.errors[c.errors.length - 1]?.code;
+			const code = c.errors.at(-1)?.code;
 			if (c.exit === 1 && (code === 'inconsistent' || code === 'journal')) {
 				// recover cannot do it (a retry fails the same way): let go of
 				// it for the system's repair, busy until then so that no Retry
@@ -735,7 +701,6 @@ class App {
 					'copy',
 					'-y',
 					...(this.copyOverwrite ? ['--overwrite'] : []),
-					'--json',
 					src.path,
 					`${this.drive!.device}:${dest}`
 				],
@@ -786,7 +751,7 @@ class App {
 		}
 		let c: Collected;
 		try {
-			c = await this.collect(['format', '-n', '--json', this.drive!.device]);
+			c = await this.collect(['format', '-n', this.drive!.device]);
 		} catch (e) {
 			this.busy = false;
 			this.formatProblem = api.codeOf(e);
@@ -794,7 +759,7 @@ class App {
 		}
 		this.busy = false;
 		if (c.exit !== 0) {
-			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			this.formatProblem = problemOf(c);
 			return;
 		}
 		const sizes: Partial<Record<FormatFs, FormatSizesEv>> = {};
@@ -805,8 +770,7 @@ class App {
 		const now = this.fs === 'FAT32' || this.fs === 'exFAT' ? (this.fs as FormatFs) : 'exFAT';
 		const fits = (fs: FormatFs) => sizes[fs]?.default != null;
 		this.formatFs = fits(now) ? now : fits('exFAT') ? 'exFAT' : 'FAT32';
-		this.formatUnit = 64 * 1024;
-		this.formatUnit = this.unitFor(this.formatFs);
+		this.formatUnit = sizes[this.formatFs]?.default ?? 64 * 1024;
 		this.formatLabel = this.analysis?.info.label || this.drive?.label || '';
 		if (this.formatFs === 'FAT32') this.formatLabel = this.formatLabel.toUpperCase();
 	}
@@ -832,7 +796,6 @@ class App {
 					String(this.formatUnit),
 					'--label',
 					this.formatLabel,
-					'--json',
 					this.drive!.device
 				],
 				(e) => {
@@ -851,9 +814,9 @@ class App {
 		this.formatting = false;
 		this.busy = false;
 		if (this.closing) return;
-		const made = (c.events.find((e) => e.event === 'format') as unknown as FormatEv) ?? null;
+		const made = first<FormatEv>(c.events, 'format');
 		if (c.exit !== 0 || !made) {
-			this.formatProblem = c.errors[c.errors.length - 1] ?? { code: this.died(c) ? 'crashed' : 'error', message: c.stderr };
+			this.formatProblem = problemOf(c);
 			this.released = await this.heldState();
 			return;
 		}

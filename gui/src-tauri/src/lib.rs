@@ -32,7 +32,6 @@ pub struct AppState {
 #[derive(Serialize)]
 struct Platform {
     lang: &'static str,
-    os: &'static str,
     version: &'static str,
 }
 
@@ -44,7 +43,6 @@ fn platform() -> Platform {
     let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     Platform {
         lang: if loc.starts_with("es") { "es" } else { "en" },
-        os: std::env::consts::OS,
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -53,18 +51,9 @@ fn platform() -> Platform {
 /// need root to read the devices); on macOS from the engine's `list`.
 #[tauri::command]
 async fn list_drives(all: bool) -> Result<Vec<engine::Drive>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        {
-            udisks::list(all)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            engine::list(all)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || drives::list(all))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Opens the device `device` for the runs that follow, once: unmounts it
@@ -181,35 +170,21 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     Ok(m.len())
 }
 
-/// Whether the app treats `path` as a device, not an image file: on Linux a
-/// block device, which open_drive opens through udisks2; on macOS a block or
-/// character device, as disk.c decides it.
+/// Whether the app treats `path` as a device that open_drive opens, not an
+/// image file.
 #[tauri::command]
 async fn is_device(path: String) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || device_path(&path))
+    tauri::async_runtime::spawn_blocking(move || drives::is_device(&path))
         .await
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn device_path(path: &str) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        udisks::is_device(path)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        std::fs::metadata(path)
-            .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
-    }
-}
-
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
 /// engine takes for that file on the drive, not for an image
-/// (on_mounted_volume in rust/engine/src/args.rs), as plat_volume_of in
-/// rust/engine/src/plat/ decides it. A path that statfs cannot look at is an
-/// error ("no_such_file" if it is not there), so that the window shows it
-/// with a Retry.
+/// (on_mounted_volume in rust/engine/src/args.rs): the engine's own
+/// plat_volume_of decides it. A path that cannot be looked at is an error
+/// ("no_such_file" if it is not there), so that the window shows it with a
+/// Retry.
 #[tauri::command]
 async fn on_fat_volume(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || on_fat(&path))
@@ -218,27 +193,14 @@ async fn on_fat_volume(path: String) -> Result<bool, String> {
 }
 
 fn on_fat(path: &str) -> Result<bool, String> {
-    use std::ffi::CString;
-    let p = CString::new(path).map_err(|e| e.to_string())?;
-    let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
-        let e = std::io::Error::last_os_error();
-        return Err(match e.raw_os_error() {
-            Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
-            _ => e.to_string(),
-        });
-    }
-    #[cfg(target_os = "linux")]
-    {
-        udisks::on_fat_volume(path, &sf)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::ffi::CStr;
-        let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
-        let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
-        Ok(matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk"))
-    }
+    std::fs::metadata(path).map_err(|e| match e.raw_os_error() {
+        Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
+        _ => e.to_string(),
+    })?;
+    let (mut dev, mut mnt, mut root) = (String::new(), String::new(), String::new());
+    Ok(xfdefrag_engine::plat::plat_volume_of(
+        path, &mut dev, &mut mnt, &mut root,
+    ))
 }
 
 /// Opens the project's page in the browser.  The address is fixed here, so
@@ -282,18 +244,8 @@ pub fn run() {
         ])
         .on_window_event(|win, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
-                let st = win.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
-                    // The window asks first, then stops the run and waits.
+                if !may_close(win.app_handle()) {
                     api.prevent_close();
-                    let _ = win.emit("close-requested", ());
-                } else {
-                    // ExitRequested follows: do not release everything twice.
-                    st.quitting.store(true, Ordering::SeqCst);
-                    st.held.release_all();
                 }
             }
         })
@@ -302,18 +254,28 @@ pub fn run() {
         .run(|app, ev| {
             // Cmd-Q on macOS, or the last window going away.
             if let RunEvent::ExitRequested { api, .. } = ev {
-                let st = app.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
+                if !may_close(app) {
                     api.prevent_exit();
-                    let _ = app.emit("close-requested", ());
-                } else {
-                    st.held.release_all();
                 }
             }
         });
+}
+
+/// Closing the window or the app. With work going the window asks first,
+/// then stops the run, waits and calls quit: false. Otherwise lets the
+/// drives go, once (ExitRequested follows CloseRequested): true.
+fn may_close(app: &tauri::AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    if st.quitting.load(Ordering::SeqCst) {
+        return true;
+    }
+    if st.job.running() {
+        let _ = app.emit("close-requested", ());
+        return false;
+    }
+    st.quitting.store(true, Ordering::SeqCst);
+    st.held.release_all();
+    true
 }
 
 #[cfg(test)]

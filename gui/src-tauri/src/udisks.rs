@@ -29,77 +29,6 @@ pub fn is_device(dev: &str) -> bool {
     std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
 }
 
-/// Whether `path`, whose volume statfs described in `sf`, is on a mounted
-/// FAT or exFAT volume (the one statfs names, so not a volume mounted inside
-/// it), as plat_volume_of in rust/engine/src/plat/linux.rs decides it. The app offers
-/// images when udisks2 is missing, so the kernel drivers' mounts need no
-/// udisks2.
-pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
-    Ok(match sf.f_type {
-        // EXFAT_SUPER_MAGIC: the libc crate has no constant for it.
-        libc::MSDOS_SUPER_MAGIC | 0x2011_bab0 => true,
-        libc::FUSE_SUPER_MAGIC => fuse_on_fat(path)?,
-        _ => false,
-    })
-}
-
-/// A FUSE mount's type is "fuse.*" (sshfs, rclone, gocryptfs: never FAT) or,
-/// for a driver on a block device, "fuseblk" (exfat-fuse as ntfs-3g). For
-/// fuseblk udev tells what the device holds, as fuseblk_type in
-/// rust/engine/src/plat/linux.rs reads it; udisks2 if udev does not know; true if
-/// neither tells, so that the engine is never given a file it would take for
-/// the drive.
-fn fuse_on_fat(path: &str) -> Result<bool, String> {
-    use std::os::unix::fs::MetadataExt;
-    let dev = std::fs::metadata(path).map_err(|e| e.to_string())?.dev();
-    let mm = format!("{}:{}", libc::major(dev), libc::minor(dev));
-    let info = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    if mount_type(&info, &mm).is_some_and(|t| t != "fuseblk") {
-        return Ok(false);
-    }
-    let udev = std::fs::read_to_string(format!("/run/udev/data/b{mm}")).unwrap_or_default();
-    match udev
-        .lines()
-        .filter_map(|l| l.strip_prefix("E:ID_FS_TYPE="))
-        .next_back()
-    {
-        Some(t) if !t.is_empty() => Ok(matches!(t, "vfat" | "exfat")),
-        _ => Ok(udisks_on_fat(path)),
-    }
-}
-
-/// The type of the mount of device `mm` ("8:17") in /proc/self/mountinfo:
-/// ID PARENT MAJ:MIN ROOT DIR OPTIONS [OPTIONAL...] - TYPE SOURCE SUPEROPTIONS
-fn mount_type<'a>(info: &'a str, mm: &str) -> Option<&'a str> {
-    info.lines().find_map(|l| {
-        let mut f = l.split(' ');
-        if f.nth(2)? != mm {
-            return None;
-        }
-        f.skip_while(|x| *x != "-").nth(1)
-    })
-}
-
-/// udisks2 tells for the block device under a FUSE mount, under one of its
-/// mount points on the same device; true if udisks2 cannot tell.
-fn udisks_on_fat(path: &str) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let (Ok(real), Ok(m)) = (std::fs::canonicalize(path), std::fs::metadata(path)) else {
-        return true;
-    };
-    let Ok(objs) = connect().and_then(|c| objects(&c)) else {
-        return true;
-    };
-    objs.values().any(|ifaces| {
-        ifaces
-            .get(BLOCK)
-            .is_some_and(|b| matches!(s(b, "IdType").as_str(), "vfat" | "exfat"))
-            && mount_points(ifaces.get(FS)).iter().any(|mp| {
-                real.starts_with(mp) && std::fs::metadata(mp).is_ok_and(|d| d.dev() == m.dev())
-            })
-    })
-}
-
 fn connect() -> Result<Connection, String> {
     Connection::system().map_err(|_| "no_udisks".to_string())
 }
@@ -310,15 +239,10 @@ impl Held {
                 c2
             })?;
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
-        let fd: OwnedFd = fd.into();
-        // Above 2 and close-on-exec: no program the app starts gets it; the
-        // engine, in this process, works on a copy of it (--fd).
-        let raw = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
-        if raw < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        drop(fd);
-        let fd = unsafe { <OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(raw) };
+        // try_clone's copy is close-on-exec: no program the app starts gets
+        // it; the engine, in this process, works on a copy of it (--fd).
+        let fd = OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?;
+        let raw = fd.as_raw_fd();
         held.insert(
             dev.to_string(),
             Open {
@@ -462,17 +386,6 @@ fn mount(c: &Connection, path: &OwnedObjectPath) -> Result<(), zbus::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fuse_mounts_other_than_fuseblk_are_never_fat() {
-        // sshfs and the like are "fuse.*": an image there is an image, also
-        // without udisks2; only "fuseblk" may be an exFAT or FAT driver.
-        let info = "36 25 0:52 / /home/u/remote rw,nosuid shared:7 - fuse.sshfs u@h:/ rw\n\
-                    40 25 8:17 / /media/u/USB rw,nosuid shared:9 - fuseblk /dev/sdb1 rw\n";
-        assert_eq!(mount_type(info, "0:52"), Some("fuse.sshfs"));
-        assert_eq!(mount_type(info, "8:17"), Some("fuseblk"));
-        assert_eq!(mount_type(info, "8:18"), None);
-    }
 
     fn held_file(h: &Held, dev: &str, bytes: usize) -> i32 {
         // one file per test: they run in parallel

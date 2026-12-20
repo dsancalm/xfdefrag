@@ -16,7 +16,6 @@ export interface Drive {
 
 export interface Platform {
 	lang: string;
-	os: string;
 	version: string;
 }
 
@@ -188,11 +187,13 @@ export const quit = () => invoke<void>('quit');
 export const openRepo = () => invoke<void>('open_repo');
 
 /** Runs the engine; `onEvent` gets each JSON line as it comes. Rejects with a
- * code (not_open, busy_app…) if the app could not even start it. */
+ * code (not_open, busy_app…) if the app could not even start it; `again`
+ * starts that run once more, under the same id. */
 export async function runCli(
 	args: string[],
 	device: string | null,
-	onEvent: (e: Ev) => void
+	onEvent: (e: Ev) => void,
+	again = false
 ): Promise<RunEnd> {
 	const ch = new Channel<Ev>();
 	// The channel's last messages can arrive after the command has
@@ -204,7 +205,7 @@ export async function runCli(
 		onEvent(e);
 		if (e.event === 'done') gotDone();
 	};
-	const end = await invoke<RunEnd>('run_cli', { id: ++runId, args, device, onEvent: ch });
+	const end = await invoke<RunEnd>('run_cli', { id: again ? runId : ++runId, args, device, onEvent: ch });
 	await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
 	return end;
 }

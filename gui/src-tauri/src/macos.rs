@@ -14,6 +14,16 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
+pub use crate::engine::list;
+
+/// A block or character device, as rust/engine/src/disk.rs decides it;
+/// anything else is an image file.
+pub fn is_device(path: &str) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::metadata(path)
+        .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
+}
+
 /// "disk4s1", "/dev/disk4s1" and "/dev/rdisk4s1" -> "disk4s1", as
 /// bsd_name in rust/engine/src/plat/macos.rs reads them; None for anything else.
 pub fn bsd_name(dev: &str) -> Option<String> {
@@ -285,17 +295,13 @@ fn reads(fd: i32) -> bool {
     n == 4096
 }
 
-struct Open {
-    fd: OwnedFd,
-}
-
 /// Devices the app holds open (and unmounted) from choosing the drive until
 /// going back to the list, so the password is asked once; the volumes the
 /// app unmounted for each (`ours`), and those it must not mount (`keep`).
 /// Each under the device's BSD name.
 #[derive(Default)]
 pub struct Held {
-    open: Mutex<HashMap<String, Open>>,
+    open: Mutex<HashMap<String, OwnedFd>>,
     ours: Mutex<HashMap<String, Vec<String>>>,
     keep: Mutex<HashSet<String>>,
 }
@@ -308,9 +314,9 @@ impl Held {
     pub fn acquire(&self, dev: &str) -> Result<i32, String> {
         let bsd = bsd_name(dev).ok_or_else(|| "not_found".to_string())?;
         let mut held = self.open.lock().unwrap();
-        if let Some(h) = held.get(&bsd) {
-            if reads(h.fd.as_raw_fd()) {
-                return Ok(h.fd.as_raw_fd());
+        if let Some(fd) = held.get(&bsd) {
+            if reads(fd.as_raw_fd()) {
+                return Ok(fd.as_raw_fd());
             }
             held.remove(&bsd);
         }
@@ -365,15 +371,12 @@ impl Held {
                 return Err(e);
             }
         };
-        // Above 2 and close-on-exec: no program the app starts gets it; the
-        // engine, in this process, works on a copy of it (--fd).
-        let raw_fd = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 10) };
-        if raw_fd < 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        drop(fd);
-        let fd = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-        held.insert(bsd, Open { fd });
+        // try_clone's copy is close-on-exec (authopen's is not): no program
+        // the app starts gets it; the engine, in this process, works on a
+        // copy of it (--fd).
+        let fd = fd.try_clone().map_err(|e| e.to_string())?;
+        let raw_fd = fd.as_raw_fd();
+        held.insert(bsd, fd);
         Ok(raw_fd)
     }
 
@@ -383,7 +386,7 @@ impl Held {
         let bsd = bsd_name(dev).ok_or_else(|| "not_open".to_string())?;
         let mut held = self.open.lock().unwrap();
         match held.get(&bsd) {
-            Some(h) if reads(h.fd.as_raw_fd()) => Ok(h.fd.as_raw_fd()),
+            Some(fd) if reads(fd.as_raw_fd()) => Ok(fd.as_raw_fd()),
             Some(_) => {
                 held.remove(&bsd);
                 Err("not_open".into())

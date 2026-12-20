@@ -104,7 +104,7 @@
 
 		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
 			<Info class="size-3.5" />
-			{#if app.os === 'linux' || app.os === 'macos'}{t('drives.password')}{/if}
+			{t('drives.password')}
 			<span class="ml-auto text-xs">XFDefrag {app.version}</span>
 			<Button variant="ghost" size="icon" class="-my-2 -mr-2.5 size-8" title={t('drives.github')} aria-label={t('drives.github')} onclick={() => openRepo()}>
 				<GithubMark />
