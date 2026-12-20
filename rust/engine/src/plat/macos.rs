@@ -597,35 +597,27 @@ fn statfs_of(path: &str) -> Option<libc::statfs> {
 
 /// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
 /// node, mount point and the folder of the volume mounted there ("/").
-pub fn plat_volume_of(path: &str, dev: &mut String, mnt: &mut String, root: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
+pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
+    let sf = statfs_of(path)?;
     let ty = c_bytes(&sf.f_fstypename);
     if ty != b"exfat" && ty != b"msdos" {
-        return false;
+        return None;
     }
     let from = c_bytes(&sf.f_mntfromname);
     if !from.starts_with(b"/dev/disk") {
-        return false;
+        return None;
     }
-    *dev = json_text(&from);
-    *mnt = json_text(&c_bytes(&sf.f_mntonname));
-    *root = "/".to_string();
-    true
+    Some((
+        json_text(&from),
+        json_text(&c_bytes(&sf.f_mntonname)),
+        "/".to_string(),
+    ))
 }
 
 /// `plat_device_of`: the device node of the mounted volume holding `path`.
-pub fn plat_device_of(path: &str, dev: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
-    let from = c_bytes(&sf.f_mntfromname);
-    if !from.starts_with(b"/dev/disk") {
-        return false;
-    }
-    *dev = json_text(&from);
-    true
+pub fn plat_device_of(path: &str) -> Option<String> {
+    let from = c_bytes(&statfs_of(path)?.f_mntfromname);
+    from.starts_with(b"/dev/disk").then(|| json_text(&from))
 }
 
 /// `plat_partition_of`: is the device node `part` a partition of `disk`
@@ -644,12 +636,8 @@ pub fn plat_partition_of(part: &str, disk: &str) -> bool {
 }
 
 /// `plat_fstype_of`: file system type name of the volume holding `path`.
-pub fn plat_fstype_of(path: &str, out: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
-    *out = json_text(&c_bytes(&sf.f_fstypename));
-    true
+pub fn plat_fstype_of(path: &str) -> Option<String> {
+    Some(json_text(&c_bytes(&statfs_of(path)?.f_fstypename)))
 }
 
 /// `plat_names_equal`: names equal ignoring case and Unicode composition
@@ -848,9 +836,7 @@ mod tests {
 
     #[test]
     fn the_system_is_asked_through_statfs_and_disk_arbitration() {
-        let mut t = String::new();
-        assert!(plat_fstype_of("/", &mut t));
-        assert!(!t.is_empty());
+        assert!(plat_fstype_of("/").is_some_and(|t| !t.is_empty()));
         for v in list_volumes(true) {
             assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");
             assert!(v.dev.starts_with("/dev/disk"), "{v:?}");

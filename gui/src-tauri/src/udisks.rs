@@ -45,7 +45,7 @@ pub fn on_fat_volume(path: &str, sf: &libc::statfs) -> Result<bool, String> {
 
 /// A FUSE mount's type is "fuse.*" (sshfs, rclone, gocryptfs: never FAT) or,
 /// for a driver on a block device, "fuseblk" (exfat-fuse as ntfs-3g). For
-/// fuseblk udev tells what the device holds, as udev_fstype in
+/// fuseblk udev tells what the device holds, as fuseblk_type in
 /// rust/engine/src/plat/linux.rs reads it; udisks2 if udev does not know; true if
 /// neither tells, so that the engine is never given a file it would take for
 /// the drive.

@@ -176,14 +176,11 @@ fn report_selected(v: &Vol) {
         .u64("items", u64::from(items))
         .u64("listed", u64::from(items.min(JSON_MAX_FILES)))
         .emit();
-    let mut listed = 0u32;
-    let mut i = 1;
-    while i < v.nnodes() && listed < JSON_MAX_FILES {
-        if chosen(i) {
-            json_file(v, i);
-            listed += 1;
-        }
-        i += 1;
+    for i in (1..v.nnodes())
+        .filter(|&i| chosen(i))
+        .take(JSON_MAX_FILES as usize)
+    {
+        json_file(v, i);
     }
     msg!("\n  Pieces  Size        Path\n");
     for i in 1..v.nnodes() {
@@ -326,11 +323,10 @@ fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     0
 }
 
-/// `count_work`: movable items to defragment (the result) and contiguous
-/// files to flag (`flags`), among the selected ones with -f.
-fn count_work(v: &Vol, o: &Opts, flags: &mut u32) -> u32 {
-    let mut frag = 0;
-    *flags = 0;
+/// `count_work`: movable items to defragment and contiguous files to
+/// flag, among the selected ones with -f.
+fn count_work(v: &Vol, o: &Opts) -> (u32, u32) {
+    let (mut frag, mut flags) = (0, 0);
     for n in v.nodes.iter().skip(1) {
         if !o.files.is_empty() && n.flags & NF_SELECTED == 0 {
             continue;
@@ -341,13 +337,12 @@ fn count_work(v: &Vol, o: &Opts, flags: &mut u32) -> u32 {
         if n.ext.len() > 1 {
             frag += 1;
         } else if !o.keep_chains && node_needs_flag(v, n) {
-            *flags += 1;
+            flags += 1;
         }
     }
-    frag
+    (frag, flags)
 }
 
-/// `recheck_event`
 fn recheck_event(consistent: bool, fragmented: u32) {
     Event::new("recheck")
         .bool("consistent", consistent)
@@ -355,7 +350,6 @@ fn recheck_event(consistent: bool, fragmented: u32) {
         .emit();
 }
 
-/// `result_event`
 fn result_event(dry_run: bool, stopped: bool, st: &DfStats, el: f64) {
     Event::new("result")
         .bool("dry_run", dry_run)
@@ -417,7 +411,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             );
         }
     }
-    report_volume(&mut v);
+    report_volume(&v);
     if !map_only {
         if !o.files.is_empty() {
             if select_files(&mut v, o, None) < 0 {
@@ -493,8 +487,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         report_fragmentation(v);
     }
 
-    let mut flags = 0u32;
-    let frag = count_work(v, o, &mut flags);
+    let (frag, flags) = count_work(v, o);
     let nruns = free_runs(v).len();
     // defragmenting frees the old pieces, so with -c there is then free
     // space to pack even if it is in one piece now
@@ -673,8 +666,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
             return true;
         }
         msg!("Re-checked the volume: consistent.");
-        let mut fl2 = 0u32;
-        let fr2 = count_work(v, o, &mut fl2);
+        let (fr2, _) = count_work(v, o);
         if fr2 != 0 {
             msg!(" {} item{} still fragmented.", fr2, plural(fr2));
         }
@@ -688,7 +680,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     true
 }
 
-/// `cmd_recover`
 fn cmd_recover(o: &Opts) -> i32 {
     let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
@@ -726,7 +717,6 @@ fn cmd_recover(o: &Opts) -> i32 {
     }
 }
 
-/// `cmd_copy`
 fn cmd_copy(o: &Opts) -> i32 {
     let mut rc = EXIT_ERR;
     let mut v = Vol::new(Disk::default());
@@ -1000,24 +990,11 @@ fn getopt_long(args: &[String]) -> Vec<Got> {
 /// `strtol(s, &end, 10)` accepted only whole and in range of a long: None
 /// where main.c sees errno, no digits, or characters after them.
 fn strtol(s: &str) -> Option<i64> {
-    let t = s.trim_start_matches([' ', '\t', '\n', '\x0B', '\x0C', '\r']);
-    let (neg, digits) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let mut v: i128 = 0;
-    for c in digits.bytes() {
-        v = v * 10 + i128::from(c - b'0');
-        if v > i128::from(i64::MAX) + 1 {
-            return None; // ERANGE
-        }
-    }
-    let v = if neg { -v } else { v };
-    i64::try_from(v).ok()
+    // after C's isspace, `parse` takes what strtol does: an optional sign
+    // and decimal digits, and fails on ERANGE
+    s.trim_start_matches([' ', '\t', '\n', '\x0B', '\x0C', '\r'])
+        .parse()
+        .ok()
 }
 
 /// `reorder_file_args`: "-f -n FILE" means "-n -f FILE": options between
@@ -1041,19 +1018,11 @@ fn reorder_file_args(args: &mut [String]) {
             && args[k] != "--"
             && !std::path::Path::new(&args[k]).exists()
         {
-            let takes_arg = matches!(
-                args[k].as_str(),
-                "--partition"
-                    | "--journal-dir"
-                    | "--fd"
-                    | "--pkexec-cwd"
-                    | "--pkexec-env"
-                    | "--type"
-                    | "--unit"
-                    | "--label"
-                    | "-f"
-                    | "--file"
-            );
+            let a = args[k].as_str();
+            // only the whole name, as C's list of them
+            let takes_arg = a == "-f"
+                || a.strip_prefix("--")
+                    .is_some_and(|n| LONG_OPTS.iter().any(|o| o.has_arg && o.name == n));
             k += if takes_arg && k + 1 < argc { 2 } else { 1 };
         }
         if k == i + 1 {
@@ -1318,6 +1287,10 @@ mod tests {
         assert_eq!(strtol("-"), None);
         assert_eq!(strtol("99999999999999999999"), None);
         assert_eq!(strtol("-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(strtol("9223372036854775808"), None);
+        assert_eq!(strtol("+-1"), None);
+        assert_eq!(strtol("\t\n 12"), Some(12));
+        assert_eq!(strtol("1 "), None);
     }
 
     #[test]
@@ -1328,6 +1301,14 @@ mod tests {
             a,
             s(&["defrag", "-n", "--partition", "2", "-f", "/a.txt", "img"])
         );
+        // every long option with an argument takes it along (format's
+        // too), but only by its whole name
+        let mut c = s(&["-f", "--unit", "/x", "img"]);
+        reorder_file_args(&mut c);
+        assert_eq!(c, s(&["--unit", "/x", "-f", "img"]));
+        let mut c = s(&["-f", "--uni", "/x", "img"]);
+        reorder_file_args(&mut c);
+        assert_eq!(c, s(&["--uni", "-f", "/x", "img"]));
         // nothing to move
         let mut b = s(&["-f", "/a", "img"]);
         reorder_file_args(&mut b);
@@ -1338,16 +1319,6 @@ mod tests {
         e.as_object()
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default()
-    }
-
-    fn captured_events(r: &out::Run) -> Vec<serde_json::Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                out::Out::Event(v) => Some(v.clone()),
-                out::Out::Log(_) => None,
-            })
-            .collect()
     }
 
     #[test]
@@ -1363,7 +1334,7 @@ mod tests {
         };
         result_event(true, false, &st, 1.23456);
         recheck_event(true, 7);
-        let ev = captured_events(&out::uninstall().unwrap_or_default());
+        let ev = out::uninstall().unwrap_or_default().events();
         assert_eq!(
             ev[0],
             serde_json::json!({"v":1,"event":"result","dry_run":true,"stopped":false,
@@ -1422,11 +1393,9 @@ mod tests {
             keep_chains: true,
             ..Opts::default()
         };
-        let mut flags = 9;
-        assert_eq!(count_work(&v, &o, &mut flags), 2);
-        assert_eq!(flags, 0);
+        assert_eq!(count_work(&v, &o), (2, 0));
         o.files = vec!["/a".into()]; // -f: only the selected ones
-        assert_eq!(count_work(&v, &o, &mut flags), 1);
+        assert_eq!(count_work(&v, &o), (1, 0));
     }
 
     #[test]

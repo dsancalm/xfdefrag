@@ -95,6 +95,20 @@ impl Run {
     }
 }
 
+#[cfg(test)]
+impl Run {
+    /// The events captured so far (unit tests).
+    pub(crate) fn events(&self) -> Vec<Value> {
+        self.captured
+            .iter()
+            .filter_map(|o| match o {
+                Out::Event(v) => Some(v.clone()),
+                Out::Log(_) => None,
+            })
+            .collect()
+    }
+}
+
 thread_local! {
     static RUN: RefCell<Option<Run>> = const { RefCell::new(None) };
 }
@@ -261,6 +275,12 @@ pub fn json_text(s: &[u8]) -> String {
     out
 }
 
+/// What `snprintf(buf, n, "%s", s)` keeps of `s`: its first `n - 1` bytes,
+/// as json.c prints them (a cut character becomes U+FFFD).
+pub(crate) fn cut(s: &[u8], n: usize) -> String {
+    json_text(&s[..s.len().min(n.saturating_sub(1))])
+}
+
 /// One event, built in the C's order (`json_begin`, `json_str`, ...,
 /// `json_end`): "v" and "event" first, then the fields as added.
 #[derive(Debug, Clone)]
@@ -344,16 +364,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn events(r: &Run) -> Vec<Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v.clone()),
-                Out::Log(_) => None,
-            })
-            .collect()
-    }
-
     fn logs(r: &Run) -> Vec<String> {
         r.captured
             .iter()
@@ -379,7 +389,7 @@ mod tests {
         assert_eq!(errcode_scope(prev), Some("inconsistent"));
         errmsg!("scope gone\n");
         let r = uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         let codes: Vec<&str> = ev
             .iter()
             .map(|e| e["code"].as_str().unwrap_or(""))
@@ -391,7 +401,7 @@ mod tests {
             "error: read error at offset 512: Input/output error\n"
         );
         assert_eq!(
-            events(&r)[0],
+            r.events()[0],
             json!({"v":1,"event":"error","code":"io",
                    "message":"read error at offset 512: Input/output error"})
         );
@@ -405,7 +415,7 @@ mod tests {
         errcode("dirty");
         warnmsg!("dirty\n\n");
         let r = uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         assert_eq!(ev[0]["code"], "warning");
         assert_eq!(ev[0]["event"], "warning");
         assert_eq!(ev[1]["code"], "dirty");
@@ -444,7 +454,7 @@ mod tests {
         let text = format!("{}é\n", "x".repeat(2046));
         json_message("error", "io", &text);
         let r = uninstall().unwrap_or_default();
-        let m = events(&r)[0]["message"].as_str().unwrap_or("").to_string();
+        let m = r.events()[0]["message"].as_str().unwrap_or("").to_string();
         assert_eq!(m.len(), 2046 + 3);
         assert!(m.ends_with('\u{FFFD}'));
     }
@@ -464,6 +474,6 @@ mod tests {
             logs(&r),
             vec!["shown\n", "shown with -v\n", "error: errors still go out\n"]
         );
-        assert_eq!(events(&r).len(), 1);
+        assert_eq!(r.events().len(), 1);
     }
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use super::VolInfo;
 use crate::disk::{Disk, DISK_RW, MEDIA_HDD, MEDIA_SOLID, MEDIA_UNKNOWN};
 use crate::out::json_text;
-use crate::util::{sanitize_display, utf8_decode, AlignedBuf};
+use crate::util::{sanitize_display, until_nul, utf8_decode, AlignedBuf};
 use crate::vol::{vol_probe, FS_EXFAT, FS_UNKNOWN};
 
 /// `_IOR(0x12, 114, size_t)` from <linux/fs.h> (libc does not have it);
@@ -139,11 +139,13 @@ fn cut(b: &[u8], n: usize) -> &[u8] {
 
 /// Is the device, or (for a whole disk) any of its partitions, mounted?
 /// `mnt` gets the mount point as a buffer of `n` bytes holds it.
-fn mountpoint_of(spec: &Path, mnt: &mut String, n: usize) -> i32 {
+fn mountpoint_of(spec: &Path, mnt: &mut String, n: usize) -> bool {
     mnt.clear();
-    let Some(real) = realpath(spec) else { return 0 };
+    let Some(real) = realpath(spec) else {
+        return false;
+    };
     let Ok(st) = std::fs::metadata(&real) else {
-        return 0;
+        return false;
     };
     for me in mounts() {
         if !me.fsname.starts_with(b"/dev/") {
@@ -159,41 +161,37 @@ fn mountpoint_of(spec: &Path, mnt: &mut String, n: usize) -> i32 {
         let part = partition_name_of(r2.as_os_str().as_bytes(), real.as_os_str().as_bytes());
         if same || part {
             *mnt = json_text(cut(&me.dir, n));
-            return 1;
+            return true;
         }
     }
-    0
+    false
 }
 
 /// Is a device mounted, or one stacked on it (kpartx/device-mapper)?
-fn dev_or_holder_mounted(name: &[u8], mnt: &mut String, n: usize) -> i32 {
+fn dev_or_holder_mounted(name: &[u8], mnt: &mut String, n: usize) -> bool {
     let mut p = b"/dev/".to_vec();
     p.extend_from_slice(name);
-    if mountpoint_of(path_of(&p), mnt, n) != 0 {
-        return 1;
+    if mountpoint_of(path_of(&p), mnt, n) {
+        return true;
     }
     let mut h = b"/sys/block/".to_vec();
     h.extend_from_slice(name);
     h.extend_from_slice(b"/holders");
     let Ok(dir) = std::fs::read_dir(path_of(&h)) else {
-        return 0;
+        return false;
     };
-    for de in dir.flatten() {
+    dir.flatten().any(|de| {
         let name = de.file_name();
-        if !name.as_bytes().starts_with(b".") && dev_or_holder_mounted(name.as_bytes(), mnt, n) != 0
-        {
-            return 1;
-        }
-    }
-    0
+        !name.as_bytes().starts_with(b".") && dev_or_holder_mounted(name.as_bytes(), mnt, n)
+    })
 }
 
 /// An image file: mounted through a loop device (or something stacked on
 /// it), or directly by a driver that names the file as its source (FUSE)?
-fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> i32 {
+fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> bool {
     mnt.clear();
     let Ok(st) = std::fs::metadata(path) else {
-        return 0;
+        return false;
     };
     let same_file =
         |s2: &std::fs::Metadata| s2.is_file() && s2.dev() == st.dev() && s2.ino() == st.ino();
@@ -202,11 +200,11 @@ fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> i32 {
             && std::fs::metadata(path_of(&me.fsname)).is_ok_and(|s2| same_file(&s2))
         {
             *mnt = json_text(cut(&me.dir, n));
-            return 1;
+            return true;
         }
     }
     let Ok(dir) = std::fs::read_dir("/sys/block") else {
-        return 0;
+        return false;
     };
     for de in dir.flatten() {
         let name = de.file_name();
@@ -220,18 +218,16 @@ fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> i32 {
         let Some(back) = read_line(path_of(&p), PATH_MAX) else {
             continue;
         };
+        // as the C: another loop device of the same image may be the
+        // mounted one
         if std::fs::metadata(path_of(&back))
             .is_ok_and(|s2| s2.dev() == st.dev() && s2.ino() == st.ino())
+            && dev_or_holder_mounted(name, mnt, n)
         {
-            // as the C: another loop device of the same image may be the
-            // mounted one
-            let found = dev_or_holder_mounted(name, mnt, n);
-            if found != 0 {
-                return found;
-            }
+            return true;
         }
     }
-    0
+    false
 }
 
 /// `disk_t.mountpoint`'s size in C.
@@ -241,11 +237,12 @@ const MOUNTPOINT_SIZE: usize = 1024;
 /// for an image, the image) mounted? 1 and `mnt`, 0, or -1: cannot tell
 /// (macOS only).
 pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
-    if d.is_dev {
+    let found = if d.is_dev {
         mountpoint_of(Path::new(&d.path), mnt, MOUNTPOINT_SIZE)
     } else {
         image_mountpoint(Path::new(&d.path), mnt, MOUNTPOINT_SIZE)
-    }
+    };
+    i32::from(found)
 }
 
 /// `plat_open`: open `d.path` (close-on-exec); for writing, a block device
@@ -341,18 +338,16 @@ fn fgets_chunks(b: &[u8], n: usize) -> impl Iterator<Item = &[u8]> {
     })
 }
 
-/// `s[strcspn(s, "\n")] = 0`, of a C string (which ends at a NUL).
-fn until_newline(s: &[u8]) -> &[u8] {
-    until_newline_or_nul(s, true)
+/// What C sees of `s` as a string: up to its first NUL.
+fn c_str(s: &[u8]) -> &[u8] {
+    let e = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+    &s[..e]
 }
 
-/// What C sees of `s` as a string: up to its first NUL (and, with
-/// `newline`, its first newline).
-fn until_newline_or_nul(s: &[u8], newline: bool) -> &[u8] {
-    let e = s
-        .iter()
-        .position(|&c| c == 0 || (newline && c == b'\n'))
-        .unwrap_or(s.len());
+/// `s[strcspn(s, "\n")] = 0`, of a C string.
+fn until_newline(s: &[u8]) -> &[u8] {
+    let s = c_str(s);
+    let e = s.iter().position(|&c| c == b'\n').unwrap_or(s.len());
     &s[..e]
 }
 
@@ -424,7 +419,7 @@ fn old_state_dir(xdg: Option<std::ffi::OsString>, home: Option<std::ffi::OsStrin
 /// /proc/self/mountinfo escapes ' ', '\t', '\n' and '\\' as \NNN (octal).
 /// What C then sees of the field: up to its first NUL.
 fn unescape_octal(s: &[u8]) -> Vec<u8> {
-    let s = until_newline_or_nul(s, false);
+    let s = c_str(s);
     let mut o = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
@@ -526,7 +521,7 @@ fn mount_in(info: &[u8], dmaj: u32, dmin: u32, real: &[u8]) -> Option<MInfo> {
     let mut found = None;
     for line in info.split_inclusive(|&c| c == b'\n') {
         // ID PARENT MAJ:MIN ROOT DIR OPTIONS [OPTIONAL...] - TYPE SOURCE SUPEROPTIONS
-        let line = until_newline_or_nul(line, false);
+        let line = c_str(line);
         let mut tok = line
             .split(|&c| c == b' ' || c == b'\n')
             .filter(|t| !t.is_empty());
@@ -592,7 +587,7 @@ fn udev_prop(majmin: &[u8], key: &[u8], n: usize) -> Option<Vec<u8>> {
     let kl = key.len();
     let mut out = None;
     for line in fgets_chunks(&data, 256) {
-        let line = until_newline_or_nul(line, false);
+        let line = c_str(line);
         if line.starts_with(b"E:") && line[2..].starts_with(key) && line.get(2 + kl) == Some(&b'=')
         {
             let l = until_newline(line);
@@ -600,12 +595,6 @@ fn udev_prop(majmin: &[u8], key: &[u8], n: usize) -> Option<Vec<u8>> {
         }
     }
     out
-}
-
-/// What udev says the device holds (ID_FS_TYPE), if it knows.
-fn udev_fstype(m: &MInfo, n: usize) -> Option<Vec<u8>> {
-    let mm = format!("{}:{}", m.maj, m.min);
-    udev_prop(mm.as_bytes(), b"ID_FS_TYPE", n)
 }
 
 /// What the start of the device holds (FS_*); FS_UNKNOWN if it cannot be
@@ -622,10 +611,11 @@ fn probe_fs(dev: &Path) -> i32 {
 }
 
 /// A FUSE driver's mount says only "fuseblk", for exfat-fuse as for
-/// ntfs-3g: ask udev what the device holds, or else look at it. None if
-/// neither tells.
+/// ntfs-3g: ask udev what the device holds (ID_FS_TYPE), or else look at
+/// it. None if neither tells.
 fn fuseblk_type(m: &MInfo) -> Option<Vec<u8>> {
-    if let Some(t) = udev_fstype(m, 256).filter(|t| !t.is_empty()) {
+    let majmin = format!("{}:{}", m.maj, m.min);
+    if let Some(t) = udev_prop(majmin.as_bytes(), b"ID_FS_TYPE", 256).filter(|t| !t.is_empty()) {
         return Some(t);
     }
     match probe_fs(path_of(&m.src)) {
@@ -635,40 +625,28 @@ fn fuseblk_type(m: &MInfo) -> Option<Vec<u8>> {
     }
 }
 
-fn fuseblk_is_fat(m: &MInfo) -> bool {
-    fuseblk_type(m).is_some_and(|x| x == b"vfat" || x == b"exfat")
-}
-
 /// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
 /// node, mount point and the folder of the volume mounted there ("/" unless
 /// a folder is bind-mounted).
-pub fn plat_volume_of(path: &str, dev: &mut String, mnt: &mut String, root: &mut String) -> bool {
-    let Some(m) = mount_of(path) else {
-        return false;
-    };
+pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
+    let m = mount_of(path)?;
     if !m.src.starts_with(b"/dev/") {
-        return false;
+        return None;
     }
     let t = m.ty.as_slice();
-    if t != b"vfat" && t != b"exfat" && t != b"msdos" && (t != b"fuseblk" || !fuseblk_is_fat(&m)) {
-        return false;
+    let fat = |t: &[u8]| t == b"vfat" || t == b"exfat";
+    if !fat(t) && t != b"msdos" && (t != b"fuseblk" || !fuseblk_type(&m).is_some_and(|x| fat(&x))) {
+        return None;
     }
-    *dev = json_text(&m.src);
-    *mnt = json_text(&m.dir);
-    *root = json_text(&m.root);
-    true
+    Some((json_text(&m.src), json_text(&m.dir), json_text(&m.root)))
 }
 
 /// `plat_device_of`: the device node of the mounted volume holding `path`,
 /// whatever its file system.
-pub fn plat_device_of(path: &str, dev: &mut String) -> bool {
-    match mount_of(path) {
-        Some(m) if m.src.starts_with(b"/dev/") => {
-            *dev = json_text(&m.src);
-            true
-        }
-        _ => false,
-    }
+pub fn plat_device_of(path: &str) -> Option<String> {
+    mount_of(path)
+        .filter(|m| m.src.starts_with(b"/dev/"))
+        .map(|m| json_text(&m.src))
 }
 
 /// `plat_partition_of`: is the device node `part` a partition of the
@@ -685,33 +663,26 @@ const BTRFS_SUPER_MAGIC: u32 = 0x9123_683E;
 
 /// `plat_fstype_of`: file system type name ("ext4", "ntfs", ...) of the
 /// volume holding `path`.
-pub fn plat_fstype_of(path: &str, out: &mut String) -> bool {
+pub fn plat_fstype_of(path: &str) -> Option<String> {
     if let Some(m) = mount_of(path) {
-        // "fuseblk" says nothing: ntfs-3g, exfat-fuse, ...
+        // "fuseblk" says nothing: ntfs-3g, exfat-fuse, ... (None: cannot tell)
         let ty = if m.ty == b"fuseblk" {
-            match fuseblk_type(&m) {
-                Some(t) => t,
-                None => return false, // cannot tell
-            }
+            fuseblk_type(&m)?
         } else {
             m.ty
         };
-        *out = json_text(&ty);
-        return true;
+        return Some(json_text(&ty));
     }
     // a device number no mount has (btrfs subvolumes): ask the file system
     // of the path itself; no mount point is stat()ed (see mount_of)
-    let Ok(c) = CString::new(path) else {
-        return false;
-    };
+    let c = CString::new(path).ok()?;
     // SAFETY: an all-zero statfs is a valid value for statfs to overwrite.
     let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
     // SAFETY: `c` is a NUL-terminated path and `sf` a statfs to fill.
     if unsafe { libc::statfs(c.as_ptr(), &mut sf) } != 0 || sf.f_type as u32 != BTRFS_SUPER_MAGIC {
-        return false;
+        return None;
     }
-    *out = "btrfs".to_string();
-    true
+    Some("btrfs".to_string())
 }
 
 /// Simple uppercase mapping for the scripts people name files in most
@@ -777,7 +748,7 @@ fn fold_upper(c: u32) -> u32 {
 /// names precomposed, so no Unicode normalization is needed.
 pub fn plat_names_equal(a: &str, b: &str) -> bool {
     let a = a.as_bytes();
-    let b = until_newline_or_nul(b.as_bytes(), false);
+    let b = until_nul(b).as_bytes();
     let (mut p, mut q) = (0, 0);
     while p < a.len() && q < b.len() {
         if fold_upper(utf8_decode(a, &mut p)) != fold_upper(utf8_decode(b, &mut q)) {
@@ -1080,13 +1051,10 @@ mod tests {
     #[test]
     fn the_system_is_asked_through_proc() {
         // /proc is mounted on every Linux this runs on
-        let mut t = String::new();
-        assert!(plat_fstype_of("/proc/self", &mut t));
-        assert_eq!(t, "proc");
-        let (mut d, mut m, mut r) = (String::new(), String::new(), String::new());
-        assert!(!plat_device_of("/proc", &mut d)); // "proc" is no device node
-        assert!(!plat_volume_of("/proc", &mut d, &mut m, &mut r));
-        assert!(!plat_fstype_of("/no/such/path", &mut t));
+        assert_eq!(plat_fstype_of("/proc/self").as_deref(), Some("proc"));
+        assert_eq!(plat_device_of("/proc"), None); // "proc" is no device node
+        assert_eq!(plat_volume_of("/proc"), None);
+        assert_eq!(plat_fstype_of("/no/such/path"), None);
         // every volume listed is FAT or exFAT
         for v in list_volumes(true) {
             assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");

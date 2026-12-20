@@ -76,14 +76,13 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
     let RunOpts { stop, mut log } = opts;
     let (tx, rx) = mpsc::channel::<Out>();
     let (ack_tx, ack_rx) = mpsc::channel::<()>();
-    let args = args.to_vec();
     std::thread::scope(|s| {
         let engine = std::thread::Builder::new()
             .name("xfdefrag-engine".into())
             .stack_size(ENGINE_STACK)
             .spawn_scoped(s, move || {
                 out::install(Run::with_link(stop, Link { tx, ack: ack_rx }));
-                let rc = commands::main_cmd(&args);
+                let rc = commands::main_cmd(args);
                 // always the last event (main() in C)
                 out::Event::new("done").u64("exit", rc as u64).emit();
                 drop(out::uninstall());
