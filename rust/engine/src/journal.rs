@@ -20,10 +20,10 @@
 //! Paths are kept as bytes (C strings): the directory may come from the
 //! environment and need not be UTF-8. Messages show them as json.c would.
 
-use std::fs::File;
+use std::fs::{DirBuilder, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::{FileExt, MetadataExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt};
 
 use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_setup};
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
@@ -231,22 +231,6 @@ mod sys {
         unsafe { libc::renameat(dfd, a.as_ptr(), dfd, b.as_ptr()) }
     }
 
-    pub fn mkdir(path: &[u8], mode: u32) -> i32 {
-        let p = cstr(path);
-        // SAFETY: p is a NUL-terminated path.
-        unsafe { libc::mkdir(p.as_ptr(), mode as libc::mode_t) }
-    }
-
-    /// stat(path) == 0 && S_ISDIR
-    pub fn stat_is_dir(path: &[u8]) -> bool {
-        let p = cstr(path);
-        // SAFETY: an all-zero stat is a valid value; stat fills it.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: p is a NUL-terminated path, st a live local.
-        let r = unsafe { libc::stat(p.as_ptr(), &mut st) };
-        r == 0 && st.st_mode & libc::S_IFMT == libc::S_IFDIR
-    }
-
     /// fstatat(dfd, name, AT_SYMLINK_NOFOLLOW) == 0
     pub fn fstatat_exists(dfd: RawFd, name: &[u8]) -> bool {
         let p = cstr(name);
@@ -384,7 +368,10 @@ fn fix_owner_fd(fd: &File) {
     }
 }
 
+/// Make `dir` and its parents; on failure errno says why (std keeps the
+/// errno of the mkdir or stat that failed).
 fn mkdirs(dir: &[u8]) -> i32 {
+    let mkdir = |p: &[u8], mode| DirBuilder::new().mode(mode).create(bytes_path(p)).is_ok();
     let mut tmp = snprintf(dir.to_vec(), 1024);
     // a trailing "/" would have the loop make the leaf 0755
     while tmp.len() > 1 && tmp[tmp.len() - 1] == b'/' {
@@ -394,14 +381,14 @@ fn mkdirs(dir: &[u8]) -> i32 {
         if tmp[p] != b'/' {
             continue;
         }
-        if sys::mkdir(&tmp[..p], 0o755) == 0 {
+        if mkdir(&tmp[..p], 0o755) {
             fix_owner(&tmp[..p]);
         }
     }
-    if sys::mkdir(&tmp, 0o700) == 0 {
+    if mkdir(&tmp, 0o700) {
         fix_owner(&tmp);
     }
-    if sys::stat_is_dir(&tmp) {
+    if bytes_path(&tmp).is_dir() {
         0
     } else {
         -1
