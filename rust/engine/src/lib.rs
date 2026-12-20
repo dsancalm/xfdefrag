@@ -5,9 +5,9 @@
 //! (without the program name) and hands each event to `sink`, as the CLI
 //! wrote JSON Lines on stdout:
 //!
-//! - every event has `"v": 1` and `"event"`; the last one is always `done`
-//!   with `exit`, the exit code `run` returns: 0 ok, 1 error, 2 usage,
-//!   3 stopped, 4 the volume needs `recover`;
+//! - every event has `"v": 1` and `"event"`; the last one is `done` (none
+//!   after a panic, see [`run`]) with `exit`, the exit code `run` returns:
+//!   0 ok, 1 error, 2 usage, 3 stopped, 4 the volume needs `recover`;
 //! - `error` and `warning` carry `code` and `message`;
 //! - setting `RunOpts::stop` works like "stop" on the CLI's stdin: the
 //!   step in progress finishes or is abandoned, nothing is left half-moved;

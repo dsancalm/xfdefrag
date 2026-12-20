@@ -447,7 +447,6 @@ fn cmd_defrag(o: &Opts) -> i32 {
     if !session_open(&mut rc, &mut v.d, o, write, write) {
         return rc;
     }
-    // C's "goto out_vol" (true) and "goto out_disk" (false)
     if defrag_on(&mut rc, &mut v, o, write) {
         vol_close(&mut v);
     }
@@ -557,7 +556,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     };
     v.stats = Some(DfStats::default());
     let t0 = now_seconds();
-    // --json: progress events (--no-map has no effect)
     ui_live_begin(v);
     let r = defrag_run(v, &dfo);
     ui_live_end(v);

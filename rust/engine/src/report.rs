@@ -40,8 +40,7 @@ pub struct Live {
 // Reports
 // ------------------------------------------------------------------
 
-/// `report_volume`: the `info` event. (The text report is not ported,
-/// ADR-003.)
+/// `report_volume`: the `info` event.
 pub fn report_volume(v: &Vol) {
     let nfree = vol_free_count(v);
     let runs = free_runs(v);
