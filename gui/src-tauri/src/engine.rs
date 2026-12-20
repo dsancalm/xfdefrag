@@ -457,7 +457,7 @@ mod tests {
     }
 
     /// A panic inside the engine ends the run with no "done", exit 1: the
-    /// drive is kept unmounted, as after a CLI that died.
+    /// drive is kept unmounted.
     #[test]
     fn a_crash_is_a_run_without_done() {
         fn fake(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {

@@ -108,11 +108,8 @@ fn device_of(block: &Props) -> String {
 /// FAT and exFAT volumes, not the EFI system partition nor those udisks
 /// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
 /// own view (`HintSystem` off, which loop devices also are), or the drive's
-/// removable flags or USB bus. Not the same as list_volumes in
-/// rust/engine/src/plat/linux.rs (and so the macOS app): the engine goes by the sysfs
-/// `removable` bit, a `/usb` sysfs path or an `mmcblk` name and skips loop
-/// devices without --all, and its fs is only "FAT" or "exFAT", where this
-/// gives FAT12/FAT16/FAT32 when udisks knows it.
+/// removable flags or USB bus. The fs is FAT12/FAT16/FAT32 when udisks
+/// knows it, where the engine's `list` says only "FAT".
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let c = connect()?;
     let objs = objects(&c)?;

@@ -99,7 +99,7 @@ fn diskutil(verb: &str, bsd: &str) -> Result<(), String> {
     }
 }
 
-/// Mounts again each of `names`, as plat_remount in src/platform_macos.c of v1.3.0 did.
+/// Mounts again each of `names` that is not mounted.
 fn mount_again(names: &[String]) -> Result<(), String> {
     let mut failed = None;
     for n in names {
@@ -262,7 +262,7 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     })
 }
 
-/// One descriptor sent with SCM_RIGHTS, as authopen_fd in src/platform_macos.c of v1.3.0 read it.
+/// One descriptor sent with SCM_RIGHTS (authopen -stdoutpipe).
 fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     let mut data = [0u8; 64];
     let mut iov = libc::iovec {

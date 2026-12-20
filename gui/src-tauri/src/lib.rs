@@ -129,11 +129,10 @@ async fn release_drive(
 /// Size of a file the user picked to copy onto the drive. Opened (not
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
 /// only a regular file, as rust/engine/src/copy.rs requires. With `device`, a file on
-/// that same volume is refused now ("source_on_dest"), while the drive is
-/// still mounted: an early hint only. The engine does the full check (also a
-/// file on another partition of a whole disk) and refuses with the same
-/// code; on Linux, once run_engine has unmounted the drive, such a file may
-/// also show as one that does not exist.
+/// that volume, if it is still mounted somewhere, is refused now
+/// ("source_on_dest"): an early hint only. The engine does the full check
+/// (also a file on another partition of a whole disk). A path on the held,
+/// unmounted drive is "no_such_file".
 #[tauri::command]
 async fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || source_size(&path, device))
