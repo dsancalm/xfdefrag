@@ -1,13 +1,14 @@
 # Estado del paso a Rust (para una sesión nueva)
 
-Al día tras U7 (2026-12-19). Estado por unidad: `MAP.md`.
+Estado por unidad: `MAP.md`.
 Decisiones: `DECISIONS.md` (mandan). Nombres: `GLOSSARY.md`.
 
 ## Estado
 
 - `rust/` es un workspace: `engine` (crate `xfdefrag-engine`, lib
   `xfdefrag_engine`, con la versión de la app) y `xfdefrag-json` (binario de
-  pruebas, ADR-007). Dependencias: `libc`, `serde_json` con `preserve_order`.
+  pruebas, ADR-007). Dependencias del motor: `libc`, `serde_json` con
+  `preserve_order` y, en macOS, `core-foundation-sys`.
 - El motor está entero (sin `todo!`): igual que la v1.3.0 en `rust/eq/eq.py`
   (299 casos) y `rust/eq/eq_more.py` (U7, ~4200 casos). Un pánico dentro de
   `run` acaba en código 1 sin `done` (un CLI muerto).
@@ -70,9 +71,9 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   diario vive en `Vol::j`, sin punteros a `Vol`/`Disk`); `journal_start`
   crea `Vol::j`. `defrag_run` deja sus totales en `Vol::stats` (quien llama
   pone `Some(DfStats::default())` y lo recoge).
-- `plat/macos.rs` corre en el CI de macOS desde el PR #35 (`cargo test` y
-  `run_tests.py --short`, 39/39 en la primera pasada). Las constantes DKIOC*
-  no las comprueba nadie: un error de ioctl se ignora.
+- `plat/macos.rs` corre en el CI de macOS (`cargo test` y
+  `run_tests.py --short`). Las constantes DKIOC* no las comprueba nadie: un
+  error de ioctl se ignora.
 - Los mensajes en inglés del motor (que la app enseña en Detalles) dicen qué
   hacer en la app ('Repair now', 'Also gather the free space'…), no en el CLI
   de la v1.3 (v1.6.1). El banco traduce los textos viejos de la referencia con
