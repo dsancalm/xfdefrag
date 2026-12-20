@@ -62,8 +62,8 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 - `out::json_text` cambia cada byte inválido por U+FFFD (como json.c), no
   cada secuencia como `from_utf8_lossy`.
 - Ganchos de prueba (`XFDEFRAG_CRASH_AFTER`, `_FAIL_READ_AT`…, ADR-008) se
-  leen en `disk_open`. En pruebas, cambiad variables de entorno solo dentro
-  del `Mutex` de pruebas de `disk.rs` (o uno propio si no se cruzan).
+  leen en `disk_open` (`test_hooks`). Las pruebas no cambian el entorno del
+  proceso (otras abren discos a la vez): pasan el suyo a `test_hooks`.
 - `lib.rs` `a_panic_is_a_dead_cli_without_done` provoca el pánico con
   `args::PANIC_FOR_TEST` (solo en pruebas, en `resolve_targets`).
 - `walk_chain` recibe el índice del nodo, no `&mut Node`; `dir_patch` recibe
