@@ -495,7 +495,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
 
     let mut flags = 0u32;
     let frag = count_work(v, o, &mut flags);
-    let nruns = free_runs(v, None, None);
+    let nruns = free_runs(v).len();
     // defragmenting frees the old pieces, so with -c there is then free
     // space to pack even if it is in one piece now
     let pack = o.consolidate && (nruns > 1 || frag != 0);
