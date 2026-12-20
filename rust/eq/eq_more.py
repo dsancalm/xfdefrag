@@ -44,6 +44,7 @@ import sys
 import termios
 import threading
 import time
+import types
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -148,11 +149,8 @@ class Img:
         self.lock = threading.Lock()
         os.makedirs(cache, exist_ok=True)
 
-    def path(self, name):
-        return os.path.join(self.cache, name + ".img")
-
     def get(self, name, build):
-        p = self.path(name)
+        p = os.path.join(self.cache, name + ".img")
         with self.lock:
             if not os.path.exists(p):
                 tmp = p + ".tmp"
@@ -249,10 +247,6 @@ def run(cmd, **kw):
 
 # ------------------------------------------------------------------ image facts and edits
 
-def fsx(path, offset=0):
-    return fsinspect.FS(path, offset)
-
-
 def coff(fs, c):
     return fs.heap + (c - 2) * fs.cs
 
@@ -271,7 +265,7 @@ def dirty_flags(fs):
 
 
 def set_dirty(path, on, which=None):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     flags = dirty_flags(fs)
     if which is not None:
         flags = [flags[i] for i in which]
@@ -297,7 +291,7 @@ def read(path, off, n):
 
 def drive_copy(path):
     """(offset, size) of a live XFDEFRAG.JNL in the root folder, else None."""
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     if fs.kind == "fat12":
         return None
     root = fs.read(fs.root_off, fs.root_len) if fs.kind == "fat16" else fs.data(fs.chain(fs.root))
@@ -411,7 +405,7 @@ def fragmented(fs):
 
 
 def free_clusters(path):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     if fs.kind == "exfat":
         bm = exfat_root_entry(fs, 0x81)
         bits = read(path, coff(fs, struct.unpack_from("<I", bm, 20)[0]), (fs.ncl + 7) // 8)
@@ -757,7 +751,7 @@ def fam_opts(ctx):
     for spec in specs:
         base = ctx.img.mk(*spec[:5], low=spec[5])
         tag = "%s_%d_%d_%d" % spec[:4]
-        fs = fsx(base)
+        fs = fsinspect.FS(base)
         ents = fs.files()
         frag = [e[0] for e in fragmented(fs)]
         dirs = [e[0] for e in ents if e[1]]
@@ -825,7 +819,7 @@ def fam_opts(ctx):
 # ---- family hooks (ADR-008)
 
 def offsets(path):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     b = read(path, 0, 512)
     out = {"boot": 0}
     if fs.kind == "exfat":
@@ -1150,7 +1144,7 @@ LONG = "L" * 200 + ".bin"
 
 def build_fulldir(path):
     """FAT16: a folder /FULL of FAT_DIR_MAX entries (65536), every one used."""
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     n = 65536 * 32 // fs.cs
     free = free_clusters(path)
     run_ = None
@@ -1191,7 +1185,7 @@ def fam_copy(ctx):
     for spec in specs:
         base = ctx.img.mk(*spec[:5], low=spec[5])
         tag = "%s_%d_%d_%d" % spec[:4]
-        fs = fsx(base)
+        fs = fsinspect.FS(base)
         ents = fs.files()
         files = [e[0] for e in ents if not e[1]]
         dirs = [e[0] for e in ents if e[1]]
@@ -1290,7 +1284,7 @@ def fam_copy(ctx):
 # ---- family damage
 
 def dmg_fat(path, kind):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     ents = fs.files()
     fr = [e for e in ents if not e[1] and len(e[3]) > 2]
     a, b = fr[0], fr[-1]
@@ -1374,7 +1368,7 @@ def dmg_fat(path, kind):
 
 
 def dmg_exfat(path, kind):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     ents = fs.files()
     sets = {p: (o, e) for p, o, e in exfat_sets(fs)}
     fr = [e for e in ents if not e[1] and len(e[3]) > 2 and not e[4]]
@@ -1743,11 +1737,7 @@ def run_case(binary, d, case, pin):
         for st in case.steps:
             for h in st.pre:
                 h(ctx)
-            env = dict(os.environ, XFDEFRAG_STATE_DIR=ctx["state"], NO_COLOR="1", TERM="dumb",
-                       TZ="UTC", LC_ALL="C", NO_FAKE_STAT="1")
-            for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
-                del env[k]
-            env.update(st.env)
+            env = eq.step_env(ctx["state"], st.env)
             fds = [FD_BASE + k for k in range(len(st.fds))]
             sub = {"{IMG}": img, "{D}": d}
             for k, v in SRCS.items():
@@ -1786,10 +1776,6 @@ def run_case(binary, d, case, pin):
     return img, res
 
 
-class Ctx:
-    pass
-
-
 def main():
     argv = sys.argv[1:]
     if len(argv) < 2:
@@ -1803,11 +1789,9 @@ def main():
     only = opt("--only")
     keep = "--keep" in argv
     jobs = int(opt("--jobs", str(os.cpu_count() or 2)))
-    ctx = Ctx()
-    ctx.quick = "--quick" in argv
-    ctx.random = int(opt("--random", "1"))
-    ctx.img = Img(os.path.join(base_dir, "cache"))
-    ctx.writes = Writes(a, ctx.img.cache)
+    img = Img(os.path.join(base_dir, "cache"))
+    ctx = types.SimpleNamespace(quick="--quick" in argv, random=int(opt("--random", "1")), img=img,
+                                writes=Writes(a, img.cache))
     make_srcs(base_dir)
     work = os.path.join(base_dir, "work")
     diffs = os.path.join(base_dir, "diffs-more")

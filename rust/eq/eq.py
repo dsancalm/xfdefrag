@@ -121,11 +121,6 @@ def is_refusal(r):
             and ev[0].get("code") == "old_fat" and ev[1].get("exit") == 1)
 
 
-def refused(res, h, base_h):
-    """Every step was refused (is_refusal) and the image is as it was."""
-    return h == base_h and all(is_refusal(r) for r in res)
-
-
 def image(cache, spec):
     p = os.path.join(cache, "%s_%d_%d_%d_%s.img" % spec)
     if not os.path.exists(p):
@@ -240,8 +235,7 @@ def events(stdout, subst):
         try:
             e = json.loads(line)
         except ValueError:
-            out.append({"unparsable": normalize(line, subst)})
-            continue
+            e = None
         if not isinstance(e, dict):
             out.append({"unparsable": normalize(line, subst)})
             continue
@@ -279,6 +273,16 @@ def run_step(binary, args, env, pin, errpath):
     return rc, out
 
 
+def step_env(state, extra):
+    """A step's environment: no XFDEFRAG_* of the caller's but its own state
+    folder and the step's variables, and a fixed locale and time zone."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XFDEFRAG_")}
+    env.update(XFDEFRAG_STATE_DIR=state, NO_COLOR="1", TERM="dumb", TZ="UTC", LC_ALL="C",
+               NO_FAKE_STAT="1")
+    env.update(extra)
+    return env
+
+
 def run_one(binary, d, base, steps, src, pin):
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, "state"))
@@ -287,12 +291,7 @@ def run_one(binary, d, base, steps, src, pin):
     subst = [(d, "<D>"), (binary, "<BIN>")]
     res = []
     for args, extra in steps:
-        env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(d, "state"), NO_COLOR="1",
-                   TERM="dumb", TZ="UTC", LC_ALL="C",
-                   NO_FAKE_STAT="1")
-        for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
-            del env[k]
-        env.update(extra)
+        env = step_env(os.path.join(d, "state"), extra)
         a = [x.replace("{IMG}", img).replace("{SRC}", src) for x in args]
         rc, out = run_step(binary, a, env, pin, os.path.join(d, "stderr.txt"))
         res.append({"args": normalize(" ".join(a), subst), "rc": rc,
@@ -391,7 +390,7 @@ def main():
             if old:
                 ib, hb, rb = run_one(b, db, base, steps, src, pin)
                 with open(base, "rb") as f:
-                    ok = refused(rb, hb, hashlib.sha256(f.read()).hexdigest())
+                    ok = hb == hashlib.sha256(f.read()).hexdigest() and all(map(is_refusal, rb))
                 total += 1
                 print("%-50s %s" % (tag, "old" if ok else "DIFF not refused"), flush=True)
                 if not ok:
