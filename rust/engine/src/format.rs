@@ -22,7 +22,8 @@ use crate::vol::boot_parse;
 use crate::{errmsg, msg};
 use serde_json::{json, Value};
 
-/// The head of the volume written last: an exFAT main boot region.
+/// The head of the volume, written last: an exFAT main boot region, or
+/// FAT32's boot sector, FSInfo and their copies at 6 and 7.
 const HEAD_SECTORS: usize = 12;
 
 /// The cluster sizes offered, 1 KiB to 1 MiB.

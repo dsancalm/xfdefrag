@@ -38,7 +38,7 @@ pub const MV_OK: i32 = 0;
 /// Asked to stop: stopped between steps.
 pub const MV_STOPPED: i32 = 1;
 pub const MV_ERR: i32 = -1;
-/// Placement only.
+/// No room to make the file contiguous (only `place` returns it).
 pub const MV_NOSPACE: i32 = -2;
 /// A step may be half done: the volume needs recovery.
 pub const MV_FATAL: i32 = -9;
