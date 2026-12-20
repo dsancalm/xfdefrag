@@ -544,10 +544,11 @@ fn usage(code: &'static str, text: &str) -> i32 {
 }
 
 /// `format [-n | -y] [--type exfat|fat32] [--unit BYTES] [--label TEXT]
-/// [--partition N] DEVICE`. Always says, in one `format_sizes` event per
-/// file system, which cluster sizes fit the volume. With --type: the
-/// `format` event, then (-y) the format itself with `progress` events
-/// (phase "format"). Asking to stop works only before anything is written.
+/// [--partition N] DEVICE`. Once the volume is found, says in one
+/// `format_sizes` event per file system which cluster sizes fit it. With
+/// --type: the `format` event, then (-y) the format itself with `progress`
+/// events (phase "format"). Asking to stop works only before anything is
+/// written.
 pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &FormatOpts) -> i32 {
     let kind = match f.kind.as_deref().map(Kind::parse) {
         Some(None) => return usage("usage", "--type must be exfat or fat32\n"),
@@ -574,7 +575,7 @@ pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &Forma
             Err(c) => {
                 return usage(
                     c,
-                    "a FAT32 label is up to 11 letters, digits and spaces, without \" * + , . / : ; < = > ? [ \\ ] |\n",
+                    "a FAT32 label is up to 11 ASCII characters, not starting with a space, without \" * + , . / : ; < = > ? [ \\ ] |\n",
                 )
             }
         },
@@ -595,12 +596,12 @@ pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &Forma
     if disk_open(&mut d, dev, if write { DISK_RW } else { DISK_RO }) < 0 {
         return EXIT_ERR;
     }
-    let rc = format_open(&mut d, partition, write, kind, unit, fat_label, &ex_label);
+    let rc = format_volume(&mut d, partition, write, kind, unit, fat_label, &ex_label);
     disk_close(&mut d);
     rc
 }
 
-fn format_open(
+fn format_volume(
     d: &mut Disk,
     partition: i32,
     write: bool,
@@ -1078,6 +1079,18 @@ mod tests {
             assert_eq!((r, codes(&evs)), (rc, vec![code.to_string()]), "{args:?}");
         }
         assert_eq!(std::fs::read(&p).unwrap(), before);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_refused_fat32_label_is_told_what_fat32_takes() {
+        // "Ñandú" is letters, but not ASCII: the text must not say letters
+        let p = start_image("label", 64 << 20);
+        let img = p.to_str().unwrap();
+        let (rc, evs) = engine(&["format", "-y", "--type", "fat32", "--label", "Ñandú", img]);
+        assert_eq!(rc, 2);
+        let m = ev(&evs, "error")["message"].as_str().unwrap();
+        assert!(m.contains("ASCII") && !m.contains("letters"), "{m}");
         std::fs::remove_file(&p).unwrap();
     }
 
