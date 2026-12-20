@@ -60,6 +60,11 @@ fn whole(bsd: &str) -> bool {
 
 /// The mounted volumes of `bsd`: itself, and for a whole disk its partitions.
 fn mounted(bsd: &str) -> Vec<String> {
+    // getmntinfo reuses one static buffer (not thread-safe), and release_all
+    // on the main thread can meet a release_drive: one call at a time. The
+    // engine, in this process, uses getfsstat instead.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut fs: *mut libc::statfs = std::ptr::null_mut();
     let n = unsafe { libc::getmntinfo(&mut fs, libc::MNT_NOWAIT) };
     let mut out = Vec::new();
