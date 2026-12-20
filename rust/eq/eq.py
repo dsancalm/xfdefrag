@@ -37,6 +37,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -254,14 +255,23 @@ def events(stdout, subst):
     return out
 
 
+def kill_all(p):
+    """Kill the step and the binary faketime runs in a child of its own (a
+    kill of p alone leaves that one holding stdout, and the read waits)."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def run_step(binary, args, env, pin, errpath):
     cmd = ["faketime", "-f", FAKETIME, binary, "--json"] + args
     if pin.ok:
         cmd = pin.wrap(cmd)
     with open(errpath, "ab") as err:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=err, env=env)
-        timer = threading.Timer(TIMEOUT, p.kill)
+                             stderr=err, env=env, start_new_session=True)
+        timer = threading.Timer(TIMEOUT, kill_all, (p,))
         timer.start()
         try:
             out = p.stdout.read()
