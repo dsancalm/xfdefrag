@@ -43,7 +43,7 @@ pub struct Disk {
     pub mountpoint: String,
     /// Block or character device.
     pub is_dev: bool,
-    /// Whole disk (has a partition table).
+    /// macOS: a whole disk (disk4, not disk4s1).
     pub whole: bool,
     pub writable: bool,
     /// Writes are silently dropped.

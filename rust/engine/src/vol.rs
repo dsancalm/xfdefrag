@@ -392,7 +392,8 @@ fn fat_heap(b: &[u8]) -> Option<(u64, u64)> {
 
 /// FAT12 and FAT16 are no longer handled (v1.5, ADR-016): says so with
 /// errcode "old_fat" and returns true for them, false for anything else.
-/// `b` is the volume's boot sector.
+/// A FAT32 layout with too few clusters is FAT16 by count but refused as
+/// v1.3 did, with "unsupported". `b` is the volume's boot sector.
 pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
     let fs = vol_probe(b);
     if fs != FS_FAT12 && fs != FS_FAT16 {
@@ -1517,7 +1518,7 @@ mod u2_tests {
     use std::io::Write;
     use std::path::{Path, PathBuf};
 
-    /// The error/warning events this thread's run emitted.
+    /// The events this thread's run emitted.
     fn events() -> Vec<Value> {
         uninstall()
             .unwrap_or_default()
@@ -2672,7 +2673,7 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
     }
 
     /// The C harness on `img` in `mode`: (exit code, stdout, stderr), with
-    /// the texts that sent to the CLI as the engine says them now (rust/eq's
+    /// the texts that named the CLI as the engine says them now (rust/eq's
     /// NO_CLI_TEXTS).
     fn c_load(work: &Path, img: &Path, mode: &str) -> (i32, String, String) {
         let o = Command::new(work.join("harness"))

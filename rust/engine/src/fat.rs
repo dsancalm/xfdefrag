@@ -381,7 +381,8 @@ pub fn fat_patch_first(e: &mut [u8], f: &mut FirstFix) {
 }
 
 /// `fat_update_fsinfo`: keep the FAT32 FSInfo free-cluster count accurate
-/// (fsck checks it); failures are only warnings.
+/// (fsck checks it); the count is only advisory, so failures are only
+/// warnings.
 pub fn fat_update_fsinfo(v: &mut Vol) {
     if v.fs != FS_FAT32 || v.fsinfo_sec == 0 {
         return;
@@ -389,7 +390,6 @@ pub fn fat_update_fsinfo(v: &mut Vol) {
     let mut b = AlignedBuf::new(v.ss as usize);
     let b = b.as_mut_slice();
     let off = u64::from(v.fsinfo_sec) * u64::from(v.ss);
-    // the count is only advisory: do not fail the run over it
     if let Err(e) = disk_read_quiet(&mut v.d, off, b) {
         warnmsg!(
             "could not read the FSInfo sector ({}); its free-cluster count was not updated\n",
