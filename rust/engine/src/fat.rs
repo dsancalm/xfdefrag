@@ -439,7 +439,7 @@ pub fn fat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
 
     // The FSInfo warning names the drive's own error, as the C's
     // strerror(errno) did: a drive pulled out mid-run must not read as a
@@ -456,12 +456,9 @@ mod tests {
         fat_update_fsinfo(&mut v);
         let msgs: Vec<String> = uninstall()
             .unwrap_or_default()
-            .captured
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(e) => e["message"].as_str().map(String::from),
-                Out::Log(_) => None,
-            })
+            .events()
+            .iter()
+            .filter_map(|e| e["message"].as_str().map(String::from))
             .collect();
         assert_eq!(
             msgs,

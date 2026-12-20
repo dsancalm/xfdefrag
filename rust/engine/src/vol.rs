@@ -155,7 +155,7 @@ pub struct Node {
     /// bytes that contain data (exFAT ValidDataLength)
     pub valid: u64,
     pub nclusters: u32,
-    /// The extents (C: ext[0..next), cap).
+    /// The extents, in logical order (node_find_extent searches them).
     pub ext: Vec<Extent>,
 }
 
@@ -169,7 +169,7 @@ pub struct Span {
     pub after: Vec<u8>,
 }
 
-/// `commit_t`: the spans of one step (at most MAX_SPANS; C: n = s.len()).
+/// `commit_t`: the spans of one step (at most MAX_SPANS).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Commit {
     pub s: Vec<Span>,
@@ -218,7 +218,6 @@ pub struct Boot {
 /// totals.
 #[derive(Debug, Default)]
 pub struct Vol {
-    /// C: `disk_t *d`; the Vol owns it.
     pub d: Disk,
     /// FS_*
     pub fs: i32,
@@ -275,7 +274,7 @@ pub struct Vol {
     // dirty-flag handling
     pub was_dirty: bool,
 
-    /// the tree (C: nodes[0..nnodes))
+    /// the tree; node 0 is the root
     pub nodes: Vec<Node>,
     /// per cluster: node index or OWNER_NONE
     pub owner: Vec<u32>,
@@ -1511,7 +1510,7 @@ mod u2_tests {
     use super::*;
     use crate::exfat::{exfat_name_hash, exfat_set_checksum};
     use crate::fat::{sfn_checksum, LFN_POS};
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use crate::util::{wr16, wr64};
     use serde_json::Value;
     use std::fs::{File, OpenOptions};
@@ -1520,15 +1519,7 @@ mod u2_tests {
 
     /// The events this thread's run emitted.
     fn events() -> Vec<Value> {
-        uninstall()
-            .unwrap_or_default()
-            .captured
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect()
+        uninstall().unwrap_or_default().events()
     }
 
     // ---------------------------------------------------------------
