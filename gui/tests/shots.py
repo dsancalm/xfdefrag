@@ -5,9 +5,8 @@ through every screen, checks what the engine and udisks2 were asked to do, and
 saves screenshots at 2x (2080 x 1360).
 
 The drives are loop devices on images made with rust/eq/mkimg.py, served
-by fake_udisks.py
-on a private D-Bus. The engine is the real one, inside the app;
-slow_writes.so slows the app's writes down enough to catch the work in
+by fake_udisks.py on a private D-Bus. The engine is the real one, inside the
+app; slow_writes.so slows the app's writes down enough to catch the work in
 progress.
 
 Needs root (losetup), Xvfb, xdotool, WebKitWebDriver, tauri-driver, and a
