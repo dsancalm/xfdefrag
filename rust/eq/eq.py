@@ -17,9 +17,8 @@ scenario. Exit code 0 when every scenario is equal.
 Determinism: every step runs under faketime (a frozen clock, but real file
 times, NO_FAKE_STAT: on Ubuntu 24.04 libfaketime gave Rust the fake time as
 the source's mtime and the C the real one, and copy keeps that mtime) with
-its own
-XFDEFRAG_STATE_DIR, stdin an open pipe closed when the process has ended
-(with --json, a closed stdin means "stop"), and /dev/urandom replaced by a
+its own XFDEFRAG_STATE_DIR, stdin an open pipe closed when the process has
+ended (with --json, a closed stdin means "stop"), and /dev/urandom replaced by a
 fixed file in a private mount namespace (unshare -m), so that the journal's
 random generation is the same in both runs and the images can be compared
 byte for byte. Without unshare (no privilege), images that differ are
@@ -159,8 +158,7 @@ def once_scenarios():
 
 
 def scenarios(spec, img):
-    """The scenarios of the C bench (herramientas/equivalencia/eq.py), in
-    --json mode: writing needs -y there anyway."""
+    """The scenarios on one image (--json: writing needs -y)."""
     fs = spec[0]
     ents = fsinspect.FS(img).files()
     rnd = random.Random(spec[3])
