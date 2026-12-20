@@ -31,7 +31,7 @@ pub const MEDIA_SOLID: i32 = 2;
 /// relative to the filesystem (`base`).
 #[derive(Debug)]
 pub struct Disk {
-    /// The open device or image (C: fd, -1 = None).
+    /// The open device or image.
     pub fd: Option<File>,
     /// What the user typed.
     pub spec: String,
@@ -57,16 +57,16 @@ pub struct Disk {
     /// Device logical block size (I/O alignment).
     pub blksz: u32,
     /// Testing: simulate power loss after N writes (-1: off).
-    pub crash_after: i64,
-    pub nwrites: i64,
+    crash_after: i64,
+    nwrites: i64,
     /// Testing: tear the crashing write.
-    pub crash_torn: bool,
+    crash_torn: bool,
     /// Testing: data read back differs from what was written.
-    pub corrupt_readback: bool,
+    corrupt_readback: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
-    pub fail_read_at: i64,
+    fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
-    pub fail_write_at: i64,
+    fail_write_at: i64,
     bounce: AlignedBuf,
 }
 
@@ -281,7 +281,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
         return -1;
     }
     if mounted != 0 && mode == DISK_RW {
-        // the caller unmounts (ADR-003), as with the C CLI's --fd
         errcode("mounted");
         errmsg!(
             "{} is mounted at {}; unmount it first\n",

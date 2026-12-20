@@ -51,7 +51,7 @@ fn range_valid(v: &Vol, fc: u32, cnt: u64) -> bool {
 
 /// `sys_object`: clusters of a system object (bitmap, up-case table,
 /// vendor data): the FAT chain if it is valid, otherwise contiguous.
-/// Returns 0 or -1 (said) and the new node (C: *out, set either way).
+/// Returns 0 or -1 (said) and the new node.
 fn sys_object(
     v: &mut Vol,
     parent: u32,
