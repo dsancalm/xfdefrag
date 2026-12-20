@@ -35,10 +35,10 @@ pub struct DfStats {
 
 /// Results of the engine (move_range, defrag_run, copy_into, journal_start).
 pub const MV_OK: i32 = 0;
-/// Stopped (g_stop) between steps.
+/// Asked to stop: stopped between steps.
 pub const MV_STOPPED: i32 = 1;
 pub const MV_ERR: i32 = -1;
-/// Placement only.
+/// No room to make the file contiguous (only `place` returns it).
 pub const MV_NOSPACE: i32 = -2;
 /// A step may be half done: the volume needs recovery.
 pub const MV_FATAL: i32 = -9;
@@ -71,11 +71,8 @@ pub struct FreeRun {
 }
 
 // ------------------------------------------------------------------
-// Bit helpers
+// Free space
 // ------------------------------------------------------------------
-
-/// Cost of one commit, in bytes copied.
-const PENALTY: u64 = 1 << 20;
 
 /// `find_bit`: first index in [from, limit) whose bit equals `want` (or
 /// limit).
@@ -117,14 +114,6 @@ pub fn free_runs(v: &Vol) -> Vec<FreeRun> {
 /// The length of the largest free run (0 if none).
 pub fn largest_free_run(v: &Vol) -> u32 {
     free_runs(v).iter().map(|r| r.len).max().unwrap_or(0)
-}
-
-/// `node_needs_flag`: exFAT: a contiguous file that could have NoFatChain set.
-pub fn node_needs_flag(v: &Vol, n: &Node) -> bool {
-    v.fs == FS_EXFAT
-        && n.flags & NF_MOVABLE != 0
-        && n.ext.len() == 1
-        && n.flags & NF_NOFATCHAIN == 0
 }
 
 // ------------------------------------------------------------------
@@ -224,8 +213,8 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
             return MV_STOPPED; // the step is rolled back; nothing changes
         }
         disk_drop_cache(&mut v.d, c.off, c.len as u64);
-        // INFALLIBLE: pieces are at most io_chunk bytes (copy_data and copy.c
-        // cut them so), as the C's buffer of io_chunk bytes needs
+        // INFALLIBLE: pieces are at most io_chunk bytes (copy_data, copy_into
+        // and grow_dir cut them so), the size of the buffer
         let b = buf.start..buf.start + c.len;
         if disk_read(&mut v.d, c.off, &mut v.iobuf[b.clone()]) < 0 {
             return MV_ERR;
@@ -247,6 +236,14 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
 // ------------------------------------------------------------------
 // Atomic operations
 // ------------------------------------------------------------------
+
+/// `node_needs_flag`: exFAT: a contiguous file that could have NoFatChain set.
+pub fn node_needs_flag(v: &Vol, n: &Node) -> bool {
+    v.fs == FS_EXFAT
+        && n.flags & NF_MOVABLE != 0
+        && n.ext.len() == 1
+        && n.flags & NF_NOFATCHAIN == 0
+}
 
 /// `set_chain_mode`: exFAT: switch a contiguous file between "NoFatChain"
 /// and FAT-chain mode. The FAT chain is always written first, so either
@@ -451,6 +448,8 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
 // ------------------------------------------------------------------
 
 const INF: u64 = u64::MAX;
+/// Cost of one commit, in bytes copied.
+const PENALTY: u64 = 1 << 20;
 
 #[derive(Debug, Default)]
 struct Planner {

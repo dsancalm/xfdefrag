@@ -77,7 +77,8 @@ pub const JR_NONE: i32 = 0;
 pub const JR_DONE: i32 = 1;
 /// Error ('recover' may succeed later).
 pub const JR_ERR: i32 = -1;
-/// Not confirmed because stdin is not a terminal (a usage error: exit 2).
+/// Asked without --yes: nothing asks any more (ADR-003), so a usage error
+/// (exit 2).
 pub const JR_UNCONFIRMED: i32 = -2;
 /// 'recover' cannot do it: the volume needs fsck (said already).
 pub const JR_NEEDS_FSCK: i32 = -3;
@@ -473,7 +474,7 @@ fn owner_only(m: &std::fs::Metadata, u: u32) -> bool {
     m.is_dir() && (m.uid() == 0 || m.uid() == u) && m.mode() & 0o022 == 0
 }
 
-/// UNSAFE_DIR_MSG with its %s.
+/// Why open_journal_dir refused folder `d` (UNSAFE).
 fn unsafe_dir_msg(d: &[u8]) -> String {
     format!(
         "{}:\n       it is a symbolic link, belongs to another user or others can write to\n       it. Fix it.\n",
@@ -580,9 +581,8 @@ fn sync_dir(dfd: RawFd) -> i32 {
 /// A run identity: unpredictable, so a journal can tell its own records
 /// from those another run left in the same place.
 pub(crate) fn random_gen() -> u32 {
-    use std::io::Read;
     let mut g = 0u32;
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+    if let Ok(mut f) = File::open("/dev/urandom") {
         let mut b = [0u8; 4];
         if let Ok(4) = f.read(&mut b) {
             g = u32::from_ne_bytes(b);
@@ -1398,10 +1398,11 @@ pub fn journal_decide(f: &JFacts) -> (i32, bool) {
     (act, older_host)
 }
 
-/// journal_recover; dry: only decides, without a word or a write. `st` gets
+/// journal_recover; ask: it would ask first (no --yes), and is refused after
+/// saying what it found; dry: only decides, without a word or a write. `st` gets
 /// journal_decide's answer and whether the volume is marked dirty (it stays
 /// as given, JD_NONE, when no volume or journal is found).
-fn recover(d: &mut Disk, dir: Option<&str>, interactive: bool, dry: bool, st: &mut JStatus) -> i32 {
+fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStatus) -> i32 {
     // Identify the volume from its boot sector only: a torn directory
     // entry would make a full scan fail.
     let mut b = AlignedBuf::new(4096);
@@ -1548,7 +1549,7 @@ fn recover(d: &mut Disk, dir: Option<&str>, interactive: bool, dry: bool, st: &m
     }
     // ask_yes_no is not ported (ADR-003): with --json it says no without
     // asking, and stdin is not a terminal to it.
-    if interactive {
+    if ask {
         errcode("usage");
         errmsg!("not running interactively; run 'recover' or add --yes\n");
         return JR_UNCONFIRMED;
@@ -1836,9 +1837,9 @@ fn recover(d: &mut Disk, dir: Option<&str>, interactive: bool, dry: bool, st: &m
 }
 
 /// `journal_recover`: finish or undo an interrupted run on `d` (journal
-/// folder `dir`, None = the default). JR_*.
-pub fn journal_recover(d: &mut Disk, dir: Option<&str>, interactive: bool) -> i32 {
-    recover(d, dir, interactive, false, &mut JStatus::default())
+/// folder `dir`, None = the default; `ask`: see recover). JR_*.
+pub fn journal_recover(d: &mut Disk, dir: Option<&str>, ask: bool) -> i32 {
+    recover(d, dir, ask, false, &mut JStatus::default())
 }
 
 /// `journal_status`: what journal_recover would do with this volume,
