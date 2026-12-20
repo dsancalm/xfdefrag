@@ -14,9 +14,8 @@ import sys
 
 
 class FS:
-    def __init__(self, path, offset=0):
+    def __init__(self, path):
         self.f = open(path, "rb")
-        self.base = offset
         b = self.read(0, 512)
         if b[3:11] == b"EXFAT   ":
             self._init_exfat(b)
@@ -24,7 +23,7 @@ class FS:
             self._init_fat(b)
 
     def read(self, off, n):
-        self.f.seek(self.base + off)
+        self.f.seek(off)
         return self.f.read(n)
 
     # ---------------- exFAT ----------------

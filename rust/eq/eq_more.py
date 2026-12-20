@@ -898,8 +898,8 @@ def fam_hooks(ctx):
 
 # ---- family part: partition tables, sector sizes, not a filesystem
 
-def mbr(entries, size, ss=512):
-    """entries: [(type, lba, count)] in units of ss."""
+def mbr(entries, size):
+    """entries: [(type, lba, count)], in sectors of the disk's size."""
     m = bytearray(size)
     for k, (typ, lba, cnt) in enumerate(entries):
         e = 446 + 16 * k
@@ -909,7 +909,7 @@ def mbr(entries, size, ss=512):
     return m
 
 
-def build_mbr(parts, out, ss=512, gap=1 << 20, extra_entries=()):
+def build_mbr(parts, out, ss=512, gap=1 << 20):
     """parts: [(type, image path)] put one after the other from 'gap'."""
     ents, data, at = [], [], gap
     for typ, p in parts:
@@ -917,9 +917,8 @@ def build_mbr(parts, out, ss=512, gap=1 << 20, extra_entries=()):
         ents.append((typ, at // ss, sz // ss))
         data.append((at, p))
         at += sz
-    ents += list(extra_entries)
     with open(out, "wb") as f:
-        f.write(mbr(ents, gap, ss))
+        f.write(mbr(ents, gap))
         for off, p in data:
             f.seek(off)
             with open(p, "rb") as s:
