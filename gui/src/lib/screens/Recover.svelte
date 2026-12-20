@@ -71,7 +71,7 @@
 		{/if}
 		{#snippet actions()}
 			{#if dirty}
-				<Button size="lg" onclick={() => app.analyze()}>{t('top.reanalyze')}</Button>
+				<Button size="lg" disabled={app.busy} onclick={() => app.analyze()}>{t('top.reanalyze')}</Button>
 			{:else}
 				<Button size="lg" disabled={app.busy} onclick={() => app.recover()}>
 					{app.busy ? t('recover.going') : app.problem ? t('error.retry') : t('recover.go')}

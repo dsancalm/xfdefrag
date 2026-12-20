@@ -351,7 +351,11 @@ class App {
 
 	async backToDrives() {
 		if (this.busy) return;
+		// busy while it is mounted again: no second Back, and no run that
+		// would open it again meanwhile
+		this.busy = true;
 		await this.release(true);
+		this.busy = false;
 		this.repaired = null;
 		this.formatted = null;
 		this.drive = null;
