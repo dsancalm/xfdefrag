@@ -1,6 +1,6 @@
 //! XFDefrag engine: defragments exFAT and FAT32 volumes.
 //!
-//! The port of the v1.3.0 C CLI (`src/`) in its `--json` mode
+//! The port of the v1.3.0 C CLI (`src/` at that tag) in its `--json` mode
 //! (`rust/DECISIONS.md`, ADR-001..003). [`run`] takes the CLI's arguments
 //! (without the program name) and hands each event to `sink`, as the CLI
 //! wrote JSON Lines on stdout:

@@ -136,8 +136,9 @@ pub fn stopped() -> bool {
     with_run(|r| r.stop.load(Ordering::SeqCst))
 }
 
-/// Set `g_stop` (as stdout_retry or the stdin watcher of json.c do).
-pub fn set_stop() {
+/// Set `g_stop`, as "Parar" does (tests).
+#[cfg(test)]
+pub(crate) fn set_stop() {
     with_run(|r| r.stop.store(true, Ordering::SeqCst));
 }
 
