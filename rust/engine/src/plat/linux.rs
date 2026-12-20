@@ -17,7 +17,6 @@ use crate::vol::{vol_probe, FS_EXFAT, FS_UNKNOWN};
 /// `_IOR(0x12, 114, size_t)` from <linux/fs.h> (libc does not have it);
 /// the same number on x86_64 and arm64.
 const BLKGETSIZE64: libc::Ioctl = 0x8008_1272;
-const _: () = assert!(BLKGETSIZE64 == 0x8008_1272);
 
 /// `plat_resolve`: map the user's spec to the node to open (Linux: as given).
 pub fn plat_resolve(_d: &mut Disk) {}
@@ -218,8 +217,7 @@ fn image_mountpoint(path: &Path, mnt: &mut String, n: usize) -> bool {
         let Some(back) = read_line(path_of(&p), PATH_MAX) else {
             continue;
         };
-        // as the C: another loop device of the same image may be the
-        // mounted one
+        // another loop device of the same image may be the mounted one
         if std::fs::metadata(path_of(&back))
             .is_ok_and(|s2| s2.dev() == st.dev() && s2.ino() == st.ino())
             && dev_or_holder_mounted(name, mnt, n)

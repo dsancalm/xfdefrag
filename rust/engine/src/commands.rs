@@ -447,7 +447,6 @@ fn cmd_defrag(o: &Opts) -> i32 {
     if !session_open(&mut rc, &mut v.d, o, write, write) {
         return rc;
     }
-    // C's "goto out_vol" (true) and "goto out_disk" (false)
     if defrag_on(&mut rc, &mut v, o, write) {
         vol_close(&mut v);
     }
@@ -524,16 +523,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     }
     msg!(".\n");
 
-    if write && !o.yes && !out::stopped() {
-        // main_cmd refuses defrag without --yes or --dry-run, and the
-        // question (ask_yes_no) is not ported (ADR-003): C's answer when
-        // stdin is not a terminal, as it never is with --json.
-        errcode("usage");
-        errmsg!("not running interactively; add --yes to confirm\n");
-        *rc = EXIT_USAGE;
-        return true;
-    }
-
     if write && out::stopped() {
         // before the volume is touched
         msg!("{}", nothing_more_changed("Stopped"));
@@ -567,7 +556,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     };
     v.stats = Some(DfStats::default());
     let t0 = now_seconds();
-    // --json: progress events (--no-map has no effect)
     ui_live_begin(v);
     let r = defrag_run(v, &dfo);
     ui_live_end(v);
@@ -1060,7 +1048,6 @@ pub fn main_cmd(argv: &[String]) -> i32 {
     reorder_file_args(&mut args);
     // allow options before and after the command and arguments
     let mut pos: Vec<String> = Vec::new();
-    // -h, -V and errors end the parsing, the first one met wins
     let mut first = First::Go;
     for g in getopt_long(&args) {
         let (c, optarg) = match g {
@@ -1417,7 +1404,7 @@ mod tests {
         assert_eq!(ljust("toolong", 3), "toolong");
     }
 
-    // ---- whole commands on an image (the other units must be merged) ----
+    // ---- whole commands on an image ----
 
     /// An empty, valid FAT12 or FAT16 volume (fsck.vfat accepts it): boot
     /// sector, two FATs and a fixed root folder of 512 entries.
@@ -1598,7 +1585,7 @@ mod tests {
     /// A FAT32 image from rust/eq/mkimg.py (deterministic), in a temporary
     /// folder of its own.
     fn fat32_image(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("xfdefrag-u4-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("xfdefrag-img-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let img = dir.join("t.img");
