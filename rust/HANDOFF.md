@@ -50,10 +50,9 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 
 ## Trampas
 
-- Disco: `Disk::fd` es `Option<File>`. Sin `allow_unmount`: un volumen
-  montado abierto para escribir da siempre `errcode "mounted"` (el motor
-  nunca desmonta, ADR-003). No existen `was_mounted`, `mnt_info` ni
-  `we_unmounted`. Para E/S directa usad `util::AlignedBuf`, no `Vec<u8>`.
+- Disco: `Disk::fd` es `Option<File>`. Un volumen montado abierto para
+  escribir da siempre `errcode "mounted"` (el motor nunca desmonta,
+  ADR-003). Para E/S directa usad `util::AlignedBuf`, no `Vec<u8>`.
 - `util::strerror` es el texto de `std::io::Error` sin « (os error N)»: es
   el mismo de `strerror` de glibc (std usa `__xpg_strerror_r`).
 - `util::utf16_to_utf8` conserva los NUL como el C con su tamaño; para
