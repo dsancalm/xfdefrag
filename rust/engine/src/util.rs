@@ -1,7 +1,4 @@
 //! util.c: little-endian helpers, bitsets, text, checksums, sorting.
-//!
-//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Running out of
-//! memory aborts the process, as `oom()` did.
 
 use std::cmp::Reverse;
 use std::time::Instant;
@@ -281,8 +278,7 @@ pub fn hash64(buf: &[u8], mut h: u64) -> u64 {
 // Sorting and time
 // ------------------------------------------------------------------
 
-/// `sortkey_t`: sorts node indices by `k1` descending, then `k2`
-/// descending, then `idx` ascending.
+/// `sortkey_t`: node index `idx` and the two keys `sort_keys` orders by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SortKey {
     pub k1: u64,

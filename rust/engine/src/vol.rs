@@ -236,7 +236,7 @@ pub struct Vol {
     /// size of the filesystem
     pub vol_bytes: u64,
 
-    // FAT (all types)
+    // FAT (FAT32 and exFAT)
     /// offset of FAT #0
     pub fat_off: u64,
     /// size of one FAT on disk
@@ -262,7 +262,7 @@ pub struct Vol {
     pub bmp_node: u32,
 
     /// exFAT up-case table, None until loaded (open_fs loads it right after
-    /// vol_open; vol_child_named needs it).
+    /// vol_open; vol_child_named and exfat_name_hash use it).
     pub upcase: Option<Vec<u16>>,
     /// its N_SYS node; 0 = none on the volume
     pub upcase_node: u32,
@@ -523,13 +523,13 @@ fn fat_mark(v: &mut Vol, c: u32, dirty: u8) {
     v.fat_dirty[c as usize * 4 / v.ss as usize] = dirty;
 }
 
-/// `fat_entry_clean`: entry c's FAT sector(s) need no flush: a commit has
-/// just written them.
+/// `fat_entry_clean`: entry c's FAT sector needs no flush: a commit has
+/// just written it.
 pub fn fat_entry_clean(v: &mut Vol, c: u32) {
     fat_mark(v, c, 0);
 }
 
-/// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector(s)
+/// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector
 /// dirty.
 pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
     let off = c as usize * 4;
@@ -545,7 +545,7 @@ pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
     fat_mark(v, c, 1);
 }
 
-/// `fat_is_eoc`: is `val` an end-of-chain mark?
+/// `fat_is_eoc`: is `x` an end-of-chain mark?
 fn fat_is_eoc(v: &Vol, x: u32) -> bool {
     match v.fs {
         FS_EXFAT => x >= 0xFFFF_FFF8,
@@ -1531,7 +1531,7 @@ mod u2_tests {
     }
 
     // ---------------------------------------------------------------
-    // boot_parse (tests/unit/boot_parse.c, same cases)
+    // boot_parse
     // ---------------------------------------------------------------
 
     fn fat_common(bps: u16, spc: u8, rsvd: u16, nf: u8, rootent: u16) -> Vec<u8> {
@@ -1927,8 +1927,8 @@ mod u2_tests {
         Img(p)
     }
 
-    /// The image opened for writing, as disk_open would (without its
-    /// testing hooks, which other tests set in the environment).
+    /// The image opened for writing, as disk_open would, without reading
+    /// the environment's testing hooks.
     pub(super) fn disk_on(p: &Path) -> Disk {
         let f = OpenOptions::new()
             .read(true)

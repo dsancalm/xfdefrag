@@ -364,7 +364,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     0
 }
 
-/// `exfat_load`: load an exFAT volume from its boot sector `boot` into `v`
+/// `exfat_load`: load an exFAT volume from its boot sector `b` into `v`
 /// (tree, FAT, bitmap). 0, or -1 (said).
 pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
     v.fs = FS_EXFAT;
