@@ -26,7 +26,7 @@
 
 <Frame>
 	{#snippet top()}
-		<TopBar back="top.drives" onback={() => app.backToDrives()} backDisabled={app.busy} reanalyze={!app.busy} />
+		<TopBar back="top.drives" onback={() => app.backToDrives()} reanalyze />
 	{/snippet}
 
 	<MapPanel map={a?.map ?? null} empty={t('map.noData')}>
@@ -94,9 +94,9 @@
 
 		{#snippet actions()}
 			{#if stopped && w.kind === 'defrag'}
-				<Button size="lg" disabled={app.busy} onclick={() => app.makePlan()}>{t('result.resume')}</Button>
+				<Button size="lg" onclick={() => app.makePlan()}>{t('result.resume')}</Button>
 			{:else}
-				<Button variant="outline" size="lg" disabled={app.busy} onclick={() => app.openCopy()}>
+				<Button variant="outline" size="lg" onclick={() => app.openCopy()}>
 					{w.kind === 'copy' ? t('result.copyAnother') : t('analysis.copy')}
 				</Button>
 			{/if}
