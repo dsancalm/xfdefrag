@@ -174,11 +174,7 @@ impl Drop for Auth {
 /// `man authopen` names it). "permission" if the user cancels or is refused.
 fn authorize(raw: &str) -> Result<Auth, String> {
     let right = CString::new(format!("sys.openfile.readwrite.{raw}")).map_err(|e| e.to_string())?;
-    let spanish = sys_locale::get_locale()
-        .unwrap_or_default()
-        .to_lowercase()
-        .starts_with("es");
-    let text = if spanish {
+    let text = if crate::spanish() {
         format!("XFDefrag necesita permiso para leer y escribir en la unidad {raw}.")
     } else {
         format!("XFDefrag needs permission to read and write the drive {raw}.")

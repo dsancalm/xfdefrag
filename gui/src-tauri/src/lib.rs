@@ -35,14 +35,20 @@ struct Platform {
     version: &'static str,
 }
 
-/// Spanish if the system language is any Spanish (Spain or Latin America),
-/// English otherwise. Read here, not with navigator.language: the webview
-/// does not always follow the system.
+/// Whether the system language is any Spanish (Spain or Latin America).
+/// Read here, not with navigator.language: the webview does not always
+/// follow the system.
+fn spanish() -> bool {
+    sys_locale::get_locale()
+        .unwrap_or_default()
+        .to_lowercase()
+        .starts_with("es")
+}
+
 #[tauri::command]
 fn platform() -> Platform {
-    let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     Platform {
-        lang: if loc.starts_with("es") { "es" } else { "en" },
+        lang: if spanish() { "es" } else { "en" },
         version: env!("CARGO_PKG_VERSION"),
     }
 }
