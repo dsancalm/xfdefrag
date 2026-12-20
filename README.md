@@ -99,8 +99,8 @@ que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la app l
 ## Cómo funciona
 
 XFDefrag lee el sistema de archivos directamente del dispositivo (la app lo desmonta antes de
-escribir y lo vuelve a montar al terminar) y solo cambia la ubicación de los datos mediante una
-operación atómica, el *movimiento*:
+escribir y lo vuelve a montar al soltarlo, si está sano) y solo cambia la ubicación de los datos
+mediante una operación atómica, el *movimiento*:
 
 1. Registra la intención en el diario (en el ordenador y en el volumen).
 2. Copia los datos a clústeres libres, escribe la nueva cadena FAT y marca esos clústeres como

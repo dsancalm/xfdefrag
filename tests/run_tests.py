@@ -2685,7 +2685,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
     assert open(img.path, "rb").read() == pristine, "an error run changed the volume"
     # a closed stdin is a stop, which recover ignores: a failed open stays exit 1
-    # with its own error, not exit 3 "stopped" (only a signal kills the helpers)
+    # with its own error, not exit 3 "stopped"
     junk = os.path.join(ctx.tmp, label + "-notfat.img")
     with open(junk, "wb") as f:
         f.write(bytes(510) + b"\x55\xaa")
@@ -2694,8 +2694,9 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 1 and codes(ev) == ["not_fat"], (rc, ev)
     os.remove(junk)
 
-    # recover on a corrupt volume (FATs zeroed) must fail (exit 1), so that
-    # 'xfdefrag recover DEV && mount DEV' does not mount it
+    # recover on a corrupt volume (FATs zeroed) must fail ("inconsistent"),
+    # so that the app does not mount it again (keep_after in
+    # gui/src-tauri/src/engine.rs)
     if fs != "exfat":
         c = copy_of("corrupt")
         insp = fsinspect.FS(c.path)
@@ -2771,7 +2772,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     finally:
         os.close(ro)
         os.close(wrong)
-    # mounted: with --fd xfdefrag never unmounts, it refuses
+    # mounted: the engine never unmounts (ADR-003), it refuses
     fd = os.open(c.path, os.O_RDWR)
     c.mount(readonly=True)
     try:

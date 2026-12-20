@@ -6,9 +6,8 @@ script covers what those images cannot reach: the journal's copy on the
 drive (XFDEFRAG.JNL), recovery in every situation, dirty volumes, options,
 the test hooks of ADR-008, partition tables (also 4096-byte sectors and a
 loop device), --fd, stopping, copy in its corners, damaged volumes, list,
-and random images. Same rules as eq.py (ADR-004): per step the exit code,
-the events (without "progress" and the time fields) and the SHA-256 of the
-image after the step; after a stop, the image too.
+and random images. Same rules as eq.py (ADR-004), but the SHA-256 of the
+image is compared after every step, not only at the end.
 
     eq_more.py BIN_A BIN_B [--family F[,F...]] [--only SUBSTR] [--random N]
                            [--quick] [--dir DIR] [--keep] [--jobs N] [--list]

@@ -60,7 +60,8 @@ cargo test
   nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
   abre con ese permiso, sin preguntar nada más (`src-tauri/src/macos.rs`).
 - **Parar**: el botón Detener activa la parada del motor (`RunOpts::stop`),
-  que termina el movimiento en curso y acaba. Si cierras la ventana mientras
+  que abandona el movimiento en curso (o lo termina, si ya escribía el
+  cambio) y acaba. Si cierras la ventana mientras
   trabaja, la app pregunta antes y espera a que el motor acabe.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
   suelta: al volver a la lista o al cerrar la ventana. La pantalla de
