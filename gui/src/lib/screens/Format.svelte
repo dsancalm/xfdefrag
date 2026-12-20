@@ -1,7 +1,7 @@
 <script lang="ts">
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { Button, buttonVariants } from '$lib/components/ui/button';
+	import { Button } from '$lib/components/ui/button';
 	import * as Select from '$lib/components/ui/select';
 	import { Progress } from '$lib/components/ui/progress';
 	import Frame from '$lib/components/Frame.svelte';
@@ -178,8 +178,8 @@
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer class="mx-0 mt-2 mb-0 gap-2 border-0 bg-transparent p-0">
-			<AlertDialog.Cancel class={buttonVariants({ variant: 'outline' })}>{t('format.askKeep')}</AlertDialog.Cancel>
-			<AlertDialog.Action class={buttonVariants({ variant: 'destructive' })} onclick={() => app.format()}>
+			<AlertDialog.Cancel>{t('format.askKeep')}</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" onclick={() => app.format()}>
 				{t('format.askGo')}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
