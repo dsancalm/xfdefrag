@@ -191,6 +191,48 @@ fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
     Some(unsafe { File::from_raw_fd(fd) })
 }
 
+/// The testing hooks (ADR-008) that `env` (the environment) sets, said as
+/// warnings.
+fn test_hooks(d: &mut Disk, env: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    // set and not empty, as test_env
+    let var = |n: &str| {
+        env(n)
+            .and_then(|s| s.into_string().ok())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(ca) = var("XFDEFRAG_CRASH_AFTER") {
+        d.crash_after = atoll(&ca);
+        d.crash_torn = env("XFDEFRAG_CRASH_TORN").is_some();
+        warnmsg!(
+            "XFDEFRAG_CRASH_AFTER is set: this run will stop after {} writes (testing only)\n",
+            d.crash_after
+        );
+    }
+    if let Some(fr) = var("XFDEFRAG_FAIL_READ_AT") {
+        d.fail_read_at = atoll(&fr);
+        warnmsg!(
+            "XFDEFRAG_FAIL_READ_AT is set: a read starting at byte {} of the device will fail \
+             (testing only)\n",
+            d.fail_read_at
+        );
+    }
+    if let Some(fw) = var("XFDEFRAG_FAIL_WRITE_AT") {
+        d.fail_write_at = atoll(&fw);
+        warnmsg!(
+            "XFDEFRAG_FAIL_WRITE_AT is set: a write starting at byte {} of the device will \
+             fail (testing only)\n",
+            d.fail_write_at
+        );
+    }
+    if var("XFDEFRAG_CORRUPT_READBACK").is_some() {
+        d.corrupt_readback = true;
+        warnmsg!(
+            "XFDEFRAG_CORRUPT_READBACK is set: data read back to verify it will differ \
+             (testing only)\n"
+        );
+    }
+}
+
 /// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
 /// testing hooks of the environment (ADR-008). 0, or -1 (said).
 pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
@@ -199,37 +241,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     d.path = spec.to_string();
     d.writable = mode == DISK_RW;
 
-    if let Some(ca) = test_env("XFDEFRAG_CRASH_AFTER") {
-        d.crash_after = atoll(&ca);
-        d.crash_torn = std::env::var_os("XFDEFRAG_CRASH_TORN").is_some();
-        warnmsg!(
-            "XFDEFRAG_CRASH_AFTER is set: this run will stop after {} writes (testing only)\n",
-            d.crash_after
-        );
-    }
-    if let Some(fr) = test_env("XFDEFRAG_FAIL_READ_AT") {
-        d.fail_read_at = atoll(&fr);
-        warnmsg!(
-            "XFDEFRAG_FAIL_READ_AT is set: a read starting at byte {} of the device will fail \
-             (testing only)\n",
-            d.fail_read_at
-        );
-    }
-    if let Some(fw) = test_env("XFDEFRAG_FAIL_WRITE_AT") {
-        d.fail_write_at = atoll(&fw);
-        warnmsg!(
-            "XFDEFRAG_FAIL_WRITE_AT is set: a write starting at byte {} of the device will \
-             fail (testing only)\n",
-            d.fail_write_at
-        );
-    }
-    if test_env("XFDEFRAG_CORRUPT_READBACK").is_some() {
-        d.corrupt_readback = true;
-        warnmsg!(
-            "XFDEFRAG_CORRUPT_READBACK is set: data read back to verify it will differ \
-             (testing only)\n"
-        );
-    }
+    test_hooks(d, |n| std::env::var_os(n));
 
     plat::plat_resolve(d);
     let st = match std::fs::metadata(&d.path) {
@@ -973,11 +985,6 @@ mod tests {
     use crate::out::{install, uninstall, Out, Run};
     use serde_json::Value;
     use std::io::Write;
-    use std::sync::Mutex;
-
-    /// The testing hooks are process-wide environment variables: tests that
-    /// open disks take turns.
-    static ENV: Mutex<()> = Mutex::new(());
 
     struct TempImg(std::path::PathBuf);
 
@@ -1023,7 +1030,6 @@ mod tests {
 
     #[test]
     fn unaligned_io_reads_and_writes_only_the_bytes_asked() {
-        let _g = ENV.lock();
         install(Run::default());
         let data = pattern(8192);
         let img = temp_img("io", &data);
@@ -1052,7 +1058,6 @@ mod tests {
 
     #[test]
     fn out_of_range_and_read_only_are_reported_like_c() {
-        let _g = ENV.lock();
         install(Run::default());
         let img = temp_img("range", &pattern(4096));
         let mut d = open(&img.0, DISK_RO);
@@ -1075,18 +1080,21 @@ mod tests {
 
     #[test]
     fn env_hooks_warn_and_fail_the_named_offsets() {
-        let _g = ENV.lock();
         install(Run::default());
         let img = temp_img("hooks", &pattern(8192));
-        std::env::set_var("XFDEFRAG_FAIL_READ_AT", "1024");
-        std::env::set_var("XFDEFRAG_FAIL_WRITE_AT", " 2048x");
-        std::env::set_var("XFDEFRAG_CORRUPT_READBACK", "1");
-        let mut d = Disk::default();
-        let r = disk_open(&mut d, img.0.to_str().unwrap_or(""), DISK_RW);
-        std::env::remove_var("XFDEFRAG_FAIL_READ_AT");
-        std::env::remove_var("XFDEFRAG_FAIL_WRITE_AT");
-        std::env::remove_var("XFDEFRAG_CORRUPT_READBACK");
-        assert_eq!(r, 0);
+        let mut d = open(&img.0, DISK_RW);
+        // not the process environment: tests elsewhere open disks meanwhile
+        test_hooks(&mut d, |n| {
+            match n {
+                "XFDEFRAG_FAIL_READ_AT" => Some("1024"),
+                "XFDEFRAG_FAIL_WRITE_AT" => Some(" 2048x"),
+                "XFDEFRAG_CORRUPT_READBACK" => Some("1"),
+                "XFDEFRAG_CRASH_AFTER" => Some(""), // empty: not set
+                _ => None,
+            }
+            .map(Into::into)
+        });
+        assert_eq!(d.crash_after, -1);
         assert_eq!(d.fail_read_at, 1024);
         assert_eq!(d.fail_write_at, 2048); // atoll stops at the 'x'
         let mut b = [0u8; 512];
@@ -1127,7 +1135,6 @@ mod tests {
 
     #[test]
     fn open_errors_carry_their_codes() {
-        let _g = ENV.lock();
         install(Run::default());
         let mut d = Disk::default();
         assert_eq!(disk_open(&mut d, "/nonexistent/x.img", DISK_RO), -1);
@@ -1144,7 +1151,6 @@ mod tests {
 
     #[test]
     fn fd_must_be_the_device_and_open_as_needed() {
-        let _g = ENV.lock();
         let img = temp_img("fd", &pattern(4096));
         let other = temp_img("fd-other", &pattern(1024));
         let ro = File::open(&img.0).expect("open ro");
@@ -1219,7 +1225,6 @@ mod tests {
     }
 
     fn select(img: &[u8], partno: i32) -> (i32, u64, u64, Vec<Value>) {
-        let _g = ENV.lock();
         install(Run::default());
         let t = temp_img(&format!("part{partno}"), img);
         let mut d = open(&t.0, DISK_RO);
