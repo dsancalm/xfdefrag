@@ -17,12 +17,13 @@
 //! tag v1.3.0, which this crate's documentation replaces (ADR-002).
 //!
 //! Since v1.6 there is one command more, `format` (ADR-017,
-//! [`format::cmd_format`]): `format -n DEVICE` sends a `format_sizes` event
+//! [`format::cmd_format`]). It always sends first a `format_sizes` event
 //! per file system (`fs`, `sector_size`, `volume_bytes`, `default`, and
-//! `sizes`: `unit`, `ok`, `clusters` or `reason`); `format -y --type
-//! exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE` sends `format` (`fs`,
-//! `cluster_size`, `clusters`, `total_bytes`, `label`, `dry_run`) and
-//! `progress` events with phase "format" (`bytes_copied`, `bytes_total`).
+//! `sizes`: `unit`, `ok`, `clusters` or `reason`), which is all `format -n
+//! DEVICE` does. With `--type exfat|fat32 [--unit BYTES] [--label TEXT]`
+//! it then sends `format` (`fs`, `cluster_size`, `clusters`, `total_bytes`,
+//! `label`, `dry_run`) and, with `-y`, formats with `progress` events of
+//! phase "format" (`bytes_copied`, `bytes_total`, `elapsed`, `stopping`).
 //! Its own error codes: `cluster_size` and `bad_label`.
 
 pub mod args;

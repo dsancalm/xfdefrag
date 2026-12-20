@@ -97,7 +97,8 @@ fn wait_fd(fd: RawFd, events: libc::c_short) -> io::Result<()> {
 }
 
 /// json.c's stdin_watch: returns at the line "stop" (or "stop\r") on `r`
-/// (read from `fd`), or at its end (the GUI is gone) or a read error.
+/// (read from `fd`), or at its end (whoever launched it is gone) or a read
+/// error.
 fn wait_for_stop(mut r: impl BufRead, fd: RawFd) {
     let mut l = Vec::new();
     loop {

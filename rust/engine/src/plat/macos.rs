@@ -424,7 +424,7 @@ pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
 
 /// `plat_open`: open `d.path` (close-on-exec); images uncached (F_NOCACHE)
 /// because read-back verification reads the file. A device this user may
-/// not open fails (EACCES): authopen is the app's (ADR-003).
+/// not open fails (EACCES): authopen is the app's (ADR-015).
 pub fn plat_open(d: &Disk, mode: i32) -> std::io::Result<File> {
     let rw = mode == DISK_RW;
     let f = OpenOptions::new().read(true).write(rw).open(&d.path)?;

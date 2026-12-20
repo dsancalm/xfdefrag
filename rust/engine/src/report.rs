@@ -11,7 +11,7 @@ use crate::vol::{
     cl_busy, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS, OWNER_NONE,
 };
 
-/// Live map events (`ui_cells`).
+/// What `ui_cells` marks on the live map (not `--json` events).
 pub const EV_READ: i32 = 1;
 pub const EV_WRITE: i32 = 2;
 pub const EV_DONE: i32 = 3;

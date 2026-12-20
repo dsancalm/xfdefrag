@@ -1060,7 +1060,6 @@ pub fn main_cmd(argv: &[String]) -> i32 {
     reorder_file_args(&mut args);
     // allow options before and after the command and arguments
     let mut pos: Vec<String> = Vec::new();
-    // -h, -V and errors end the parsing, the first one met wins
     let mut first = First::Go;
     for g in getopt_long(&args) {
         let (c, optarg) = match g {
@@ -1417,7 +1416,7 @@ mod tests {
         assert_eq!(ljust("toolong", 3), "toolong");
     }
 
-    // ---- whole commands on an image (the other units must be merged) ----
+    // ---- whole commands on an image ----
 
     /// An empty, valid FAT12 or FAT16 volume (fsck.vfat accepts it): boot
     /// sector, two FATs and a fixed root folder of 512 entries.
@@ -1598,7 +1597,7 @@ mod tests {
     /// A FAT32 image from rust/eq/mkimg.py (deterministic), in a temporary
     /// folder of its own.
     fn fat32_image(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("xfdefrag-u4-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("xfdefrag-img-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let img = dir.join("t.img");
