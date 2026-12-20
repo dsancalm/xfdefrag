@@ -373,7 +373,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
 
 /// `fat_patch_first`: dir_patch function: in the 32-byte short entry `e`,
 /// first cluster f.cur -> f.first (f.changed if the entry is not as read).
-pub fn fat_patch_first(_v: &Vol, e: &mut [u8], f: &mut FirstFix) {
+pub fn fat_patch_first(e: &mut [u8], f: &mut FirstFix) {
     let cur = u32::from(rd16(&e[26..])) | u32::from(rd16(&e[20..])) << 16;
     if e[0] == 0 || e[0] == 0xE5 || u16::from(e[11] & 0x3F) == ATTR_LFN || cur != f.cur {
         f.changed = true;

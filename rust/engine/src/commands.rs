@@ -20,7 +20,7 @@ use crate::report::{
     json_file, json_map, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
     JSON_MAX_FILES,
 };
-use crate::util::{fmt_fixed, human_size, now_seconds, sanitize_display};
+use crate::util::{human_size, now_seconds, sanitize_display};
 use crate::vol::{
     disk_old_fat_refused, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
     DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
@@ -596,7 +596,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
 
     let el = now_seconds() - t0;
     msg!(
-        "\n{} {} item{}, {} {} in {} step{} ({} s){}.\n",
+        "\n{} {} item{}, {} {} in {} step{} ({:.0} s){}.\n",
         if o.dry_run {
             "Would defragment"
         } else {
@@ -608,7 +608,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         human_size(st.bytes_copied),
         st.moves,
         plural(st.moves),
-        fmt_fixed(el, 0),
+        el,
         if r == MV_STOPPED {
             " - stopped early"
         } else {

@@ -95,12 +95,13 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     if node_read_data(v, dni, &mut data) < 0 {
         return -1;
     }
-    let mut len = data.len() as u64;
     let dn = &v.nodes[dni as usize];
-    if dn.ntype != N_ROOT && dn.size < len {
-        len = dn.size;
-    }
     let is_root = dn.ntype == N_ROOT;
+    let len = if is_root {
+        data.len() as u64
+    } else {
+        dn.size.min(data.len() as u64)
+    };
     let dpath = node_path(v, dni);
 
     let mut off: u64 = 0;
@@ -483,10 +484,7 @@ pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
     rn.size = u64::from(rn.nclusters) * cs;
     rn.valid = rn.size;
 
-    let mut queue: Vec<u32> = Vec::new();
-    if parse_dir(v, r, &mut queue) < 0 {
-        return -1;
-    }
+    let mut queue: Vec<u32> = vec![r];
     let mut qi = 0;
     while qi < queue.len() {
         let d = queue[qi];
@@ -545,7 +543,7 @@ pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
 /// `exfat_patch_first`: dir_patch function: in the entry set `set`, first
 /// cluster f.cur -> f.first and the NoFatChain flag, checksum updated
 /// (f.changed if the set is not as read).
-pub fn exfat_patch_first(_v: &Vol, set: &mut [u8], f: &mut FirstFix) {
+pub fn exfat_patch_first(set: &mut [u8], f: &mut FirstFix) {
     if set[0] != EX_FILE
         || set[32] != EX_STREAM
         || exfat_set_checksum(set) != rd16(&set[2..])
@@ -602,10 +600,7 @@ pub fn exfat_load_upcase(v: &mut Vol) -> i32 {
     if node_read_data(v, ui, &mut data) < 0 {
         return -1; // not half loaded: the next call fails too
     }
-    let mut len = data.len() as u64;
-    if len > v.nodes[ui as usize].size {
-        len = v.nodes[ui as usize].size;
-    }
+    let len = (data.len() as u64).min(v.nodes[ui as usize].size);
     let data = &data[..len as usize];
     let mut sum: u32 = 0;
     for &x in data {

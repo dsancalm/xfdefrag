@@ -2,9 +2,8 @@
 //! and allocation bitmap caches, files as extent lists, cluster ownership
 //! and the commits that make each change atomic.
 //!
-//! Ownership (U0): a `Vol` owns its `Disk` (`d`), its journal (`j`) and the
-//! defrag totals (`stats`). Counts the C kept next to arrays are the Vec
-//! lengths (`nnodes` = `nodes.len()`, a node's `next` = `ext.len()`).
+//! A `Vol` owns its `Disk` (`d`), its journal (`j`) and the defrag totals
+//! (`stats`).
 
 use crate::defrag::{verify_chunks, DfStats, VChunk, MV_ERR, MV_FATAL, MV_OK};
 use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
@@ -33,7 +32,7 @@ pub const FS_EXFAT: i32 = 4;
 /// FAT[1]: set = clean (FAT32).
 pub const FAT32_CLEAN_BIT: u32 = 0x0800_0000;
 /// FAT boot sector state byte (after the drive number).
-pub const BOOT_STATE_DIRTY: u8 = 0x01;
+const BOOT_STATE_DIRTY: u8 = 0x01;
 /// exFAT VolumeFlags (boot sector offset 106).
 pub const EXFAT_VOLFLAG_DIRTY: u16 = 0x0002;
 
@@ -347,17 +346,26 @@ pub fn vol_probe(b: &[u8]) -> i32 {
     if &b[3..11] == b"NTFS    " {
         return FS_UNKNOWN;
     }
-    match fat_clusters(b) {
+    match fat_heap(b) {
         None => FS_UNKNOWN,
-        Some(ncl) if ncl < 4085 => FS_FAT12,
-        Some(ncl) if ncl < 65525 => FS_FAT16,
+        Some((_, ncl)) if ncl < 4085 => FS_FAT12,
+        Some((_, ncl)) if ncl < 65525 => FS_FAT16,
         Some(_) => FS_FAT32,
     }
 }
 
-/// The cluster count of a FAT boot sector, which sets its FAT type
-/// (Microsoft's rule); None if the BPB makes no sense.
-fn fat_clusters(b: &[u8]) -> Option<u64> {
+/// A FAT BPB count: the 16-bit field at `at16`, or when it is 0 the 32-bit
+/// one at `at32` (total sectors: 19/32; sectors per FAT: 22/36).
+fn bpb_count(b: &[u8], at16: usize, at32: usize) -> u32 {
+    match rd16(&b[at16..]) {
+        0 => rd32(&b[at32..]),
+        n => u32::from(n),
+    }
+}
+
+/// The first data sector and the cluster count of a FAT boot sector, which
+/// sets its FAT type (Microsoft's rule); None if the BPB makes no sense.
+fn fat_heap(b: &[u8]) -> Option<(u64, u64)> {
     let bps = rd16(&b[11..]);
     let spc = b[13];
     let rsvd = rd16(&b[14..]);
@@ -369,16 +377,8 @@ fn fat_clusters(b: &[u8]) -> Option<u64> {
         return None;
     }
     let rootent = u32::from(rd16(&b[17..]));
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    let fatsz = if rd16(&b[22..]) != 0 {
-        u32::from(rd16(&b[22..]))
-    } else {
-        rd32(&b[36..])
-    };
+    let tot = bpb_count(b, 19, 32);
+    let fatsz = bpb_count(b, 22, 36);
     if tot == 0 || fatsz == 0 {
         return None;
     }
@@ -387,7 +387,7 @@ fn fat_clusters(b: &[u8]) -> Option<u64> {
     if first >= u64::from(tot) {
         return None;
     }
-    Some((u64::from(tot) - first) / u64::from(spc))
+    Some((first, (u64::from(tot) - first) / u64::from(spc)))
 }
 
 /// FAT12 and FAT16 are no longer handled (v1.5, ADR-016): says so with
@@ -404,7 +404,7 @@ pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
         errmsg!(
             "FAT32 volume with only {} clusters (FAT32 needs at least 65525); this layout is \
              not supported\n",
-            fat_clusters(b).unwrap_or(0)
+            fat_heap(b).map_or(0, |(_, ncl)| ncl)
         );
         return true;
     }
@@ -441,12 +441,7 @@ pub fn vol_probe_bytes(b: &[u8], fs: i32) -> u64 {
             len << sh
         };
     }
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    u64::from(tot) * u64::from(rd16(&b[11..]))
+    u64::from(bpb_count(b, 19, 32)) * u64::from(rd16(&b[11..]))
 }
 
 /// `boot_parse`: pure: reads nothing but the sector (4096 bytes). The
@@ -476,32 +471,19 @@ pub fn boot_parse(b: &[u8]) -> Boot {
         g.marked_dirty = rd16(&b[106..]) & EXFAT_VOLFLAG_DIRTY != 0;
         return g;
     }
+    // vol_probe said FAT32, so fat_heap makes sense of the BPB
+    let Some((first, ncl)) = fat_heap(b) else {
+        return g;
+    };
     let ss = u32::from(rd16(&b[11..]));
-    let spc = u32::from(b[13]);
-    let rsvd = u32::from(rd16(&b[14..]));
-    let nf = u32::from(b[16]);
-    let rootent = u32::from(rd16(&b[17..]));
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    let fatsz = if rd16(&b[22..]) != 0 {
-        u32::from(rd16(&b[22..]))
-    } else {
-        rd32(&b[36..])
-    };
-    // vol_probe checked ss (512..4096) and that first < tot
-    let first =
-        u64::from(rsvd) + u64::from(nf) * u64::from(fatsz) + u64::from((rootent * 32).div_ceil(ss));
     g.ss = ss;
-    g.ncl = ((u64::from(tot) - first) / u64::from(spc)) as u32;
-    g.cs = ss * spc;
+    g.ncl = ncl as u32;
+    g.cs = ss * u32::from(b[13]);
     g.heap = first * u64::from(ss);
-    g.fat_start = u64::from(rsvd) * u64::from(ss);
-    g.fat_bytes = u64::from(fatsz) * u64::from(ss);
+    g.fat_start = u64::from(rd16(&b[14..])) * u64::from(ss);
+    g.fat_bytes = u64::from(bpb_count(b, 22, 36)) * u64::from(ss);
     g.vol_bytes = vol_probe_bytes(b, g.fs);
-    g.nfats = nf;
+    g.nfats = u32::from(b[16]);
     if (rd16(&b[40..]) & 0x80) != 0 {
         g.active = u32::from(rd16(&b[40..]) & 0x0F);
         g.one_fat = true;
@@ -564,7 +546,7 @@ pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
 }
 
 /// `fat_is_eoc`: is `val` an end-of-chain mark?
-pub fn fat_is_eoc(v: &Vol, x: u32) -> bool {
+fn fat_is_eoc(v: &Vol, x: u32) -> bool {
     match v.fs {
         FS_EXFAT => x >= 0xFFFF_FFF8,
         _ => x >= 0x0FFF_FFF8,
@@ -846,20 +828,18 @@ pub fn node_append(n: &mut Node, pstart: u32, len: u32) {
 /// `node_find_extent`: index of the extent holding logical cluster `lidx`,
 /// -1 if none.
 pub fn node_find_extent(n: &Node, lidx: u32) -> i32 {
-    let mut lo: i32 = 0;
-    let mut hi: i32 = n.ext.len() as i32 - 1;
-    while lo <= hi {
-        let mid = (lo + hi) / 2;
-        let e = &n.ext[mid as usize];
-        if lidx < e.lstart {
-            hi = mid - 1;
-        } else if lidx >= e.lstart.wrapping_add(e.len) {
-            lo = mid + 1;
-        } else {
-            return mid;
-        }
-    }
-    -1
+    use std::cmp::Ordering;
+    n.ext
+        .binary_search_by(|e| {
+            if lidx < e.lstart {
+                Ordering::Greater
+            } else if lidx >= e.lstart.wrapping_add(e.len) {
+                Ordering::Less
+            } else {
+                Ordering::Equal
+            }
+        })
+        .map_or(-1, |i| i as i32)
 }
 
 /// `node_cluster_at`: physical cluster of logical cluster `lidx`, 0 if none.
@@ -942,7 +922,7 @@ pub fn node_path(v: &Vol, ni: u32) -> String {
 
 /// `node_dir_disk_off`: byte offset `off` within node `ni`'s data ->
 /// filesystem offset in `*out`. 0, or -1 past its end.
-pub fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
+fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
     let n = &v.nodes[ni as usize];
     let li = off / u64::from(v.cs);
     if li >= u64::from(n.nclusters) {
@@ -972,11 +952,6 @@ pub fn node_read_data(v: &mut Vol, ni: u32, buf: &mut Vec<u8>) -> i32 {
     0
 }
 
-/// `ascii_fold_eq`: ASCII case folding; any other byte must be the same.
-fn ascii_fold_eq(a: &str, b: &str) -> bool {
-    a.as_bytes().eq_ignore_ascii_case(b.as_bytes())
-}
-
 /// `name_eq`: FAT and exFAT names are case-insensitive. Fast path: ASCII
 /// case folding; other names go to plat_names_equal, which on macOS also
 /// ignores Unicode composition (it hands out "é" as "e" + accent).
@@ -984,7 +959,7 @@ fn name_eq(a: &str, b: &str) -> bool {
     if !(a.is_ascii() && b.is_ascii()) {
         return plat::plat_names_equal(a, b);
     }
-    ascii_fold_eq(a, b)
+    a.eq_ignore_ascii_case(b)
 }
 
 /// `upcase_names_equal`: exFAT: does `name` equal `u` under the volume's
@@ -1019,7 +994,7 @@ pub fn vol_child_named(v: &Vol, dir: u32, s: &str, u: &[u16], keep: fn(&Node) ->
             let eq = if pass != 0 {
                 name_eq(s, name)
             } else if v.fs != FS_EXFAT {
-                ascii_fold_eq(s, name)
+                s.eq_ignore_ascii_case(name)
             } else {
                 match v.upcase.as_deref() {
                     Some(up) if !u.is_empty() => upcase_names_equal(up, name, u),
@@ -1071,7 +1046,7 @@ pub fn vol_find_path(v: &Vol, path: &str, out: &mut u32) -> i32 {
 /// `expect`: the exact number of clusters (0: a folder's, any number up to
 /// the most its format allows, so that a chain looped or linked into a
 /// large file stops early). `what` names it in errors; None = silent. 0 or
-/// -1. (C passes the node itself; it is always one of `v.nodes`.)
+/// -1.
 pub fn walk_chain(v: &mut Vol, first: u32, expect: u32, ni: u32, what: Option<&str>) -> i32 {
     let mut c = first;
     let mut count: u32 = 0;
@@ -1145,7 +1120,7 @@ pub fn walk_chain(v: &mut Vol, first: u32, expect: u32, ni: u32, what: Option<&s
 
 /// `vol_claim`: record node `ni` as owner of its clusters; -1 (said) if one
 /// is outside the volume or cross-linked.
-pub fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
+fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
     for i in 0..v.nodes[ni as usize].ext.len() {
         let e = v.nodes[ni as usize].ext[i];
         for k in 0..e.len {
@@ -1413,11 +1388,11 @@ pub fn dirent_prepare(v: &mut Vol, ni: u32, first: u32, nofatchain: bool, c: &mu
     };
     let (parent, entry_off) = (n.parent, n.entry_off);
     let len = if ex { 32 * usize::from(n.nentries) } else { 32 };
-    let mut patch = |v: &Vol, b: &mut [u8]| {
+    let mut patch = |_: &Vol, b: &mut [u8]| {
         if ex {
-            exfat_patch_first(v, b, &mut f);
+            exfat_patch_first(b, &mut f);
         } else {
-            fat_patch_first(v, b, &mut f);
+            fat_patch_first(b, &mut f);
         }
     };
     if dir_patch(v, parent, entry_off, len, &mut patch, c) < 0 {
