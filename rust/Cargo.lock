@@ -146,6 +146,7 @@ dependencies = [
 name = "xfdefrag-json"
 version = "1.6.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "xfdefrag-engine",
