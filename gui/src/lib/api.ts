@@ -3,9 +3,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 
 export interface Drive {
 	device: string;
-	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it; FAT12/16 are
-	 * listed but cannot be chosen), FAT (macOS, or not known: the check gives
-	 * it) or exFAT; '' for an image not yet read */
+	/** FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or
+	 * not known: the check gives it) or exFAT; '' for an image not yet read */
 	fs: string;
 	label: string;
 	mounted_at: string;
@@ -17,24 +16,19 @@ export interface Drive {
 
 export interface Platform {
 	lang: string;
-	os: string;
 	version: string;
 }
 
 export interface Info {
-	device: string;
 	fs: string;
 	label: string;
 	cluster_size: number;
-	clusters: number;
 	total_bytes: number;
 	free_bytes: number;
 	files: number;
 	folders: number;
 	free_pieces: number;
 	largest_free: number;
-	lost_clusters: number;
-	bad_clusters: number;
 	/** 'solid' only when sure the drive has no moving parts (engine event info) */
 	media?: 'hdd' | 'solid' | 'unknown';
 }
@@ -43,22 +37,17 @@ export interface Fragmentation {
 	folders: number;
 	bytes: number;
 	pieces: number;
-	unflagged: number;
-	left_in_place: number;
 	listed: number;
 }
 export interface FileEv {
 	path: string;
-	folder: boolean;
 	size: number;
 	pieces: number;
 	movable: boolean;
-	unflagged: boolean;
 }
 export interface MapEv {
 	per: number;
 	cluster_size: number;
-	clusters: number;
 	cells: string;
 }
 export interface PlanEv {
@@ -66,11 +55,8 @@ export interface PlanEv {
 	mark_contiguous: number;
 	consolidate: boolean;
 	nothing_to_do: boolean;
-	dry_run: boolean;
 }
 export interface ResultEv {
-	dry_run: boolean;
-	stopped: boolean;
 	defragmented: number;
 	failed: number;
 	bytes_copied: number;
@@ -85,10 +71,6 @@ export interface ProgressEv {
 	phase: string;
 	/** defrag */
 	path?: string;
-	/** defrag */
-	item?: number;
-	/** defrag */
-	items?: number;
 	bytes_copied: number;
 	/** copy */
 	bytes_total?: number;
@@ -104,13 +86,8 @@ export interface ProgressEv {
 	cells?: string;
 }
 export interface CopyEv {
-	source: string;
 	dest: string;
 	size: number;
-	first_cluster: number;
-	clusters: number;
-	replace: boolean;
-	dry_run: boolean;
 }
 export interface RecheckEv {
 	consistent: boolean;
@@ -119,11 +96,8 @@ export interface RecheckEv {
 export interface RecoverEv {
 	found: boolean;
 	dirty: boolean;
-	/** with found */
-	steps?: number;
 	rolled_back?: boolean;
 	released_clusters?: number;
-	resynced?: boolean;
 	/** the volume was changed since the cut (marked clean): the step was left as it was */
 	system_changed?: boolean;
 }
@@ -131,14 +105,12 @@ export interface RecoverEv {
 export interface FormatSize {
 	unit: number;
 	ok: boolean;
-	clusters?: number;
 	/** 'unit': the file system has no such size, or it is below the
 	 * sector size; 'too_small' / 'too_big': too few or too many clusters */
 	reason?: 'unit' | 'too_small' | 'too_big';
 }
 export interface FormatSizesEv {
 	fs: 'FAT32' | 'exFAT';
-	sector_size: number;
 	volume_bytes: number;
 	/** 64 KB, or the largest below it that fits; null: none fits */
 	default: number | null;
@@ -147,10 +119,7 @@ export interface FormatSizesEv {
 export interface FormatEv {
 	fs: 'FAT32' | 'exFAT';
 	cluster_size: number;
-	clusters: number;
-	total_bytes: number;
 	label: string;
-	dry_run: boolean;
 }
 export interface Problem {
 	code: string;
@@ -162,8 +131,9 @@ export type Ev = { v: number; event: string } & Record<string, any>;
 
 export interface RunEnd {
 	exit: number;
-	stderr: string;
-	/** the CLI sent "done": false if it died */
+	/** the engine's text for people, last lines (Details) */
+	log: string;
+	/** the engine sent "done": false if it died */
 	done: boolean;
 }
 
@@ -172,7 +142,7 @@ export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all
 // Each run gets an id: a stop is for the latest run only, also if it comes
 // before that run has started, and never stops a later one.
 let runId = 0;
-export const stopCli = () => invoke<void>('stop_cli', { id: runId });
+export const stopEngine = () => invoke<void>('stop_engine', { id: runId });
 /** Opens a real device once, asking the system for permission; rejects with
  * "permission" if the user said no. */
 export const openDrive = (device: string) => invoke<void>('open_drive', { device });
@@ -188,24 +158,26 @@ export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { 
 export const quit = () => invoke<void>('quit');
 export const openRepo = () => invoke<void>('open_repo');
 
-/** Runs the CLI; `onEvent` gets each JSON line as it comes. Rejects with a
- * code (not_open, busy_app…) if the app could not even start it. */
-export async function runCli(
+/** Runs the engine; `onEvent` gets each JSON line as it comes. Rejects with a
+ * code (not_open, busy_app…) if the app could not even start it; `again`
+ * starts that run once more, under the same id. */
+export async function runEngine(
 	args: string[],
 	device: string | null,
-	onEvent: (e: Ev) => void
+	onEvent: (e: Ev) => void,
+	again = false
 ): Promise<RunEnd> {
 	const ch = new Channel<Ev>();
 	// The channel's last messages can arrive after the command has
-	// returned: wait for "done" (always the CLI's last line), or a moment
-	// if it never comes (the CLI died: end.done says so).
+	// returned: wait for "done" (always the engine's last event), or a
+	// moment if it never comes (it died: end.done says so).
 	let gotDone: () => void = () => {};
 	const done = new Promise<void>((r) => (gotDone = r));
 	ch.onmessage = (e) => {
 		onEvent(e);
 		if (e.event === 'done') gotDone();
 	};
-	const end = await invoke<RunEnd>('run_cli', { id: ++runId, args, device, onEvent: ch });
+	const end = await invoke<RunEnd>('run_engine', { id: again ? runId : ++runId, args, device, onEvent: ch });
 	await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
 	return end;
 }

@@ -1,17 +1,17 @@
-//! report.c, the `--json` events only (U4): info, fragmentation, file,
+//! report.c, the `--json` events only: info, fragmentation, file,
 //! map, progress. Text output and the terminal map are not ported (ADR-003).
 
 use std::sync::atomic::Ordering;
 
-use crate::defrag::{free_runs, node_needs_flag, MV_OK, MV_STOPPED};
+use crate::defrag::{free_runs, node_needs_flag};
 use crate::disk::{disk_media, media_name};
-use crate::out::{self, json_text, Event};
+use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
     cl_busy, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS, OWNER_NONE,
 };
 
-/// Live map events (`ui_cells`).
+/// What `ui_cells` marks on the live map (not `--json` events).
 pub const EV_READ: i32 = 1;
 pub const EV_WRITE: i32 = 2;
 pub const EV_DONE: i32 = 3;
@@ -20,19 +20,16 @@ pub const EV_DONE: i32 = 3;
 pub const JSON_MAX_FILES: u32 = 500;
 
 /// report.c's live state `L`, json part; it lives in `out::Run::live`
-/// (ADR-006). U4 decides its fields.
+/// (ADR-006).
 #[derive(Debug, Default)]
 pub struct Live {
     pub active: bool,
-    pub drawn: bool,
     pub finished: bool,
     pub per: u32,
     pub ncells: u32,
     pub hl: Vec<u8>,
     pub last: f64,
     pub t0: f64,
-    pub interval: f64,
-    pub status: String,
     pub phase: &'static str,
     pub path: String,
     pub item: u32,
@@ -43,12 +40,12 @@ pub struct Live {
 // Reports
 // ------------------------------------------------------------------
 
-/// `report_volume`: the `info` event. (The text report is not ported,
-/// ADR-003.)
-pub fn report_volume(v: &mut Vol) {
+/// `report_volume`: the `info` event.
+pub fn report_volume(v: &Vol) {
     let nfree = vol_free_count(v);
-    let mut big: u32 = 0;
-    let nruns = free_runs(v, None, Some(&mut big));
+    let runs = free_runs(v);
+    let nruns = runs.len() as u32;
+    let big = runs.iter().map(|r| r.len).max().unwrap_or(0);
     let total = u64::from(v.ncl) * u64::from(v.cs);
     let freeb = u64::from(nfree) * u64::from(v.cs);
     let media = disk_media(&v.d);
@@ -84,32 +81,9 @@ pub fn json_file(v: &Vol, ni: u32) {
         .emit();
 }
 
-/// `json_fragmentation`: the `fragmentation` event.
-fn json_fragmentation(
-    ffiles: u32,
-    fdirs: u32,
-    fbytes: u64,
-    fext: u64,
-    flag: u32,
-    fixed_frag: u32,
-    listed: u32,
-) {
-    Event::new("fragmentation")
-        .u64("files", u64::from(ffiles))
-        .u64("folders", u64::from(fdirs))
-        .u64("bytes", fbytes)
-        .u64("pieces", fext)
-        .u64("unflagged", u64::from(flag))
-        .u64("left_in_place", u64::from(fixed_frag))
-        .u64("listed", u64::from(listed))
-        .emit();
-}
-
 /// `report_fragmentation`: the `fragmentation` event and up to
 /// JSON_MAX_FILES `file` events, most pieces first, then largest.
-/// `list_all` and `max_list` only shaped the text list (not ported,
-/// ADR-003).
-pub fn report_fragmentation(v: &mut Vol, _list_all: bool, _max_list: i32) {
+pub fn report_fragmentation(v: &Vol) {
     let mut fr: Vec<u32> = Vec::new();
     let (mut ffiles, mut fdirs, mut flag, mut fixed_frag) = (0u32, 0u32, 0u32, 0u32);
     let (mut fbytes, mut fext) = (0u64, 0u64);
@@ -131,11 +105,16 @@ pub fn report_fragmentation(v: &mut Vol, _list_all: bool, _max_list: i32) {
             flag += 1;
         }
     }
-    let nf = fr.len() as u32;
-    if nf == 0 {
-        json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, 0);
-        return;
-    }
+    let listed = (fr.len() as u32).min(JSON_MAX_FILES);
+    Event::new("fragmentation")
+        .u64("files", u64::from(ffiles))
+        .u64("folders", u64::from(fdirs))
+        .u64("bytes", fbytes)
+        .u64("pieces", fext)
+        .u64("unflagged", u64::from(flag))
+        .u64("left_in_place", u64::from(fixed_frag))
+        .u64("listed", u64::from(listed))
+        .emit();
     // most pieces first, then largest
     let mut keys: Vec<SortKey> = fr
         .iter()
@@ -149,9 +128,7 @@ pub fn report_fragmentation(v: &mut Vol, _list_all: bool, _max_list: i32) {
         })
         .collect();
     sort_keys(&mut keys);
-    let jn = nf.min(JSON_MAX_FILES);
-    json_fragmentation(ffiles, fdirs, fbytes, fext, flag, fixed_frag, jn);
-    for k in &keys[..jn as usize] {
+    for k in &keys[..listed as usize] {
         json_file(v, k.idx);
     }
 }
@@ -231,8 +208,8 @@ fn json_cells(v: &Vol, per: u32, ncells: u32, hl: Option<&[u8]>) -> String {
     c
 }
 
-/// `json_map`: the `map` event.
-fn json_map(v: &Vol) {
+/// `json_map`: the `map` event (C's map_print with --json).
+pub fn json_map(v: &Vol) {
     let (per, ncells) = json_geometry(v);
     Event::new("map")
         .u64("per", u64::from(per))
@@ -242,27 +219,9 @@ fn json_map(v: &Vol) {
         .emit();
 }
 
-/// `map_print`: the `map` event (C also took the FILE, and drew text
-/// without --json; `width` and `rows` only shaped that).
-pub fn map_print(v: &Vol, _width: i32, _rows: i32) {
-    json_map(v);
-}
-
 // ------------------------------------------------------------------
 // Live map: `progress` events
 // ------------------------------------------------------------------
-
-/// What `snprintf(buf, size, "%s", s)` keeps: at most size - 1 bytes (a
-/// cut character becomes U+FFFD, as json.c prints it).
-fn cut(s: &str, size: usize) -> String {
-    let b = s.as_bytes();
-    json_text(&b[..b.len().min(size - 1)])
-}
-
-/// `ui_live_active`: is the live map on?
-pub fn ui_live_active() -> bool {
-    out::with_run(|r| r.live.active)
-}
 
 /// `mark`: cells of clusters start..start+len-1 get class `what`.
 fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
@@ -280,7 +239,7 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
 
 /// `draw_json`: the `progress` event at time `t`.
 fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
-    // C: L.st, always set with --json; its fields read 0 without it
+    // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
     Event::new("progress")
         .str("phase", if l.finished { "done" } else { l.phase })
@@ -296,28 +255,28 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .str("cells", &json_cells(v, l.per, l.ncells, Some(&l.hl)))
 }
 
-/// `draw`: a `progress` event, unless one went out less than `interval`
-/// ago (`force`: always).
+/// At most one `progress` event per this many seconds, unless forced.
+const INTERVAL: f64 = 0.25;
+
+/// `draw`: a `progress` event, unless one went out less than INTERVAL ago
+/// (`force`: always).
 fn draw(v: &Vol, force: bool) {
     let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
         let l = &mut r.live;
-        if !force && l.drawn && t - l.last < l.interval {
+        if !force && t - l.last < INTERVAL {
             return None;
         }
         l.last = t;
-        let ev = draw_json(l, v, t, stop);
-        l.drawn = true;
-        Some(ev)
+        Some(draw_json(l, v, t, stop))
     });
     if let Some(ev) = ev {
         ev.emit();
     }
 }
 
-/// `ui_live_begin`: `map` once, then `progress` events with the same cells
-/// (C also took the stats: they are `v.stats`).
+/// `ui_live_begin`: `map` once, then `progress` events with the same cells.
 pub fn ui_live_begin(v: &Vol) {
     let (per, ncells) = json_geometry(v);
     out::with_run(|r| {
@@ -327,7 +286,6 @@ pub fn ui_live_begin(v: &Vol) {
             ncells,
             hl: vec![0; ncells as usize],
             t0: now_seconds(),
-            interval: 0.25,
             active: true,
             ..Live::default()
         };
@@ -336,22 +294,14 @@ pub fn ui_live_begin(v: &Vol) {
     draw(v, true);
 }
 
-/// `ui_live_end`: the last `progress` (phase "done"); `r`: defrag_run's result.
-pub fn ui_live_end(v: &Vol, r: i32) {
+/// `ui_live_end`: the last `progress` (phase "done").
+pub fn ui_live_end(v: &Vol) {
     let active = out::with_run(|run| {
         let l = &mut run.live;
         if !l.active {
             return false;
         }
         l.hl.fill(0);
-        l.status = if r == MV_OK {
-            "Done."
-        } else if r == MV_STOPPED {
-            "Stopped."
-        } else {
-            "Failed."
-        }
-        .to_string();
         l.finished = true;
         true
     });
@@ -366,7 +316,7 @@ pub fn ui_live_end(v: &Vol, r: i32) {
 }
 
 /// `ui_cells`: mark clusters on the live map (EV_*); nothing when no map is
-/// live. (C kept a pointer to the volume; Rust passes it.)
+/// live.
 pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
     let active = out::with_run(|r| {
         let l = &mut r.live;
@@ -387,16 +337,10 @@ pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
     }
 }
 
-/// `ui_status`: the status text (not in the events) and a redraw when due.
-pub fn ui_status(v: &Vol, status: &str) {
-    let active = out::with_run(|r| {
-        let l = &mut r.live;
-        if l.active {
-            l.status = cut(status, 512);
-        }
-        l.active
-    });
-    if active {
+/// `ui_redraw`: a `progress` event when one is due (C's ui_status, whose
+/// status text no event carries).
+pub fn ui_redraw(v: &Vol) {
+    if out::with_run(|r| r.live.active) {
         draw(v, false);
     }
 }
@@ -406,7 +350,7 @@ pub fn ui_phase(phase: &'static str, path: Option<&str>, item: u32, items: u32) 
     out::with_run(|r| {
         let l = &mut r.live;
         l.phase = phase;
-        l.path = cut(path.unwrap_or(""), 1024);
+        l.path = cut(path.unwrap_or("").as_bytes(), 1024);
         l.item = item;
         l.items = items;
     });
@@ -417,20 +361,10 @@ mod tests {
     use super::*;
     use crate::defrag::DfStats;
     use crate::disk::Disk;
-    use crate::out::{Out, Run};
+    use crate::out::Run;
     use crate::util::bit_set;
     use crate::vol::{Extent, Node, N_FILE};
     use serde_json::{json, Value};
-
-    fn events(r: &Run) -> Vec<Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v.clone()),
-                Out::Log(_) => None,
-            })
-            .collect()
-    }
 
     fn node(ntype: u8, flags: u8, ext: &[(u32, u32)]) -> Node {
         let mut l = 0;
@@ -513,16 +447,16 @@ mod tests {
     #[test]
     fn map_event_has_the_contract_fields_in_order() {
         out::install(Run::default());
-        map_print(&small_vol(), 0, 24);
+        json_map(&small_vol());
         let r = out::uninstall().unwrap_or_default();
         assert_eq!(
-            events(&r),
+            r.events(),
             vec![
                 json!({"v":1,"event":"map","per":1,"cluster_size":512,"clusters":10,
                         "cells":"3211201310"})
             ]
         );
-        let keys: Vec<String> = events(&r)[0]
+        let keys: Vec<String> = r.events()[0]
             .as_object()
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default();
@@ -548,14 +482,12 @@ mod tests {
         out::install(Run::default());
         let mut v = small_vol();
         v.stats = Some(DfStats::default());
-        assert!(!ui_live_active());
         ui_live_begin(&v);
-        assert!(ui_live_active());
         ui_phase("defragment", Some("/a"), 1, 3);
         // within 0.25 s of the last event: marked, not sent
         ui_cells(&v, EV_READ, 3, 1);
         ui_cells(&v, EV_WRITE, 7, 1);
-        ui_status(&v, "Defragmenting /a (1 of 3)");
+        ui_redraw(&v);
         std::thread::sleep(std::time::Duration::from_millis(300));
         v.stats = Some(DfStats {
             bytes_copied: 512,
@@ -565,11 +497,10 @@ mod tests {
         });
         ui_cells(&v, EV_WRITE, 8, 1); // due now
         ui_cells(&v, EV_DONE, 7, 2); // highlights cleared; not due
-        ui_live_end(&v, MV_OK);
-        assert!(!ui_live_active());
+        ui_live_end(&v);
         ui_cells(&v, EV_WRITE, 3, 1); // nothing once the map is off
         let r = out::uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         let names: Vec<&str> = ev
             .iter()
             .map(|e| e["event"].as_str().unwrap_or(""))
@@ -629,10 +560,10 @@ mod tests {
         ui_live_begin(&v);
         out::set_stop();
         std::thread::sleep(std::time::Duration::from_millis(300));
-        ui_status(&v, "Packing /b");
-        ui_live_end(&v, MV_STOPPED);
+        ui_redraw(&v);
+        ui_live_end(&v);
         let r = out::uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         assert_eq!(ev.len(), 4);
         assert_eq!(ev[1]["stopping"], false);
         assert_eq!(ev[2]["stopping"], true);

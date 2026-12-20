@@ -2,9 +2,8 @@
 //! and allocation bitmap caches, files as extent lists, cluster ownership
 //! and the commits that make each change atomic.
 //!
-//! Ownership (U0): a `Vol` owns its `Disk` (`d`), its journal (`j`) and the
-//! defrag totals (`stats`). Counts the C kept next to arrays are the Vec
-//! lengths (`nnodes` = `nodes.len()`, a node's `next` = `ext.len()`).
+//! A `Vol` owns its `Disk` (`d`), its journal (`j`) and the defrag totals
+//! (`stats`).
 
 use crate::defrag::{verify_chunks, DfStats, VChunk, MV_ERR, MV_FATAL, MV_OK};
 use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
@@ -33,7 +32,7 @@ pub const FS_EXFAT: i32 = 4;
 /// FAT[1]: set = clean (FAT32).
 pub const FAT32_CLEAN_BIT: u32 = 0x0800_0000;
 /// FAT boot sector state byte (after the drive number).
-pub const BOOT_STATE_DIRTY: u8 = 0x01;
+const BOOT_STATE_DIRTY: u8 = 0x01;
 /// exFAT VolumeFlags (boot sector offset 106).
 pub const EXFAT_VOLFLAG_DIRTY: u16 = 0x0002;
 
@@ -75,6 +74,9 @@ pub const NF_SELECTED: u8 = 0x08;
 /// defrag: defragmented in this run; do not disturb.
 pub const NF_PINNED: u8 = 0x10;
 
+/// C `sizeof v->label`: the most bytes of a label, with its NUL.
+pub const LABEL_SZ: usize = 96;
+
 /// Cluster without an owner (`Vol::owner`).
 pub const OWNER_NONE: u32 = 0xFFFF_FFFF;
 
@@ -91,10 +93,8 @@ macro_rules! repair_hint {
 pub const REPAIR_HINT: &str = repair_hint!();
 
 /// The end of an error after "<what failed>; " (with errcode "io"); the
-/// command then exits with 4 (C: NEEDS_RECOVER with %s = the device).
-pub fn needs_recover(dev: &str) -> String {
-    format!("the volume needs 'xfdefrag recover {dev}'.\n")
-}
+/// command then exits with 4.
+pub const NEEDS_RECOVER: &str = "the volume needs repairing ('Repair now' in XFDefrag).\n";
 
 /// A run on a volume that was dirty before it (--force) ends.
 pub const DIRTY_KEPT: &str = concat!(
@@ -108,12 +108,10 @@ pub const DIRTY_REFUSED: &str = concat!(
     "the volume is marked as not cleanly unmounted (dirty).\n",
     "       Repair it first (",
     repair_hint!(),
-    "),\n",
-    "       or use --force if you are sure it is consistent.\n"
+    ").\n"
 );
 
-/// A write command that stops or is cancelled before touching the volume
-/// (C: NOTHING_MORE_CHANGED(verb), which reads g_changed).
+/// A write command that stops or is cancelled before touching the volume.
 pub fn nothing_more_changed(verb: &str) -> String {
     if crate::out::changed() {
         format!("{verb}; nothing more was changed (the interrupted run was repaired).\n")
@@ -156,7 +154,7 @@ pub struct Node {
     /// bytes that contain data (exFAT ValidDataLength)
     pub valid: u64,
     pub nclusters: u32,
-    /// The extents (C: ext[0..next), cap).
+    /// The extents, in logical order (node_find_extent searches them).
     pub ext: Vec<Extent>,
 }
 
@@ -170,7 +168,7 @@ pub struct Span {
     pub after: Vec<u8>,
 }
 
-/// `commit_t`: the spans of one step (at most MAX_SPANS; C: n = s.len()).
+/// `commit_t`: the spans of one step (at most MAX_SPANS).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Commit {
     pub s: Vec<Span>,
@@ -219,7 +217,6 @@ pub struct Boot {
 /// totals.
 #[derive(Debug, Default)]
 pub struct Vol {
-    /// C: `disk_t *d`; the Vol owns it.
     pub d: Disk,
     /// FS_*
     pub fs: i32,
@@ -237,7 +234,7 @@ pub struct Vol {
     /// size of the filesystem
     pub vol_bytes: u64,
 
-    // FAT (all types)
+    // FAT (FAT32 and exFAT)
     /// offset of FAT #0
     pub fat_off: u64,
     /// size of one FAT on disk
@@ -263,7 +260,7 @@ pub struct Vol {
     pub bmp_node: u32,
 
     /// exFAT up-case table, None until loaded (open_fs loads it right after
-    /// vol_open; vol_child_named needs it).
+    /// vol_open; vol_child_named and exfat_name_hash use it).
     pub upcase: Option<Vec<u16>>,
     /// its N_SYS node; 0 = none on the volume
     pub upcase_node: u32,
@@ -276,7 +273,7 @@ pub struct Vol {
     // dirty-flag handling
     pub was_dirty: bool,
 
-    /// the tree (C: nodes[0..nnodes))
+    /// the tree; node 0 is the root
     pub nodes: Vec<Node>,
     /// per cluster: node index or OWNER_NONE
     pub owner: Vec<u32>,
@@ -287,12 +284,12 @@ pub struct Vol {
     pub nlost: u32,
     pub nbad: u32,
 
-    /// The run's journal while one is open (C: `journal_t *j`).
+    /// The run's journal while one is open.
     pub j: Option<Journal>,
-    /// Defrag totals while defrag runs (C: `dfstats_t *stats`, NULL = None).
+    /// Defrag totals while defrag runs.
     pub stats: Option<DfStats>,
     /// data copy buffer (defrag)
-    pub iobuf: Vec<u8>,
+    pub iobuf: AlignedBuf,
     /// read back moved data
     pub verify: bool,
     /// exFAT: never set NoFatChain (--keep-chains)
@@ -330,7 +327,7 @@ pub fn cl_off(v: &Vol, c: u32) -> u64 {
 }
 
 // ------------------------------------------------------------------
-// Probing (implemented in U0: disk.rs needs them)
+// Probing
 // ------------------------------------------------------------------
 
 /// `vol_probe`: the FS_* type of a boot sector (at least 512 bytes).
@@ -347,17 +344,26 @@ pub fn vol_probe(b: &[u8]) -> i32 {
     if &b[3..11] == b"NTFS    " {
         return FS_UNKNOWN;
     }
-    match fat_clusters(b) {
+    match fat_heap(b) {
         None => FS_UNKNOWN,
-        Some(ncl) if ncl < 4085 => FS_FAT12,
-        Some(ncl) if ncl < 65525 => FS_FAT16,
+        Some((_, ncl)) if ncl < 4085 => FS_FAT12,
+        Some((_, ncl)) if ncl < 65525 => FS_FAT16,
         Some(_) => FS_FAT32,
     }
 }
 
-/// The cluster count of a FAT boot sector, which sets its FAT type
-/// (Microsoft's rule); None if the BPB makes no sense.
-fn fat_clusters(b: &[u8]) -> Option<u64> {
+/// A FAT BPB count: the 16-bit field at `at16`, or when it is 0 the 32-bit
+/// one at `at32` (total sectors: 19/32; sectors per FAT: 22/36).
+fn bpb_count(b: &[u8], at16: usize, at32: usize) -> u32 {
+    match rd16(&b[at16..]) {
+        0 => rd32(&b[at32..]),
+        n => u32::from(n),
+    }
+}
+
+/// The first data sector and the cluster count of a FAT boot sector, which
+/// sets its FAT type (Microsoft's rule); None if the BPB makes no sense.
+fn fat_heap(b: &[u8]) -> Option<(u64, u64)> {
     let bps = rd16(&b[11..]);
     let spc = b[13];
     let rsvd = rd16(&b[14..]);
@@ -369,16 +375,8 @@ fn fat_clusters(b: &[u8]) -> Option<u64> {
         return None;
     }
     let rootent = u32::from(rd16(&b[17..]));
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    let fatsz = if rd16(&b[22..]) != 0 {
-        u32::from(rd16(&b[22..]))
-    } else {
-        rd32(&b[36..])
-    };
+    let tot = bpb_count(b, 19, 32);
+    let fatsz = bpb_count(b, 22, 36);
     if tot == 0 || fatsz == 0 {
         return None;
     }
@@ -387,12 +385,13 @@ fn fat_clusters(b: &[u8]) -> Option<u64> {
     if first >= u64::from(tot) {
         return None;
     }
-    Some((u64::from(tot) - first) / u64::from(spc))
+    Some((first, (u64::from(tot) - first) / u64::from(spc)))
 }
 
 /// FAT12 and FAT16 are no longer handled (v1.5, ADR-016): says so with
 /// errcode "old_fat" and returns true for them, false for anything else.
-/// `b` is the volume's boot sector.
+/// A FAT32 layout with too few clusters is FAT16 by count but refused as
+/// v1.3 did, with "unsupported". `b` is the volume's boot sector.
 pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
     let fs = vol_probe(b);
     if fs != FS_FAT12 && fs != FS_FAT16 {
@@ -404,7 +403,7 @@ pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
         errmsg!(
             "FAT32 volume with only {} clusters (FAT32 needs at least 65525); this layout is \
              not supported\n",
-            fat_clusters(b).unwrap_or(0)
+            fat_heap(b).map_or(0, |(_, ncl)| ncl)
         );
         return true;
     }
@@ -426,7 +425,7 @@ pub fn disk_old_fat_refused(d: &mut Disk) -> bool {
         return false;
     }
     let mut b = AlignedBuf::new(4096);
-    disk_read_quiet(d, 0, b.as_mut_slice()) == 0 && old_fat_refused(&d.spec, b.as_slice())
+    disk_read_quiet(d, 0, b.as_mut_slice()).is_ok() && old_fat_refused(&d.spec, b.as_slice())
 }
 
 /// `vol_probe_bytes`: the volume size in bytes that a boot sector of type
@@ -441,12 +440,7 @@ pub fn vol_probe_bytes(b: &[u8], fs: i32) -> u64 {
             len << sh
         };
     }
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    u64::from(tot) * u64::from(rd16(&b[11..]))
+    u64::from(bpb_count(b, 19, 32)) * u64::from(rd16(&b[11..]))
 }
 
 /// `boot_parse`: pure: reads nothing but the sector (4096 bytes). The
@@ -476,32 +470,19 @@ pub fn boot_parse(b: &[u8]) -> Boot {
         g.marked_dirty = rd16(&b[106..]) & EXFAT_VOLFLAG_DIRTY != 0;
         return g;
     }
+    // vol_probe said FAT32, so fat_heap makes sense of the BPB
+    let Some((first, ncl)) = fat_heap(b) else {
+        return g;
+    };
     let ss = u32::from(rd16(&b[11..]));
-    let spc = u32::from(b[13]);
-    let rsvd = u32::from(rd16(&b[14..]));
-    let nf = u32::from(b[16]);
-    let rootent = u32::from(rd16(&b[17..]));
-    let tot = if rd16(&b[19..]) != 0 {
-        u32::from(rd16(&b[19..]))
-    } else {
-        rd32(&b[32..])
-    };
-    let fatsz = if rd16(&b[22..]) != 0 {
-        u32::from(rd16(&b[22..]))
-    } else {
-        rd32(&b[36..])
-    };
-    // vol_probe checked ss (512..4096) and that first < tot
-    let first =
-        u64::from(rsvd) + u64::from(nf) * u64::from(fatsz) + u64::from((rootent * 32).div_ceil(ss));
     g.ss = ss;
-    g.ncl = ((u64::from(tot) - first) / u64::from(spc)) as u32;
-    g.cs = ss * spc;
+    g.ncl = ncl as u32;
+    g.cs = ss * u32::from(b[13]);
     g.heap = first * u64::from(ss);
-    g.fat_start = u64::from(rsvd) * u64::from(ss);
-    g.fat_bytes = u64::from(fatsz) * u64::from(ss);
+    g.fat_start = u64::from(rd16(&b[14..])) * u64::from(ss);
+    g.fat_bytes = u64::from(bpb_count(b, 22, 36)) * u64::from(ss);
     g.vol_bytes = vol_probe_bytes(b, g.fs);
-    g.nfats = nf;
+    g.nfats = u32::from(b[16]);
     if (rd16(&b[40..]) & 0x80) != 0 {
         g.active = u32::from(rd16(&b[40..]) & 0x0F);
         g.one_fat = true;
@@ -525,11 +506,6 @@ pub fn fat1_dirty(fs: i32, f1: u32) -> bool {
 // FAT access
 // ------------------------------------------------------------------
 
-/// `fat_entry_pos`: byte offset and width of FAT entry `c` in memory.
-fn fat_entry_pos(c: u32) -> (usize, usize) {
-    (c as usize * 4, 4)
-}
-
 /// `fat_get`: FAT entry of cluster `c` (in memory).
 pub fn fat_get(v: &Vol, c: u32) -> u32 {
     let f = &v.fat;
@@ -540,23 +516,22 @@ pub fn fat_get(v: &Vol, c: u32) -> u32 {
     }
 }
 
-/// `fat_mark`: the FAT sectors holding bytes [off, off+w) are (not) dirty.
-fn fat_mark(v: &mut Vol, off: usize, w: usize, dirty: u8) {
-    let ss = v.ss as usize;
-    v.fat_dirty[off / ss..=(off + w - 1) / ss].fill(dirty);
+/// `fat_mark`: the FAT sector holding entry `c` is (not) dirty. Entries are
+/// 4 bytes at a multiple of 4: none straddles two sectors.
+fn fat_mark(v: &mut Vol, c: u32, dirty: u8) {
+    v.fat_dirty[c as usize * 4 / v.ss as usize] = dirty;
 }
 
-/// `fat_entry_clean`: entry c's FAT sector(s) need no flush: a commit has
-/// just written them.
+/// `fat_entry_clean`: entry c's FAT sector needs no flush: a commit has
+/// just written it.
 pub fn fat_entry_clean(v: &mut Vol, c: u32) {
-    let (off, w) = fat_entry_pos(c);
-    fat_mark(v, off, w, 0);
+    fat_mark(v, c, 0);
 }
 
-/// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector(s)
+/// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector
 /// dirty.
 pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
-    let (off, w) = fat_entry_pos(c);
+    let off = c as usize * 4;
     let f = &mut v.fat;
     match v.fs {
         FS_EXFAT => wr32(&mut f[off..], val),
@@ -566,11 +541,11 @@ pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
         }
         _ => {}
     }
-    fat_mark(v, off, w, 1);
+    fat_mark(v, c, 1);
 }
 
-/// `fat_is_eoc`: is `val` an end-of-chain mark?
-pub fn fat_is_eoc(v: &Vol, x: u32) -> bool {
+/// `fat_is_eoc`: is `x` an end-of-chain mark?
+fn fat_is_eoc(v: &Vol, x: u32) -> bool {
     match v.fs {
         FS_EXFAT => x >= 0xFFFF_FFF8,
         _ => x >= 0x0FFF_FFF8,
@@ -673,7 +648,7 @@ pub fn vol_alloc(v: &mut Vol, c: u32) {
     bit_set(&mut v.busy, u64::from(c - 2));
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] |= (1u32 << (i % 8)) as u8;
+        v.bmp[(i / 8) as usize] |= 1u8 << (i % 8);
         bmp_mark(v, i);
     }
 }
@@ -685,7 +660,7 @@ pub fn vol_release(v: &mut Vol, c: u32) {
     fat_set(v, c, 0);
     if v.fs == FS_EXFAT {
         let i = c - 2;
-        v.bmp[(i / 8) as usize] &= !((1u32 << (i % 8)) as u8);
+        v.bmp[(i / 8) as usize] &= !(1u8 << (i % 8));
         bmp_mark(v, i);
     }
 }
@@ -852,20 +827,18 @@ pub fn node_append(n: &mut Node, pstart: u32, len: u32) {
 /// `node_find_extent`: index of the extent holding logical cluster `lidx`,
 /// -1 if none.
 pub fn node_find_extent(n: &Node, lidx: u32) -> i32 {
-    let mut lo: i32 = 0;
-    let mut hi: i32 = n.ext.len() as i32 - 1;
-    while lo <= hi {
-        let mid = (lo + hi) / 2;
-        let e = &n.ext[mid as usize];
-        if lidx < e.lstart {
-            hi = mid - 1;
-        } else if lidx >= e.lstart.wrapping_add(e.len) {
-            lo = mid + 1;
-        } else {
-            return mid;
-        }
-    }
-    -1
+    use std::cmp::Ordering;
+    n.ext
+        .binary_search_by(|e| {
+            if lidx < e.lstart {
+                Ordering::Greater
+            } else if lidx >= e.lstart.wrapping_add(e.len) {
+                Ordering::Less
+            } else {
+                Ordering::Equal
+            }
+        })
+        .map_or(-1, |i| i as i32)
 }
 
 /// `node_cluster_at`: physical cluster of logical cluster `lidx`, 0 if none.
@@ -948,7 +921,7 @@ pub fn node_path(v: &Vol, ni: u32) -> String {
 
 /// `node_dir_disk_off`: byte offset `off` within node `ni`'s data ->
 /// filesystem offset in `*out`. 0, or -1 past its end.
-pub fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
+fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
     let n = &v.nodes[ni as usize];
     let li = off / u64::from(v.cs);
     if li >= u64::from(n.nclusters) {
@@ -958,8 +931,8 @@ pub fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
     0
 }
 
-/// `node_read_data`: all of node `ni`'s clusters into `buf` (its length
-/// is C's *len). 0, or -1 (said).
+/// `node_read_data`: all of node `ni`'s clusters into `buf`. 0, or -1
+/// (said).
 pub fn node_read_data(v: &mut Vol, ni: u32, buf: &mut Vec<u8>) -> i32 {
     let n = &v.nodes[ni as usize];
     let total = u64::from(n.nclusters) * u64::from(v.cs);
@@ -978,11 +951,6 @@ pub fn node_read_data(v: &mut Vol, ni: u32, buf: &mut Vec<u8>) -> i32 {
     0
 }
 
-/// `ascii_fold_eq`: ASCII case folding; any other byte must be the same.
-fn ascii_fold_eq(a: &str, b: &str) -> bool {
-    a.as_bytes().eq_ignore_ascii_case(b.as_bytes())
-}
-
 /// `name_eq`: FAT and exFAT names are case-insensitive. Fast path: ASCII
 /// case folding; other names go to plat_names_equal, which on macOS also
 /// ignores Unicode composition (it hands out "é" as "e" + accent).
@@ -990,7 +958,7 @@ fn name_eq(a: &str, b: &str) -> bool {
     if !(a.is_ascii() && b.is_ascii()) {
         return plat::plat_names_equal(a, b);
     }
-    ascii_fold_eq(a, b)
+    a.eq_ignore_ascii_case(b)
 }
 
 /// `upcase_names_equal`: exFAT: does `name` equal `u` under the volume's
@@ -1025,7 +993,7 @@ pub fn vol_child_named(v: &Vol, dir: u32, s: &str, u: &[u16], keep: fn(&Node) ->
             let eq = if pass != 0 {
                 name_eq(s, name)
             } else if v.fs != FS_EXFAT {
-                ascii_fold_eq(s, name)
+                s.eq_ignore_ascii_case(name)
             } else {
                 match v.upcase.as_deref() {
                     Some(up) if !u.is_empty() => upcase_names_equal(up, name, u),
@@ -1077,7 +1045,7 @@ pub fn vol_find_path(v: &Vol, path: &str, out: &mut u32) -> i32 {
 /// `expect`: the exact number of clusters (0: a folder's, any number up to
 /// the most its format allows, so that a chain looped or linked into a
 /// large file stops early). `what` names it in errors; None = silent. 0 or
-/// -1. (C passes the node itself; it is always one of `v.nodes`.)
+/// -1.
 pub fn walk_chain(v: &mut Vol, first: u32, expect: u32, ni: u32, what: Option<&str>) -> i32 {
     let mut c = first;
     let mut count: u32 = 0;
@@ -1151,7 +1119,7 @@ pub fn walk_chain(v: &mut Vol, first: u32, expect: u32, ni: u32, what: Option<&s
 
 /// `vol_claim`: record node `ni` as owner of its clusters; -1 (said) if one
 /// is outside the volume or cross-linked.
-pub fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
+fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
     for i in 0..v.nodes[ni as usize].ext.len() {
         let e = v.nodes[ni as usize].ext[i];
         for k in 0..e.len {
@@ -1219,7 +1187,7 @@ pub fn vol_open(v: &mut Vol, force: bool) -> i32 {
 
 /// `vol_load`: vol_open without the errcode scope.
 fn vol_load(v: &mut Vol, force: bool) -> i32 {
-    vol_close(v); // C: memset(v, 0) with v->d kept
+    vol_close(v);
     let mut b = AlignedBuf::new(4096);
     if disk_read(&mut v.d, 0, b.as_mut_slice()) < 0 {
         return -1;
@@ -1290,7 +1258,7 @@ fn vol_check(v: &mut Vol, force: bool) -> i32 {
 }
 
 /// `vol_close`: free the model. Everything but the disk goes back to
-/// `Vol::new`'s state (C zeroed the struct, disk pointer included).
+/// `Vol::new`'s state.
 pub fn vol_close(v: &mut Vol) {
     let d = std::mem::take(&mut v.d);
     *v = Vol::new(d);
@@ -1318,8 +1286,8 @@ pub fn commit_add_span(c: &mut Commit, off: u64, before: &[u8], after: &[u8]) ->
 }
 
 /// `dir_patch`: prepare a commit rewriting bytes [off, off+len) of folder
-/// `dir`: `f` changes the bytes in place (C: patch_fn and its ctx); one span
-/// per run of changed sectors adjacent on disk. 0 or -1.
+/// `dir`: `f` changes the bytes in place; one span per run of changed
+/// sectors adjacent on disk. 0 or -1.
 pub fn dir_patch(
     v: &mut Vol,
     dir: u32,
@@ -1419,11 +1387,11 @@ pub fn dirent_prepare(v: &mut Vol, ni: u32, first: u32, nofatchain: bool, c: &mu
     };
     let (parent, entry_off) = (n.parent, n.entry_off);
     let len = if ex { 32 * usize::from(n.nentries) } else { 32 };
-    let mut patch = |v: &Vol, b: &mut [u8]| {
+    let mut patch = |_: &Vol, b: &mut [u8]| {
         if ex {
-            exfat_patch_first(v, b, &mut f);
+            exfat_patch_first(b, &mut f);
         } else {
-            fat_patch_first(v, b, &mut f);
+            fat_patch_first(b, &mut f);
         }
     };
     if dir_patch(v, parent, entry_off, len, &mut patch, c) < 0 {
@@ -1440,20 +1408,17 @@ pub fn dirent_prepare(v: &mut Vol, ni: u32, first: u32, nofatchain: bool, c: &mu
 /// `fatlink_prepare`: prepare changing FAT entry `cl` to `val` in every FAT
 /// copy we write. 0 or -1.
 pub fn fatlink_prepare(v: &mut Vol, cl: u32, val: u32, c: &mut Commit) -> i32 {
-    let (off, w) = fat_entry_pos(cl);
+    // the one FAT sector holding the entry (see fat_mark)
     let ss = v.ss as usize;
-    let s0 = (off / ss) as u32;
-    let s1 = ((off + w - 1) / ss) as u32;
-    let len = (s1 - s0 + 1) as usize * ss;
-    let at = s0 as usize * ss;
-    let dirty = [v.fat_dirty[s0 as usize], v.fat_dirty[s1 as usize]];
+    let s = cl as usize * 4 / ss;
+    let at = s * ss;
+    let dirty = v.fat_dirty[s];
     let old = fat_get(v, cl);
-    let before = v.fat[at..at + len].to_vec();
+    let before = v.fat[at..at + ss].to_vec();
     fat_set(v, cl, val);
-    let after = v.fat[at..at + len].to_vec();
+    let after = v.fat[at..at + ss].to_vec();
     fat_set(v, cl, old);
-    v.fat_dirty[s0 as usize] = dirty[0];
-    v.fat_dirty[s1 as usize] = dirty[1];
+    v.fat_dirty[s] = dirty;
     let mut r = 0;
     let mut k = 0;
     while k < v.nfats && r == 0 {
@@ -1462,7 +1427,7 @@ pub fn fatlink_prepare(v: &mut Vol, cl: u32, val: u32, c: &mut Commit) -> i32 {
         if !v.fat_mirror && copy != v.fat_active {
             continue;
         }
-        let off = v.fat_off + u64::from(copy) * u64::from(v.fat_bytes) + u64::from(s0) * ss as u64;
+        let off = v.fat_off + u64::from(copy) * u64::from(v.fat_bytes) + at as u64;
         r = commit_add_span(c, off, &before, &after);
     }
     r
@@ -1544,28 +1509,20 @@ mod u2_tests {
     use super::*;
     use crate::exfat::{exfat_name_hash, exfat_set_checksum};
     use crate::fat::{sfn_checksum, LFN_POS};
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use crate::util::{wr16, wr64};
     use serde_json::Value;
     use std::fs::{File, OpenOptions};
     use std::io::Write;
     use std::path::{Path, PathBuf};
 
-    /// The error/warning events this thread's run emitted.
+    /// The events this thread's run emitted.
     fn events() -> Vec<Value> {
-        uninstall()
-            .unwrap_or_default()
-            .captured
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect()
+        uninstall().unwrap_or_default().events()
     }
 
     // ---------------------------------------------------------------
-    // boot_parse (tests/unit/boot_parse.c, same cases)
+    // boot_parse
     // ---------------------------------------------------------------
 
     fn fat_common(bps: u16, spc: u8, rsvd: u16, nf: u8, rootent: u16) -> Vec<u8> {
@@ -1658,7 +1615,7 @@ mod u2_tests {
     }
 
     // ---------------------------------------------------------------
-    // FAT entries in the three widths
+    // FAT entries
     // ---------------------------------------------------------------
 
     fn vol_with_fat(fs: i32, ncl: u32) -> Vol {
@@ -1961,8 +1918,8 @@ mod u2_tests {
         Img(p)
     }
 
-    /// The image opened for writing, as disk_open would (without its
-    /// testing hooks, which other tests set in the environment).
+    /// The image opened for writing, as disk_open would, without reading
+    /// the environment's testing hooks.
     pub(super) fn disk_on(p: &Path) -> Disk {
         let f = OpenOptions::new()
             .read(true)
@@ -2250,6 +2207,77 @@ mod u2_tests {
         assert_eq!(
             ev[0]["message"],
             format!("{}: no FAT or exFAT filesystem found", img.0.display())
+        );
+    }
+
+    /// The smallest exFAT volume exfat_load accepts: 512-byte sectors and
+    /// clusters, the FAT in sector 24, 64 clusters from sector 32, the
+    /// allocation bitmap (`bmp_len` bytes) in cluster 2, the root folder in
+    /// cluster 4, no up-case table.
+    fn exfat_image(bmp_len: u64) -> Vec<u8> {
+        let mut img = vec![0u8; 96 * 512];
+        let b = &mut img[..512];
+        b[3..11].copy_from_slice(b"EXFAT   ");
+        wr64(&mut b[72..], 96);
+        wr32(&mut b[80..], 24);
+        wr32(&mut b[84..], 1);
+        wr32(&mut b[88..], 32);
+        wr32(&mut b[92..], 64);
+        wr32(&mut b[96..], 4);
+        wr16(&mut b[104..], 0x0100);
+        b[108] = 9;
+        b[110] = 1;
+        b[510] = 0x55;
+        b[511] = 0xAA;
+        let sum = {
+            let mut s: u32 = 0;
+            for (i, &x) in img[..11 * 512].iter().enumerate() {
+                if i != 106 && i != 107 && i != 112 {
+                    s = s.rotate_right(1).wrapping_add(u32::from(x));
+                }
+            }
+            s
+        };
+        for i in 0..128 {
+            wr32(&mut img[11 * 512 + 4 * i..], sum);
+        }
+        for (c, x) in [
+            (0, 0xFFFF_FFF8),
+            (1, 0xFFFF_FFFF),
+            (2, 0xFFFF_FFFF),
+            (4, 0xFFFF_FFFF),
+        ] {
+            wr32(&mut img[24 * 512 + 4 * c..], x);
+        }
+        img[32 * 512] = 0x05; // clusters 2 and 4 in use
+        let root = &mut img[34 * 512..35 * 512];
+        root[0] = 0x81;
+        wr32(&mut root[20..], 2);
+        wr64(&mut root[24..], bmp_len);
+        img
+    }
+
+    // A bitmap whose size is past anything the volume holds is refused
+    // with a message: its cluster count must not wrap to 0, which would
+    // follow the chain as if it were a folder's and fail without a word
+    // (the app would show an error with no reason).
+    #[test]
+    fn an_exfat_bitmap_larger_than_the_volume_is_said() {
+        install(Run::default());
+        let img = temp_img("exfat", &exfat_image(8));
+        let mut v = Vol::new(disk_on(&img.0));
+        assert_eq!(vol_open(&mut v, false), 0);
+        assert!(events().is_empty());
+        assert_eq!((v.fs, v.ncl, vol_free_count(&v)), (FS_EXFAT, 64, 62));
+        install(Run::default());
+        let img = temp_img("exfat-bmp", &exfat_image(u64::MAX));
+        let mut v = Vol::new(disk_on(&img.0));
+        assert_eq!(vol_open(&mut v, true), -1);
+        let ev = events();
+        assert_eq!(ev[0]["code"], "inconsistent");
+        assert_eq!(
+            ev[0]["message"],
+            "$AllocationBitmap: size larger than the volume"
         );
     }
 }
@@ -2634,7 +2662,9 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         }
     }
 
-    /// The C harness on `img` in `mode`: (exit code, stdout, stderr).
+    /// The C harness on `img` in `mode`: (exit code, stdout, stderr), with
+    /// the texts that named the CLI as the engine says them now (rust/eq's
+    /// NO_CLI_TEXTS).
     fn c_load(work: &Path, img: &Path, mode: &str) -> (i32, String, String) {
         let o = Command::new(work.join("harness"))
             .arg(img)
@@ -2644,7 +2674,10 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
         (
             o.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&o.stdout).into_owned(),
-            String::from_utf8_lossy(&o.stderr).into_owned(),
+            String::from_utf8_lossy(&o.stderr).replace(
+                "),\n       or use --force if you are sure it is consistent.",
+                ").",
+            ),
         )
     }
 
@@ -2692,7 +2725,7 @@ print(json.dumps([[p, d, s, fsinspect.extents(cl), nf] for p, d, s, cl, nf in fs
             fat_set(&mut v, c, 0);
             let mut r = raw.clone();
             let ss = v.ss as usize;
-            let s = (fat_entry_pos(c).0 / ss) * ss;
+            let s = c as usize * 4 / ss * ss;
             for k in 0..v.nfats {
                 let at = (v.fat_off + u64::from(k) * u64::from(v.fat_bytes)) as usize + s;
                 r[at..at + ss].copy_from_slice(&v.fat[s..s + ss]);

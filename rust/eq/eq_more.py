@@ -6,9 +6,8 @@ script covers what those images cannot reach: the journal's copy on the
 drive (XFDEFRAG.JNL), recovery in every situation, dirty volumes, options,
 the test hooks of ADR-008, partition tables (also 4096-byte sectors and a
 loop device), --fd, stopping, copy in its corners, damaged volumes, list,
-and random images. Same rules as eq.py (ADR-004): per step the exit code,
-the events (without "progress" and the time fields) and the SHA-256 of the
-image after the step; after a stop, the image too.
+and random images. Same rules as eq.py (ADR-004), but the SHA-256 of the
+image is compared after every step, not only at the end.
 
     eq_more.py BIN_A BIN_B [--family F[,F...]] [--only SUBSTR] [--random N]
                            [--quick] [--dir DIR] [--keep] [--jobs N] [--list]
@@ -44,6 +43,7 @@ import sys
 import termios
 import threading
 import time
+import types
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -148,11 +148,8 @@ class Img:
         self.lock = threading.Lock()
         os.makedirs(cache, exist_ok=True)
 
-    def path(self, name):
-        return os.path.join(self.cache, name + ".img")
-
     def get(self, name, build):
-        p = self.path(name)
+        p = os.path.join(self.cache, name + ".img")
         with self.lock:
             if not os.path.exists(p):
                 tmp = p + ".tmp"
@@ -249,10 +246,6 @@ def run(cmd, **kw):
 
 # ------------------------------------------------------------------ image facts and edits
 
-def fsx(path, offset=0):
-    return fsinspect.FS(path, offset)
-
-
 def coff(fs, c):
     return fs.heap + (c - 2) * fs.cs
 
@@ -271,7 +264,7 @@ def dirty_flags(fs):
 
 
 def set_dirty(path, on, which=None):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     flags = dirty_flags(fs)
     if which is not None:
         flags = [flags[i] for i in which]
@@ -297,7 +290,7 @@ def read(path, off, n):
 
 def drive_copy(path):
     """(offset, size) of a live XFDEFRAG.JNL in the root folder, else None."""
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     if fs.kind == "fat12":
         return None
     root = fs.read(fs.root_off, fs.root_len) if fs.kind == "fat16" else fs.data(fs.chain(fs.root))
@@ -411,7 +404,7 @@ def fragmented(fs):
 
 
 def free_clusters(path):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     if fs.kind == "exfat":
         bm = exfat_root_entry(fs, 0x81)
         bits = read(path, coff(fs, struct.unpack_from("<I", bm, 20)[0]), (fs.ncl + 7) // 8)
@@ -553,7 +546,10 @@ class Writes:
     def __init__(self, ref, cache):
         self.ref, self.path = ref, os.path.join(cache, "writes.json")
         self.lock = threading.Lock()
-        self.db = json.load(open(self.path)) if os.path.exists(self.path) else {}
+        self.db = {}
+        if os.path.exists(self.path):
+            with open(self.path) as f:
+                self.db = json.load(f)
         self.tmp = os.path.join(cache, "writes.tmp")
 
     def count(self, base, args):
@@ -563,7 +559,9 @@ class Writes:
                 return self.db[key]
             n = self._count(base, args)
             self.db[key] = n
-            json.dump(self.db, open(self.path, "w"), indent=0, sort_keys=True)
+            with open(self.path + ".new", "w") as f:  # a run killed here keeps the old file
+                json.dump(self.db, f, indent=0, sort_keys=True)
+            os.replace(self.path + ".new", self.path)
             return n
 
     def _count(self, base, args):
@@ -752,7 +750,7 @@ def fam_opts(ctx):
     for spec in specs:
         base = ctx.img.mk(*spec[:5], low=spec[5])
         tag = "%s_%d_%d_%d" % spec[:4]
-        fs = fsx(base)
+        fs = fsinspect.FS(base)
         ents = fs.files()
         frag = [e[0] for e in fragmented(fs)]
         dirs = [e[0] for e in ents if e[1]]
@@ -820,7 +818,7 @@ def fam_opts(ctx):
 # ---- family hooks (ADR-008)
 
 def offsets(path):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     b = read(path, 0, 512)
     out = {"boot": 0}
     if fs.kind == "exfat":
@@ -900,8 +898,8 @@ def fam_hooks(ctx):
 
 # ---- family part: partition tables, sector sizes, not a filesystem
 
-def mbr(entries, size, ss=512):
-    """entries: [(type, lba, count)] in units of ss."""
+def mbr(entries, size):
+    """entries: [(type, lba, count)], in sectors of the disk's size."""
     m = bytearray(size)
     for k, (typ, lba, cnt) in enumerate(entries):
         e = 446 + 16 * k
@@ -911,7 +909,7 @@ def mbr(entries, size, ss=512):
     return m
 
 
-def build_mbr(parts, out, ss=512, gap=1 << 20, extra_entries=()):
+def build_mbr(parts, out, ss=512, gap=1 << 20):
     """parts: [(type, image path)] put one after the other from 'gap'."""
     ents, data, at = [], [], gap
     for typ, p in parts:
@@ -919,9 +917,8 @@ def build_mbr(parts, out, ss=512, gap=1 << 20, extra_entries=()):
         ents.append((typ, at // ss, sz // ss))
         data.append((at, p))
         at += sz
-    ents += list(extra_entries)
     with open(out, "wb") as f:
-        f.write(mbr(ents, gap, ss))
+        f.write(mbr(ents, gap))
         for off, p in data:
             f.seek(off)
             with open(p, "rb") as s:
@@ -1145,7 +1142,7 @@ LONG = "L" * 200 + ".bin"
 
 def build_fulldir(path):
     """FAT16: a folder /FULL of FAT_DIR_MAX entries (65536), every one used."""
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     n = 65536 * 32 // fs.cs
     free = free_clusters(path)
     run_ = None
@@ -1186,7 +1183,7 @@ def fam_copy(ctx):
     for spec in specs:
         base = ctx.img.mk(*spec[:5], low=spec[5])
         tag = "%s_%d_%d_%d" % spec[:4]
-        fs = fsx(base)
+        fs = fsinspect.FS(base)
         ents = fs.files()
         files = [e[0] for e in ents if not e[1]]
         dirs = [e[0] for e in ents if e[1]]
@@ -1285,7 +1282,7 @@ def fam_copy(ctx):
 # ---- family damage
 
 def dmg_fat(path, kind):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     ents = fs.files()
     fr = [e for e in ents if not e[1] and len(e[3]) > 2]
     a, b = fr[0], fr[-1]
@@ -1369,7 +1366,7 @@ def dmg_fat(path, kind):
 
 
 def dmg_exfat(path, kind):
-    fs = fsx(path)
+    fs = fsinspect.FS(path)
     ents = fs.files()
     sets = {p: (o, e) for p, o, e in exfat_sets(fs)}
     fr = [e for e in ents if not e[1] and len(e[3]) > 2 and not e[4]]
@@ -1587,7 +1584,19 @@ FAMILIES = {"jnl": fam_jnl, "dirty": fam_dirty, "opts": fam_opts, "hooks": fam_h
 # ------------------------------------------------------------------ running
 
 SRCS = {}
+FD_BASE = 60  # where a step's descriptors go (fds=): the same numbers in both runs
 FD_LOCK = threading.Lock()
+NULL_FD = None
+
+
+def reserve_fds(n):
+    """Keep FD_BASE.. open on /dev/null for the whole run, so that no file or
+    pipe of another job can get those numbers: a step's dup2 onto one then
+    replaces only that placeholder."""
+    global NULL_FD
+    NULL_FD = os.open(os.devnull, os.O_RDONLY)
+    for k in range(n):
+        os.dup2(NULL_FD, FD_BASE + k)
 
 
 def make_srcs(base_dir):
@@ -1666,9 +1675,10 @@ def run_step(binary, args, env, pin, errpath, stdin, fds):
             # the writes into the pipe's pages then depends on them alone
             fcntl.fcntl(w, F_SETPIPE_SZ, stdin[1])
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if stdin == "null" else subprocess.PIPE,
-                             stdout=w, stderr=err, env=env, pass_fds=fds)
+                             stdout=w, stderr=err, env=env, pass_fds=fds,
+                             start_new_session=True)
         os.close(w)
-        timer = threading.Timer(eq.TIMEOUT, p.kill)
+        timer = threading.Timer(eq.TIMEOUT, eq.kill_all, (p,))
         timer.start()
         chunks = []
         try:
@@ -1704,7 +1714,7 @@ def run_step(binary, args, env, pin, errpath, stdin, fds):
 
 
 def sha(path):
-    if not os.path.exists(path) or os.path.getsize(path) == 0 and not os.path.isfile(path):
+    if not os.path.isfile(path):
         return None
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -1726,21 +1736,8 @@ def run_case(binary, d, case, pin):
         for st in case.steps:
             for h in st.pre:
                 h(ctx)
-            env = dict(os.environ, XFDEFRAG_STATE_DIR=ctx["state"], NO_COLOR="1", TERM="dumb",
-                       TZ="UTC", LC_ALL="C",
-                   NO_FAKE_STAT="1")
-            for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
-                del env[k]
-            env.update(st.env)
-            fds, opened = [], []
-            if st.fds:  # fixed numbers, the same in both runs: one such step at a time
-                FD_LOCK.acquire()
-            for k, (rel, flags) in enumerate(st.fds):
-                fd = os.open(rel if rel.startswith("/") else os.path.join(d, rel), flags)
-                os.dup2(fd, 60 + k)
-                os.close(fd)
-                opened.append(60 + k)
-                fds.append(60 + k)
+            env = eq.step_env(ctx["state"], st.env)
+            fds = [FD_BASE + k for k in range(len(st.fds))]
             sub = {"{IMG}": img, "{D}": d}
             for k, v in SRCS.items():
                 sub["{%s}" % k.upper()] = v
@@ -1754,12 +1751,18 @@ def run_case(binary, d, case, pin):
                     x = x.replace(k, v)
                 a.append(x)
             before = sha(img) if pin.ok else None
+            if st.fds:  # fixed numbers: one such step at a time
+                FD_LOCK.acquire()
             try:
+                for fd, (rel, flags) in zip(fds, st.fds):
+                    f = os.open(rel if rel.startswith("/") else os.path.join(d, rel), flags)
+                    os.dup2(f, fd)
+                    os.close(f)
                 rc, out = run_step(binary, a, env, pin, os.path.join(d, "stderr.txt"), st.stdin,
                                    tuple(fds))
             finally:
-                for fd in opened:
-                    os.close(fd)
+                for fd in fds:
+                    os.dup2(NULL_FD, fd)
                 if st.fds:
                     FD_LOCK.release()
             subst = ctx["subst"] + [(v, "<%s>" % k) for k, v in SRCS.items()]
@@ -1770,10 +1773,6 @@ def run_case(binary, d, case, pin):
         for c in ctx["cleanup"]:
             c()
     return img, res
-
-
-class Ctx:
-    pass
 
 
 def main():
@@ -1789,11 +1788,9 @@ def main():
     only = opt("--only")
     keep = "--keep" in argv
     jobs = int(opt("--jobs", str(os.cpu_count() or 2)))
-    ctx = Ctx()
-    ctx.quick = "--quick" in argv
-    ctx.random = int(opt("--random", "1"))
-    ctx.img = Img(os.path.join(base_dir, "cache"))
-    ctx.writes = Writes(a, ctx.img.cache)
+    img = Img(os.path.join(base_dir, "cache"))
+    ctx = types.SimpleNamespace(quick="--quick" in argv, random=int(opt("--random", "1")), img=img,
+                                writes=Writes(a, img.cache))
     make_srcs(base_dir)
     work = os.path.join(base_dir, "work")
     diffs = os.path.join(base_dir, "diffs-more")
@@ -1815,6 +1812,7 @@ def main():
             print("%s/%s" % (c.family, c.name))
         print("%d cases" % len(cases))
         return
+    reserve_fds(max((len(st.fds) for c in cases for st in c.steps), default=0))
     lock = threading.Lock()
     stats = {}
     t0 = time.time()

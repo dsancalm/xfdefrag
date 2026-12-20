@@ -12,7 +12,7 @@ use crate::vol::{
     boot_parse, fat1_dirty, fat_flush, fat_flush_mirrors_first, fat_get, fat_read_copy, fat_set,
     is_journal_attr, is_journal_file, node_new, node_path, node_read_data, vol_claim_dir,
     vol_free_count, walk_chain, FirstFix, Vol, ATTR_DIR, ATTR_LABEL, ATTR_LFN, FAT32_CLEAN_BIT,
-    FS_FAT32, MAX_SPANS, NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    FS_FAT32, LABEL_SZ, MAX_SPANS, NF_MOVABLE, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, warnmsg};
 
@@ -48,7 +48,7 @@ fn cp437(c: u8) -> u16 {
 pub fn sfn_checksum(name: &[u8]) -> u8 {
     let mut s: u8 = 0;
     for &c in &name[..11] {
-        s = ((s & 1) << 7).wrapping_add(s >> 1).wrapping_add(c);
+        s = s.rotate_right(1).wrapping_add(c);
     }
     s
 }
@@ -105,9 +105,6 @@ fn label_to_utf8(b: &[u8], outsz: usize) -> String {
     sanitize_display(&mut out);
     out
 }
-
-/// C `sizeof v->label`.
-const LABEL_SZ: usize = 96;
 
 /// `parse_dir`: read folder `dni`'s entries into child nodes; folders go
 /// to `queue`. 0, or -1 (said).
@@ -230,8 +227,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
             if jf {
                 n.ntype = N_SYS; // ours: never moved, not reported
             }
-            let cnt = u64::from(size).div_ceil(u64::from(v.cs));
-            let cnt = cnt as u32;
+            let cnt = u64::from(size).div_ceil(u64::from(v.cs)) as u32;
             if cnt == 0 && fc != 0 {
                 errmsg!("{}: empty file has clusters allocated\n", path);
                 return -1;
@@ -250,15 +246,14 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     0
 }
 
-/// `fat_load`: load a FAT32 volume from its boot sector `boot` into `v`
+/// `fat_load`: load a FAT32 volume from its boot sector `b` into `v`
 /// (tree, FAT, allocation). 0, or -1 (said).
 pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
-    let ss = u32::from(rd16(&b[11..]));
     let rsvd = u32::from(rd16(&b[14..]));
-    let nfats = u32::from(b[16]);
     let rootent = u32::from(rd16(&b[17..]));
     let fatsz16 = u32::from(rd16(&b[22..]));
     let g = boot_parse(b);
+    let (ss, nfats) = (g.ss, g.nfats);
     v.fs = g.fs;
     if g.fat_bytes > u64::from(u32::MAX) {
         errmsg!("FAT size in the boot sector is out of range\n");
@@ -281,16 +276,14 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
         errmsg!("unsupported FAT32 variant\n");
         return -1;
     }
-    let xf = rd16(&b[40..]);
-    if xf & 0x80 != 0 {
+    if g.one_fat {
         v.fat_mirror = false;
-        v.fat_active = u32::from(xf & 0x0F);
+        v.fat_active = g.active;
         if v.fat_active >= nfats {
             errmsg!("invalid active FAT number\n");
             return -1;
         }
     }
-    let root_cluster = rd32(&b[44..]);
     let fsi = u32::from(rd16(&b[48..]));
     if fsi >= 1 && fsi < rsvd {
         v.fsinfo_sec = fsi;
@@ -354,7 +347,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     let r = node_new(v, 0, N_ROOT, None);
-    if walk_chain(v, root_cluster, 0, r, Some("root directory")) < 0
+    if walk_chain(v, g.root_cl, 0, r, Some("root directory")) < 0
         || vol_claim_dir(v, r, "root directory") < 0
     {
         return -1;
@@ -377,7 +370,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
 
 /// `fat_patch_first`: dir_patch function: in the 32-byte short entry `e`,
 /// first cluster f.cur -> f.first (f.changed if the entry is not as read).
-pub fn fat_patch_first(_v: &Vol, e: &mut [u8], f: &mut FirstFix) {
+pub fn fat_patch_first(e: &mut [u8], f: &mut FirstFix) {
     let cur = u32::from(rd16(&e[26..])) | u32::from(rd16(&e[20..])) << 16;
     if e[0] == 0 || e[0] == 0xE5 || u16::from(e[11] & 0x3F) == ATTR_LFN || cur != f.cur {
         f.changed = true;
@@ -388,7 +381,8 @@ pub fn fat_patch_first(_v: &Vol, e: &mut [u8], f: &mut FirstFix) {
 }
 
 /// `fat_update_fsinfo`: keep the FAT32 FSInfo free-cluster count accurate
-/// (fsck checks it); failures are only warnings.
+/// (fsck checks it); the count is only advisory, so failures are only
+/// warnings.
 pub fn fat_update_fsinfo(v: &mut Vol) {
     if v.fs != FS_FAT32 || v.fsinfo_sec == 0 {
         return;
@@ -396,32 +390,24 @@ pub fn fat_update_fsinfo(v: &mut Vol) {
     let mut b = AlignedBuf::new(v.ss as usize);
     let b = b.as_mut_slice();
     let off = u64::from(v.fsinfo_sec) * u64::from(v.ss);
-    // the count is only advisory: do not fail the run over it
-    if disk_read_quiet(&mut v.d, off, b) < 0 {
+    if let Err(e) = disk_read_quiet(&mut v.d, off, b) {
         warnmsg!(
             "could not read the FSInfo sector ({}); its free-cluster count was not updated\n",
-            strerror(quiet_errno())
+            strerror(e)
         );
     } else {
         let nfree = vol_free_count(v);
         if rd32(b) == 0x4161_5252 && rd32(&b[484..]) == 0x6141_7272 && rd32(&b[488..]) != nfree {
             wr32(&mut b[488..], nfree);
-            if disk_write_quiet(&mut v.d, off, b) < 0 {
+            if let Err(e) = disk_write_quiet(&mut v.d, off, b) {
                 warnmsg!(
                     "could not write the FSInfo sector ({}); its free-cluster count was not \
                      updated\n",
-                    strerror(quiet_errno())
+                    strerror(e)
                 );
             }
         }
     }
-}
-
-/// The errno of a failed disk_read_quiet/disk_write_quiet. The Rust ones
-/// do not return it (disk.rs, U0); the failures the testing hooks and the
-/// range check make are EIO, as most real ones.
-fn quiet_errno() -> i32 {
-    libc::EIO
 }
 
 /// `fat_set_dirty`: set or clear the FAT[1] dirty bit. 0 or -1.
@@ -447,5 +433,39 @@ pub fn fat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
         fat_flush(v)
     } else {
         fat_flush_mirrors_first(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::out::{install, uninstall, Run};
+
+    // The FSInfo warning names the drive's own error, as the C's
+    // strerror(errno) did: a drive pulled out mid-run must not read as a
+    // bad sector. A closed disk fails with EBADF, which no hook makes.
+    #[test]
+    fn fsinfo_warning_names_the_real_error() {
+        install(Run::default());
+        let mut v = Vol {
+            fs: FS_FAT32,
+            ss: 512,
+            fsinfo_sec: 1,
+            ..Vol::default()
+        };
+        fat_update_fsinfo(&mut v);
+        let msgs: Vec<String> = uninstall()
+            .unwrap_or_default()
+            .events()
+            .iter()
+            .filter_map(|e| e["message"].as_str().map(String::from))
+            .collect();
+        assert_eq!(
+            msgs,
+            vec![
+                "could not read the FSInfo sector (Bad file descriptor); its free-cluster count \
+                 was not updated"
+            ]
+        );
     }
 }

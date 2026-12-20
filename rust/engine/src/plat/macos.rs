@@ -1,9 +1,7 @@
-//! platform_macos.c: device names, raw devices, disk ioctls.
-//!
-//! What needs CoreFoundation/IOKit/DiskArbitration (hdiutil's plist, the
-//! medium type, the volume list) is U1's (MAP.md). Not ported (ADR-003):
-//! Authorization Services and authopen: the app opens the drive and passes
-//! `--fd`.
+//! platform_macos.c: device names, raw devices, disk ioctls, and through
+//! CoreFoundation/IOKit/DiskArbitration hdiutil's plist, the medium type
+//! and the volume list. Not ported (ADR-003): Authorization Services and
+//! authopen: the app opens the drive and passes `--fd`.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
 use std::fs::{File, OpenOptions};
@@ -40,7 +38,8 @@ use crate::util::until_nul;
 
 // <sys/disk.h>: _IOR('d', 24, uint32_t), _IOR('d', 25, uint64_t),
 // _IOW('d', 22, dk_synchronize_t) (24 bytes). Computed from the macros, not
-// taken from a header here: U1 checks them on a Mac (MAP.md).
+// taken from a header; nothing checks them on a Mac (an ioctl error is
+// ignored, HANDOFF.md).
 const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
 const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
 const DKIOCSYNCHRONIZE: libc::c_ulong = 0x8018_6416;
@@ -425,7 +424,7 @@ pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
 
 /// `plat_open`: open `d.path` (close-on-exec); images uncached (F_NOCACHE)
 /// because read-back verification reads the file. A device this user may
-/// not open fails (EACCES): authopen is the app's (ADR-003).
+/// not open fails (EACCES): authopen is the app's (ADR-015).
 pub fn plat_open(d: &Disk, mode: i32) -> std::io::Result<File> {
     let rw = mode == DISK_RW;
     let f = OpenOptions::new().read(true).write(rw).open(&d.path)?;
@@ -438,7 +437,7 @@ pub fn plat_open(d: &Disk, mode: i32) -> std::io::Result<File> {
 
 /// `plat_access_hint`: what to do when the device cannot be opened.
 pub fn plat_access_hint() -> &'static str {
-    "Try again and allow access, or run with sudo."
+    "Try again and allow access when the system asks for it."
 }
 
 /// `plat_geometry`: block size and device size from the device.
@@ -598,35 +597,27 @@ fn statfs_of(path: &str) -> Option<libc::statfs> {
 
 /// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
 /// node, mount point and the folder of the volume mounted there ("/").
-pub fn plat_volume_of(path: &str, dev: &mut String, mnt: &mut String, root: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
+pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
+    let sf = statfs_of(path)?;
     let ty = c_bytes(&sf.f_fstypename);
     if ty != b"exfat" && ty != b"msdos" {
-        return false;
+        return None;
     }
     let from = c_bytes(&sf.f_mntfromname);
     if !from.starts_with(b"/dev/disk") {
-        return false;
+        return None;
     }
-    *dev = json_text(&from);
-    *mnt = json_text(&c_bytes(&sf.f_mntonname));
-    *root = "/".to_string();
-    true
+    Some((
+        json_text(&from),
+        json_text(&c_bytes(&sf.f_mntonname)),
+        "/".to_string(),
+    ))
 }
 
 /// `plat_device_of`: the device node of the mounted volume holding `path`.
-pub fn plat_device_of(path: &str, dev: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
-    let from = c_bytes(&sf.f_mntfromname);
-    if !from.starts_with(b"/dev/disk") {
-        return false;
-    }
-    *dev = json_text(&from);
-    true
+pub fn plat_device_of(path: &str) -> Option<String> {
+    let from = c_bytes(&statfs_of(path)?.f_mntfromname);
+    from.starts_with(b"/dev/disk").then(|| json_text(&from))
 }
 
 /// `plat_partition_of`: is the device node `part` a partition of `disk`
@@ -645,12 +636,8 @@ pub fn plat_partition_of(part: &str, disk: &str) -> bool {
 }
 
 /// `plat_fstype_of`: file system type name of the volume holding `path`.
-pub fn plat_fstype_of(path: &str, out: &mut String) -> bool {
-    let Some(sf) = statfs_of(path) else {
-        return false;
-    };
-    *out = json_text(&c_bytes(&sf.f_fstypename));
-    true
+pub fn plat_fstype_of(path: &str) -> Option<String> {
+    Some(json_text(&c_bytes(&statfs_of(path)?.f_fstypename)))
 }
 
 /// `plat_names_equal`: names equal ignoring case and Unicode composition
@@ -685,11 +672,6 @@ pub fn plat_list_hint() -> Option<&'static str> {
     None
 }
 
-/// `plat_list_denied`: always false (DiskArbitration lists without opening).
-pub fn plat_list_denied() -> bool {
-    false
-}
-
 /// `volinfo_t`'s field sizes in C.
 const VI_DEV: usize = 128;
 const VI_LABEL: usize = 128;
@@ -720,7 +702,6 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
     // SAFETY: type id queries have no preconditions.
     let (number_id, url_id) = unsafe { (CFNumberGetTypeID(), CFURLGetTypeID()) };
     let bsd_key = cfstring(b"BSD Name"); // kIOBSDNameKey
-                                         // SAFETY: reading DiskArbitration's constant keys.
     let key = |k: &CFStringRef| -> CFTypeRef { *k as CFTypeRef };
     loop {
         // SAFETY: `it` is our iterator (0 if there were no matches: then
@@ -855,14 +836,11 @@ mod tests {
 
     #[test]
     fn the_system_is_asked_through_statfs_and_disk_arbitration() {
-        let mut t = String::new();
-        assert!(plat_fstype_of("/", &mut t));
-        assert!(!t.is_empty());
+        assert!(plat_fstype_of("/").is_some_and(|t| !t.is_empty()));
         for v in list_volumes(true) {
             assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");
             assert!(v.dev.starts_with("/dev/disk"), "{v:?}");
         }
-        assert!(!plat_list_denied());
         assert_eq!(plat_list_hint(), None);
     }
 }

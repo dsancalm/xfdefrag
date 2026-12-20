@@ -1,13 +1,14 @@
 # Estado del paso a Rust (para una sesión nueva)
 
-Al día tras U7 (2026-12-19). Estado por unidad: `MAP.md`.
+Estado por unidad: `MAP.md`.
 Decisiones: `DECISIONS.md` (mandan). Nombres: `GLOSSARY.md`.
 
 ## Estado
 
 - `rust/` es un workspace: `engine` (crate `xfdefrag-engine`, lib
-  `xfdefrag_engine`, 1.4.0-rc.1) y `xfdefrag-json` (binario de pruebas,
-  ADR-007). Dependencias: `libc`, `serde_json` con `preserve_order`.
+  `xfdefrag_engine`, con la versión de la app) y `xfdefrag-json` (binario de
+  pruebas, ADR-007). Dependencias del motor: `libc`, `serde_json` con
+  `preserve_order` y, en macOS, `core-foundation-sys`.
 - El motor está entero (sin `todo!`): igual que la v1.3.0 en `rust/eq/eq.py`
   (299 casos) y `rust/eq/eq_more.py` (U7, ~4200 casos). Un pánico dentro de
   `run` acaba en código 1 sin `done` (un CLI muerto).
@@ -35,7 +36,7 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   al hilo que llamó, que llama a `sink`/`log` y devuelve un acuse. Así la
   entrega es síncrona como el `fflush` de C y un `_exit(99)` del corte
   simulado no pierde nada. Fuera del hilo del motor no hay `Run`: no llaméis
-  a `out::*` desde otro hilo (las pruebas usan `Run::new` + `out::install`).
+  a `out::*` desde otro hilo (las pruebas usan `Run::default()` + `out::install`).
 - `--json` está siempre activo (ADR-003); la opción se acepta y no hace nada.
   `usage()` (`-h`) sale 0 sin eventos salvo `done`, como C con `--json`.
 - `getopt_long` imita a glibc: permuta con `-` inicial (RETURN_IN_ORDER),
@@ -49,10 +50,9 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 
 ## Trampas
 
-- Disco: `Disk::fd` es `Option<File>`. Sin `allow_unmount`: un volumen
-  montado abierto para escribir da siempre `errcode "mounted"` (el motor
-  nunca desmonta, ADR-003). No existen `was_mounted`, `mnt_info` ni
-  `we_unmounted`. Para E/S directa usad `util::AlignedBuf`, no `Vec<u8>`.
+- Disco: `Disk::fd` es `Option<File>`. Un volumen montado abierto para
+  escribir da siempre `errcode "mounted"` (el motor nunca desmonta,
+  ADR-003). Para E/S directa usad `util::AlignedBuf`, no `Vec<u8>`.
 - `util::strerror` es el texto de `std::io::Error` sin « (os error N)»: es
   el mismo de `strerror` de glibc (std usa `__xpg_strerror_r`).
 - `util::utf16_to_utf8` conserva los NUL como el C con su tamaño; para
@@ -61,8 +61,8 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
 - `out::json_text` cambia cada byte inválido por U+FFFD (como json.c), no
   cada secuencia como `from_utf8_lossy`.
 - Ganchos de prueba (`XFDEFRAG_CRASH_AFTER`, `_FAIL_READ_AT`…, ADR-008) se
-  leen en `disk_open`. En pruebas, cambiad variables de entorno solo dentro
-  del `Mutex` de pruebas de `disk.rs` (o uno propio si no se cruzan).
+  leen en `disk_open` (`test_hooks`). Las pruebas no cambian el entorno del
+  proceso (otras abren discos a la vez): pasan el suyo a `test_hooks`.
 - `lib.rs` `a_panic_is_a_dead_cli_without_done` provoca el pánico con
   `args::PANIC_FOR_TEST` (solo en pruebas, en `resolve_targets`).
 - `walk_chain` recibe el índice del nodo, no `&mut Node`; `dir_patch` recibe
@@ -70,12 +70,14 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   diario vive en `Vol::j`, sin punteros a `Vol`/`Disk`); `journal_start`
   crea `Vol::j`. `defrag_run` deja sus totales en `Vol::stats` (quien llama
   pone `Some(DfStats::default())` y lo recoge).
-- `plat/macos.rs` corre en el CI de macOS desde el PR #35 (`cargo test` y
-  `run_tests.py --short`, 39/39 en la primera pasada). Las constantes DKIOC*
-  no las comprueba nadie: un error de ioctl se ignora.
-- Los mensajes en inglés del motor (que la app enseña en Detalles) aún dicen
-  `xfdefrag recover`, `xfdefrag defrag -c` o «run with sudo», como el C: se
-  quedan así mientras el banco compare los textos con la v1.3.0.
+- `plat/macos.rs` corre en el CI de macOS (`cargo test` y
+  `run_tests.py --short`). Las constantes DKIOC* no las comprueba nadie: un
+  error de ioctl se ignora.
+- Los mensajes en inglés del motor (que la app enseña en Detalles) dicen qué
+  hacer en la app ('Repair now', 'Also gather the free space'…), no en el CLI
+  de la v1.3 (v1.6.1). El banco traduce los textos viejos de la referencia con
+  `NO_CLI_TEXTS` (`rust/eq/eq.py`): un texto nuevo que cambie va también ahí.
+  Los de uso de argumentos (`--yes`, `--fd`…) siguen nombrando los del motor.
 - `rust/eq` fija `/dev/urandom` con `unshare -m` (root). En una CI sin ese
   permiso los casos con imagen distinta se comparan con `fsinspect` (`ok~`).
 - `format` (v1.6, ADR-017) no existe en la v1.3.0: `rust/eq` no lo compara.
@@ -85,4 +87,4 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   escribiera antes uno de ellos, un exFAT viejo cortado a mitad dejaría de
   cuadrar su suma de control y desaparecería de la lista (blkid no lo ve).
 - El campo `version` del evento `version` se ignora en el banco: el motor
-  dice la suya (1.4.x) y la referencia 1.3.0.
+  dice la suya y la referencia 1.3.0.

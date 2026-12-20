@@ -32,19 +32,23 @@ pub struct AppState {
 #[derive(Serialize)]
 struct Platform {
     lang: &'static str,
-    os: &'static str,
     version: &'static str,
 }
 
-/// Spanish if the system language is any Spanish (Spain or Latin America),
-/// English otherwise. Read here, not with navigator.language: the webview
-/// does not always follow the system.
+/// Whether the system language is any Spanish (Spain or Latin America).
+/// Read here, not with navigator.language: the webview does not always
+/// follow the system.
+fn spanish() -> bool {
+    sys_locale::get_locale()
+        .unwrap_or_default()
+        .to_lowercase()
+        .starts_with("es")
+}
+
 #[tauri::command]
 fn platform() -> Platform {
-    let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     Platform {
-        lang: if loc.starts_with("es") { "es" } else { "en" },
-        os: std::env::consts::OS,
+        lang: if spanish() { "es" } else { "en" },
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -53,18 +57,9 @@ fn platform() -> Platform {
 /// need root to read the devices); on macOS from the engine's `list`.
 #[tauri::command]
 async fn list_drives(all: bool) -> Result<Vec<engine::Drive>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        {
-            udisks::list(all)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            engine::list(all)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || drives::list(all))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Opens the device `device` for the runs that follow, once: unmounts it
@@ -98,7 +93,7 @@ fn drive_state(state: tauri::State<AppState>, device: String) -> &'static str {
 /// is the one open_drive opened, passed with --fd ("not_open" if it is not
 /// open, or no longer reads: then the window opens it again).
 #[tauri::command]
-async fn run_cli(
+async fn run_engine(
     app: tauri::AppHandle,
     id: u64,
     args: Vec<String>,
@@ -116,11 +111,11 @@ async fn run_cli(
 /// Asks run `id` of the engine to stop (its `RunOpts::stop`): it abandons
 /// the move in progress and ends with 3.
 #[tauri::command]
-fn stop_cli(state: tauri::State<AppState>, id: u64) {
+fn stop_engine(state: tauri::State<AppState>, id: u64) {
     state.job.stop(id);
 }
 
-/// Lets go of a device opened for run_cli and, if `remount` and the app
+/// Lets go of a device opened for run_engine and, if `remount` and the app
 /// unmounted it, mounts it again: "ok" (mounted again), "none" (the app did
 /// not unmount it) or "kept" (left unmounted because the run found a
 /// problem: keep policy).
@@ -140,11 +135,10 @@ async fn release_drive(
 /// Size of a file the user picked to copy onto the drive. Opened (not
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
 /// only a regular file, as rust/engine/src/copy.rs requires. With `device`, a file on
-/// that same volume is refused now ("source_on_dest"), while the drive is
-/// still mounted: an early hint only. The engine does the full check (also a
-/// file on another partition of a whole disk) and refuses with the same
-/// code; on Linux, once run_cli has unmounted the drive, such a file may
-/// also show as one that does not exist.
+/// that volume, if it is still mounted somewhere, is refused now
+/// ("source_on_dest"): an early hint only. The engine does the full check
+/// (also a file on another partition of a whole disk). A path on the held,
+/// unmounted drive is "no_such_file".
 #[tauri::command]
 async fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || source_size(&path, device))
@@ -181,35 +175,21 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     Ok(m.len())
 }
 
-/// Whether the app treats `path` as a device, not an image file: on Linux a
-/// block device, which open_drive opens through udisks2; on macOS a block or
-/// character device, as disk.c decides it.
+/// Whether the app treats `path` as a device that open_drive opens, not an
+/// image file.
 #[tauri::command]
 async fn is_device(path: String) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || device_path(&path))
+    tauri::async_runtime::spawn_blocking(move || drives::is_device(&path))
         .await
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn device_path(path: &str) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        udisks::is_device(path)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::os::unix::fs::FileTypeExt;
-        std::fs::metadata(path)
-            .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
-    }
-}
-
 /// Whether `path` is a file on a mounted FAT or exFAT volume, which the
-/// engine takes for that file on the drive, not for an image (on_mounted_volume in
-/// rust/engine/src/args.rs): as plat_volume_of in rust/engine/src/plat/
-/// decides it, on Linux and on macOS. A path that
-/// statfs cannot look at is an error ("no_such_file" if it is not there), on
-/// both, so that the window shows it with a Retry.
+/// engine takes for that file on the drive, not for an image
+/// (on_mounted_volume in rust/engine/src/args.rs): the engine's own
+/// plat_volume_of decides it. A path that cannot be looked at is an error
+/// ("no_such_file" if it is not there), so that the window shows it with a
+/// Retry.
 #[tauri::command]
 async fn on_fat_volume(path: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || on_fat(&path))
@@ -218,27 +198,11 @@ async fn on_fat_volume(path: String) -> Result<bool, String> {
 }
 
 fn on_fat(path: &str) -> Result<bool, String> {
-    use std::ffi::CString;
-    let p = CString::new(path).map_err(|e| e.to_string())?;
-    let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(p.as_ptr(), &mut sf) } != 0 {
-        let e = std::io::Error::last_os_error();
-        return Err(match e.raw_os_error() {
-            Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
-            _ => e.to_string(),
-        });
-    }
-    #[cfg(target_os = "linux")]
-    {
-        udisks::on_fat_volume(path, &sf)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        use std::ffi::CStr;
-        let ty = unsafe { CStr::from_ptr(sf.f_fstypename.as_ptr()) }.to_bytes();
-        let from = unsafe { CStr::from_ptr(sf.f_mntfromname.as_ptr()) }.to_bytes();
-        Ok(matches!(ty, b"msdos" | b"exfat") && from.starts_with(b"/dev/disk"))
-    }
+    std::fs::metadata(path).map_err(|e| match e.raw_os_error() {
+        Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
+        _ => e.to_string(),
+    })?;
+    Ok(xfdefrag_engine::plat::plat_volume_of(path).is_some())
 }
 
 /// Opens the project's page in the browser.  The address is fixed here, so
@@ -257,15 +221,10 @@ fn open_repo(app: tauri::AppHandle) -> Result<(), String> {
 fn quit(app: tauri::AppHandle) {
     let st = app.state::<AppState>();
     st.quitting.store(true, Ordering::SeqCst);
-    release_all(&st);
+    st.held.release_all();
     app.exit(0);
 }
 
-fn release_all(st: &AppState) {
-    st.held.release_all();
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -276,8 +235,8 @@ pub fn run() {
             list_drives,
             open_drive,
             drive_state,
-            run_cli,
-            stop_cli,
+            run_engine,
+            stop_engine,
             release_drive,
             file_size,
             is_device,
@@ -287,18 +246,8 @@ pub fn run() {
         ])
         .on_window_event(|win, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
-                let st = win.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
-                    // The window asks first, then stops the run and waits.
+                if !may_close(win.app_handle()) {
                     api.prevent_close();
-                    let _ = win.emit("close-requested", ());
-                } else {
-                    // ExitRequested follows: do not release everything twice.
-                    st.quitting.store(true, Ordering::SeqCst);
-                    release_all(&st);
                 }
             }
         })
@@ -307,18 +256,28 @@ pub fn run() {
         .run(|app, ev| {
             // Cmd-Q on macOS, or the last window going away.
             if let RunEvent::ExitRequested { api, .. } = ev {
-                let st = app.state::<AppState>();
-                if st.quitting.load(Ordering::SeqCst) {
-                    return;
-                }
-                if st.job.running() {
+                if !may_close(app) {
                     api.prevent_exit();
-                    let _ = app.emit("close-requested", ());
-                } else {
-                    release_all(&st);
                 }
             }
         });
+}
+
+/// Closing the window or the app. With work going the window asks first,
+/// then stops the run, waits and calls quit: false. Otherwise lets the
+/// drives go, once (ExitRequested follows CloseRequested): true.
+fn may_close(app: &tauri::AppHandle) -> bool {
+    let st = app.state::<AppState>();
+    if st.quitting.load(Ordering::SeqCst) {
+        return true;
+    }
+    if st.job.running() {
+        let _ = app.emit("close-requested", ());
+        return false;
+    }
+    st.quitting.store(true, Ordering::SeqCst);
+    st.held.release_all();
+    true
 }
 
 #[cfg(test)]

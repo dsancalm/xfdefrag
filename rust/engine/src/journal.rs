@@ -20,31 +20,35 @@
 //! Paths are kept as bytes (C strings): the directory may come from the
 //! environment and need not be UTF-8. Messages show them as json.c would.
 
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::fs::{FileExt, MetadataExt};
 
 use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_setup};
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
 use crate::disk::{disk_read, disk_sync, disk_write, Disk};
 use crate::exfat::exfat_set_checksum;
-use crate::out::{self, errcode};
+use crate::out::{self, errcode, json_text};
 use crate::plat;
-use crate::util::{crc32_update, rd16, rd32, rd64, strerror, wr16, wr32, wr64, AlignedBuf};
+use crate::util::{
+    crc32_update, rd16, rd32, rd64, strerror, until_nul, wr16, wr32, wr64, AlignedBuf,
+};
 use crate::vol::{
     boot_parse, cl_busy, cl_valid, fat1_dirty, fat_bad, fat_get, fat_read_copy, is_journal_attr,
-    needs_recover, vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open,
-    vol_release, vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT,
-    EXFAT_VOLFLAG_DIRTY, EX_FILE, EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32,
-    MAX_SPANS, OWNER_NONE, REPAIR_HINT,
+    vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open, vol_release,
+    vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT, EXFAT_VOLFLAG_DIRTY, EX_FILE,
+    EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32, MAX_SPANS, NEEDS_RECOVER, OWNER_NONE,
+    REPAIR_HINT,
 };
 use crate::{errmsg, msg, warnmsg};
 
-/// `journal_t`
 #[derive(Debug, Default)]
 pub struct Journal {
-    /// The journal file on this computer (C: fd, -1 = None).
-    pub fd: Option<OwnedFd>,
-    /// Its folder: the file is created and deleted through it (C: dfd).
-    pub dfd: Option<OwnedFd>,
+    /// The journal file on this computer.
+    pub fd: Option<File>,
+    /// Its folder: the file is created and deleted through it.
+    pub dfd: Option<File>,
     pub path: String,
     pub seq: u32,
     pub since_reset: u32,
@@ -75,7 +79,8 @@ pub const JR_NONE: i32 = 0;
 pub const JR_DONE: i32 = 1;
 /// Error ('recover' may succeed later).
 pub const JR_ERR: i32 = -1;
-/// Not confirmed because stdin is not a terminal (a usage error: exit 2).
+/// Asked without --yes: nothing asks any more (ADR-003), so a usage error
+/// (exit 2).
 pub const JR_UNCONFIRMED: i32 = -2;
 /// 'recover' cannot do it: the volume needs fsck (said already).
 pub const JR_NEEDS_FSCK: i32 = -3;
@@ -87,7 +92,7 @@ pub const JH_FLAG_KEEP_DIRTY: u32 = 0x02;
 /// Journal on this computer: the run keeps the copy on the volume.
 pub const JH_FLAG_HAD_DISK: u32 = 0x04;
 
-/// `jfacts_t`: what recovery finds: the journal on this computer (host) and
+/// What recovery finds: the journal on this computer (host) and
 /// the copy on the drive, each when valid and for this volume.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JFacts {
@@ -113,7 +118,6 @@ pub const JD_INCOMPLETE_CLEAN: i32 = 5;
 pub const JD_APPLY_HOST: i32 = 6;
 pub const JD_APPLY_DRIVE: i32 = 7;
 
-/// `jstatus_t`
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JStatus {
     /// journal_decide's answer (JD_*)
@@ -127,7 +131,7 @@ const J_HDR_SIZE: usize = 64;
 /// "JREC"
 const J_REC_MAGIC: u32 = 0x4345_524A;
 
-/// `ident_t`: what a journal's header says of its volume.
+/// What a journal's header says of its volume.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Ident {
     fs: u32,
@@ -153,7 +157,8 @@ fn ident_of(v: &Vol) -> Ident {
 
 mod sys {
     use std::ffi::{CStr, CString};
-    use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+    use std::fs::File;
+    use std::os::fd::{FromRawFd, RawFd};
 
     /// A C string of `b` (up to a NUL, as C's "%s" would stop there).
     pub fn cstr(b: &[u8]) -> CString {
@@ -201,20 +206,20 @@ mod sys {
         }
     }
 
-    pub fn open(path: &[u8], flags: i32) -> Option<OwnedFd> {
+    pub fn open(path: &[u8], flags: i32) -> Option<File> {
         let p = cstr(path);
         // SAFETY: p is a NUL-terminated path.
         let fd = unsafe { libc::open(p.as_ptr(), flags) };
         // SAFETY: a new descriptor that nothing else owns.
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
     }
 
-    pub fn openat(dfd: RawFd, name: &[u8], flags: i32, mode: u32) -> Option<OwnedFd> {
+    pub fn openat(dfd: RawFd, name: &[u8], flags: i32, mode: u32) -> Option<File> {
         let p = cstr(name);
         // SAFETY: p is a NUL-terminated name; dfd is a descriptor number.
         let fd = unsafe { libc::openat(dfd, p.as_ptr(), flags, mode as libc::c_uint) };
         // SAFETY: a new descriptor that nothing else owns.
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
     }
 
     pub fn unlinkat(dfd: RawFd, name: &[u8]) -> i32 {
@@ -235,14 +240,6 @@ mod sys {
         unsafe { libc::mkdir(p.as_ptr(), mode as libc::mode_t) }
     }
 
-    fn is_dir(st: &libc::stat) -> bool {
-        st.st_mode & libc::S_IFMT == libc::S_IFDIR
-    }
-
-    pub fn is_reg(st: &libc::stat) -> bool {
-        st.st_mode & libc::S_IFMT == libc::S_IFREG
-    }
-
     /// stat(path) == 0 && S_ISDIR
     pub fn stat_is_dir(path: &[u8]) -> bool {
         let p = cstr(path);
@@ -250,18 +247,7 @@ mod sys {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY: p is a NUL-terminated path, st a live local.
         let r = unsafe { libc::stat(p.as_ptr(), &mut st) };
-        r == 0 && is_dir(&st)
-    }
-
-    pub fn fstat(fd: RawFd) -> Option<libc::stat> {
-        // SAFETY: an all-zero stat is a valid value; fstat fills it.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: st is a live local; fd is a descriptor number.
-        (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(st)
-    }
-
-    pub fn fstat_is_dir(st: &libc::stat) -> bool {
-        is_dir(st)
+        r == 0 && st.st_mode & libc::S_IFMT == libc::S_IFDIR
     }
 
     /// fstatat(dfd, name, AT_SYMLINK_NOFOLLOW) == 0
@@ -273,63 +259,16 @@ mod sys {
         let r = unsafe { libc::fstatat(dfd, p.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
         r == 0
     }
-
-    /// access(path, F_OK) == 0
-    pub fn exists(path: &[u8]) -> bool {
-        let p = cstr(path);
-        // SAFETY: p is a NUL-terminated path.
-        let r = unsafe { libc::access(p.as_ptr(), libc::F_OK) };
-        r == 0
-    }
-
-    pub fn lchown(path: &[u8], u: u32, g: u32) -> i32 {
-        let p = cstr(path);
-        // SAFETY: p is a NUL-terminated path.
-        unsafe { libc::lchown(p.as_ptr(), u, g) }
-    }
-
-    pub fn fchown(fd: RawFd, u: u32, g: u32) -> i32 {
-        // SAFETY: fd is a descriptor number.
-        unsafe { libc::fchown(fd, u, g) }
-    }
-
-    pub fn pwrite(fd: RawFd, buf: &[u8], off: i64) -> isize {
-        // SAFETY: buf is a live slice of buf.len() bytes.
-        unsafe { libc::pwrite(fd, buf.as_ptr().cast(), buf.len(), off as libc::off_t) }
-    }
-
-    pub fn read(fd: RawFd, buf: &mut [u8]) -> isize {
-        // SAFETY: buf is a live, writable slice of buf.len() bytes.
-        unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) }
-    }
-
-    pub fn lseek_end(fd: RawFd) -> i64 {
-        // SAFETY: fd is a descriptor number.
-        unsafe { libc::lseek(fd, 0, libc::SEEK_END) as i64 }
-    }
-
-    pub fn ftruncate(fd: RawFd, len: i64) -> i32 {
-        // SAFETY: fd is a descriptor number.
-        unsafe { libc::ftruncate(fd, len as libc::off_t) }
-    }
 }
 
 use sys::errno;
 
-/// The descriptor number, -1 for none (C's closed value: calls on it fail
-/// with EBADF, as in C).
-fn raw(fd: &Option<OwnedFd>) -> RawFd {
-    fd.as_ref().map_or(-1, |f| f.as_raw_fd())
-}
-
-/// getenv, as bytes.
-fn env(name: &str) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStringExt;
-    std::env::var_os(name).map(|s| s.into_vec())
-}
-
+/// getenv, as bytes; None also when empty.
 fn env_set(name: &str) -> Option<Vec<u8>> {
-    env(name).filter(|e| !e.is_empty())
+    use std::os::unix::ffi::OsStringExt;
+    std::env::var_os(name)
+        .map(|s| s.into_vec())
+        .filter(|e| !e.is_empty())
 }
 
 /// snprintf(out, n, "%s", s): at most n-1 bytes.
@@ -338,16 +277,15 @@ fn snprintf(mut s: Vec<u8>, n: usize) -> Vec<u8> {
     s
 }
 
-/// A path for a message: as json.c shows bytes that are not UTF-8.
-fn disp(b: &[u8]) -> String {
-    out::json_text(b)
+/// A path of bytes (not always UTF-8).
+fn bytes_path(b: &[u8]) -> &std::path::Path {
+    use std::os::unix::ffi::OsStrExt;
+    std::path::Path::new(std::ffi::OsStr::from_bytes(b))
 }
 
 /// `dir` as a C string (it stops at a NUL).
 fn dir_bytes(dir: Option<&str>) -> &[u8] {
-    let b = dir.map_or(&[][..], str::as_bytes);
-    let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    &b[..n]
+    until_nul(dir.unwrap_or("")).as_bytes()
 }
 
 /// strtoul(s, &end, 10): its value and whether `end` reached the end of s.
@@ -436,14 +374,14 @@ fn default_dir() -> Vec<u8> {
 fn fix_owner(path: &[u8]) {
     if let Some((u, g)) = sudo_ids() {
         // not fatal
-        let _ = sys::lchown(path, u, g);
+        let _ = std::os::unix::fs::lchown(bytes_path(path), Some(u), Some(g));
     }
 }
 
-fn fix_owner_fd(fd: RawFd) {
+fn fix_owner_fd(fd: &File) {
     if let Some((u, g)) = sudo_ids() {
         // not fatal
-        let _ = sys::fchown(fd, u, g);
+        let _ = std::os::unix::fs::fchown(fd, Some(u), Some(g));
     }
 }
 
@@ -500,7 +438,7 @@ fn dir_chosen(dir: Option<&str>) -> bool {
     !dir_bytes(dir).is_empty() || env_set("XFDEFRAG_STATE_DIR").is_some()
 }
 
-/// open_journal_dir's refusal: unsafe under sudo (C: -2).
+/// open_journal_dir's refusal: unsafe under sudo.
 const UNSAFE: i32 = -2;
 
 /// Open the journal directory d. Under sudo the default directory is in
@@ -508,7 +446,7 @@ const UNSAFE: i32 = -2;
 /// that only its owner (that user or root) can write to. The test is made
 /// on the open directory, and its files are then reached through it. Err:
 /// -1 on error (errno), -2 if unsafe.
-fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
+fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<File, i32> {
     let ids = if dir_chosen(dir) { None } else { sudo_ids() };
     let check = ids.is_some();
     let flags = libc::O_RDONLY
@@ -524,30 +462,35 @@ fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
         });
     };
     if let Some((u, _)) = ids {
-        let ok = sys::fstat(fd.as_raw_fd()).is_some_and(|st| {
-            sys::fstat_is_dir(&st) && (st.st_uid == 0 || st.st_uid == u) && st.st_mode & 0o022 == 0
-        });
-        if !ok {
+        if !fd.metadata().is_ok_and(|m| owner_only(&m, u)) {
             return Err(UNSAFE);
         }
     }
     Ok(fd)
 }
 
-/// UNSAFE_DIR_MSG with its %s.
+/// A directory that only its owner, root or the user `u`, can write to.
+fn owner_only(m: &std::fs::Metadata, u: u32) -> bool {
+    m.is_dir() && (m.uid() == 0 || m.uid() == u) && m.mode() & 0o022 == 0
+}
+
+/// Why open_journal_dir refused folder `d` (UNSAFE).
 fn unsafe_dir_msg(d: &[u8]) -> String {
     format!(
-        "{}:\n       it is a symbolic link, belongs to another user or others can write to\n       it. Fix it, or choose one with --journal-dir.\n",
-        disp(d)
+        "{}:\n       it is a symbolic link, belongs to another user or others can write to\n       it. Fix it.\n",
+        json_text(d)
     )
+}
+
+/// A path's folder and the file name after its last '/' (None: no '/').
+fn split_dir(path: &[u8]) -> Option<(&[u8], &[u8])> {
+    let s = path.iter().rposition(|&c| c == b'/')?;
+    Some((&path[..s], &path[s + 1..]))
 }
 
 /// The file name after the last '/'.
 fn leaf(path: &[u8]) -> &[u8] {
-    match path.iter().rposition(|&c| c == b'/') {
-        Some(s) => &path[s + 1..],
-        None => path,
-    }
+    split_dir(path).map_or(path, |(_, name)| name)
 }
 
 /// Where a pending journal for this volume is: in the journal directory,
@@ -576,7 +519,7 @@ fn find_journal(id: &Ident, dir: Option<&str>) -> Vec<u8> {
                     if e != libc::ENOENT {
                         warnmsg!(
                             "cannot open journal directory {}: {}\n",
-                            disp(&d),
+                            json_text(&d),
                             strerror(e)
                         );
                     }
@@ -584,7 +527,7 @@ fn find_journal(id: &Ident, dir: Option<&str>) -> Vec<u8> {
             }
         }
     } else {
-        found = sys::exists(&out);
+        found = bytes_path(&out).exists();
     }
     if safe && found {
         return out;
@@ -604,10 +547,10 @@ fn find_journal(id: &Ident, dir: Option<&str>) -> Vec<u8> {
 
 /// The directory of a journal file find_journal found, opened through
 /// open_journal_dir, and the file's name in it. None if it cannot be opened.
-fn journal_dir_of(dir: Option<&str>, path: &[u8]) -> Option<(OwnedFd, Vec<u8>)> {
-    let slash = path.iter().rposition(|&c| c == b'/')?;
-    let fd = open_journal_dir(&path[..slash], dir).ok()?;
-    Some((fd, path[slash + 1..].to_vec()))
+fn journal_dir_of(dir: Option<&str>, path: &[u8]) -> Option<(File, Vec<u8>)> {
+    let (d, name) = split_dir(path)?;
+    let fd = open_journal_dir(d, dir).ok()?;
+    Some((fd, name.to_vec()))
 }
 
 /// Delete a journal file find_journal found, through its directory.
@@ -617,12 +560,10 @@ fn remove_journal(dir: Option<&str>, path: &[u8]) {
     }
 }
 
-fn full_sync(fd: RawFd) -> i32 {
-    if plat::plat_fsync_file(fd).is_ok() {
-        0
-    } else {
-        -1
-    }
+/// Write `b` at `off` of `f` and make it durable. On failure errno says why
+/// (as after C's pwrite or fsync).
+fn write_synced(f: &File, b: &[u8], off: u64) -> bool {
+    f.write_all_at(b, off).is_ok() && plat::plat_fsync_file(f.as_raw_fd()).is_ok()
 }
 
 /// Make a new name in the journal directory survive a crash. A directory
@@ -640,28 +581,11 @@ fn sync_dir(dfd: RawFd) -> i32 {
     }
 }
 
-fn write_all(fd: RawFd, buf: &[u8], mut off: i64) -> i32 {
-    let mut p = 0;
-    while p < buf.len() {
-        let r = sys::pwrite(fd, &buf[p..], off);
-        if r < 0 && errno() == libc::EINTR {
-            continue;
-        }
-        if r <= 0 {
-            return -1;
-        }
-        p += r as usize;
-        off += r as i64;
-    }
-    0
-}
-
 /// A run identity: unpredictable, so a journal can tell its own records
 /// from those another run left in the same place.
 pub(crate) fn random_gen() -> u32 {
-    use std::io::Read;
     let mut g = 0u32;
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+    if let Ok(mut f) = File::open("/dev/urandom") {
         let mut b = [0u8; 4];
         if let Ok(4) = f.read(&mut b) {
             g = u32::from_ne_bytes(b);
@@ -705,16 +629,15 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     };
     let id = ident_of(v);
     let path = path_for(&id, dir);
-    j.path = disp(&path);
+    j.path = json_text(&path);
     // path_for: always DIR/NAME
-    let slash = path.iter().rposition(|&c| c == b'/').unwrap_or(0);
-    let (d, name) = (&path[..slash], &path[slash + 1..]);
+    let (d, name) = split_dir(&path).unwrap_or_default();
     if mkdirs(d) < 0 {
         let e = errno();
         errcode("journal");
         errmsg!(
             "cannot create journal directory {}: {}\n",
-            disp(d),
+            json_text(d),
             strerror(e)
         );
         return -1;
@@ -729,7 +652,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
             } else {
                 errmsg!(
                     "cannot open journal directory {}: {}\n",
-                    disp(d),
+                    json_text(d),
                     strerror(e)
                 );
             }
@@ -753,9 +676,9 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
         errmsg!("cannot create journal {}: {}\n", j.path, strerror(e));
         return -1;
     };
-    fix_owner_fd(fd.as_raw_fd());
+    fix_owner_fd(&fd);
     let h = encode_header(&id, j.gen, if v.was_dirty { JH_FLAG_KEEP_DIRTY } else { 0 });
-    if write_all(fd.as_raw_fd(), &h, 0) < 0 || full_sync(fd.as_raw_fd()) < 0 || sync_dir(draw) < 0 {
+    if !write_synced(&fd, &h, 0) || sync_dir(draw) < 0 {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
@@ -813,10 +736,13 @@ pub fn journal_log(v: &mut Vol, c: &Commit, new_start: u32, new_len: u32, old: &
     }
     let crc = crc32_update(0, &r[..len - 4]);
     wr32(&mut r[p..], crc);
-    let fd = raw(&j.fd);
-    let end = sys::lseek_end(fd);
     let mut rc = 0;
-    if end < 0 || write_all(fd, &r, end) < 0 || full_sync(fd) < 0 {
+    let appended = j.fd.as_ref().is_some_and(|f| {
+        (&*f)
+            .seek(SeekFrom::End(0))
+            .is_ok_and(|end| write_synced(f, &r, end))
+    });
+    if !appended {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal: {}\n", strerror(e));
@@ -875,8 +801,7 @@ pub fn journal_note_disk(v: &mut Vol, on: bool) -> i32 {
     }
     j.had_disk = on;
     let h = encode_header(&id, j.gen, host_flags(j, was_dirty));
-    let fd = raw(&j.fd);
-    if write_all(fd, &h, 0) < 0 || full_sync(fd) < 0 {
+    if !j.fd.as_ref().is_some_and(|f| write_synced(f, &h, 0)) {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
@@ -906,11 +831,7 @@ pub fn journal_attach_disk(v: &mut Vol, off: u64, cap: u32) -> i32 {
     let z = vec![0u8; 1 << 20];
     let mut o: u32 = 0;
     while o < cap {
-        let l = if cap - o < (1 << 20) {
-            cap - o
-        } else {
-            1 << 20
-        };
+        let l = (cap - o).min(1 << 20);
         let skip = if o != 0 { 0 } else { 8 };
         if disk_write(
             d,
@@ -961,8 +882,10 @@ fn journal_checkpoint(v: &mut Vol) -> i32 {
         }
     }
     let h = encode_header(&id, j.gen, host_flags(j, was_dirty));
-    let fd = raw(&j.fd);
-    if sys::ftruncate(fd, J_HDR_SIZE as i64) < 0 || write_all(fd, &h, 0) < 0 || full_sync(fd) < 0 {
+    let truncated =
+        j.fd.as_ref()
+            .is_some_and(|f| f.set_len(J_HDR_SIZE as u64).is_ok() && write_synced(f, &h, 0));
+    if !truncated {
         let e = errno();
         errcode("journal");
         errmsg!("cannot truncate journal: {}\n", strerror(e));
@@ -1002,7 +925,6 @@ struct RSpan<'a> {
     after: &'a [u8],
 }
 
-/// `rec_t`
 struct Rec<'a> {
     s: Vec<RSpan<'a>>,
     new_start: u32,
@@ -1018,24 +940,13 @@ fn read_journal(dir: Option<&str>, path: &[u8]) -> Option<Vec<u8>> {
     let fd = sys::openat(dfd.as_raw_fd(), &name, flags, 0);
     drop(dfd);
     let fd = fd?;
-    let st = sys::fstat(fd.as_raw_fd())?;
-    if !sys::is_reg(&st) || st.st_size > 1 << 30 {
+    let m = fd.metadata().ok()?;
+    if !m.is_file() || m.len() > 1 << 30 {
         return None;
     }
-    let size = st.st_size as usize;
-    let mut b = vec![0u8; size];
-    let mut got = 0;
-    while got < size {
-        let r = sys::read(fd.as_raw_fd(), &mut b[got..]);
-        if r < 0 && errno() == libc::EINTR {
-            continue;
-        }
-        if r <= 0 {
-            break;
-        }
-        got += r as usize;
-    }
-    b.truncate(got);
+    // a read error keeps what was read before it, as a short read does
+    let mut b = Vec::with_capacity(m.len() as usize);
+    let _ = fd.take(m.len()).read_to_end(&mut b);
     Some(b)
 }
 
@@ -1110,24 +1021,23 @@ fn parse_records(b: &[u8], gen: u32) -> Vec<Rec<'_>> {
     recs
 }
 
-fn free_cluster_range(v: &mut Vol, start: u32, len: u32, freed: &mut u32) {
+/// Release the clusters of [start, start+len) that are allocated but owned
+/// by no file (and not bad); returns how many.
+fn free_cluster_range(v: &mut Vol, start: u32, len: u32) -> u32 {
     // only the part inside the volume (the journal may be damaged)
-    let mut end = u64::from(start) + u64::from(len);
-    if end > u64::from(v.ncl) + 2 {
-        end = u64::from(v.ncl) + 2;
-    }
-    let mut k = u64::from(if start < 2 { 2 } else { start });
-    while k < end {
+    let end = (u64::from(start) + u64::from(len)).min(u64::from(v.ncl) + 2);
+    let mut freed = 0;
+    for k in u64::from(start.max(2))..end {
         let c = k as u32;
-        k += 1;
         if !cl_valid(v, c) {
             continue;
         }
         if cl_busy(v, c) && v.owner[(c - 2) as usize] == OWNER_NONE && fat_get(v, c) != fat_bad(v) {
             vol_release(v, c);
-            *freed += 1;
+            freed += 1;
         }
     }
+    freed
 }
 
 // ------------------------------------------------------------------
@@ -1163,18 +1073,19 @@ fn raw_set_dirty(d: &mut Disk, g: &Boot, fs: i32) -> i32 {
     0
 }
 
-/// Next cluster in a FAT chain, read straight from the active FAT.
-fn raw_fat_next(d: &mut Disk, fs: i32, fat0: u64, c: u32, nx: &mut u32) -> i32 {
+/// Next cluster in a FAT chain, read straight from the active FAT (None:
+/// the read failed).
+fn raw_fat_next(d: &mut Disk, fs: i32, fat0: u64, c: u32) -> Option<u32> {
     let mut e = [0u8; 4];
     if disk_read(d, fat0 + u64::from(c) * 4, &mut e) < 0 {
-        return -1;
+        return None;
     }
-    *nx = rd32(&e);
+    let nx = rd32(&e);
     if fs == FS_FAT32 {
-        *nx &= 0x0FFF_FFFF;
-        *nx = if *nx >= 0x0FFF_FFF8 { 0xFFFF_FFFF } else { *nx };
+        let nx = nx & 0x0FFF_FFFF;
+        return Some(if nx >= 0x0FFF_FFF8 { 0xFFFF_FFFF } else { nx });
     }
-    0
+    Some(nx)
 }
 
 fn name_is_journal(u: &[u16]) -> bool {
@@ -1214,11 +1125,7 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
             }
             // of a cluster larger than what is left: its start
             let left = JOURNAL_FILE_MAX - rlen as u64;
-            let l = if u64::from(cs) < left {
-                cs as usize
-            } else {
-                left as usize
-            };
+            let l = u64::from(cs).min(left) as usize;
             rd.resize(rlen + l, 0);
             if disk_read(
                 d,
@@ -1230,10 +1137,11 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
                 break;
             }
             rlen += l;
-            if raw_fat_next(d, fs, fat0, c, &mut c) < 0 {
+            let Some(nx) = raw_fat_next(d, fs, fat0, c) else {
                 *rerr = true;
                 break;
-            }
+            };
+            c = nx;
             k += 1;
         }
     }
@@ -1285,8 +1193,7 @@ fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option
         }
     }
     drop(rd);
-    if fc == 0
-        || fc < 2
+    if fc < 2
         || fc - 2 >= ncl
         || size < J_HDR_SIZE as u64
         || size > JOURNAL_FILE_MAX
@@ -1307,23 +1214,21 @@ fn header_ok(b: &[u8]) -> bool {
     &b[..8] == J_MAGIC && crc32_update(0, &b[..60]) == rd32(&b[60..])
 }
 
-/// Header valid and for this volume? Returns its generation, -1 if not.
-fn check_header(jb: &[u8], id: &Ident, flags: &mut u32) -> i64 {
-    if jb.len() < J_HDR_SIZE || !header_ok(jb) {
-        return -1;
+/// The identity in a journal's header.
+fn ident_in(b: &[u8]) -> Ident {
+    Ident {
+        fs: rd32(&b[12..]),
+        serial: rd32(&b[16..]),
+        ncl: rd32(&b[20..]),
+        cs: rd32(&b[24..]),
+        heap_off: rd64(&b[28..]),
     }
-    let jid = Ident {
-        fs: rd32(&jb[12..]),
-        serial: rd32(&jb[16..]),
-        ncl: rd32(&jb[20..]),
-        cs: rd32(&jb[24..]),
-        heap_off: rd64(&jb[28..]),
-    };
-    if jid != *id {
-        return -1;
-    }
-    *flags = rd32(&jb[40..]);
-    i64::from(rd32(&jb[36..]))
+}
+
+/// Header valid and for this volume? Its generation and flags if so.
+fn check_header(jb: &[u8], id: &Ident) -> Option<(u32, u32)> {
+    (jb.len() >= J_HDR_SIZE && header_ok(jb) && ident_in(jb) == *id)
+        .then(|| (rd32(&jb[36..]), rd32(&jb[40..])))
 }
 
 /// FAT sectors where a mirror on disk differs from the FAT in memory are
@@ -1364,8 +1269,7 @@ fn restart_journal(
 ) -> Option<(Journal, Vec<u8>)> {
     let out = path_for(id, dir);
     // path_for: always DIR/NAME
-    let slash = out.iter().rposition(|&c| c == b'/').unwrap_or(0);
-    let (d, name) = (&out[..slash], &out[slash + 1..]);
+    let (d, name) = split_dir(&out).unwrap_or_default();
     let mut tmp = name.to_vec();
     tmp.extend_from_slice(b".new");
     let tmp = snprintf(tmp, 300);
@@ -1383,7 +1287,7 @@ fn restart_journal(
                 let e = errno();
                 warnmsg!(
                     "cannot open journal directory {}: {}\n",
-                    disp(d),
+                    json_text(d),
                     strerror(e)
                 );
             }
@@ -1396,12 +1300,9 @@ fn restart_journal(
     let fl = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     let fd = sys::openat(draw, &tmp, fl, 0o600);
     if let Some(f) = &fd {
-        fix_owner_fd(f.as_raw_fd());
+        fix_owner_fd(f);
     }
-    let fdr = raw(&fd);
-    if fd.is_none()
-        || write_all(fdr, &h, 0) < 0
-        || full_sync(fdr) < 0
+    if !fd.as_ref().is_some_and(|f| write_synced(f, &h, 0))
         || sys::renameat(draw, &tmp, name) < 0
         || sync_dir(draw) < 0
     {
@@ -1409,14 +1310,18 @@ fn restart_journal(
         drop(fd);
         sys::unlinkat(draw, &tmp);
         drop(dfd);
-        warnmsg!("cannot write journal {}: {}\n", disp(&out), strerror(e));
+        warnmsg!(
+            "cannot write journal {}: {}\n",
+            json_text(&out),
+            strerror(e)
+        );
         return None;
     }
     drop(dfd);
     let j = Journal {
         fd,
         gen,
-        path: disp(&out),
+        path: json_text(&out),
         ..Journal::default()
     };
     Some((j, out))
@@ -1436,11 +1341,7 @@ fn rewrite_header(dir: Option<&str>, path: &[u8], id: &Ident, gen: u32, flags: u
     drop(dfd);
     let Some(fd) = fd else { return -1 };
     let h = encode_header(id, gen, flags);
-    let f = fd.as_raw_fd();
-    let ok = sys::fstat(f).is_some_and(|st| sys::is_reg(&st))
-        && write_all(f, &h, 0) == 0
-        && full_sync(f) == 0;
-    if ok {
+    if fd.metadata().is_ok_and(|m| m.is_file()) && write_synced(&fd, &h, 0) {
         0
     } else {
         -1
@@ -1452,60 +1353,57 @@ fn same_sector(a: &[u8], b: &[u8], len: u32, at: i32, mask: u8) -> bool {
     (0..len as usize).all(|k| (a[k] ^ b[k]) & (if k as i32 == at { !mask } else { 0xFF }) == 0)
 }
 
-/// `journal_decide`: the one decision, pure. `*older_host`: the host's
+/// `journal_decide`: the one decision, pure: JD_* and whether the host's
 /// journal is of an older run than the drive's copy.
-pub fn journal_decide(f: &JFacts, older_host: &mut bool) -> i32 {
-    *older_host = false;
+pub fn journal_decide(f: &JFacts) -> (i32, bool) {
     if !f.drive {
-        // a read failed: the copy may still be there
-        if f.drive_unreadable && f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
-            return JD_UNREADABLE;
-        }
-        // marked clean since, and the run's copy on the drive is gone: it
-        // was recovered elsewhere
-        if !f.dirty && (!f.host || (f.hflags & JH_FLAG_HAD_DISK) != 0) {
-            return if f.host { JD_DISCARD } else { JD_NONE };
-        }
-        // The run that wrote the journal here kept a copy on the drive
-        // until it finished, and that copy is gone: the run was recovered
-        // elsewhere, and the volume (dirty) was written again since.
-        if f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
-            return JD_STALE;
-        }
-        return if f.host { JD_APPLY_HOST } else { JD_NONE };
+        let act = if f.drive_unreadable && f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
+            // a read failed: the copy may still be there
+            JD_UNREADABLE
+        } else if !f.dirty && (!f.host || (f.hflags & JH_FLAG_HAD_DISK) != 0) {
+            // marked clean since, and the run's copy on the drive is gone:
+            // it was recovered elsewhere
+            if f.host {
+                JD_DISCARD
+            } else {
+                JD_NONE
+            }
+        } else if f.host && (f.hflags & JH_FLAG_HAD_DISK) != 0 {
+            // The run that wrote the journal here kept a copy on the drive
+            // until it finished, and that copy is gone: the run was
+            // recovered elsewhere, and the volume (dirty) was written again
+            // since.
+            JD_STALE
+        } else if f.host {
+            JD_APPLY_HOST
+        } else {
+            JD_NONE
+        };
+        return (act, false);
     }
     // Both copies of the same run carry the same generation: then the host
     // copy is used. One generation ahead, it is the same run, cut off in a
     // checkpoint: its empty copy on the drive is used.
     if f.host && f.dgen == f.hgen {
-        return JD_APPLY_HOST;
+        return (JD_APPLY_HOST, false);
     }
-    *older_host = f.host && f.dgen != f.hgen.wrapping_add(1);
+    let older_host = f.host && f.dgen != f.hgen.wrapping_add(1);
     // A record did not fit in the drive's copy.
-    if f.dflags & JH_FLAG_INCOMPLETE != 0 {
-        return if f.dirty {
-            JD_INCOMPLETE
-        } else {
-            JD_INCOMPLETE_CLEAN
-        };
-    }
-    JD_APPLY_DRIVE
+    let act = if f.dflags & JH_FLAG_INCOMPLETE == 0 {
+        JD_APPLY_DRIVE
+    } else if f.dirty {
+        JD_INCOMPLETE
+    } else {
+        JD_INCOMPLETE_CLEAN
+    };
+    (act, older_host)
 }
 
-/// journal_recover; dry: only decides, without a word or a write. `st`, if
-/// given, gets journal_decide's answer and whether the volume is marked
-/// dirty (JD_NONE when no volume or journal is found).
-fn recover(
-    d: &mut Disk,
-    dir: Option<&str>,
-    interactive: bool,
-    dry: bool,
-    mut st: Option<&mut JStatus>,
-) -> i32 {
-    if let Some(s) = st.as_deref_mut() {
-        s.act = JD_NONE;
-        s.dirty = false;
-    }
+/// journal_recover; ask: it would ask first (no --yes), and is refused after
+/// saying what it found; dry: only decides, without a word or a write. `st` gets
+/// journal_decide's answer and whether the volume is marked dirty (it stays
+/// as given, JD_NONE, when no volume or journal is found).
+fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStatus) -> i32 {
     // Identify the volume from its boot sector only: a torn directory
     // entry would make a full scan fail.
     let mut b = AlignedBuf::new(4096);
@@ -1549,59 +1447,40 @@ fn recover(
     // The journal on this computer, else the copy on the volume (written by
     // the same steps: it lets any computer finish the recovery).
     let path = find_journal(&id, dir);
-    let mut jflags: u32 = 0;
-    let mut gen: i64 = -1;
-    let mut jb = read_journal(dir, &path);
-    if let Some(bytes) = &jb {
-        gen = check_header(bytes, &id, &mut jflags);
-        if gen < 0 {
-            if !dry {
-                warnmsg!("ignoring unreadable or foreign journal {}\n", disp(&path));
-            }
-            jb = None;
+    // each journal with its header's (generation, flags)
+    let host = read_journal(dir, &path).and_then(|b| {
+        let h = check_header(&b, &id);
+        if h.is_none() && !dry {
+            warnmsg!(
+                "ignoring unreadable or foreign journal {}\n",
+                json_text(&path)
+            );
         }
-    }
+        h.map(|h| (b, h))
+    });
     // The copy on the drive: read here, judged with the host's by
     // journal_decide (the single place that says what is applied).
-    let mut f = JFacts {
-        host: jb.is_some(),
+    let mut drive_unreadable = false;
+    let drive = read_disk_journal(d, &g, fs, &mut drive_unreadable)
+        .and_then(|b| check_header(&b, &id).map(|h| (b, h)));
+    let (hgen, hflags) = host.as_ref().map_or((0, 0), |x| x.1);
+    let (dgen, dflags) = drive.as_ref().map_or((0, 0), |x| x.1);
+    let f = JFacts {
+        host: host.is_some(),
+        drive: drive.is_some(),
+        hflags,
+        dflags,
+        hgen,
+        dgen,
+        drive_unreadable,
         dirty,
-        ..JFacts::default()
     };
-    if jb.is_some() {
-        f.hflags = jflags;
-        f.hgen = gen as u32;
-    }
-    let mut dflags: u32 = 0;
-    let mut dgen: i64 = -1;
-    let mut db = read_disk_journal(d, &g, fs, &mut f.drive_unreadable);
-    if let Some(bytes) = &db {
-        dgen = check_header(bytes, &id, &mut dflags);
-        if dgen < 0 {
-            db = None;
-        }
-    }
-    if db.is_some() {
-        f.drive = true;
-        f.dflags = dflags;
-        f.dgen = dgen as u32;
-    }
-    drop(b);
-    let mut older_host = false;
-    let act = journal_decide(&f, &mut older_host);
+    let (act, older_host) = journal_decide(&f);
     if older_host && !dry {
         warnmsg!("the journal on this computer is from an older run; using the one on the drive\n");
     }
     let on_disk = act == JD_APPLY_DRIVE || act == JD_INCOMPLETE || act == JD_INCOMPLETE_CLEAN;
-    if on_disk {
-        jb = db;
-        gen = dgen;
-        jflags = dflags;
-    }
-    if let Some(s) = st {
-        s.act = act;
-        s.dirty = dirty;
-    }
+    *st = JStatus { act, dirty };
     match act {
         JD_UNREADABLE => {
             // a read failed: the copy may still be there, so the journal
@@ -1613,7 +1492,7 @@ fn recover(
             if !dry {
                 warnmsg!(
                     "found an old journal for this volume, but the volume has been cleanly\n         unmounted since; discarding it ({})\n",
-                    disp(&path)
+                    json_text(&path)
                 );
                 remove_journal(dir, &path);
             }
@@ -1623,8 +1502,8 @@ fn recover(
             if !dry {
                 errcode("inconsistent");
                 errmsg!(
-                    "the journal on this computer is from a run that was recovered elsewhere,\n       and the volume was changed since, so the journal cannot be applied\n       safely. Run xfdefrag recover on the computer that last ran it on this\n       volume, or repair the volume ({REPAIR_HINT}). Journal: {}\n",
-                    disp(&path)
+                    "the journal on this computer is from a run that was recovered elsewhere,\n       and the volume was changed since, so the journal cannot be applied\n       safely. Use 'Repair now' on the computer that last ran XFDefrag on this\n       volume, or repair the volume ({REPAIR_HINT}). Journal: {}\n",
+                    json_text(&path)
                 );
             }
             return JR_NEEDS_FSCK;
@@ -1655,10 +1534,10 @@ fn recover(
     if on_disk {
         msg!("Using the recovery journal stored on the drive.\n");
     }
-    // JD_APPLY_HOST / JD_APPLY_DRIVE: jb is the journal applied
-    let jb = jb.unwrap_or_default();
+    // JD_APPLY_HOST / JD_APPLY_DRIVE: the journal applied
+    let (jb, (gen, jflags)) = (if on_disk { drive } else { host }).unwrap_or_default();
 
-    let recs = parse_records(&jb, gen as u32);
+    let recs = parse_records(&jb, gen);
     let nrec = recs.len();
 
     msg!(
@@ -1671,9 +1550,9 @@ fn recover(
     }
     // ask_yes_no is not ported (ADR-003): with --json it says no without
     // asking, and stdin is not a terminal to it.
-    if interactive {
+    if ask {
         errcode("usage");
-        errmsg!("not running interactively; run 'xfdefrag recover' or add --yes\n");
+        errmsg!("not running interactively; run 'recover' or add --yes\n");
         return JR_UNCONFIRMED;
     }
 
@@ -1734,7 +1613,7 @@ fn recover(
                 // may change right after it (old clusters freed)
                 let mut o: u32 = 0;
                 while o < slen {
-                    let l = if slen - o < ss { slen - o } else { ss };
+                    let l = (slen - o).min(ss);
                     let (ou, lu) = (o as usize, l as usize);
                     // On a volume marked clean since, the system may also
                     // have written there: it is rolled back only as a whole
@@ -1780,7 +1659,7 @@ fn recover(
             }
             let mut o: u32 = 0;
             while o < slen {
-                let l = if slen - o < ss { slen - o } else { ss };
+                let l = (slen - o).min(ss);
                 let (ou, lu) = (o as usize, l as usize);
                 o += ss;
                 let is_after = cur[ou..ou + lu] == s.after[ou..ou + lu];
@@ -1812,7 +1691,7 @@ fn recover(
             let what = if on_disk {
                 format!("the copy stored on the drive ({JOURNAL_FILE_NAME})")
             } else {
-                disp(&path)
+                json_text(&path)
             };
             errmsg!(
                 "the volume was changed after the interrupted run, so the journal\n       cannot be applied safely. Repair the volume\n       ({REPAIR_HINT}). Journal: {what}\n"
@@ -1853,9 +1732,9 @@ fn recover(
         let resynced = resync_mirrors(&mut v);
         let mut freed: u32 = 0;
         for r in &recs {
-            free_cluster_range(&mut v, r.new_start, r.new_len, &mut freed);
+            freed += free_cluster_range(&mut v, r.new_start, r.new_len);
             for e in &r.old {
-                free_cluster_range(&mut v, e.pstart, e.len, &mut freed);
+                freed += free_cluster_range(&mut v, e.pstart, e.len);
             }
         }
 
@@ -1868,7 +1747,7 @@ fn recover(
         let mut jpath: Vec<u8> = Vec::new();
         let mut fail = vol_flush(&mut v) < 0 || disk_sync(&mut v.d) < 0;
         if !fail {
-            match restart_journal(dir, &id, gen as u32, jflags & JH_FLAG_KEEP_DIRTY) {
+            match restart_journal(dir, &id, gen, jflags & JH_FLAG_KEEP_DIRTY) {
                 Some((jr, p)) => {
                     jpath = p;
                     v.j = Some(jr);
@@ -1883,7 +1762,7 @@ fn recover(
                     // it for a run recovered elsewhere and refuse it. If it
                     // cannot, as before (the copy is wiped all the same).
                     if !on_disk && (jflags & JH_FLAG_HAD_DISK) != 0 {
-                        rewrite_header(dir, &path, &id, gen as u32, jflags & !JH_FLAG_HAD_DISK);
+                        rewrite_header(dir, &path, &id, gen, jflags & !JH_FLAG_HAD_DISK);
                     }
                 }
             }
@@ -1892,9 +1771,7 @@ fn recover(
             } else {
                 journal_file_invalidate(&mut v)
             }) < 0;
-            if let Some(mut jr) = v.j.take() {
-                journal_end(&mut jr, false);
-            }
+            end_run_journal(&mut v, false);
         }
         if !fail {
             fail = vol_flush(&mut v) < 0
@@ -1939,17 +1816,15 @@ fn recover(
                 }
             );
         }
-        if out::json() {
-            out::Event::new("recover")
-                .bool("found", true)
-                .u64("steps", nrec as u64)
-                .bool("rolled_back", rolled_back)
-                .u64("released_clusters", u64::from(freed))
-                .bool("resynced", resynced != 0)
-                .bool("system_changed", system_changed)
-                .bool("dirty", keep_dirty)
-                .emit();
-        }
+        out::Event::new("recover")
+            .bool("found", true)
+            .u64("steps", nrec as u64)
+            .bool("rolled_back", rolled_back)
+            .u64("released_clusters", u64::from(freed))
+            .bool("resynced", resynced != 0)
+            .bool("system_changed", system_changed)
+            .bool("dirty", keep_dirty)
+            .emit();
         if keep_dirty {
             errcode("dirty_kept");
             warnmsg!("{}", DIRTY_KEPT);
@@ -1961,16 +1836,16 @@ fn recover(
 }
 
 /// `journal_recover`: finish or undo an interrupted run on `d` (journal
-/// folder `dir`, None = the default). JR_*.
-pub fn journal_recover(d: &mut Disk, dir: Option<&str>, interactive: bool) -> i32 {
-    recover(d, dir, interactive, false, None)
+/// folder `dir`, None = the default; `ask`: see recover). JR_*.
+pub fn journal_recover(d: &mut Disk, dir: Option<&str>, ask: bool) -> i32 {
+    recover(d, dir, ask, false, &mut JStatus::default())
 }
 
 /// `journal_status`: what journal_recover would do with this volume,
 /// without a word or a write.
 pub fn journal_status(d: &mut Disk, dir: Option<&str>) -> JStatus {
     let mut st = JStatus::default();
-    recover(d, dir, false, true, Some(&mut st));
+    recover(d, dir, false, true, &mut st);
     st
 }
 
@@ -1978,7 +1853,7 @@ pub fn journal_status(d: &mut Disk, dir: Option<&str>) -> JStatus {
 // A journaled run, start to end
 // ------------------------------------------------------------------
 
-/// `v.j = NULL; journal_end(j, remove_file)`
+/// Close `v.j` (journal_end) and take it off the volume.
 fn end_run_journal(v: &mut Vol, remove_file: bool) {
     if let Some(mut j) = v.j.take() {
         journal_end(&mut j, remove_file);
@@ -1993,18 +1868,15 @@ pub fn journal_start(v: &mut Vol, jdir: Option<&str>, on_volume: bool, keep: u32
     if journal_begin(v, jdir) < 0 {
         return MV_ERR;
     }
-    out::set_writing(true);
     out::set_changed();
     if journal_file_invalidate(v) < 0 {
         // the volume was not marked dirty yet: nothing to recover
-        out::set_writing(false);
         end_run_journal(v, true);
         return MV_ERR;
     }
     if vol_set_dirty(v, true) < 0 || disk_sync(&mut v.d) < 0 {
         if !v.was_dirty && !vol_dirty_mark_written(v) {
             // the mark never reached the disk: nothing to recover
-            out::set_writing(false);
             end_run_journal(v, true);
             return MV_ERR;
         }
@@ -2043,13 +1915,10 @@ pub fn journal_finish(v: &mut Vol) -> i32 {
         || disk_sync(&mut v.d) < 0
     {
         errcode("io");
-        errmsg!("could not finish writing; {}", needs_recover(&v.d.spec));
+        errmsg!("could not finish writing; {NEEDS_RECOVER}");
         rc = MV_FATAL;
     }
     end_run_journal(v, rc == MV_OK);
-    if rc == MV_OK {
-        out::set_writing(false);
-    }
     rc
 }
 
@@ -2064,18 +1933,17 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
     }
     if r < 0 {
         errcode("io");
-        errmsg!("automatic recovery failed; {}", needs_recover(&v.d.spec));
+        errmsg!("automatic recovery failed; {NEEDS_RECOVER}");
         return MV_FATAL;
     }
-    out::set_writing(false);
     MV_ERR
 }
 
 /// `journal_fail`: a commit write failed: keep the journal and leave the
-/// volume to 'xfdefrag recover'. MV_FATAL (said).
+/// volume to recovery. MV_FATAL (said).
 pub fn journal_fail(v: &mut Vol) -> i32 {
     errcode("io");
-    errmsg!("failed while committing; {}", needs_recover(&v.d.spec));
+    errmsg!("failed while committing; {NEEDS_RECOVER}");
     end_run_journal(v, false);
     MV_FATAL
 }
@@ -2154,14 +2022,7 @@ mod tests {
 
     fn header_of(b: &[u8]) -> (Ident, u32, u32) {
         assert!(header_ok(b), "magic and CRC");
-        let id = Ident {
-            fs: rd32(&b[12..]),
-            serial: rd32(&b[16..]),
-            ncl: rd32(&b[20..]),
-            cs: rd32(&b[24..]),
-            heap_off: rd64(&b[28..]),
-        };
-        (id, rd32(&b[36..]), rd32(&b[40..]))
+        (ident_in(b), rd32(&b[36..]), rd32(&b[40..]))
     }
 
     fn name(a: i32) -> &'static str {
@@ -2226,8 +2087,7 @@ mod tests {
             (JD_APPLY_DRIVE, false, JFacts { host: true, hgen: 0xFFFF_FFFF, drive: true, dgen: 0, dirty: true, ..f() }, "wraps"),
         ];
         for (want, want_older, facts, what) in cases {
-            let mut older = !want_older;
-            let got = journal_decide(&facts, &mut older);
+            let (got, older) = journal_decide(&facts);
             assert!(
                 got == want && older == want_older,
                 "{what}: got {}{}, want {}{}",
@@ -2277,6 +2137,30 @@ mod tests {
         assert!(!same_sector(&a, &b, 3, -1, 0x0C));
     }
 
+    /// Under sudo the journal folder is in the user's home: one that someone
+    /// else can write to could hold a journal planted for root to apply.
+    #[test]
+    fn under_sudo_only_a_folder_its_owner_alone_can_write_is_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("owner");
+        let set = |mode| std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode));
+        let meta = || std::fs::metadata(&d).unwrap();
+        let me = meta().uid();
+        set(0o755).unwrap();
+        assert!(owner_only(&meta(), me));
+        for mode in [0o775, 0o757, 0o777] {
+            set(mode).unwrap();
+            assert!(!owner_only(&meta(), me), "{mode:o}");
+        }
+        set(0o700).unwrap();
+        // another user's folder: only root's is trusted
+        assert_eq!(owner_only(&meta(), me.wrapping_add(1)), me == 0);
+        let f = d.join("f");
+        std::fs::write(&f, b"").unwrap();
+        assert!(!owner_only(&std::fs::metadata(&f).unwrap(), me), "a file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// The copy on the volume is found by name, in any case, as FAT and
     /// exFAT compare names.
     #[test]
@@ -2316,13 +2200,11 @@ mod tests {
         assert_eq!(journal_log(&mut v, &c2, 0, 0, &[]), 0);
 
         let b = read_journal(Some(&ds), &path).unwrap();
-        let mut flags = 0;
-        assert_eq!(check_header(&b, &id, &mut flags), i64::from(gen));
-        assert_eq!(flags, JH_FLAG_KEEP_DIRTY);
+        assert_eq!(check_header(&b, &id), Some((gen, JH_FLAG_KEEP_DIRTY)));
         // another volume's journal is not this one's
         let mut other = id;
         other.serial ^= 1;
-        assert_eq!(check_header(&b, &other, &mut flags), -1);
+        assert_eq!(check_header(&b, &other), None);
         let recs = parse_records(&b, gen);
         assert_eq!(recs.len(), 2);
         assert_eq!((recs[0].new_start, recs[0].new_len), (100, 7));
@@ -2431,17 +2313,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The identity of a journal's header.
-    fn ident_in(b: &[u8]) -> Ident {
-        Ident {
-            fs: rd32(&b[12..]),
-            serial: rd32(&b[16..]),
-            ncl: rd32(&b[20..]),
-            cs: rd32(&b[24..]),
-            heap_off: rd64(&b[28..]),
-        }
-    }
-
     /// The records of `b` (generation `gen`) as journal_log takes them.
     fn commits(b: &[u8], gen: u32) -> Vec<(Commit, u32, u32, Vec<Extent>)> {
         parse_records(b, gen)
@@ -2491,21 +2362,16 @@ mod tests {
                 dirty,
                 ..JFacts::default()
             };
-            let (mut hflags, mut dflags) = (0, 0);
-            let hgen = host
-                .as_deref()
-                .map_or(-1, |b| check_header(b, &id, &mut hflags));
-            let dgen = drive
-                .as_deref()
-                .map_or(-1, |b| check_header(b, &id, &mut dflags));
-            if hgen >= 0 {
-                (f.host, f.hgen, f.hflags) = (true, hgen as u32, hflags);
+            let hh = host.as_deref().and_then(|b| check_header(b, &id));
+            let dh = drive.as_deref().and_then(|b| check_header(b, &id));
+            let (hflags, dflags) = (hh.map_or(0, |h| h.1), dh.map_or(0, |h| h.1));
+            if let Some((g, fl)) = hh {
+                (f.host, f.hgen, f.hflags) = (true, g, fl);
             }
-            if dgen >= 0 {
-                (f.drive, f.dgen, f.dflags) = (true, dgen as u32, dflags);
+            if let Some((g, fl)) = dh {
+                (f.drive, f.dgen, f.dflags) = (true, g, fl);
             }
-            let mut older = false;
-            let act = journal_decide(&f, &mut older);
+            let (act, older) = journal_decide(&f);
             let apply = act == JD_APPLY_HOST || act == JD_APPLY_DRIVE;
             *seen.entry((name(act), dirty, older)).or_insert(0) += 1;
 
@@ -2550,12 +2416,12 @@ mod tests {
 
             // 'recover' applies the journal decided, with as many steps
             let chosen = if act == JD_APPLY_HOST {
-                (&host, hgen)
+                (&host, f.hgen)
             } else {
-                (&drive, dgen)
+                (&drive, f.dgen)
             };
             if apply {
-                let steps = parse_records(chosen.0.as_deref().unwrap(), chosen.1 as u32).len();
+                let steps = parse_records(chosen.0.as_deref().unwrap(), chosen.1).len();
                 assert_eq!(
                     facts["recover"]["steps"].as_u64(),
                     Some(steps as u64),
@@ -2596,7 +2462,7 @@ mod tests {
                     .unwrap();
                 let first = if b.len() > 72 { rd32(&b[72..]) } else { 1 };
                 v.j = Some(Journal {
-                    fd: Some(file.into()),
+                    fd: Some(file),
                     gen: f.hgen,
                     seq: first.wrapping_sub(1),
                     ..Journal::default()
@@ -2619,7 +2485,7 @@ mod tests {
                 let p = tmp.join("d");
                 let file = std::fs::File::create(&p).unwrap();
                 v.j = Some(Journal {
-                    fd: Some(file.into()),
+                    fd: Some(file),
                     gen: f.dgen,
                     ..Journal::default()
                 });

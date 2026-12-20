@@ -1,6 +1,6 @@
 [package]
 name = "xfdefrag-json"
-version = "1.6.0"
+version = "1.6.1"
 description = "Test driver for xfdefrag-engine: the --json CLI contract on stdin/stdout (not shipped, ADR-007)"
 edition.workspace = true
 rust-version.workspace = true
@@ -9,5 +9,6 @@ publish = false
 
 [dependencies]
 xfdefrag-engine = { path = "../engine" }
+libc = "0.2"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -87,8 +87,11 @@ jobs:
           workspaces: rust
       - name: Build the engine's test driver
         run: cargo build --release --locked --manifest-path rust/Cargo.toml -p xfdefrag-json
+      # not echo "REF=$(...)": echo would hide a failed build
       - name: Build the reference (C, v1.3.0)
-        run: echo "REF=$(rust/eq/ref.sh v1.3.0)" >> "$GITHUB_ENV"
+        run: |
+          ref=$(rust/eq/ref.sh v1.3.0)
+          echo "REF=$ref" >> "$GITHUB_ENV"
       # root: unshare -m pins /dev/urandom, so that images compare byte for byte
       - name: Compare every case
         run: sudo python3 rust/eq/eq.py "$REF" rust/target/release/xfdefrag-json --dir "$EQ_DIR"

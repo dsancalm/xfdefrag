@@ -17,9 +17,8 @@ scenario. Exit code 0 when every scenario is equal.
 Determinism: every step runs under faketime (a frozen clock, but real file
 times, NO_FAKE_STAT: on Ubuntu 24.04 libfaketime gave Rust the fake time as
 the source's mtime and the C the real one, and copy keeps that mtime) with
-its own
-XFDEFRAG_STATE_DIR, stdin an open pipe closed when the process has ended
-(with --json, a closed stdin means "stop"), and /dev/urandom replaced by a
+its own XFDEFRAG_STATE_DIR, stdin an open pipe closed when the process has
+ended (with --json, a closed stdin means "stop"), and /dev/urandom replaced by a
 fixed file in a private mount namespace (unshare -m), so that the journal's
 random generation is the same in both runs and the images can be compared
 byte for byte. Without unshare (no privilege), images that differ are
@@ -35,7 +34,9 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -55,8 +56,50 @@ TIME_FIELDS = ("elapsed",)
 DROPPED_EVENTS = ("progress",)
 # (event, field) left out on purpose, with why.
 IGNORED_FIELDS = {
-    ("version", "version"): "the engine reports its own version, 1.5.0",
+    ("version", "version"): "the engine reports its own version, not 1.3.0",
 }
+# Texts of "message" that since v1.6.1 say what to do in the app, not in
+# the v1.3 CLI: (v1.3 text, new text), each an exact piece of a message;
+# "{}" is the device the v1.3 text named and the new one leaves out.
+# Applied to both outputs, as the paths are, so REF against REF stays equal.
+NO_CLI_TEXTS = (
+    ("and the volume was changed since: 'xfdefrag recover' cannot apply it.\n"
+     "         Run it on the computer",
+     "and the volume was changed since: 'Repair now' cannot apply it.\n"
+     "         Use it on the computer"),
+    ("here:\n         'xfdefrag recover' cannot apply it.",
+     "here:\n         'Repair now' cannot apply it."),
+    ("Your files are intact; run 'xfdefrag recover {}' to tidy up.",
+     "Your files are intact; choose 'Repair now' in XFDefrag to tidy up."),
+    ("Run\n         'xfdefrag recover {}' to finish tidying up.",
+     "Choose\n         'Repair now' in XFDefrag to finish tidying up."),
+    ("why it cannot be read. Run 'xfdefrag recover {}' first.",
+     "why it cannot be read. Choose 'Repair now' in XFDefrag first."),
+    ("the volume is marked dirty; run 'xfdefrag recover {}' first",
+     "the volume is marked dirty; choose 'Repair now' in XFDefrag first"),
+    ("the volume is marked dirty; run 'xfdefrag recover {}' before defragmenting",
+     "the volume is marked dirty; choose 'Repair now' in XFDefrag before defragmenting"),
+    ("the volume needs 'xfdefrag recover {}'.",
+     "the volume needs repairing ('Repair now' in XFDefrag)."),
+    ("),\n       or use --force if you are sure it is consistent.", ")."),
+    ("back with 'xfdefrag copy'.", "back with 'Copy a file in one piece'."),
+    ("Run 'xfdefrag defrag -c {}' to consolidate free space first.",
+     "Defragment the drive with 'Also gather the free space' first."),
+    ("give its DEVICE instead (see xfdefrag list)", "choose the drive itself instead"),
+    ("usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE /Volumes/MYDRIVE/PATH",
+     "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH"),
+    ("; use xfdefrag defrag -f PATH to put it in one piece",
+     "; defragment the drive to put it in one piece"),
+    ("; choose one with --partition N:", "; choose a partition, not the whole disk:"),
+    ("it. Fix it, or choose one with --journal-dir.", "it. Fix it."),
+    ("Run xfdefrag recover on the computer that last ran it on this",
+     "Use 'Repair now' on the computer that last ran XFDefrag on this"),
+    ("not running interactively; run 'xfdefrag recover' or add --yes",
+     "not running interactively; run 'recover' or add --yes"),
+    ("'xfdefrag check' tells whether", "'check' tells whether"),
+)
+NO_CLI_RE = [(re.compile("([^'\n]+)".join(map(re.escape, old.split("{}")))), new)
+             for old, new in NO_CLI_TEXTS]
 
 IMAGES = [  # fs, size_mb, spc, seed, fill
     ("fat12", 2, 1, 1, 0.6), ("fat12", 4, 2, 2, 0.9),
@@ -76,11 +119,6 @@ def is_refusal(r):
                                          and e.get("message", "").startswith("XFDEFRAG_"))]
     return (r["rc"] == 1 and [e.get("event") for e in ev] == ["error", "done"]
             and ev[0].get("code") == "old_fat" and ev[1].get("exit") == 1)
-
-
-def refused(res, h, base_h):
-    """Every step was refused (is_refusal) and the image is as it was."""
-    return h == base_h and all(is_refusal(r) for r in res)
 
 
 def image(cache, spec):
@@ -120,8 +158,7 @@ def once_scenarios():
 
 
 def scenarios(spec, img):
-    """The scenarios of the C bench (herramientas/equivalencia/eq.py), in
-    --json mode: writing needs -y there anyway."""
+    """The scenarios on one image (--json: writing needs -y)."""
     fs = spec[0]
     ents = fsinspect.FS(img).files()
     rnd = random.Random(spec[3])
@@ -197,8 +234,7 @@ def events(stdout, subst):
         try:
             e = json.loads(line)
         except ValueError:
-            out.append({"unparsable": normalize(line, subst)})
-            continue
+            e = None
         if not isinstance(e, dict):
             out.append({"unparsable": normalize(line, subst)})
             continue
@@ -209,8 +245,21 @@ def events(stdout, subst):
         for (ev, k) in IGNORED_FIELDS:
             if e.get("event") == ev:
                 e.pop(k, None)
-        out.append(normalize(e, subst))
+        e = normalize(e, subst)
+        if isinstance(e.get("message"), str):
+            for pat, new in NO_CLI_RE:
+                e["message"] = pat.sub(lambda _: new, e["message"])
+        out.append(e)
     return out
+
+
+def kill_all(p):
+    """Kill the step and the binary faketime runs in a child of its own (a
+    kill of p alone leaves that one holding stdout, and the read waits)."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def run_step(binary, args, env, pin, errpath):
@@ -219,8 +268,8 @@ def run_step(binary, args, env, pin, errpath):
         cmd = pin.wrap(cmd)
     with open(errpath, "ab") as err:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=err, env=env)
-        timer = threading.Timer(TIMEOUT, p.kill)
+                             stderr=err, env=env, start_new_session=True)
+        timer = threading.Timer(TIMEOUT, kill_all, (p,))
         timer.start()
         try:
             out = p.stdout.read()
@@ -232,6 +281,16 @@ def run_step(binary, args, env, pin, errpath):
     return rc, out
 
 
+def step_env(state, extra):
+    """A step's environment: no XFDEFRAG_* of the caller's but its own state
+    folder and the step's variables, and a fixed locale and time zone."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XFDEFRAG_")}
+    env.update(XFDEFRAG_STATE_DIR=state, NO_COLOR="1", TERM="dumb", TZ="UTC", LC_ALL="C",
+               NO_FAKE_STAT="1")
+    env.update(extra)
+    return env
+
+
 def run_one(binary, d, base, steps, src, pin):
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, "state"))
@@ -240,12 +299,7 @@ def run_one(binary, d, base, steps, src, pin):
     subst = [(d, "<D>"), (binary, "<BIN>")]
     res = []
     for args, extra in steps:
-        env = dict(os.environ, XFDEFRAG_STATE_DIR=os.path.join(d, "state"), NO_COLOR="1",
-                   TERM="dumb", TZ="UTC", LC_ALL="C",
-                   NO_FAKE_STAT="1")
-        for k in [k for k in env if k.startswith("XFDEFRAG_") and k != "XFDEFRAG_STATE_DIR"]:
-            del env[k]
-        env.update(extra)
+        env = step_env(os.path.join(d, "state"), extra)
         a = [x.replace("{IMG}", img).replace("{SRC}", src) for x in args]
         rc, out = run_step(binary, a, env, pin, os.path.join(d, "stderr.txt"))
         res.append({"args": normalize(" ".join(a), subst), "rc": rc,
@@ -344,7 +398,7 @@ def main():
             if old:
                 ib, hb, rb = run_one(b, db, base, steps, src, pin)
                 with open(base, "rb") as f:
-                    ok = refused(rb, hb, hashlib.sha256(f.read()).hexdigest())
+                    ok = hb == hashlib.sha256(f.read()).hexdigest() and all(map(is_refusal, rb))
                 total += 1
                 print("%-50s %s" % (tag, "old" if ok else "DIFF not refused"), flush=True)
                 if not ok:

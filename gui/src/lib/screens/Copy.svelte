@@ -23,7 +23,9 @@
 	const largest = $derived(a?.info.largest_free ?? 0);
 	const tooLarge = $derived(!!src && app.fs !== 'exFAT' && src.size >= 4 * 1024 ** 3);
 	const fits = $derived(!!src && src.size <= largest);
-	const folders = $derived(['/', ...(a?.folders ?? []).slice().sort((x, y) => x.localeCompare(y))]);
+	// once each: a damaged volume can hold two folders of the same name, and a
+	// repeated key breaks the list
+	const folders = $derived(['/', ...[...new Set(a?.folders)].sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
 	const mountNote = $derived(releasedNote(app.released));
 </script>

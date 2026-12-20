@@ -1,9 +1,7 @@
-// The cluster map (canvas). One digit per cell, from the CLI's "map"
+// The cluster map (canvas). One digit per cell, from the engine's "map"
 // and "progress" events: 0 free, 1 in use, 2 in pieces, 3 system,
 // 4 reading, 5 writing. The warning and activity classes also have a shape
 // of their own, so they do not depend on colour alone.
-
-export const COLS = 64;
 
 interface Colours {
 	well: string;
@@ -87,15 +85,15 @@ function cell(g: CanvasRenderingContext2D, col: Colours, cls: number, x: number,
 }
 
 export interface DrawOpts {
-	cols?: number;
+	cols: number;
 	/** first and last cell of the free space to outline (copy) */
 	target?: [number, number] | null;
 }
 
 /** Draws `cells` filling the canvas width; sets the canvas height. */
-export function drawMap(canvas: HTMLCanvasElement, cells: ArrayLike<number>, opts: DrawOpts = {}) {
+export function drawMap(canvas: HTMLCanvasElement, cells: ArrayLike<number>, opts: DrawOpts) {
 	const dpr = window.devicePixelRatio || 1;
-	const cols = opts.cols ?? COLS;
+	const cols = opts.cols;
 	const w = canvas.clientWidth;
 	if (!w) return;
 	const pitch = w / cols;

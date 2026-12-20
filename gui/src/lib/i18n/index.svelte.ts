@@ -12,9 +12,6 @@ export function setLang(l: string) {
 	lang = l === 'es' ? 'es' : 'en';
 	document.documentElement.lang = lang;
 }
-export function getLang(): Lang {
-	return lang;
-}
 
 /** t('facts.files', { n: 3 }); numbers in `vars` are formatted for the language. */
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
@@ -25,7 +22,7 @@ export function t(key: Key, vars: Record<string, string | number> = {}): string 
 	});
 }
 
-/** Singular/plural pick: plural(n, 'facts.files1', 'facts.files'). */
+/** Singular/plural pick: tn(n, 'facts.files1', 'facts.files'). */
 export function tn(n: number, one: Key, many: Key, vars: Record<string, string | number> = {}) {
 	return t(n === 1 ? one : many, { n, ...vars });
 }

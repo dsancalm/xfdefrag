@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * Test helper: LD_PRELOAD into the app, whose engine runs in its own process,
- * to make every write to the device a little slow, so the screenshots can
+ * Test helper: LD_PRELOAD into the app (the engine runs in its process) to
+ * make every write to the device a little slow, so the screenshots can
  * catch the work in progress. Only the program called "xfdefrag-gui" is
  * slowed down (not the webview's processes).
  *   cc -shared -fPIC -O2 -o slow_writes.so slow_writes.c -ldl

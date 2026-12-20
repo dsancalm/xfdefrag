@@ -9,7 +9,8 @@ use std::fs::OpenOptions;
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 
 use crate::defrag::{
-    free_runs, io_chunk, vchunk_add, FreeRun, VChunk, MV_ERR, MV_FATAL, MV_OK, MV_STOPPED,
+    free_runs, io_chunk, largest_free_run, vchunk_add, FreeRun, VChunk, MV_ERR, MV_FATAL, MV_OK,
+    MV_STOPPED,
 };
 use crate::disk::{disk_sync, disk_write};
 use crate::exfat::{exfat_name_hash, exfat_set_checksum};
@@ -19,27 +20,26 @@ use crate::journal::{
     journal_header_at, journal_log, journal_note_disk, journal_start, JOURNAL_FILE_MAX,
     JOURNAL_FILE_MIN, JOURNAL_FILE_NAME, JOURNAL_FILE_SFN,
 };
-use crate::out::{errcode, json, stopped as stop_requested, Event};
+use crate::out::{errcode, stopped as stop_requested, Event};
 use crate::util::{
     human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64, AlignedBuf,
 };
 use crate::vol::{
-    cl_busy, cl_off, cl_valid, commit_free, dir_patch, fat_entry_clean, fat_eoc, fat_link_run,
-    fat_set, fatlink_prepare, is_journal_file, node_append, node_cluster_at, node_new,
-    node_read_data, nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path,
-    vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE,
-    ATTR_HIDDEN, ATTR_LFN, ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN,
-    EX_NAME, EX_STREAM, FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS,
-    OWNER_NONE,
+    cl_busy, cl_off, cl_valid, dir_patch, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
+    fatlink_prepare, is_journal_file, node_append, node_cluster_at, node_new, node_read_data,
+    nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path, vol_free_count,
+    vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE, ATTR_HIDDEN, ATTR_LFN,
+    ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN, EX_NAME, EX_STREAM,
+    FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, msg, warnmsg};
 
 /// Journal one step whose data is already written, then step_commit it.
-/// MV_FATAL (the commit write failed) is left to 'xfdefrag recover'
-/// (journal_fail) instead of recovered right away.
+/// MV_FATAL (the commit write failed) is left to recovery (journal_fail)
+/// instead of recovered right away.
 fn do_commit(
     v: &mut Vol,
-    c: &mut Commit,
+    c: &Commit,
     new_start: u32,
     new_len: u32,
     old: &[Extent],
@@ -49,7 +49,6 @@ fn do_commit(
     if v.j.is_none() || journal_log(v, c, new_start, new_len, old) == 0 {
         rc = step_commit(v, c, vc);
     }
-    commit_free(c);
     rc
 }
 
@@ -69,13 +68,11 @@ struct Tm {
     gmtoff: i64,
 }
 
-/// `time(NULL)`
-// time_t is i64 on every target we build for; the conversion keeps that
-// visible
-#[allow(clippy::useless_conversion)]
+/// `time(NULL)`; a clock before 1970 reads as 1970 (DOS dates start in 1980).
 fn time_now() -> i64 {
-    // SAFETY: time() with a null pointer only returns the time.
-    i64::from(unsafe { libc::time(std::ptr::null_mut()) })
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// `localtime_r(&t, &tm)`; on failure the fields stay zero (C left them
@@ -100,7 +97,7 @@ fn local_tm(t: i64) -> Tm {
 }
 
 /// A DOS date and time (date << 16 | time), its 10 ms part and the UTC
-/// offset in 15-minute steps (C: dos_stamp's return value, *tenms, *tz15).
+/// offset in 15-minute steps.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct DosTime {
     stamp: u32,
@@ -194,17 +191,15 @@ fn find_child(v: &Vol, dir: u32, u: &[u16]) -> u32 {
 fn sfn_char(c: u16) -> bool {
     (u16::from(b'A')..=u16::from(b'Z')).contains(&c)
         || (u16::from(b'0')..=u16::from(b'9')).contains(&c)
-        // C: strchr() also finds the terminating NUL
-        || c == 0
         || (c < 128 && b"!#$%&'()-@^_`{}~".contains(&(c as u8)))
 }
 
-/// Basis 8.3 name. lossy: characters were dropped or replaced; exact: the
-/// long name is already a valid upper-case 8.3 name.
-fn sfn_basis(u: &[u16], out: &mut [u8; 11], lossy: &mut bool, exact: &mut bool) {
-    *out = [b' '; 11];
-    *lossy = false;
-    *exact = true;
+/// Basis 8.3 name, lossy and exact. lossy: characters were dropped or
+/// replaced; exact: the long name is already a valid upper-case 8.3 name.
+fn sfn_basis(u: &[u16]) -> ([u8; 11], bool, bool) {
+    let mut out = [b' '; 11];
+    let mut lossy = false;
+    let mut exact = true;
     let n = u.len();
     let mut dot = n;
     for (i, &c) in u.iter().enumerate() {
@@ -223,8 +218,8 @@ fn sfn_basis(u: &[u16], out: &mut [u8; 11], lossy: &mut bool, exact: &mut bool) 
             continue;
         }
         if c == u16::from(b' ') || (c == u16::from(b'.') && !ext) {
-            *lossy = true;
-            *exact = false;
+            lossy = true;
+            exact = false;
             continue;
         }
         let mut uc = if (u16::from(b'a')..=u16::from(b'z')).contains(&c) {
@@ -233,12 +228,12 @@ fn sfn_basis(u: &[u16], out: &mut [u8; 11], lossy: &mut bool, exact: &mut bool) 
             c
         };
         if uc != c {
-            *exact = false;
+            exact = false;
         }
         if uc >= 128 || !sfn_char(uc) {
             uc = u16::from(b'_');
-            *lossy = true;
-            *exact = false;
+            lossy = true;
+            exact = false;
         }
         let (cnt, max, base) = if ext {
             (&mut el, 3, 8)
@@ -249,18 +244,19 @@ fn sfn_basis(u: &[u16], out: &mut [u8; 11], lossy: &mut bool, exact: &mut bool) 
             out[base + *cnt] = uc as u8;
             *cnt += 1;
         } else {
-            *lossy = true;
-            *exact = false;
+            lossy = true;
+            exact = false;
         }
     }
     if bl == 0 {
         out[0] = b'_';
-        *lossy = true;
-        *exact = false;
+        lossy = true;
+        exact = false;
     }
     if out[0] == 0xE5 {
         out[0] = 0x05;
     }
+    (out, lossy, exact)
 }
 
 fn sfn_taken(dirdata: &[u8], sfn: &[u8; 11]) -> bool {
@@ -283,26 +279,21 @@ fn sfn_taken(dirdata: &[u8], sfn: &[u8; 11]) -> bool {
 
 /// The 8.3 alias of a new entry named `u` in the folder whose data is
 /// `cur`: the name itself if it is a free upper-case 8.3 name, else
-/// NAME~N.EXT with the first free N. Some(lfn) with the alias in `sfn`
-/// (lfn: long-name entries are needed); None: no N up to 999999 is free.
-fn sfn_alias(u: &[u16], cur: &[u8], sfn: &mut [u8; 11]) -> Option<bool> {
-    let mut lossy = false;
-    let mut exact = false;
-    let mut basis = [0u8; 11];
-    sfn_basis(u, &mut basis, &mut lossy, &mut exact);
-    *sfn = basis;
-    let lfn = !exact || sfn_taken(cur, sfn);
+/// NAME~N.EXT with the first free N. Some((alias, lfn)) (lfn: long-name
+/// entries are needed); None: no N up to 999999 is free.
+fn sfn_alias(u: &[u16], cur: &[u8]) -> Option<([u8; 11], bool)> {
+    let (basis, mut lossy, exact) = sfn_basis(u);
+    let mut sfn = basis;
+    let lfn = !exact || sfn_taken(cur, &sfn);
     let mut k: u32 = 1;
-    while lfn && (lossy || sfn_taken(cur, sfn)) {
+    while lfn && (lossy || sfn_taken(cur, &sfn)) {
         let tail = format!("~{k}");
         let tl = tail.len();
         let mut bl = 8usize;
         while bl > 0 && basis[bl - 1] == b' ' {
             bl -= 1;
         }
-        if bl > 8 - tl {
-            bl = 8 - tl;
-        }
+        bl = bl.min(8 - tl);
         sfn[..8].fill(b' ');
         sfn[..bl].copy_from_slice(&basis[..bl]);
         sfn[bl..bl + tl].copy_from_slice(tail.as_bytes());
@@ -312,7 +303,7 @@ fn sfn_alias(u: &[u16], cur: &[u8], sfn: &mut [u8; 11]) -> Option<bool> {
         }
         k += 1;
     }
-    Some(lfn)
+    Some((sfn, lfn))
 }
 
 // ------------------------------------------------------------------
@@ -451,7 +442,6 @@ fn patch_copy(b: &mut [u8], ne: &[u8]) {
     b[..l].copy_from_slice(&ne[..l]);
 }
 
-/// `repl_t`
 #[derive(Debug, Clone, Copy, Default)]
 struct Repl {
     first: u32,
@@ -493,12 +483,12 @@ fn patch_replace(v: &Vol, e: &mut [u8], r: &Repl) {
 // Directory slots and growth
 // ------------------------------------------------------------------
 
-/// `count` free entries in a row in folder `dir`: 0 (their offset in
-/// `out`), 1 = no room, -1 (said).
-fn find_slots(v: &mut Vol, dir: u32, count: u32, out: &mut u64) -> i32 {
+/// `count` free entries in a row in folder `dir`: Ok(Some(their offset)),
+/// Ok(None) = no room, Err (said).
+fn find_slots(v: &mut Vol, dir: u32, count: u32) -> Result<Option<u64>, ()> {
     let mut data = Vec::new();
     if node_read_data(v, dir, &mut data) < 0 {
-        return -1;
+        return Err(());
     }
     let len = data.len() as u64;
     let mut run: u32 = 0;
@@ -517,12 +507,11 @@ fn find_slots(v: &mut Vol, dir: u32, count: u32, out: &mut u64) -> i32 {
             };
         run = if fr { run + 1 } else { 0 };
         if run == count {
-            *out = o + 32 - 32 * u64::from(count);
-            return 0;
+            return Ok(Some(o + 32 - 32 * u64::from(count)));
         }
         o += 32;
     }
-    1 // no room
+    Ok(None)
 }
 
 fn in_run(c: u32, r: FreeRun) -> bool {
@@ -552,9 +541,7 @@ fn free_near(v: &Vol, after: u32, keep: FreeRun) -> u32 {
 /// Start of the smallest free run of at least n clusters, not counting the
 /// clusters in `keep` (0 if there is none).
 fn best_fit(v: &Vol, n: u32, keep: FreeRun) -> u32 {
-    let mut fr = Vec::new();
-    free_runs(v, Some(&mut fr), None);
-    best_fit_in(&fr, n, keep)
+    best_fit_in(&free_runs(v), n, keep)
 }
 
 /// best_fit over the free runs `fr`.
@@ -567,9 +554,9 @@ fn best_fit_in(fr: &[FreeRun], n: u32, keep: FreeRun) -> u32 {
         let mut part = [[a, b], [b, b]];
         if keep.len != 0 {
             // the parts before and after 'keep'
-            part[0][1] = if b < keep.start { b } else { keep.start };
+            part[0][1] = b.min(keep.start);
             let kend = keep.start.wrapping_add(keep.len);
-            part[1][0] = if a > kend { a } else { kend };
+            part[1][0] = a.max(kend);
         }
         for p in &part {
             let l = p[1].saturating_sub(p[0]);
@@ -615,7 +602,7 @@ fn zero_clusters(v: &mut Vol, c: u32, n: u32) -> i32 {
     rc
 }
 
-/// The first cluster of node `d` (C: d->ext[0].pstart).
+/// The first cluster of node `d` (0 if it has none).
 fn first_cluster(d: &Node) -> u32 {
     d.ext.first().map_or(0, |e| e.pstart)
 }
@@ -672,10 +659,9 @@ fn grow_chain(v: &mut Vol, dir: u32, last: u32, keep: FreeRun) -> i32 {
                 &mut c,
             ) < 0)
     {
-        commit_free(&mut c);
         return MV_ERR;
     }
-    let cr = do_commit(v, &mut c, nc, 1, &[], &[]);
+    let cr = do_commit(v, &c, nc, 1, &[], &[]);
     if cr != MV_OK {
         return cr;
     }
@@ -813,11 +799,9 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
             &mut c,
         ) < 0
     {
-        commit_free(&mut c);
         return MV_ERR;
     }
-    let cr = do_commit(v, &mut c, first, n + 1, &old, &vc);
-    drop(vc);
+    let cr = do_commit(v, &c, first, n + 1, &old, &vc);
     if cr != MV_OK {
         return cr;
     }
@@ -826,7 +810,6 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
         fat_entry_clean(v, last);
     }
     vol_free_extents(v, &old);
-    drop(old);
     let cs = v.cs;
     let d = &mut v.nodes[dir as usize];
     d.ext.clear();
@@ -842,46 +825,6 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
         v.owner[(first + i - 2) as usize] = dir;
     }
     MV_OK
-}
-
-// ------------------------------------------------------------------
-// copy
-// ------------------------------------------------------------------
-
-/// Best-fit contiguous free run for ncl clusters. 0 (`*first`, 0 when ncl
-/// is 0), or -1 (said).
-fn pick_space(v: &Vol, ncl: u64, size: u64, first: &mut u32) -> i32 {
-    *first = 0;
-    if ncl == 0 {
-        return 0;
-    }
-    let nfree = vol_free_count(v);
-    if ncl <= u64::from(nfree) {
-        *first = best_fit(v, ncl as u32, FreeRun::default());
-    }
-    if *first == 0 {
-        let mut largest: u32 = 0;
-        free_runs(v, None, Some(&mut largest));
-        errcode("no_space");
-        if ncl > u64::from(nfree) {
-            // consolidating free space cannot help
-            errmsg!(
-                "not enough free space for {} (largest free piece: {}, {} free in all).\n       Free up some space on the volume first.\n",
-                human_size(size),
-                human_size(u64::from(largest) * u64::from(v.cs)),
-                human_size(u64::from(nfree) * u64::from(v.cs))
-            );
-        } else {
-            errmsg!(
-                "no contiguous free space for {} (largest free piece: {}).\n       Run 'xfdefrag defrag -c {}' to consolidate free space first.\n",
-                human_size(size),
-                human_size(u64::from(largest) * u64::from(v.cs)),
-                v.d.spec
-            );
-        }
-        return -1;
-    }
-    0
 }
 
 // ------------------------------------------------------------------
@@ -942,10 +885,9 @@ pub fn journal_file_remove(v: &mut Vol) -> i32 {
     let r = if dir_patch(v, parent, off, len, &mut patch_delete, &mut c) < 0 {
         MV_ERR
     } else {
-        do_commit(v, &mut c, 0, 0, &ext, &[])
+        do_commit(v, &c, 0, 0, &ext, &[])
     };
     if r != MV_OK {
-        commit_free(&mut c);
         return r;
     }
     if let Some(j) = v.j.as_mut() {
@@ -976,9 +918,7 @@ pub fn journal_file_remove(v: &mut Vol) -> i32 {
 /// piece for the largest file being defragmented (when no run is that
 /// large, the largest one untouched).
 fn journal_space(v: &Vol, ncl: u32, keep: u32) -> u32 {
-    let mut fr = Vec::new();
-    free_runs(v, Some(&mut fr), None);
-    journal_space_in(&fr, ncl, keep)
+    journal_space_in(&free_runs(v), ncl, keep)
 }
 
 /// journal_space over the free runs `fr`.
@@ -1022,17 +962,16 @@ fn journal_space_in(fr: &[FreeRun], ncl: u32, keep: u32) -> u32 {
 /// asks of a new one: counted against the largest free run there would be
 /// without it.
 fn journal_leaves_room(v: &Vol, n: &Node, keep: u32) -> bool {
-    let mut big: u32 = 0;
+    let big = largest_free_run(v);
     let mut a = first_cluster(n);
     let mut b = a + n.nclusters;
-    free_runs(v, None, Some(&mut big));
     while a > 2 && !cl_busy(v, a - 1) {
         a -= 1;
     }
     while cl_valid(v, b) && !cl_busy(v, b) {
         b += 1;
     }
-    let without = if b - a > big { b - a } else { big };
+    let without = (b - a).max(big);
     big >= keep.min(without)
 }
 
@@ -1123,12 +1062,11 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
     // of the 'keep' clusters set aside for the largest file
     let kr = file_reserve(v, keep);
     let count = if v.fs == FS_EXFAT { 3 } else { 1 };
-    let mut slot: u64 = 0;
-    let mut fsr;
-    loop {
-        fsr = find_slots(v, 0, count, &mut slot);
-        if fsr != 1 {
-            break;
+    let slot = loop {
+        match find_slots(v, 0, count) {
+            Ok(Some(o)) => break o,
+            Ok(None) => {}
+            Err(()) => return MV_ERR,
         }
         if dir_at_max(v, &v.nodes[0]) {
             return host_journal_only("the root folder is full");
@@ -1140,10 +1078,7 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
         if gr != MV_OK {
             return if gr == MV_FATAL { MV_FATAL } else { MV_ERR };
         }
-    }
-    if fsr < 0 {
-        return MV_ERR;
-    }
+    };
 
     let first = journal_space(v, ncl, keep);
     if first == 0 {
@@ -1185,13 +1120,12 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
     {
         MV_ERR
     } else {
-        do_commit(v, &mut c, first, ncl, &[], &[])
+        do_commit(v, &c, first, ncl, &[], &[])
     };
     if cr != MV_OK {
         if let Some(j) = v.j.as_mut() {
             journal_detach_disk(j);
         }
-        commit_free(&mut c);
         for k in 0..ncl {
             vol_release(v, first + k);
         }
@@ -1219,10 +1153,42 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
 // copy
 // ------------------------------------------------------------------
 
-fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bool, dry_run: bool) {
-    if !json() {
-        return;
+/// Best-fit contiguous free run for ncl clusters: its first cluster (0
+/// when ncl is 0), or None (said).
+fn pick_space(v: &Vol, ncl: u64, size: u64) -> Option<u32> {
+    if ncl == 0 {
+        return Some(0);
     }
+    let nfree = vol_free_count(v);
+    let first = if ncl <= u64::from(nfree) {
+        best_fit(v, ncl as u32, FreeRun::default())
+    } else {
+        0
+    };
+    if first == 0 {
+        let largest = largest_free_run(v);
+        errcode("no_space");
+        if ncl > u64::from(nfree) {
+            // consolidating free space cannot help
+            errmsg!(
+                "not enough free space for {} (largest free piece: {}, {} free in all).\n       Free up some space on the volume first.\n",
+                human_size(size),
+                human_size(u64::from(largest) * u64::from(v.cs)),
+                human_size(u64::from(nfree) * u64::from(v.cs))
+            );
+        } else {
+            errmsg!(
+                "no contiguous free space for {} (largest free piece: {}).\n       Defragment the drive with 'Also gather the free space' first.\n",
+                human_size(size),
+                human_size(u64::from(largest) * u64::from(v.cs))
+            );
+        }
+        return None;
+    }
+    Some(first)
+}
+
+fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bool, dry_run: bool) {
     Event::new("copy")
         .str("source", src)
         .str("dest", dst)
@@ -1234,13 +1200,14 @@ fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bo
         .emit();
 }
 
-fn copy_progress(done: u64, size: u64, elapsed: f64) {
+/// The `progress` event of `copy` and `format`: `done` bytes of `total`.
+pub(crate) fn bytes_progress(phase: &str, done: u64, total: u64, elapsed: f64, stopping: bool) {
     Event::new("progress")
-        .str("phase", "copy")
+        .str("phase", phase)
         .u64("bytes_copied", done)
-        .u64("bytes_total", size)
+        .u64("bytes_total", total)
         .num("elapsed", elapsed)
-        .bool("stopping", stop_requested())
+        .bool("stopping", stopping)
         .emit();
 }
 
@@ -1391,10 +1358,9 @@ pub fn copy_into(
 
     // 64 bits: an exFAT file can need more clusters than a u32 holds
     let ncl64 = size.div_ceil(u64::from(v.cs));
-    let mut first: u32 = 0;
-    if pick_space(v, ncl64, size, &mut first) < 0 {
+    let Some(mut first) = pick_space(v, ncl64, size) else {
         return MV_ERR;
-    }
+    };
     let ncl = ncl64 as u32; // pick_space checked it fits in the free space
     let last_cl = if ncl != 0 { first + ncl - 1 } else { 0 };
     if dry_run {
@@ -1430,36 +1396,30 @@ pub fn copy_into(
         if existing == OWNER_NONE {
             let mut sfn = [0u8; 11];
             let mut lfn = true;
-            // set in both branches below, as in the C (one of them breaks out)
-            #[allow(clippy::needless_late_init)]
-            let count: u32;
-            if v.fs == FS_EXFAT {
-                count = 2 + u.len().div_ceil(15) as u32;
+            let count = if v.fs == FS_EXFAT {
+                2 + u.len().div_ceil(15) as u32
             } else {
-                // 8.3 alias: the name itself if it is a free upper-case 8.3
-                // name, else NAME~N.EXT with the first free N
                 let mut cur = Vec::new();
                 if node_read_data(v, dir, &mut cur) < 0 {
                     break 'out MV_ERR;
                 }
-                match sfn_alias(&u, &cur, &mut sfn) {
-                    Some(l) => lfn = l,
+                match sfn_alias(&u, &cur) {
+                    Some(a) => (sfn, lfn) = a,
                     None => {
                         errcode("exists");
                         errmsg!("cannot generate a unique short name\n");
                         break 'out MV_ERR;
                     }
                 }
-                count = if lfn { u.len().div_ceil(13) as u32 } else { 0 } + 1;
-            }
+                (if lfn { u.len().div_ceil(13) as u32 } else { 0 }) + 1
+            };
             // growing the folder must not take the space the file will need
             let mut keep = file_reserve(v, ncl);
-            let mut slot: u64 = 0;
-            let mut fs;
-            loop {
-                fs = find_slots(v, dir, count, &mut slot);
-                if fs != 1 {
-                    break;
+            let slot = loop {
+                match find_slots(v, dir, count) {
+                    Ok(Some(o)) => break o,
+                    Ok(None) => {}
+                    Err(()) => break 'out MV_ERR,
                 }
                 let gr = grow_dir(v, dir, keep);
                 if gr == MV_STOPPED {
@@ -1470,9 +1430,10 @@ pub fn copy_into(
                     break 'out if gr == MV_FATAL { MV_FATAL } else { MV_ERR };
                 }
                 keep = file_reserve(v, ncl);
-            }
-            if fs < 0 || pick_space(v, u64::from(ncl), size, &mut first) < 0 {
-                break 'out MV_ERR;
+            };
+            match pick_space(v, u64::from(ncl), size) {
+                Some(f) => first = f,
+                None => break 'out MV_ERR,
             }
             let ne = if v.fs == FS_EXFAT {
                 build_exfat(v, &u, first, size, mtime, !v.keep_chains)
@@ -1491,8 +1452,9 @@ pub fn copy_into(
                 break 'out MV_ERR;
             }
         } else {
-            if pick_space(v, u64::from(ncl), size, &mut first) < 0 {
-                break 'out MV_ERR;
+            match pick_space(v, u64::from(ncl), size) {
+                Some(f) => first = f,
+                None => break 'out MV_ERR,
             }
             let e = &v.nodes[existing as usize];
             let r = Repl {
@@ -1547,15 +1509,13 @@ pub fn copy_into(
             let mut buf = AlignedBuf::new(chunk);
             let mut done: u64 = 0;
             let mut vc: Vec<VChunk> = Vec::new();
-            // C: the terminal progress line (not with --json) is not ported
-            // (ADR-003)
             let t0 = now_seconds();
             let mut last = 0.0;
             let cs = u64::from(v.cs);
             while done < size {
-                if json() && (done == 0 || now_seconds() - last >= 0.25) {
+                if done == 0 || now_seconds() - last >= 0.25 {
                     last = now_seconds();
-                    copy_progress(done, size, last - t0);
+                    bytes_progress("copy", done, size, last - t0, stop_requested());
                 }
                 if stop_requested() {
                     msg!("\nStopped. The file was not copied.\n");
@@ -1569,7 +1529,7 @@ pub fn copy_into(
                     match sfd.read_at(&mut b[got..want], done + got as u64) {
                         Ok(0) => {
                             errcode("source_io");
-                            errmsg!("reading {}: {}\n", src, "the file shrank during the copy");
+                            errmsg!("reading {}: the file shrank during the copy\n", src);
                             break 'out MV_ERR;
                         }
                         Ok(r) => got += r,
@@ -1585,8 +1545,7 @@ pub fn copy_into(
                         }
                     }
                 }
-                let wl = (got as u64).div_ceil(cs) * cs;
-                let wl = wl as usize;
+                let wl = ((got as u64).div_ceil(cs) * cs) as usize;
                 b[got..wl].fill(0);
                 let off = cl_off(v, first) + done;
                 if disk_write(&mut v.d, off, &b[..wl]) < 0 {
@@ -1598,9 +1557,7 @@ pub fn copy_into(
                 done += got as u64;
             }
             drop(buf);
-            if json() {
-                copy_progress(done, size, now_seconds() - t0);
-            }
+            bytes_progress("copy", done, size, now_seconds() - t0, stop_requested());
             for k in 0..ncl {
                 vol_alloc(v, first + k);
             }
@@ -1608,7 +1565,6 @@ pub fn copy_into(
             fat_link_run(v, first, ncl, eoc);
             // 3. commit: the entry now points at the data
             let vr = step_commit(v, &c, &vc);
-            drop(vc);
             if vr == MV_STOPPED {
                 msg!("\nStopped. The file was not copied.\n");
                 stopped = true;
@@ -1627,10 +1583,8 @@ pub fn copy_into(
         }
         MV_OK
     };
-    commit_free(&mut c);
-    drop(sfd);
     // on failure the newly allocated clusters (if any) are released again by
-    // recovery; on success old clusters are freed here
+    // recovery; on success the old ones were freed above
     if rc == MV_OK {
         if journal_finish(v) != MV_OK {
             return MV_FATAL;
@@ -1755,9 +1709,7 @@ mod tests {
             ),
         ];
         for (u, basis, lossy, exact, valid) in cases {
-            let mut b = [0u8; 11];
-            let (mut l, mut e) = (false, false);
-            sfn_basis(&u, &mut b, &mut l, &mut e);
+            let (b, l, e) = sfn_basis(&u);
             assert_eq!(&b, basis, "{u:?}");
             assert_eq!((l, e, valid_name(&u)), (lossy, exact, valid), "{u:?}");
         }
@@ -1801,15 +1753,14 @@ mod tests {
             ("x+y=z", true, b"X_Y_Z~1    "),
         ];
         for (name, lfn, sfn) in cases {
-            let mut s = [0u8; 11];
-            assert_eq!(sfn_alias(&units(name), &dir, &mut s), Some(lfn), "{name}");
-            assert_eq!(&s, sfn, "{name}");
+            assert_eq!(sfn_alias(&units(name), &dir), Some((*sfn, lfn)), "{name}");
         }
         // the end of the folder (a 0 entry) ends the search
         dir[0] = 0;
-        let mut s = [0u8; 11];
-        assert_eq!(sfn_alias(&units("README.MD"), &dir, &mut s), Some(false));
-        assert_eq!(&s, b"README  MD ");
+        assert_eq!(
+            sfn_alias(&units("README.MD"), &dir),
+            Some((*b"README  MD ", false))
+        );
     }
 
     /// fat.c sfn_checksum (U2's), for building the expected entries here.
@@ -2201,7 +2152,7 @@ mod tests {
     }
 
     #[test]
-    fn a_source_that_is_missing_or_not_a_file_is_refused_with_cs_codes() {
+    fn a_source_that_is_missing_or_not_a_file_is_refused_with_the_c_codes() {
         // the app shows these codes: they must be those of v1.3.0
         let d = scratch("src");
         let missing = d.join("nope");

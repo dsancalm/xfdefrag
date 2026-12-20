@@ -14,6 +14,7 @@
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format).
 
+use crate::copy::bytes_progress;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
@@ -22,7 +23,8 @@ use crate::vol::boot_parse;
 use crate::{errmsg, msg};
 use serde_json::{json, Value};
 
-/// The head of the volume written last: an exFAT main boot region.
+/// The head of the volume, written last: an exFAT main boot region, or
+/// FAT32's boot sector, FSInfo and their copies at 6 and 7.
 const HEAD_SECTORS: usize = 12;
 
 /// The cluster sizes offered, 1 KiB to 1 MiB.
@@ -473,13 +475,7 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
         let now = now_seconds();
         if end || now - last >= PROGRESS_EVERY {
             last = now;
-            Event::new("progress")
-                .str("phase", "format")
-                .u64("bytes_copied", done)
-                .u64("bytes_total", total)
-                .num("elapsed", now - t0)
-                .bool("stopping", false)
-                .emit();
+            bytes_progress("format", done, total, now - t0, false);
         }
     };
     let zeros = AlignedBuf::new(CHUNK);
@@ -544,10 +540,11 @@ fn usage(code: &'static str, text: &str) -> i32 {
 }
 
 /// `format [-n | -y] [--type exfat|fat32] [--unit BYTES] [--label TEXT]
-/// [--partition N] DEVICE`. Always says, in one `format_sizes` event per
-/// file system, which cluster sizes fit the volume. With --type: the
-/// `format` event, then (-y) the format itself with `progress` events
-/// (phase "format"). Asking to stop works only before anything is written.
+/// [--partition N] DEVICE`. Once the volume is found, says in one
+/// `format_sizes` event per file system which cluster sizes fit it. With
+/// --type: the `format` event, then (-y) the format itself with `progress`
+/// events (phase "format"). Asking to stop works only before anything is
+/// written.
 pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &FormatOpts) -> i32 {
     let kind = match f.kind.as_deref().map(Kind::parse) {
         Some(None) => return usage("usage", "--type must be exfat or fat32\n"),
@@ -574,7 +571,7 @@ pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &Forma
             Err(c) => {
                 return usage(
                     c,
-                    "a FAT32 label is up to 11 letters, digits and spaces, without \" * + , . / : ; < = > ? [ \\ ] |\n",
+                    "a FAT32 label is up to 11 ASCII characters, not starting with a space, without \" * + , . / : ; < = > ? [ \\ ] |\n",
                 )
             }
         },
@@ -595,12 +592,12 @@ pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &Forma
     if disk_open(&mut d, dev, if write { DISK_RW } else { DISK_RO }) < 0 {
         return EXIT_ERR;
     }
-    let rc = format_open(&mut d, partition, write, kind, unit, fat_label, &ex_label);
+    let rc = format_volume(&mut d, partition, write, kind, unit, fat_label, &ex_label);
     disk_close(&mut d);
     rc
 }
 
-fn format_open(
+fn format_volume(
     d: &mut Disk,
     partition: i32,
     write: bool,
@@ -994,6 +991,46 @@ mod tests {
     }
 
     #[test]
+    fn format_and_copy_progress_ends_with_every_byte_written() {
+        // The app draws its bar from these keys and the last event closes it
+        let p = start_image("progress", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 300_000]).unwrap();
+        let (rc, fmt) = engine(&["format", "-y", "--type", "exfat", img]);
+        assert_eq!(rc, 0);
+        let (rc, cp) = engine(&["copy", "-y", src.to_str().unwrap(), &format!("{img}:/")]);
+        assert_eq!(rc, 0, "{cp:?}");
+        for (phase, evs) in [("format", fmt), ("copy", cp)] {
+            let pr: Vec<&Value> = evs.iter().filter(|e| e["event"] == "progress").collect();
+            assert!(!pr.is_empty(), "{phase}");
+            for e in &pr {
+                let keys: Vec<&str> = e.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+                assert_eq!(
+                    keys,
+                    [
+                        "v",
+                        "event",
+                        "phase",
+                        "bytes_copied",
+                        "bytes_total",
+                        "elapsed",
+                        "stopping"
+                    ]
+                );
+                assert_eq!(
+                    (&e["phase"], &e["stopping"]),
+                    (&json!(phase), &json!(false))
+                );
+            }
+            let last = pr.last().unwrap();
+            assert_eq!(last["bytes_copied"], last["bytes_total"], "{phase}");
+        }
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
     fn a_dry_run_writes_nothing_and_tells_the_sizes() {
         let p = start_image("dry", 64 << 20);
         let img = p.to_str().unwrap();
@@ -1078,6 +1115,18 @@ mod tests {
             assert_eq!((r, codes(&evs)), (rc, vec![code.to_string()]), "{args:?}");
         }
         assert_eq!(std::fs::read(&p).unwrap(), before);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_refused_fat32_label_is_told_what_fat32_takes() {
+        // "Ñandú" is letters, but not ASCII: the text must not say letters
+        let p = start_image("label", 64 << 20);
+        let img = p.to_str().unwrap();
+        let (rc, evs) = engine(&["format", "-y", "--type", "fat32", "--label", "Ñandú", img]);
+        assert_eq!(rc, 2);
+        let m = ev(&evs, "error")["message"].as_str().unwrap();
+        assert!(m.contains("ASCII") && !m.contains("letters"), "{m}");
         std::fs::remove_file(&p).unwrap();
     }
 

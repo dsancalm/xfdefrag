@@ -1,13 +1,13 @@
 //! XFDefrag engine: defragments exFAT and FAT32 volumes.
 //!
-//! The port of the v1.3.0 C CLI (`src/`) in its `--json` mode
+//! The port of the v1.3.0 C CLI (`src/` at that tag) in its `--json` mode
 //! (`rust/DECISIONS.md`, ADR-001..003). [`run`] takes the CLI's arguments
 //! (without the program name) and hands each event to `sink`, as the CLI
 //! wrote JSON Lines on stdout:
 //!
-//! - every event has `"v": 1` and `"event"`; the last one is always `done`
-//!   with `exit`, the exit code `run` returns: 0 ok, 1 error, 2 usage,
-//!   3 stopped, 4 the volume needs `recover`;
+//! - every event has `"v": 1` and `"event"`; the last one is `done` (none
+//!   after a panic, see [`run`]) with `exit`, the exit code `run` returns:
+//!   0 ok, 1 error, 2 usage, 3 stopped, 4 the volume needs `recover`;
 //! - `error` and `warning` carry `code` and `message`;
 //! - setting `RunOpts::stop` works like "stop" on the CLI's stdin: the
 //!   step in progress finishes or is abandoned, nothing is left half-moved;
@@ -17,12 +17,13 @@
 //! tag v1.3.0, which this crate's documentation replaces (ADR-002).
 //!
 //! Since v1.6 there is one command more, `format` (ADR-017,
-//! [`format::cmd_format`]): `format -n DEVICE` sends a `format_sizes` event
+//! [`format::cmd_format`]). It always sends first a `format_sizes` event
 //! per file system (`fs`, `sector_size`, `volume_bytes`, `default`, and
-//! `sizes`: `unit`, `ok`, `clusters` or `reason`); `format -y --type
-//! exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE` sends `format` (`fs`,
-//! `cluster_size`, `clusters`, `total_bytes`, `label`, `dry_run`) and
-//! `progress` events with phase "format" (`bytes_copied`, `bytes_total`).
+//! `sizes`: `unit`, `ok`, `clusters` or `reason`), which is all `format -n
+//! DEVICE` does. With `--type exfat|fat32 [--unit BYTES] [--label TEXT]`
+//! it then sends `format` (`fs`, `cluster_size`, `clusters`, `total_bytes`,
+//! `label`, `dry_run`) and, with `-y`, formats with `progress` events of
+//! phase "format" (`bytes_copied`, `bytes_total`, `elapsed`, `stopping`).
 //! Its own error codes: `cluster_size` and `bad_label`.
 
 pub mod args;
@@ -54,7 +55,7 @@ pub type LogFn = Box<dyn FnMut(&str)>;
 #[derive(Default)]
 pub struct RunOpts {
     /// Set it to stop the run safely ("Parar"; xfdefrag-json: "stop" or the
-    /// end of stdin). C: g_stop.
+    /// end of stdin).
     pub stop: Arc<AtomicBool>,
     /// Text for people (the C CLI's stderr); optional, not part of the
     /// contract.
@@ -76,14 +77,13 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
     let RunOpts { stop, mut log } = opts;
     let (tx, rx) = mpsc::channel::<Out>();
     let (ack_tx, ack_rx) = mpsc::channel::<()>();
-    let args = args.to_vec();
     std::thread::scope(|s| {
         let engine = std::thread::Builder::new()
             .name("xfdefrag-engine".into())
             .stack_size(ENGINE_STACK)
             .spawn_scoped(s, move || {
                 out::install(Run::with_link(stop, Link { tx, ack: ack_rx }));
-                let rc = commands::main_cmd(&args);
+                let rc = commands::main_cmd(args);
                 // always the last event (main() in C)
                 out::Event::new("done").u64("exit", rc as u64).emit();
                 drop(out::uninstall());
@@ -92,6 +92,9 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
         let Ok(engine) = engine else {
             return EXIT_ERR;
         };
+        // owned here, so that a panic in `sink` drops it and the engine
+        // stops waiting for acknowledgements
+        let ack_tx = ack_tx;
         // ends when the engine's context (and its sender) is gone, also
         // after a panic
         for o in rx {
@@ -174,6 +177,23 @@ mod tests {
             ev[0]["message"],
             "--fd needs a file descriptor number (not 0, 1 or 2)"
         );
+    }
+
+    #[test]
+    fn a_sink_that_panics_does_not_hang_the_run() {
+        // the engine waits for each item to be acknowledged: if the caller
+        // dies handing one on, the engine must not wait for it forever
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let r = std::panic::catch_unwind(|| {
+                run(&["--version".to_string()], RunOpts::default(), &mut |_| {
+                    panic!("the sink fails")
+                })
+            });
+            let _ = tx.send(r.is_err());
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(10));
+        assert_eq!(got, Ok(true), "run() hung after its sink panicked");
     }
 
     #[test]

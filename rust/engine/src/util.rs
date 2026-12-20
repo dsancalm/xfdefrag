@@ -1,9 +1,6 @@
 //! util.c: little-endian helpers, bitsets, text, checksums, sorting.
-//!
-//! Messages (`msg`, `errmsg`, ...) are in `out` (ADR-006). Not ported:
-//! `ask_yes_no`, `run_cmd` (ADR-003) and the `x*alloc` family (Rust
-//! allocates; running out of memory aborts the process like `oom()` did).
 
+use std::cmp::Reverse;
 use std::time::Instant;
 
 // ------------------------------------------------------------------
@@ -81,16 +78,6 @@ impl AlignedBuf {
         AlignedBuf { v, off, len: n }
     }
 
-    /// Its length in bytes.
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Whether it holds no bytes.
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
     /// The bytes.
     pub fn as_slice(&self) -> &[u8] {
         &self.v[self.off..self.off + self.len]
@@ -137,14 +124,9 @@ pub fn human_size(b: u64) -> String {
         } else {
             0
         };
-        format!("{} {}", fmt_fixed(x, prec), U[i])
+        // like printf's %.*f: the exact binary value, rounded half to even
+        format!("{x:.prec$} {}", U[i])
     }
-}
-
-/// `printf("%.*f", prec, x)` for a finite x >= 0: the exact binary value,
-/// rounded half to even (glibc), which Rust's `{:.N}` also does.
-pub fn fmt_fixed(x: f64, prec: usize) -> String {
-    format!("{x:.prec$}")
 }
 
 /// `sanitize_display`: C0/C1 control characters and DEL become '?' so that
@@ -170,10 +152,7 @@ pub fn sanitize_display(s: &mut String) {
 /// The text before the first NUL: what C sees of a string that holds one
 /// (`utf16_to_utf8` writes NULs that are in the UTF-16 name).
 pub fn until_nul(s: &str) -> &str {
-    match s.find('\0') {
-        Some(i) => &s[..i],
-        None => s,
-    }
+    &s[..s.find('\0').unwrap_or(s.len())]
 }
 
 /// `utf16_to_utf8`: UTF-16 to UTF-8, lone surrogates as U+FFFD, stopping
@@ -182,23 +161,12 @@ pub fn until_nul(s: &str) -> &str {
 /// NULs included (see `until_nul`).
 pub fn utf16_to_utf8(input: &[u16], outsz: usize) -> String {
     let mut out = String::new();
-    let n = input.len();
-    let mut i = 0;
-    while i < n {
-        let mut c = u32::from(input[i]);
-        if (0xD800..0xDC00).contains(&c) && i + 1 < n && (0xDC00..0xE000).contains(&input[i + 1]) {
-            c = 0x10000 + ((c - 0xD800) << 10) + (u32::from(input[i + 1]) - 0xDC00);
-            i += 1;
-        } else if (0xD800..0xE000).contains(&c) {
-            c = 0xFFFD;
-        }
-        // INFALLIBLE: surrogates were replaced above, and c <= 0x10FFFF
-        let ch = char::from_u32(c).unwrap_or('\u{FFFD}');
+    for ch in char::decode_utf16(input.iter().copied()) {
+        let ch = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
         if out.len() + ch.len_utf8() + 1 > outsz {
             break;
         }
         out.push(ch);
-        i += 1;
     }
     out
 }
@@ -218,16 +186,12 @@ pub fn utf8_decode(s: &[u8], p: &mut usize) -> u32 {
         *p = start;
         return c;
     }
-    let more: usize = if c >= 0xF8 {
-        0
-    } else if c >= 0xF0 {
-        3
-    } else if c >= 0xE0 {
-        2
-    } else if c >= 0xC0 {
-        1
-    } else {
-        0
+    let more: usize = match c {
+        0xF8.. => 0,
+        0xF0.. => 3,
+        0xE0.. => 2,
+        0xC0.. => 1,
+        _ => 0,
     };
     if more != 0 && s.len() - start >= more {
         let mut u = c & (0x3Fu32 >> more);
@@ -246,32 +210,14 @@ pub fn utf8_decode(s: &[u8], p: &mut usize) -> u32 {
 }
 
 /// `utf8_to_utf16`: the UTF-16 of `s` (up to its first NUL, as C reads
-/// it), at most `outmax` units; empty on error (C returns 0): invalid
-/// UTF-8 or too long.
+/// it); empty if longer than `outmax` units (C returns 0).
 pub fn utf8_to_utf16(s: &str, outmax: usize) -> Vec<u16> {
-    let b = until_nul(s).as_bytes();
-    let mut out = Vec::new();
-    let mut p = 0;
-    while p < b.len() {
-        let mut c = utf8_decode(b, &mut p);
-        if c & UTF8_INVALID != 0 {
-            return Vec::new();
-        }
-        if c >= 0x10000 {
-            if out.len() + 2 > outmax {
-                return Vec::new();
-            }
-            c -= 0x10000;
-            out.push((0xD800 + (c >> 10)) as u16);
-            out.push((0xDC00 + (c & 0x3FF)) as u16);
-        } else {
-            if out.len() + 1 > outmax {
-                return Vec::new();
-            }
-            out.push(c as u16);
-        }
+    let out: Vec<u16> = until_nul(s).encode_utf16().collect();
+    if out.len() > outmax {
+        Vec::new()
+    } else {
+        out
     }
-    out
 }
 
 // ------------------------------------------------------------------
@@ -332,8 +278,7 @@ pub fn hash64(buf: &[u8], mut h: u64) -> u64 {
 // Sorting and time
 // ------------------------------------------------------------------
 
-/// `sortkey_t`: sorts node indices by `k1` descending, then `k2`
-/// descending, then `idx` ascending.
+/// `sortkey_t`: node index `idx` and the two keys `sort_keys` orders by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SortKey {
     pub k1: u64,
@@ -344,11 +289,7 @@ pub struct SortKey {
 /// `sort_keys`: by `k1` descending, then `k2` descending, then `idx`
 /// ascending. The order is total, so qsort's instability changes nothing.
 pub fn sort_keys(k: &mut [SortKey]) {
-    k.sort_unstable_by(|x, y| {
-        y.k1.cmp(&x.k1)
-            .then(y.k2.cmp(&x.k2))
-            .then(x.idx.cmp(&y.idx))
-    });
+    k.sort_unstable_by_key(|x| (Reverse(x.k1), Reverse(x.k2), x.idx));
 }
 
 /// `now_seconds`: seconds on a monotonic clock (only differences matter).
@@ -409,26 +350,54 @@ mod tests {
         assert_ne!(hash64(b"abcdefgh12346", 0), hash64(b"abcdefgh12345", 0));
     }
 
-    /// Compares human_size with the C printed by a test program; run by hand:
-    /// HUMAN_SIZE_C=file cargo test human_size_equals_c_file -- --ignored
-    #[test]
-    #[ignore]
-    fn human_size_equals_c_file() {
-        let Ok(path) = std::env::var("HUMAN_SIZE_C") else {
-            return;
+    /// v1.3's human_size (util.c) with the C library's snprintf: Rust's
+    /// `{:.N}` must round as printf's `%.*f` does.
+    fn c_human_size(b: u64) -> String {
+        const U: [&std::ffi::CStr; 5] = [c"B", c"KiB", c"MiB", c"GiB", c"TiB"];
+        let mut x = b as f64;
+        let mut i = 0;
+        while x >= 999.5 && i < 4 {
+            x /= 1024.0;
+            i += 1;
+        }
+        if i == 0 {
+            return format!("{b} B");
+        }
+        let prec: libc::c_int = if x < 10.0 {
+            2
+        } else if x < 100.0 {
+            1
+        } else {
+            0
         };
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let mut lines = text.lines().skip(2);
+        let mut buf = [0u8; 32];
+        // SAFETY: snprintf writes at most 32 bytes, NUL included, into buf;
+        // the format takes an int, a double and a C string, as passed.
+        unsafe {
+            libc::snprintf(
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                c"%.*f %s".as_ptr(),
+                prec,
+                x,
+                U[i].as_ptr(),
+            )
+        };
+        until_nul(std::str::from_utf8(&buf).unwrap_or("")).to_string()
+    }
+
+    #[test]
+    fn human_size_equals_c_printf() {
         let mut s: u64 = 1;
-        for _ in 0..200000 {
+        for _ in 0..200_000 {
             s = s
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let v = s >> (s % 64);
-            assert_eq!(Some(human_size(v).as_str()), lines.next(), "{v}");
+            assert_eq!(human_size(v), c_human_size(v), "{v}");
         }
         for v in 0..3_000_000u64 {
-            assert_eq!(Some(human_size(v).as_str()), lines.next(), "{v}");
+            assert_eq!(human_size(v), c_human_size(v), "{v}");
         }
     }
 
@@ -440,6 +409,11 @@ mod tests {
         assert_eq!(utf16_to_utf8(&[0xD800, 0x41], 64), "\u{FFFD}A");
         assert_eq!(utf16_to_utf8(&[0xDC00], 64), "\u{FFFD}");
         assert_eq!(utf16_to_utf8(&[0xDC00, 0xD800], 64), "\u{FFFD}\u{FFFD}");
+        // a lone high before a pair: the pair still decodes
+        assert_eq!(
+            utf16_to_utf8(&[0xD800, 0xD83D, 0xDE00], 64),
+            "\u{FFFD}\u{1F600}"
+        );
         // high surrogate at the end
         assert_eq!(utf16_to_utf8(&[0x41, 0xD800], 64), "A\u{FFFD}");
         // stops before a character that does not fit with its NUL
@@ -554,7 +528,7 @@ mod tests {
     fn aligned_buf_is_page_aligned_and_zeroed() {
         let mut b = AlignedBuf::new(5000);
         assert_eq!(b.as_slice().as_ptr() as usize % 4096, 0);
-        assert_eq!(b.len(), 5000);
+        assert_eq!(b.as_slice().len(), 5000);
         assert!(b.as_slice().iter().all(|&x| x == 0));
         b.as_mut_slice()[4999] = 1;
         assert_eq!(b.as_slice()[4999], 1);

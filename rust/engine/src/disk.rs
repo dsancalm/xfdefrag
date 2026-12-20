@@ -4,9 +4,8 @@
 //! offsets relative to the start of the filesystem (`base`) and handle
 //! alignment to the device block size. OS-specific parts are in `plat`.
 //!
-//! Not ported (ADR-003): `plat_authorize`, unmounting and mounting again
-//! (`plat_unmount`, `plat_remount`, `disk_remount`). A mounted volume opened
-//! for writing is refused with `mounted`, as the C CLI does with `--fd`.
+//! The engine never unmounts (ADR-003): a mounted volume opened for writing
+//! is refused with `mounted`, as the C CLI does with `--fd`.
 
 use std::fs::{File, Metadata};
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
@@ -32,7 +31,7 @@ pub const MEDIA_SOLID: i32 = 2;
 /// relative to the filesystem (`base`).
 #[derive(Debug)]
 pub struct Disk {
-    /// The open device or image (C: fd, -1 = None).
+    /// The open device or image.
     pub fd: Option<File>,
     /// What the user typed.
     pub spec: String,
@@ -44,7 +43,7 @@ pub struct Disk {
     pub mountpoint: String,
     /// Block or character device.
     pub is_dev: bool,
-    /// Whole disk (has a partition table).
+    /// macOS: a whole disk (disk4, not disk4s1).
     pub whole: bool,
     pub writable: bool,
     /// Writes are silently dropped.
@@ -58,16 +57,16 @@ pub struct Disk {
     /// Device logical block size (I/O alignment).
     pub blksz: u32,
     /// Testing: simulate power loss after N writes (-1: off).
-    pub crash_after: i64,
-    pub nwrites: i64,
+    crash_after: i64,
+    nwrites: i64,
     /// Testing: tear the crashing write.
-    pub crash_torn: bool,
+    crash_torn: bool,
     /// Testing: data read back differs from what was written.
-    pub corrupt_readback: bool,
+    corrupt_readback: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
-    pub fail_read_at: i64,
+    fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
-    pub fail_write_at: i64,
+    fail_write_at: i64,
     bounce: AlignedBuf,
 }
 
@@ -191,25 +190,24 @@ fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
     Some(unsafe { File::from_raw_fd(fd) })
 }
 
-/// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
-/// testing hooks of the environment (ADR-008). 0, or -1 (said). The
-/// C's `allow_unmount` is gone: the engine never unmounts (ADR-003).
-pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
-    *d = Disk::default();
-    d.spec = spec.to_string();
-    d.path = spec.to_string();
-    d.writable = mode == DISK_RW;
-
-    if let Some(ca) = test_env("XFDEFRAG_CRASH_AFTER") {
+/// The testing hooks (ADR-008) that `env` (the environment) sets, said as
+/// warnings.
+fn test_hooks(d: &mut Disk, env: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    // set and not empty, as test_env
+    let var = |n: &str| {
+        env(n)
+            .and_then(|s| s.into_string().ok())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(ca) = var("XFDEFRAG_CRASH_AFTER") {
         d.crash_after = atoll(&ca);
-        d.crash_torn = std::env::var_os("XFDEFRAG_CRASH_TORN").is_some();
+        d.crash_torn = env("XFDEFRAG_CRASH_TORN").is_some();
         warnmsg!(
             "XFDEFRAG_CRASH_AFTER is set: this run will stop after {} writes (testing only)\n",
             d.crash_after
         );
     }
-    d.fail_read_at = -1;
-    if let Some(fr) = test_env("XFDEFRAG_FAIL_READ_AT") {
+    if let Some(fr) = var("XFDEFRAG_FAIL_READ_AT") {
         d.fail_read_at = atoll(&fr);
         warnmsg!(
             "XFDEFRAG_FAIL_READ_AT is set: a read starting at byte {} of the device will fail \
@@ -217,8 +215,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.fail_read_at
         );
     }
-    d.fail_write_at = -1;
-    if let Some(fw) = test_env("XFDEFRAG_FAIL_WRITE_AT") {
+    if let Some(fw) = var("XFDEFRAG_FAIL_WRITE_AT") {
         d.fail_write_at = atoll(&fw);
         warnmsg!(
             "XFDEFRAG_FAIL_WRITE_AT is set: a write starting at byte {} of the device will \
@@ -226,13 +223,24 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             d.fail_write_at
         );
     }
-    if test_env("XFDEFRAG_CORRUPT_READBACK").is_some() {
+    if var("XFDEFRAG_CORRUPT_READBACK").is_some() {
         d.corrupt_readback = true;
         warnmsg!(
             "XFDEFRAG_CORRUPT_READBACK is set: data read back to verify it will differ \
              (testing only)\n"
         );
     }
+}
+
+/// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
+/// testing hooks of the environment (ADR-008). 0, or -1 (said).
+pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
+    *d = Disk::default();
+    d.spec = spec.to_string();
+    d.path = spec.to_string();
+    d.writable = mode == DISK_RW;
+
+    test_hooks(d, |n| std::env::var_os(n));
 
     plat::plat_resolve(d);
     let st = match std::fs::metadata(&d.path) {
@@ -264,18 +272,15 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     d.mountpoint = mnt;
     if mounted < 0 && mode == DISK_RW {
         // macOS: 'hdiutil info' failed
-        if !out::signalled() {
-            errcode("io");
-            errmsg!(
-                "cannot tell whether {} is attached (hdiutil info failed); detach it in Finder \
-                 or try again\n",
-                d.spec
-            );
-        }
+        errcode("io");
+        errmsg!(
+            "cannot tell whether {} is attached (hdiutil info failed); detach it in Finder or \
+             try again\n",
+            d.spec
+        );
         return -1;
     }
     if mounted != 0 && mode == DISK_RW {
-        // the caller unmounts (ADR-003), as with the C CLI's --fd
         errcode("mounted");
         errmsg!(
             "{} is mounted at {}; unmount it first\n",
@@ -303,7 +308,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
                     "io"
                 });
                 errmsg!("cannot open {}: {}\n", d.path, strerror(e));
-                if (e == libc::EACCES || e == libc::EPERM) && d.is_dev && !out::signalled() {
+                if (e == libc::EACCES || e == libc::EPERM) && d.is_dev {
                     out::log(&format!("       {}\n", plat::plat_access_hint()));
                 }
                 if e == libc::EBUSY {
@@ -369,51 +374,28 @@ pub fn disk_media(d: &Disk) -> i32 {
 // I/O
 // ------------------------------------------------------------------
 
-/// The open file, or EBADF (C: pread on fd -1).
-fn file_of(fd: &Option<File>) -> Result<&File, i32> {
-    fd.as_ref().ok_or(libc::EBADF)
+/// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
+/// the C (std's end-of-file error carries no errno).
+fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
+    f.read_exact_at(buf, off).map_err(|e| errno_of(&e))
 }
 
-fn full_pread(f: &File, mut buf: &mut [u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.read_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &mut buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
-}
-
-fn full_pwrite(f: &File, mut buf: &[u8], mut off: u64) -> Result<(), i32> {
-    while !buf.is_empty() {
-        match f.write_at(buf, off) {
-            Ok(0) => return Err(libc::EIO),
-            Ok(r) => {
-                buf = &buf[r..];
-                off += r as u64;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(errno_of(&e)),
-        }
-    }
-    Ok(())
+/// pwrite all of `buf` (EINTR retried); a write of 0 bytes is EIO.
+fn full_pwrite(f: &File, buf: &[u8], off: u64) -> Result<(), i32> {
+    f.write_all_at(buf, off).map_err(|e| errno_of(&e))
 }
 
 /// The bounce buffer, at least `n` bytes (page aligned).
 fn bounce(b: &mut AlignedBuf, n: usize) -> &mut [u8] {
-    if b.len() < n {
+    if b.as_slice().len() < n {
         *b = AlignedBuf::new(n);
     }
     &mut b.as_mut_slice()[..n]
 }
 
-/// Does [abs, abs+len) leave the device? (abs < off: it wrapped)
-fn out_of_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
+/// The device offset of [off, off+len), None if it leaves the device
+/// (abs < off: it wrapped).
+fn abs_in_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
     let abs = d.base.wrapping_add(off);
     let len = len as u64;
     if abs < off || (d.size != 0 && (abs > d.size || len > d.size - abs)) {
@@ -429,13 +411,14 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     if buf.is_empty() {
         return Ok(());
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     if d.fail_read_at >= 0 && abs == d.fail_read_at as u64 {
         return Err((-1, libc::EIO)); // simulated bad sector (testing)
     }
-    let f = file_of(&d.fd).map_err(|e| (-1, e))?;
+    // a closed disk: EBADF, as C's pread on fd -1
+    let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
     let bs = u64::from(d.blksz);
     let len = buf.len() as u64;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
@@ -451,12 +434,9 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     }
 }
 
-/// `disk_read_quiet`: as disk_read without a message. 0 or -1.
-pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
-    match read_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_read_quiet`: as disk_read without a message; Err(errno).
+pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32> {
+    read_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_read`: read `buf.len()` bytes at filesystem offset `off`. 0, or -1
@@ -486,7 +466,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     if !d.writable {
         return Err((-3, libc::EROFS));
     }
-    let Some(abs) = out_of_range(d, off, buf.len()) else {
+    let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
     let bs = u64::from(d.blksz);
@@ -500,7 +480,9 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
                 if d.crash_torn && len > bs && abs.is_multiple_of(bs) {
                     let _ = full_pwrite(f, &buf[..d.blksz as usize], abs);
                 }
-                let _ = f.sync_all_like_fsync();
+                // SAFETY: fsync(2) itself (std's sync_all is F_FULLFSYNC on
+                // macOS) on a descriptor this File owns.
+                unsafe { libc::fsync(f.as_raw_fd()) };
             }
             out::log(&format!(
                 "\n[test] simulated crash after {} writes\n",
@@ -515,7 +497,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
         return Err((-1, libc::EIO)); // simulated bad sector (testing)
     }
 
-    let f = file_of(&d.fd).map_err(|e| (-1, e))?;
+    let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
         full_pwrite(f, buf, abs).map_err(|e| (-1, e))
     } else {
@@ -529,27 +511,9 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     }
 }
 
-/// `fsync(2)` itself (std's `sync_all` is F_FULLFSYNC on macOS).
-trait FsyncExt {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()>;
-}
-
-impl FsyncExt for File {
-    fn sync_all_like_fsync(&self) -> std::io::Result<()> {
-        // SAFETY: fsync on a descriptor this File owns.
-        if unsafe { libc::fsync(self.as_raw_fd()) } < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(())
-    }
-}
-
-/// `disk_write_quiet`: as disk_write without a message. 0 or -1.
-pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> i32 {
-    match write_quiet(d, off, buf) {
-        Ok(()) => 0,
-        Err(_) => -1,
-    }
+/// `disk_write_quiet`: as disk_write without a message; Err(errno).
+pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), i32> {
+    write_quiet(d, off, buf).map_err(|(_, e)| e)
 }
 
 /// `disk_write`: write `buf` at filesystem offset `off` (nothing in a dry
@@ -647,21 +611,18 @@ fn read_abs(d: &mut Disk, abs: u64, buf: &mut [u8], ioerr: &mut i32) -> i32 {
     }
 }
 
-/// The filesystem at `off`; `vbytes` = the size its boot sector claims.
-fn probe_at(d: &mut Disk, off: u64, vbytes: Option<&mut u64>, ioerr: &mut i32) -> i32 {
+/// The filesystem at `off` and the size its boot sector claims (0 if none).
+fn probe_at(d: &mut Disk, off: u64, ioerr: &mut i32) -> (i32, u64) {
     let mut b = AlignedBuf::new(4096);
-    let mut fs = FS_UNKNOWN;
     if (d.size == 0 || (off <= d.size && d.size - off >= 4096))
         && read_abs(d, off, b.as_mut_slice(), ioerr) == 0
     {
-        fs = vol_probe(b.as_slice());
-    }
-    if let Some(vb) = vbytes {
+        let fs = vol_probe(b.as_slice());
         if fs != FS_UNKNOWN {
-            *vb = vol_probe_bytes(b.as_slice(), fs);
+            return (fs, vol_probe_bytes(b.as_slice(), fs));
         }
     }
-    fs
+    (FS_UNKNOWN, 0)
 }
 
 /// Does MBR entry (lba, cnt), read with `sc`-byte LBAs, hold the
@@ -681,35 +642,29 @@ fn mbr_fat_type(t: u8) -> bool {
 /// untrusted), inside the device when its size is known: (offset, size).
 fn lba_range(d: &Disk, first: u64, last: u64, lb: u32) -> Option<(u64, u64)> {
     let lb = u64::from(lb);
-    if lb == 0 || last < first || first > u64::MAX / lb {
+    if lb == 0 || last < first {
         return None;
     }
-    let mut sectors = last - first;
-    if sectors == u64::MAX {
-        return None;
-    }
-    sectors += 1;
-    if sectors > u64::MAX / lb {
-        return None;
-    }
-    let start = first * lb;
-    let bytes = sectors * lb;
-    if bytes > u64::MAX - start || (d.size != 0 && (start > d.size || bytes > d.size - start)) {
+    let start = first.checked_mul(lb)?;
+    let bytes = (last - first).checked_add(1)?.checked_mul(lb)?;
+    start.checked_add(bytes)?;
+    if d.size != 0 && (start > d.size || bytes > d.size - start) {
         return None;
     }
     Some((start, bytes))
 }
 
-/// The partitions (at most `max`). `ioerr`: a failed read of the table
+/// The partitions (at most 128). `ioerr`: a failed read of the table
 /// itself; each entry's own read error is in its `err`. `ext`: an MBR
 /// extended partition was skipped.
-fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool) -> Vec<Part> {
+fn collect_partitions(d: &mut Disk, ioerr: &mut i32, ext: &mut bool) -> Vec<Part> {
+    const MAX: usize = 128;
     let mut sb = AlignedBuf::new(4096);
     let mut p: Vec<Part> = Vec::new();
     if read_abs(d, 0, sb.as_mut_slice(), ioerr) < 0 {
         return p;
     }
-    let s = sb.as_slice().to_vec();
+    let s = sb.as_slice();
     if s[510] != 0x55 || s[511] != 0xAA {
         return p;
     }
@@ -717,9 +672,6 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
     if !gpt {
         let mut vb512 = [0u64; 4];
         for i in 0..4 {
-            if p.len() >= max {
-                break;
-            }
             let e = &s[446 + 16 * i..446 + 16 * i + 16];
             let lba = rd32(&e[8..]);
             let cnt = rd32(&e[12..]);
@@ -740,7 +692,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                 err: 0,
                 esp: e[4] == 0xEF,
             };
-            part.fs = probe_at(d, part.off, Some(&mut vb512[n]), &mut part.err);
+            (part.fs, vb512[n]) = probe_at(d, part.off, &mut part.err);
             p.push(part);
         }
         // An image file of a 4Kn drive (its block size is not known): use
@@ -760,8 +712,8 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                 let e = &s[446 + 16 * k..446 + 16 * k + 16];
                 let lba = u64::from(rd32(&e[8..]));
                 let cnt = u64::from(rd32(&e[12..]));
-                let mut vb4k = 0u64;
-                fs4k[i] = probe_at(d, lba * 4096, Some(&mut vb4k), &mut err4k[i]);
+                let (fs, vb4k) = probe_at(d, lba * 4096, &mut err4k[i]);
+                fs4k[i] = fs;
                 any512 |= p[i].fs != FS_UNKNOWN;
                 any4k |= fs4k[i] != FS_UNKNOWN;
                 let f512 = mbr_entry_fits(d, lba, cnt, 512, p[i].fs, vb512[i]);
@@ -794,7 +746,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         if read_abs(d, u64::from(lb), sb.as_mut_slice(), ioerr) < 0 {
             continue;
         }
-        let h = sb.as_slice().to_vec();
+        let h = sb.as_slice();
         if &h[..8] != b"EFI PART" {
             continue;
         }
@@ -819,24 +771,22 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
         let bytes = u64::from(ecnt) * u64::from(esz);
         let abytes = bytes.div_ceil(4096) * 4096;
         // The primary partition array must not be in the protective MBR or
-        // GPT header. Check its byte offset before multiplying: a corrupt
-        // LBA can wrap back into the image. Like Linux, its place relative
-        // to the usable range is not checked.
-        if elba > u64::MAX / u64::from(lb) {
+        // GPT header, nor wrap back into the image (a corrupt LBA). Like
+        // Linux, its place relative to the usable range is not checked.
+        let Some(table_off) = elba.checked_mul(u64::from(lb)) else {
             continue;
-        }
-        let table_off = elba * u64::from(lb);
+        };
         if elba <= 1
-            || abytes > u64::MAX - table_off
+            || table_off.checked_add(abytes).is_none()
             || (d.size != 0 && (table_off > d.size || abytes > d.size - table_off))
         {
             continue;
         }
         let mut tab = AlignedBuf::new(abytes as usize);
         if read_abs(d, table_off, tab.as_mut_slice(), ioerr) == 0 {
-            let tab = tab.as_slice().to_vec();
+            let tab = tab.as_slice();
             for i in 0..ecnt as usize {
-                if p.len() >= max {
+                if p.len() >= MAX {
                     break;
                 }
                 let e = &tab[i * esz as usize..];
@@ -858,7 +808,7 @@ fn collect_partitions(d: &mut Disk, max: usize, ioerr: &mut i32, ext: &mut bool)
                     err: 0,
                     esp: e[..16] == ESP_GUID,
                 };
-                part.fs = probe_at(d, part.off, None, &mut part.err);
+                part.fs = probe_at(d, part.off, &mut part.err).0;
                 p.push(part);
             }
         }
@@ -883,14 +833,14 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
     let mut ioerr = 0;
     if partno <= 0 {
-        d.fs = probe_at(d, 0, None, &mut ioerr);
+        d.fs = probe_at(d, 0, &mut ioerr).0;
         if d.fs != FS_UNKNOWN {
             return 0;
         }
     }
 
     let mut ext = false;
-    let p = collect_partitions(d, 128, &mut ioerr, &mut ext);
+    let p = collect_partitions(d, &mut ioerr, &mut ext);
     let n = p.len();
     let mut pick: Option<usize> = None;
     let (mut cand, mut unread) = (0, 0);
@@ -973,12 +923,12 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
             errmsg!("no FAT or exFAT partition found on {}\n", d.spec);
         } else if cand == 1 {
             errmsg!(
-                "{} has partitions that could not be read; choose one with --partition N:\n",
+                "{} has partitions that could not be read; choose a partition, not the whole disk:\n",
                 d.spec
             );
         } else {
             errmsg!(
-                "{} has several FAT/exFAT partitions; choose one with --partition N:\n",
+                "{} has several FAT/exFAT partitions; choose a partition, not the whole disk:\n",
                 d.spec
             );
         }
@@ -1030,14 +980,9 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use serde_json::Value;
     use std::io::Write;
-    use std::sync::Mutex;
-
-    /// The testing hooks are process-wide environment variables: tests that
-    /// open disks take turns.
-    static ENV: Mutex<()> = Mutex::new(());
 
     struct TempImg(std::path::PathBuf);
 
@@ -1064,15 +1009,7 @@ mod tests {
     }
 
     fn events() -> Vec<Value> {
-        uninstall()
-            .unwrap_or_default()
-            .captured
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect()
+        uninstall().unwrap_or_default().events()
     }
 
     fn open(path: &std::path::Path, mode: i32) -> Disk {
@@ -1083,7 +1020,6 @@ mod tests {
 
     #[test]
     fn unaligned_io_reads_and_writes_only_the_bytes_asked() {
-        let _g = ENV.lock();
         install(Run::default());
         let data = pattern(8192);
         let img = temp_img("io", &data);
@@ -1112,13 +1048,12 @@ mod tests {
 
     #[test]
     fn out_of_range_and_read_only_are_reported_like_c() {
-        let _g = ENV.lock();
         install(Run::default());
         let img = temp_img("range", &pattern(4096));
         let mut d = open(&img.0, DISK_RO);
         let mut b = [0u8; 16];
         assert_eq!(disk_read(&mut d, 4090, &mut b), -1);
-        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), -1);
+        assert_eq!(disk_read_quiet(&mut d, 4090, &mut b), Err(libc::EIO));
         assert_eq!(disk_write(&mut d, 0, &b), -1);
         // a dry run drops writes silently, even read-only
         d.dry_run = true;
@@ -1135,18 +1070,21 @@ mod tests {
 
     #[test]
     fn env_hooks_warn_and_fail_the_named_offsets() {
-        let _g = ENV.lock();
         install(Run::default());
         let img = temp_img("hooks", &pattern(8192));
-        std::env::set_var("XFDEFRAG_FAIL_READ_AT", "1024");
-        std::env::set_var("XFDEFRAG_FAIL_WRITE_AT", " 2048x");
-        std::env::set_var("XFDEFRAG_CORRUPT_READBACK", "1");
-        let mut d = Disk::default();
-        let r = disk_open(&mut d, img.0.to_str().unwrap_or(""), DISK_RW);
-        std::env::remove_var("XFDEFRAG_FAIL_READ_AT");
-        std::env::remove_var("XFDEFRAG_FAIL_WRITE_AT");
-        std::env::remove_var("XFDEFRAG_CORRUPT_READBACK");
-        assert_eq!(r, 0);
+        let mut d = open(&img.0, DISK_RW);
+        // not the process environment: tests elsewhere open disks meanwhile
+        test_hooks(&mut d, |n| {
+            match n {
+                "XFDEFRAG_FAIL_READ_AT" => Some("1024"),
+                "XFDEFRAG_FAIL_WRITE_AT" => Some(" 2048x"),
+                "XFDEFRAG_CORRUPT_READBACK" => Some("1"),
+                "XFDEFRAG_CRASH_AFTER" => Some(""), // empty: not set
+                _ => None,
+            }
+            .map(Into::into)
+        });
+        assert_eq!(d.crash_after, -1);
         assert_eq!(d.fail_read_at, 1024);
         assert_eq!(d.fail_write_at, 2048); // atoll stops at the 'x'
         let mut b = [0u8; 512];
@@ -1187,7 +1125,6 @@ mod tests {
 
     #[test]
     fn open_errors_carry_their_codes() {
-        let _g = ENV.lock();
         install(Run::default());
         let mut d = Disk::default();
         assert_eq!(disk_open(&mut d, "/nonexistent/x.img", DISK_RO), -1);
@@ -1204,7 +1141,6 @@ mod tests {
 
     #[test]
     fn fd_must_be_the_device_and_open_as_needed() {
-        let _g = ENV.lock();
         let img = temp_img("fd", &pattern(4096));
         let other = temp_img("fd-other", &pattern(1024));
         let ro = File::open(&img.0).expect("open ro");
@@ -1279,7 +1215,6 @@ mod tests {
     }
 
     fn select(img: &[u8], partno: i32) -> (i32, u64, u64, Vec<Value>) {
-        let _g = ENV.lock();
         install(Run::default());
         let t = temp_img(&format!("part{partno}"), img);
         let mut d = open(&t.0, DISK_RO);

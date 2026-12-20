@@ -1,4 +1,4 @@
-//! args.c: what the arguments of a command name (U1): the DEVICE (or
+//! args.c: what the arguments of a command name: the DEVICE (or
 //! image), and the files or the copy destination on it, given in any of the
 //! ways the user may: a device node, an image, DEVICE:/PATH, or paths on a
 //! mounted drive as this computer shows them. The system is asked through
@@ -12,7 +12,7 @@ use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 use crate::errmsg;
-use crate::out::{errcode, json_text, EXIT_USAGE};
+use crate::out::{cut, errcode, json_text, EXIT_USAGE};
 #[cfg(not(test))]
 use crate::plat::{plat_device_of, plat_fstype_of, plat_partition_of, plat_volume_of};
 use crate::vol::{vol_probe, FS_UNKNOWN};
@@ -37,11 +37,6 @@ pub struct Targets {
 const PATH_MAX: usize = libc::PATH_MAX as usize;
 /// The size of C's device buffers (`dev`, `tdev`, `sdev`, `pre`).
 const DEV_SIZE: usize = 1024;
-
-/// What `snprintf(buf, n, "%s", s)` keeps of `s`: its first `n - 1` bytes.
-fn cut(s: &[u8], n: usize) -> String {
-    json_text(&s[..s.len().min(n.saturating_sub(1))])
-}
 
 /// `realpath(p, buf)` into a buffer of PATH_MAX bytes: the path, or errno.
 fn realpath(p: &[u8]) -> Result<Vec<u8>, i32> {
@@ -111,10 +106,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
     // a path that is not UTF-8 cannot be asked about (and is on no mount
     // a String can name)
     let probe = String::from_utf8(probe).ok()?;
-    let (mut dev, mut mnt, mut root) = (String::new(), String::new(), String::new());
-    if !plat_volume_of(&probe, &mut dev, &mut mnt, &mut root) {
-        return None;
-    }
+    let (dev, mnt, root) = plat_volume_of(&probe)?;
     let dev = cut(dev.as_bytes(), DEV_SIZE);
     let mnt = cut(mnt.as_bytes(), PATH_MAX);
     let root = cut(root.as_bytes(), PATH_MAX);
@@ -146,35 +138,23 @@ fn not_fat_hint(path: &str) -> bool {
     };
     if st.is_file() {
         let mut b = [0u8; 4096];
-        let mut got = 0;
-        if let Ok(mut f) = File::open(path) {
-            // fread: until the buffer is full, the end or an error
-            while got < b.len() {
-                match f.read(&mut b[got..]) {
-                    Ok(0) => break,
-                    Ok(k) => got += k,
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
-            }
-        }
-        if got == b.len() && (vol_probe(&b) != FS_UNKNOWN || (b[510] == 0x55 && b[511] == 0xAA)) {
+        let full = File::open(path).is_ok_and(|mut f| f.read_exact(&mut b).is_ok());
+        if full && (vol_probe(&b) != FS_UNKNOWN || (b[510] == 0x55 && b[511] == 0xAA)) {
             return false; // a disk image
         }
     } else if !st.is_dir() {
         return false;
     }
-    let mut fst = String::new();
-    if !plat_fstype_of(path, &mut fst) {
+    let Some(fst) = plat_fstype_of(path) else {
         return false;
-    }
+    };
     let fst = cut(fst.as_bytes(), 64);
     let fat = fst == "vfat" || fst == "msdos" || fst == "exfat";
     errcode(if fat { "usage" } else { "not_fat" }); // on FAT, the fix is to give its DEVICE
     if fat {
         errmsg!(
-            "{path} is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; give its \
-             DEVICE instead (see xfdefrag list)\n"
+            "{path} is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; choose \
+             the drive itself instead\n"
         );
     } else if st.is_file() {
         errmsg!(
@@ -244,8 +224,8 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
         if args.len() != 2 {
             errcode("usage");
             errmsg!(
-                "usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE \
-                 /Volumes/MYDRIVE/PATH\n       (Linux: /media/USER/MYDRIVE/PATH)\n"
+                "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH\n       \
+                 (Linux: /media/USER/MYDRIVE/PATH)\n"
             );
             return EXIT_USAGE;
         }
@@ -285,15 +265,14 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
         // the drive is unmounted before the source is read: every volume of
         // it, whatever its file system
         let a0 = args[0].as_str();
-        let mut sdev = String::new();
-        if plat_device_of(a0, &mut sdev) {
+        if let Some(sdev) = plat_device_of(a0) {
             let sdev = cut(sdev.as_bytes(), DEV_SIZE);
             if same_device(&sdev, &dev) || plat_partition_of(&sdev, &dev) {
                 errcode("source_on_dest");
                 if on_mounted_volume(a0, false).is_some() {
                     errmsg!(
-                        "{a0} is on the destination drive; use xfdefrag defrag -f PATH to \
-                         put it in one piece\n"
+                        "{a0} is on the destination drive; defragment the drive to put it \
+                         in one piece\n"
                     );
                 } else {
                     // defrag -f takes only FAT/exFAT
@@ -444,37 +423,21 @@ mod fake {
             .and_then(|p| p.into_os_string().into_string().ok())
     }
 
-    pub fn plat_volume_of(
-        path: &str,
-        dev: &mut String,
-        mnt: &mut String,
-        root: &mut String,
-    ) -> bool {
+    pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
         if !active() {
-            return crate::plat::plat_volume_of(path, dev, mnt, root);
+            return crate::plat::plat_volume_of(path);
         }
         match mount_of(path) {
-            Some((m, d, f)) if f == "vfat" || f == "exfat" => {
-                *dev = d;
-                *mnt = m;
-                *root = "/".into();
-                true
-            }
-            _ => false,
+            Some((m, d, f)) if f == "vfat" || f == "exfat" => Some((d, m, "/".into())),
+            _ => None,
         }
     }
 
-    pub fn plat_device_of(path: &str, dev: &mut String) -> bool {
+    pub fn plat_device_of(path: &str) -> Option<String> {
         if !active() {
-            return crate::plat::plat_device_of(path, dev);
+            return crate::plat::plat_device_of(path);
         }
-        match real(path).and_then(|r| mount_of(&r)) {
-            Some((_, d, _)) => {
-                *dev = d;
-                true
-            }
-            None => false,
-        }
+        real(path).and_then(|r| mount_of(&r)).map(|(_, d, _)| d)
     }
 
     /// /dev/sdb1 is a partition of /dev/sdb
@@ -489,17 +452,11 @@ mod fake {
                 .is_some_and(|c| (b'1'..=b'9').contains(c))
     }
 
-    pub fn plat_fstype_of(path: &str, out: &mut String) -> bool {
+    pub fn plat_fstype_of(path: &str) -> Option<String> {
         if !active() {
-            return crate::plat::plat_fstype_of(path, out);
+            return crate::plat::plat_fstype_of(path);
         }
-        match real(path).and_then(|r| mount_of(&r)) {
-            Some((_, _, f)) => {
-                *out = f;
-                true
-            }
-            None => false,
-        }
+        real(path).and_then(|r| mount_of(&r)).map(|(_, _, f)| f)
     }
 }
 
@@ -513,7 +470,7 @@ mod fake {
 mod tests {
     use super::fake::{fake_clear, fake_mount};
     use super::*;
-    use crate::out::{install, uninstall, Out, Run};
+    use crate::out::{install, uninstall, Run};
     use serde_json::Value;
 
     /// A temporary folder with the tree of tests/unit/args.c, removed when
@@ -565,15 +522,7 @@ mod tests {
         };
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let r = resolve_targets(cmd, &args, &mut t);
-        let ev = uninstall()
-            .map(|r| r.captured)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v),
-                Out::Log(_) => None,
-            })
-            .collect();
+        let ev = uninstall().map(|r| r.events()).unwrap_or_default();
         (r, t, ev)
     }
 
@@ -728,7 +677,7 @@ mod tests {
         refused(
             &resolve("copy", &[&tr.p("usb/dir/a.txt"), "/dev/sdb1:/a2.txt"], &[]),
             "source_on_dest",
-            "is on the destination drive; use xfdefrag defrag -f PATH to put it in one piece",
+            "is on the destination drive; defragment the drive to put it in one piece",
         );
         // ... and so would one on another partition of the same disk
         refused(
@@ -754,8 +703,8 @@ mod tests {
         refused(
             &resolve("copy", &[&src], &[]),
             "usage",
-            "usage: xfdefrag copy FILE DEVICE:/PATH   or   xfdefrag copy FILE \
-             /Volumes/MYDRIVE/PATH\n       (Linux: /media/USER/MYDRIVE/PATH)",
+            "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH\n       \
+             (Linux: /media/USER/MYDRIVE/PATH)",
         );
     }
 
@@ -787,6 +736,15 @@ mod tests {
         // a file that is no image, on a drive that is not FAT (real statfs)
         refused(
             &resolve("check", &[&tr.p("home/src.bin")], &[]),
+            "not_fat",
+            "is not a FAT/exFAT disk image",
+        );
+        // an image is at least its first 4096 bytes: one byte short, with
+        // the boot signature, is still no image
+        let short = tr.p("home/short.img");
+        std::fs::write(&short, &b[..4095]).expect("short");
+        refused(
+            &resolve("check", &[&short], &[]),
             "not_fat",
             "is not a FAT/exFAT disk image",
         );

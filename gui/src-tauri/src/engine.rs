@@ -24,15 +24,18 @@ pub struct Drive {
     pub removable: bool,
 }
 
+/// How a run ended, as the window and the app need it.
 #[derive(Serialize)]
 pub struct RunEnd {
     /// The engine's exit code (the one in its "done"); 1 if it crashed.
-    pub exit: i32,
-    /// Its last texts for people (for the log, "Details"); the name is the
-    /// one the window reads.
-    pub stderr: String,
+    exit: i32,
+    /// The last LOG_TAIL lines of text for people (for "Details").
+    log: String,
+    /// It sent an event after which the app must not mount the volume.
+    #[serde(skip)]
+    unsafe_to_mount: bool,
     /// It sent "done" (always its last event): false if it crashed.
-    pub done: bool,
+    done: bool,
 }
 
 /// The one engine run (or opening of a drive) the window may have going.
@@ -95,7 +98,7 @@ pub fn run(
     }
 
     let held = match device.as_deref() {
-        Some(dev) if crate::device_path(dev) => Some(dev.to_string()),
+        Some(dev) if crate::drives::is_device(dev) => Some(dev.to_string()),
         _ => None,
     };
     if let Some(dev) = held.as_deref() {
@@ -114,7 +117,8 @@ pub fn run(
         let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd {
             exit: 3,
-            stderr: String::new(),
+            log: String::new(),
+            unsafe_to_mount: false,
             done: true,
         });
     }
@@ -131,25 +135,11 @@ pub fn run(
     if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
         st.held.keep_unmounted(dev, keep);
     }
-    Ok(RunEnd {
-        exit: end.exit,
-        stderr: end.log,
-        done: end.done,
-    })
+    Ok(end)
 }
 
 /// `xfdefrag_engine::run`, or a fake one in the tests.
 type Engine = fn(&[String], RunOpts, &mut dyn FnMut(Value)) -> i32;
-
-/// How a run ended, as the app needs it.
-struct Outcome {
-    exit: i32,
-    /// The last LOG_TAIL lines of text for people.
-    log: String,
-    /// It sent an event after which the app must not mount the volume.
-    unsafe_to_mount: bool,
-    done: bool,
-}
 
 /// Runs `engine` with `args` on this thread (it does the work on one of its
 /// own) and hands each event to `send`. A panic in the engine is a run
@@ -159,7 +149,7 @@ fn run_engine(
     args: &[String],
     stop: Arc<AtomicBool>,
     send: &mut dyn FnMut(Value),
-) -> Outcome {
+) -> RunEnd {
     let log = Rc::new(RefCell::new(String::new()));
     let l2 = Rc::clone(&log);
     let opts = RunOpts {
@@ -174,7 +164,7 @@ fn run_engine(
         send(v);
     });
     let log = tail(&log.borrow());
-    Outcome {
+    RunEnd {
         exit,
         log,
         unsafe_to_mount,
@@ -232,9 +222,10 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
 
 /// A `format` that wrote nothing (`-n`, or stopped before writing): it read
 /// only the boot sector, so a clean exit says nothing about a volume kept
-/// unmounted for repair. A finished `format -y` made a new, sound one.
+/// unmounted for repair. A finished `format -y` made a new, sound one. The
+/// label after --label is the user's text, not an option.
 fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
-    let has = |o: &str| args.iter().any(|a| a == o);
+    let has = |o: &str| args.windows(2).any(|w| w[1] == o && w[0] != "--label");
     args.first().is_some_and(|c| c == "format") && (exit != 0 || !has("-y") || has("-n"))
 }
 
@@ -242,7 +233,7 @@ fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
 /// udisks2.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
-    let mut args = vec!["list".to_string(), "--json".to_string()];
+    let mut args = vec!["list".to_string()];
     if all {
         args.push("--all".into());
     }
@@ -256,7 +247,7 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
 /// The drives in the `volume` events of a `list` run; an error if it failed
 /// (a crash, or the code of its last "error"): not "no drives".
 #[cfg(any(test, not(target_os = "linux")))]
-fn drives_of(end: &Outcome, events: &[Value]) -> Result<Vec<Drive>, String> {
+fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
     if end.exit != 0 || !end.done {
         let code = if !end.done {
             "crashed".to_string()
@@ -303,7 +294,7 @@ mod tests {
     }
 
     /// The real engine, its events collected.
-    fn engine(args: &[&str]) -> (Outcome, Vec<Value>) {
+    fn engine(args: &[&str]) -> (RunEnd, Vec<Value>) {
         let mut ev = Vec::new();
         let end = run_engine(
             xfdefrag_engine::run,
@@ -337,30 +328,42 @@ mod tests {
 
     #[test]
     fn only_a_finished_format_clears_the_repair_hold() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // `format -n` (the sizes the drive allows) after `check` found it
         // inconsistent: going back must not mount it.
         assert!(format_wrote_nothing(
-            &args(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
+            &strings(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
             0
         ));
         // a dry run, whatever else it says
         assert!(format_wrote_nothing(
-            &args(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
             0
         ));
         // stopped before writing
         assert!(format_wrote_nothing(
-            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
             3
         ));
         // a new file system: nothing left to repair
         assert!(!format_wrote_nothing(
-            &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            &strings(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            0
+        ));
+        // the name typed for the drive is not an option
+        assert!(!format_wrote_nothing(
+            &strings(&[
+                "format",
+                "-y",
+                "--type",
+                "fat32",
+                "--label",
+                "-n",
+                "/dev/sdb1"
+            ]),
             0
         ));
         assert!(!format_wrote_nothing(
-            &args(&["check", "-n", "/dev/sdb1"]),
+            &strings(&["check", "-n", "/dev/sdb1"]),
             0
         ));
     }
@@ -453,7 +456,7 @@ mod tests {
     }
 
     /// A panic inside the engine ends the run with no "done", exit 1: the
-    /// drive is kept unmounted, as after a CLI that died.
+    /// drive is kept unmounted.
     #[test]
     fn a_crash_is_a_run_without_done() {
         fn fake(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
@@ -530,7 +533,7 @@ mod tests {
 
     #[test]
     fn listed_volumes_become_drives() {
-        let ok = Outcome {
+        let ok = RunEnd {
             exit: 0,
             log: String::new(),
             unsafe_to_mount: false,
@@ -554,7 +557,7 @@ mod tests {
         );
 
         // A failed list is an error, not "no drives".
-        let failed = Outcome {
+        let failed = RunEnd {
             exit: 1,
             log: "error: no access".into(),
             unsafe_to_mount: false,
@@ -566,7 +569,7 @@ mod tests {
             drives_of(&failed, &ev).unwrap_err(),
             "permission: error: no access"
         );
-        let crashed = Outcome {
+        let crashed = RunEnd {
             exit: 1,
             log: String::new(),
             unsafe_to_mount: false,

@@ -95,10 +95,11 @@ Decision: Pasan a un contexto por ejecución (`out::Run`) guardado en un
 `thread_local!` que `run()` pone al empezar y quita al acabar (una ejecución
 por hilo). `g_stop` es un `Arc<AtomicBool>` que llega en `RunOpts::stop`: la
 app lo activa con «Parar»; `xfdefrag-json` lo activa al leer `stop` o el fin
-de la entrada estándar (como `json.c`). Si `sink` no puede entregar (la ventana
-se cerró), se para como `stdout_retry`. Un pánico dentro de `run()` se
-captura (`catch_unwind`) y cuenta como un CLI que murió: sin `done`, código 1,
-y la app deja la unidad desmontada (política de `cli.rs::keep_after`).
+de la entrada estándar (como `json.c`), y también si no puede escribir un
+evento (como `stdout_retry`); la app no cierra la ventana hasta que el motor
+acaba. Un pánico dentro de `run()` termina solo el hilo del motor y cuenta
+como un CLI que murió: sin `done`, código 1, y la app deja la unidad
+desmontada (política de `keep_after` en `gui/src-tauri/src/engine.rs`).
 Consequences: Las funciones portadas llaman a `out::msg`, `out::errmsg`,
 `out::errcode`… igual que en C, sin pasar un contexto por todas partes.
 

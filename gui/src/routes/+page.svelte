@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { buttonVariants } from '$lib/components/ui/button';
 	import Drives from '$lib/screens/Drives.svelte';
 	import Analysis from '$lib/screens/Analysis.svelte';
 	import Plan from '$lib/screens/Plan.svelte';
@@ -39,12 +38,8 @@
 			<AlertDialog.Description class="text-[13px] leading-[18px] text-muted-foreground">{t('close.body')}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer class="mx-0 mt-2 mb-0 gap-2 border-0 bg-transparent p-0">
-			<AlertDialog.Cancel class={buttonVariants({ variant: 'outline' })} disabled={app.closing}>{t('close.keep')}</AlertDialog.Cancel>
-			<AlertDialog.Action
-				class={buttonVariants({ variant: 'default' })}
-				disabled={app.closing}
-				onclick={() => app.stopAndClose()}
-			>
+			<AlertDialog.Cancel disabled={app.closing}>{t('close.keep')}</AlertDialog.Cancel>
+			<AlertDialog.Action disabled={app.closing} onclick={() => app.stopAndClose()}>
 				{app.closing ? t('close.waiting') : t('close.stop')}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

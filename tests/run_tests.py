@@ -57,9 +57,8 @@ SKIP_DIRS = {".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems",
              "System Volume Information", "lost+found"}
 
 
-def run(cmd, check=True, env=None, timeout=TIMEOUT, cwd=None):
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
-                       timeout=timeout, cwd=cwd)
+def run(cmd, check=True):
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
     r.stdout = r.stdout.decode("utf-8", "replace")  # fsck may print raw 8-bit names
     if check and r.returncode != 0:
         raise RuntimeError("%s failed (%d):\n%s" % (" ".join(cmd), r.returncode, r.stdout))
@@ -179,24 +178,15 @@ class Image:
             self.mnt = None
         self.detach()
 
-    def repair(self, fs):
+    def fsck(self, fs, repair=False):
+        """(passed, output) of the OS fsck; 'repair': let it fix what it finds."""
+        flag = "-y" if repair else "-n"
         self.attach()
         try:
             if IS_MAC:
-                cmd = ["fsck_exfat" if fs == "exfat" else "fsck_msdos", "-y", self.raw()]
+                cmd = ["fsck_exfat" if fs == "exfat" else "fsck_msdos", flag, self.raw()]
             else:
-                cmd = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-y", self.dev]
-            run(cmd, check=False)
-        finally:
-            self.detach()
-
-    def fsck(self, fs):
-        self.attach()
-        try:
-            if IS_MAC:
-                cmd = ["fsck_exfat" if fs == "exfat" else "fsck_msdos", "-n", self.raw()]
-            else:
-                cmd = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", "-n", self.dev]
+                cmd = ["fsck.exfat" if fs == "exfat" else "fsck.vfat", flag, self.dev]
             r = run(cmd, check=False)
             ok = r.returncode == 0 and "NOT" not in r.stdout.upper().replace("NOT CLEAN", "") \
                 if IS_MAC else r.returncode == 0
@@ -346,7 +336,7 @@ def image_contents(path):
             out[p] = "dir"
             continue
         # past exFAT's ValidDataLength a file reads as zeros, whatever is on
-        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.c)
+        # disk, and xfdefrag does not copy those bytes (copy_data in defrag.rs)
         valid = min(fs.valid.get(p, size), size)
         out[p] = hashlib.sha256(fs.data(cl)[:valid] + bytes(size - valid)).hexdigest()
     return out
@@ -367,8 +357,7 @@ class Skip(str):
 
 
 class Ctx:
-    def __init__(self, args):
-        self.args = args
+    def __init__(self):
         self.tmp = tempfile.mkdtemp(prefix="xfdefrag-test-")
         self.state = os.path.join(self.tmp, "state")
         os.makedirs(self.state)
@@ -379,14 +368,8 @@ class Ctx:
         self.repaired = 0
 
     def env(self, **kw):
-        e = dict(os.environ)
+        e = {k: v for k, v in os.environ.items() if not k.startswith("XFDEFRAG_")}
         e["XFDEFRAG_STATE_DIR"] = self.state
-        e.pop("XFDEFRAG_CRASH_AFTER", None)
-        e.pop("XFDEFRAG_CRASH_TORN", None)
-        e.pop("XFDEFRAG_CORRUPT_READBACK", None)
-        e.pop("XFDEFRAG_FAIL_READ_AT", None)
-        e.pop("XFDEFRAG_FAIL_WRITE_AT", None)
-        e.pop("XFDEFRAG_MEDIA", None)
         for k, v in kw.items():
             e[k] = str(v)
         return e
@@ -446,7 +429,7 @@ def make_case(ctx, name, fs, size_mb, spc, seed, fill=0.7, ss=None):
         # macOS msdosfs on FAT16).  xfdefrag must refuse it and leave it alone;
         # then repair it with the OS fsck and carry on with the test.
         refuses_corrupt(ctx, OSCorrupted(img, fs, out), keep=True)
-        img.repair(fs)
+        img.fsck(fs, repair=True)
         ok, out = img.fsck(fs)
         if not ok:
             raise OSCorrupted(img, fs, out)
@@ -555,6 +538,20 @@ def is_dirty(path, every=False):
     return (bool(states) and all(states)) if every else any(states)
 
 
+def set_dirty(path, on):
+    """Set or clear the dirty state (cleared, as macOS does when it mounts
+    a drive and the drive is then unmounted cleanly); return whether every
+    copy was dirty before."""
+    was = is_dirty(path, every=True)
+    with open(path, "r+b") as f:
+        for off, bit, set_means_dirty in dirty_flags(path):
+            f.seek(off)
+            a = f.read(1)[0]
+            f.seek(off)
+            f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
+    return was
+
+
 def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
     """Interrupt a defrag after N device writes, recover, verify.  With
     'elsewhere' the recovery runs without this computer's journal, as on
@@ -615,7 +612,7 @@ def case_crash(ctx, fs, size_mb, spc, seed, torn, elsewhere=False, ss=None):
             # journal file's clusters were reserved but before its entry was
             # written, fsck saves that chain as a file of its own: delete it.
             assert rec["dirty"], (label, n, rr.out)
-            img.repair(fs)
+            img.fsck(fs, repair=True)
             mnt = img.mount()
             try:
                 for e in os.listdir(mnt):
@@ -718,6 +715,17 @@ def case_args(ctx, fs, size_mb, spc, seed):
     return "%d command forms, then defragmented %s" % (len(forms), target.split("/")[-1][:24])
 
 
+def mbr_image(size, entries):
+    """'size' bytes that start with an MBR of these (type, first LBA, sectors)."""
+    m = bytearray(size)
+    for k, (typ, lba, cnt) in enumerate(entries):
+        e = 446 + 16 * k
+        m[e + 4] = typ
+        m[e + 8:e + 16] = struct.pack("<II", lba, cnt)
+    m[510:512] = b"\x55\xaa"
+    return m
+
+
 def cli_guards_linux(ctx, label):
     """Linux's own plat_device_of and plat_partition_of: a copy whose source
     is on the destination drive, and a path on a partition given with the
@@ -725,14 +733,9 @@ def cli_guards_linux(ctx, label):
     so the app does not unmount it for nothing.  p1 is FAT, p2 ext4 (defrag
     -f cannot help a source there)."""
     part = Image(os.path.join(ctx.tmp, label + "-part.img"))
-    mbr = bytearray(1 << 20)
-    for i, (typ, start, mb) in enumerate(((0x0C, 2048, 16), (0x83, 2048 + 32768, 8))):
-        e = 446 + 16 * i
-        mbr[e + 4] = typ
-        mbr[e + 8:e + 16] = start.to_bytes(4, "little") + ((mb << 20) // 512).to_bytes(4, "little")
-    mbr[510:512] = b"\x55\xaa"
     with open(part.path, "wb") as f:
-        f.write(mbr)
+        f.write(mbr_image(1 << 20, [(0x0C, 2048, (16 << 20) // 512),
+                                    (0x83, 2048 + 32768, (8 << 20) // 512)]))
         f.truncate(25 << 20)
     disk = part.dev = run(["losetup", "-P", "--show", "-f", part.path]).stdout.strip()
     mnts = []
@@ -750,7 +753,7 @@ def cli_guards_linux(ctx, label):
         for path in (fat, ext):
             with open(path, "wb") as f:
                 f.write(b"x")
-        for src, said in ((fat, "use xfdefrag defrag -f PATH"),
+        for src, said in ((fat, "defragment the drive to put it in one piece"),
                           (ext, "copy it to another drive first")):
             r = ctx.xfdefrag("copy", src, disk + ":/x", check=False)
             assert r.returncode == 2 and codes(r.events) == ["source_on_dest"] and \
@@ -829,12 +832,8 @@ def case_cli(ctx, fs, size_mb, spc, seed):
     # a path on a partition, with the whole disk as DEVICE: one refusal
     # whatever the order, and the partition stays mounted
     part = Image(os.path.join(ctx.tmp, label + "-part.img"))
-    mbr = bytearray(1 << 20)
-    mbr[446 + 4] = 0x0C
-    mbr[446 + 8:446 + 16] = (2048).to_bytes(4, "little") + ((16 << 20) // 512).to_bytes(4, "little")
-    mbr[510:512] = b"\x55\xaa"
     with open(part.path, "wb") as f:
-        f.write(mbr)
+        f.write(mbr_image(1 << 20, [(0x0C, 2048, (16 << 20) // 512)]))
         f.truncate(17 << 20)
     disk = part.attach()
     try:
@@ -853,16 +852,6 @@ def case_cli(ctx, fs, size_mb, spc, seed):
     os.remove(part.path)
     return "-f -n and check on a mounted, dirty volume, defrag refused there and run " \
         "with --fd once unmounted; copy from it and a path on a partition of DEVICE refused"
-
-
-# Not tested any more, because the engine does not have it (ADR-003 in
-# rust/DECISIONS.md): the live map of the terminal (case_livemap in v1.3; the
-# app draws the map from "progress" events, which case_json checks), the text
-# output and the help, the interactive mode, asking for permission with
-# pkexec or Authorization Services (tests/permission_test.py; the app opens
-# the drive and passes --fd, and gui.yml tests that on macOS), and unmounting
-# and mounting again around a run (the app's job: the cases here unmount
-# first, as it does).
 
 
 def case_copy(ctx, fs, size_mb, spc, seed):
@@ -1499,17 +1488,7 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     assert open(img.path, "rb").read() == before, "a mounted image was modified"
     # marked dirty: --force works on it, but must not hide that from the
     # user's repair tool by marking it clean at the end.
-    def set_dirty(on):
-        """Set or clear the dirty state; return whether every copy was dirty."""
-        was = is_dirty(img.path, every=True)
-        with open(img.path, "r+b") as f:
-            for off, bit, set_means_dirty in dirty_flags(img.path):
-                f.seek(off)
-                a = f.read(1)[0]
-                f.seek(off)
-                f.write(bytes([a | bit if on == set_means_dirty else a & ~bit]))
-        return was
-    set_dirty(True)
+    set_dirty(img.path, True)
     if not IS_MAC:
         # marked dirty and mounted: check and a dry run on the image file read
         # it live, as on a device, where "dirty" is normal (macOS is not
@@ -1528,7 +1507,7 @@ def case_guards(ctx, fs, size_mb, spc, seed):
     assert "keeping the recovery journal on this computer only" in \
         messages(r.events, "warning"), r.out
     assert "dirty_kept" in codes(r.events, "warning"), r.out
-    assert set_dirty(False), "--force marked a dirty volume clean"
+    assert set_dirty(img.path, False), "--force marked a dirty volume clean"
     verify(ctx, img, fs, man, label)
     os.remove(img.path)
     return "mounted image refused; own file named like the journal kept; dirty flag kept"
@@ -1556,13 +1535,8 @@ def case_mbr4k(ctx):
         f.truncate(32 << 20)
     run(["mkfs.vfat", "-F", "16", "-S", "4096", "-s", "1", "-n", "MBR4K", fsimg])
     disk = os.path.join(ctx.tmp, "mbr4k.img")
-    mbr = bytearray(1 << 20)
-    mbr[446 + 4] = 0x0E
-    mbr[446 + 8:446 + 16] = ((1 << 20) // 4096).to_bytes(4, "little") + \
-        ((32 << 20) // 4096).to_bytes(4, "little")
-    mbr[510:512] = b"\x55\xaa"
     with open(disk, "wb") as f:
-        f.write(mbr)
+        f.write(mbr_image(1 << 20, [(0x0E, (1 << 20) // 4096, (32 << 20) // 4096)]))
         f.write(open(fsimg, "rb").read())
     r = ctx.xfdefrag("check", disk, "-v", check=False)
     assert picked_old(r, 1, "FAT16", 1 << 20), r.out
@@ -1579,15 +1553,8 @@ def case_mbr4k(ctx):
     # not FAT at LBA 2048, while 2048 x 4096 = 8 MiB is where partition 2's
     # FAT starts (LBA 16384 x 512). Auto-select must still pick partition 2.
     run(["mkfs.vfat", "-F", "16", "-n", "MBR512", fsimg])
-    mbr = bytearray(8 << 20)
-    for k, (typ, lba, cnt) in enumerate(((0x83, 2048, 2048),
-                                         (0x0E, 16384, (32 << 20) // 512))):
-        e = 446 + 16 * k
-        mbr[e + 4] = typ
-        mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
-    mbr[510:512] = b"\x55\xaa"
     with open(disk, "wb") as f:
-        f.write(mbr)
+        f.write(mbr_image(8 << 20, [(0x83, 2048, 2048), (0x0E, 16384, (32 << 20) // 512)]))
         f.write(open(fsimg, "rb").read())
     r = ctx.xfdefrag("check", disk, "-v", check=False)
     assert picked_old(r, 2, "FAT16", 16384 * 512), r.out
@@ -1604,14 +1571,9 @@ def case_mbr4k(ctx):
             f.truncate(mb << 20)
         run(["mkfs.vfat", *fat, "-S", "4096", "-s", "1", "-n", label, fsimg])
         parts.append(open(fsimg, "rb").read())
-    mbr = bytearray(1 << 20)
-    for k, (lba, cnt) in enumerate(((256, (7 << 20) // 4096), (2048, (32 << 20) // 4096))):
-        e = 446 + 16 * k
-        mbr[e + 4] = 0x0E
-        mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
-    mbr[510:512] = b"\x55\xaa"
     with open(disk, "wb") as f:
-        f.write(mbr)
+        f.write(mbr_image(1 << 20, [(0x0E, 256, (7 << 20) // 4096),
+                                    (0x0E, 2048, (32 << 20) // 4096)]))
         for b in parts:
             f.write(b)
     for no, fs, lba in ((1, "FAT12", 256), (2, "FAT16", 2048)):
@@ -1626,12 +1588,7 @@ def case_mbr4k(ctx):
     run(["mkfs.vfat", "-F", "12", "-n", "TIE", fsimg])
     fat = open(fsimg, "rb").read()
     for fatno, types in ((1, (0x06, 0x83)), (2, (0x83, 0x06))):
-        mbr = bytearray(64 << 20)
-        for k, (typ, lba, cnt) in enumerate(zip(types, (256, 2048), (1792, 14336))):
-            e = 446 + 16 * k
-            mbr[e + 4] = typ
-            mbr[e + 8:e + 16] = lba.to_bytes(4, "little") + cnt.to_bytes(4, "little")
-        mbr[510:512] = b"\x55\xaa"
+        mbr = mbr_image(64 << 20, zip(types, (256, 2048), (1792, 14336)))
         mbr[1 << 20:(1 << 20) + len(fat)] = fat
         with open(disk, "wb") as f:
             f.write(mbr)
@@ -2049,7 +2006,7 @@ def case_recover_fsck(ctx):
     """When recovery after a failed copy finds the volume unreadable (here: a
     read error on the root folder's new cluster), 'recover' cannot do better:
     exit 1 with one error that says so ("inconsistent", fsck), not exit 4 with
-    a second one that sends the user to 'xfdefrag recover'."""
+    a second one that sends the user to 'Repair now'."""
     if not shutil.which("mkfs.vfat"):
         return Skip("needs mkfs.vfat (dosfstools)")
     img = os.path.join(ctx.tmp, "rfsck.img")
@@ -2085,7 +2042,7 @@ def case_recover_fsck(ctx):
     assert rc == 1, (rc, err)
     assert errs and errs[-1]["code"] == "inconsistent", errs
     assert codes(ev).count("inconsistent") == 1, errs
-    assert not any("xfdefrag recover" in e["message"] for e in errs), errs
+    assert not any("Repair now" in e["message"] for e in errs), errs
     for p in (img, small, big):
         os.remove(p)
     return "exit 1, one 'inconsistent' error, no 'recover' advice"
@@ -2236,17 +2193,6 @@ def case_recover_fat1(ctx, fs):
     return "journal kept when FAT[1] cannot be read (cut at %d)" % n
 
 
-def mark_clean(path):
-    """Clear the volume's dirty state, as macOS does when it mounts a drive
-    and the drive is then unmounted cleanly."""
-    with open(path, "r+b") as f:
-        for off, bit, set_means_dirty in dirty_flags(path):
-            f.seek(off)
-            b = f.read(1)[0]
-            f.seek(off)
-            f.write(bytes([b & ~bit if set_means_dirty else b | bit]))
-
-
 def drive_journal(path):
     """Whether the volume holds a live copy of a run's journal."""
     insp = fsinspect.FS(path)
@@ -2267,7 +2213,7 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
     shutil.copyfile(cut, img.path)
     shutil.rmtree(ctx.state)
     shutil.copytree(state_cut, ctx.state)
-    mark_clean(img.path)
+    set_dirty(img.path, False)
     r = ctx.xfdefrag("recover", img.path, "-y", check=False, XFDEFRAG_CRASH_AFTER=1)
     assert r.returncode == 99 and is_dirty(img.path), (label, at, r.returncode, r.out)
     rc, ev, err = xjson(ctx, "recover", img.path)
@@ -2287,7 +2233,7 @@ def clean_drive_copy_cases(ctx, img, cut, state_cut, label, at):
             f.seek(off)
             f.write(h)
         if clean:
-            mark_clean(img.path)
+            set_dirty(img.path, False)
         else:
             assert is_dirty(img.path), (label, at)
         rc, ev, err = xjson(ctx, "check", img.path)
@@ -2339,7 +2285,7 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
         shutil.copyfile(img.path, cut)
         shutil.rmtree(state_cut, ignore_errors=True)
         shutil.copytree(ctx.state, state_cut)
-        mark_clean(img.path)
+        set_dirty(img.path, False)
         rc, ev, err = xjson(ctx, "check", img.path)
         w = set(codes(ev, "warning"))
         rc, ev, err = xjson(ctx, "recover", img.path)
@@ -2363,7 +2309,7 @@ def case_recover_clean(ctx, fs, size_mb, spc, seed):
         shutil.rmtree(ctx.state)
         shutil.copytree(state_cut, ctx.state)
         run([fsck, "-y" if fs == "exfat" else "-a", img.path], check=False)
-        mark_clean(img.path)
+        set_dirty(img.path, False)
         rc, ev, err = xjson(ctx, "recover", img.path)
         e = ev1(ev, "recover")
         assert rc == 0 and e["found"] is True, (label, at, rc, e, err)
@@ -2449,7 +2395,7 @@ def case_recover_stale(ctx):
         r.out
     assert codes(r.events) == ["inconsistent"], r.out
     assert "recovered elsewhere" in messages(r.events), r.out
-    assert "on the computer that last ran it" in messages(r.events), r.out
+    assert "on the computer that last ran XFDefrag" in messages(r.events), r.out
     assert open(img, "rb").read() == before, "the refused journal changed the volume"
     r = ctx.xfdefrag("recover", img, check=False, XFDEFRAG_STATE_DIR=there)
     assert r.returncode == 0 and ev1(r.events, "recover")["found"], r.out
@@ -2479,7 +2425,7 @@ def case_copy_crash(ctx, fs, size_mb, spc, seed, torn):
         f.write(os.urandom(3 * 1024 * 1024 + 123))
     h = hashlib.sha256(open(srcp, "rb").read()).hexdigest()
     dst = "/folder 0/A brand new disk image with a long name.img"
-    n, a, b, tried = 1, 1, 2, 0
+    n, tried = 1, 0
     while True:
         shutil.copyfile(pristine, img.path)
         kw = {"XFDEFRAG_CRASH_AFTER": n}
@@ -2602,16 +2548,16 @@ def case_journal_home(ctx, fs, size_mb, spc, seed):
 # relies on
 # ---------------------------------------------------------------------------
 
-def parse_events(out, rc, done=None):
+def parse_events(out, rc):
     """Every line of stdout is a JSON object of format 1 with an "event";
-    the last one, and only that one, is "done" with the exit code.  'done'
-    False: there may be no "done" (default: only after a simulated crash,
-    exit 99; without it, a run that died, as on a panic, fails here)."""
+    the last one, and only that one, is "done" with the exit code (none only
+    after a simulated crash, exit 99: a run that died, as on a panic, fails
+    here)."""
     evs = [json.loads(l) for l in out.decode("utf-8").splitlines()]
     for e in evs:
         assert isinstance(e, dict) and e.get("v") == 1 and isinstance(e.get("event"), str), e
     kinds = [e["event"] for e in evs]
-    if done or (done is None and rc != 99):
+    if rc != 99:
         assert kinds.count("done") == 1 and kinds[-1] == "done", (rc, kinds[-5:])
         assert evs[-1]["exit"] == rc, (evs[-1], rc)
     return evs
@@ -2642,7 +2588,7 @@ class Ran:
         self.out = log + "".join("\n" + json.dumps(e, ensure_ascii=False) for e in events)
 
 
-def engine(args, env, stdin=None, pass_fds=(), cwd=None, done=None):
+def engine(args, env, stdin=None, pass_fds=(), cwd=None):
     """Run xfdefrag-json with 'args'.  stdin is a pipe that stays open until
     it exits (its end means "stop"), unless 'stdin' is given."""
     with tempfile.TemporaryFile() as err:
@@ -2657,12 +2603,12 @@ def engine(args, env, stdin=None, pass_fds=(), cwd=None, done=None):
             p.stdin.close()
         err.seek(0)
         log = err.read().decode("utf-8", "replace")
-    return Ran(rc, parse_events(out, rc, done), log)
+    return Ran(rc, parse_events(out, rc), log)
 
 
-def xjson(ctx, *a, stdin=None, env=None, pass_fds=(), done=None):
+def xjson(ctx, *a, stdin=None, env=None, pass_fds=()):
     """Run the engine; returns (exit code, events, stderr)."""
-    r = engine(a, env or ctx.env(), stdin=stdin, pass_fds=pass_fds, done=done)
+    r = engine(a, env or ctx.env(), stdin=stdin, pass_fds=pass_fds)
     return r.returncode, r.events, r.log
 
 
@@ -2677,22 +2623,13 @@ def codes(evs, kind="error"):
 
 
 def messages(evs, kind="error"):
-    """The messages of the 'kind' events, one per line: the same English
-    texts as the v1.3 CLI's errors and warnings."""
+    """The messages of the 'kind' events, one per line."""
     return "\n".join(e["message"] for e in evs if e["event"] == kind)
-
-
-def fs_label(r):
-    """(file system, label) of the volume a run opened."""
-    info = ev1(r.events, "info")
-    return info["fs"], info["label"]
 
 
 def case_json(ctx, fs, size_mb, spc, seed):
     """The events, error codes, "stop" on stdin, a closed stdout and --fd.
-    A run with --fd must leave the volume exactly as one without it.  (In
-    v1.3 this compared runs with and without --json; the engine only has
-    the events, ADR-003.)"""
+    A run with --fd must leave the volume exactly as one without it."""
     label = "json-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
@@ -2748,7 +2685,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 0 and [e["event"] for e in ev] == ["done"], ev
     assert open(img.path, "rb").read() == pristine, "an error run changed the volume"
     # a closed stdin is a stop, which recover ignores: a failed open stays exit 1
-    # with its own error, not exit 3 "stopped" (only a signal kills the helpers)
+    # with its own error, not exit 3 "stopped"
     junk = os.path.join(ctx.tmp, label + "-notfat.img")
     with open(junk, "wb") as f:
         f.write(bytes(510) + b"\x55\xaa")
@@ -2757,8 +2694,9 @@ def case_json(ctx, fs, size_mb, spc, seed):
     assert rc == 1 and codes(ev) == ["not_fat"], (rc, ev)
     os.remove(junk)
 
-    # recover on a corrupt volume (FATs zeroed) must fail (exit 1), so that
-    # 'xfdefrag recover DEV && mount DEV' does not mount it
+    # recover on a corrupt volume (FATs zeroed) must fail ("inconsistent"),
+    # so that the app does not mount it again (keep_after in
+    # gui/src-tauri/src/engine.rs)
     if fs != "exfat":
         c = copy_of("corrupt")
         insp = fsinspect.FS(c.path)
@@ -2834,7 +2772,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
     finally:
         os.close(ro)
         os.close(wrong)
-    # mounted: with --fd xfdefrag never unmounts, it refuses
+    # mounted: the engine never unmounts (ADR-003), it refuses
     fd = os.open(c.path, os.O_RDWR)
     c.mount(readonly=True)
     try:
@@ -2984,8 +2922,8 @@ def check_can_run():
 # Phrases of the engine's messages that some cases only test for in an 'if'
 # or a 'not in': reworded, those checks would stop checking without failing.
 # So they must stay in the sources word for word; change a case before its
-# phrase.  (Every other check goes by events and codes.)
-CONDITION_PHRASES = ("this computer only", "cleanly")
+# phrase.  (A phrase a case asserts is there fails that case when reworded.)
+CONDITION_PHRASES = ("this computer only", "cleanly", "Repair now")
 
 
 def check_condition_phrases():
@@ -3011,7 +2949,7 @@ def main():
     args = ap.parse_args()
     XFDEFRAG = os.path.abspath(args.bin)
     check_can_run()
-    ctx = Ctx(args)
+    ctx = Ctx()
 
     if args.short:
         args.quick = True
@@ -3020,17 +2958,11 @@ def main():
 
     def add(kind, fn, a, short=True):
         """'short=False': left out with --short, which CI runs on macOS
-        (pull requests, main and releases: about 30 min).  --short
-        keeps: the seed-1 defrag cases; args, cli,
-        select, copy and copy_verify on FAT32 and/or exFAT; guards and json
-        on exFAT; the 4Kn-sector crash, mbr4k and journal_home; every
-        torn-write crash of --quick, and the clean-cut FAT32 crash (only
-        clean cuts leave a multi-block write that never started).  The
-        4Kn-sector crash, mbr4k, fsinfo, fds and the recover cases run on Linux
-        only: on macOS they are reported as SKIP (no sector size option;
-        they call mkfs.vfat/mkfs.exfat and fsck.vfat/fsck.exfat, which the
-        macOS job does not install).  A case's name, its kind and args,
-        must be unique: --only and the FAILED lines go by it."""
+        (pull requests, main and releases: about 30 min).  The cases that
+        set a sector size or call mkfs.vfat/mkfs.exfat or fsck.vfat/fsck.exfat
+        (not installed on the macOS job) are reported there as SKIP.  A
+        case's name, its kind and args, must be unique: --only and the
+        FAILED lines go by it."""
         if short or not args.short:
             cases.append((kind, fn, a))
 
@@ -3094,6 +3026,8 @@ def main():
         add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
         add("crash", case_copy_crash, ("fat32", 64, 1, 22, torn), short=torn)
         add("crash", case_crash, ("exfat", 32, 4, 11, torn), short=torn)
+        # in --short also cut cleanly: only a clean cut leaves a multi-block
+        # write that never started
         add("crash", case_crash, ("fat32", 64, 1, 12, torn))
         add("crash", case_crash, ("exfat", 32, 4, 14, torn, True), short=torn)
         add("crash", case_crash, ("fat32", 64, 1, 15, torn, True), short=torn)

@@ -17,17 +17,11 @@ use serde_json::{Map, Value};
 use crate::report::Live;
 use crate::util::{utf8_decode, UTF8_INVALID};
 
-pub use crate::{errmsg, msg, vmsg, warnmsg};
-
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_ERR: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_STOPPED: i32 = 3;
 pub const EXIT_RECOVER: i32 = 4;
-
-/// What the first Ctrl-C says (main.c), or the live map's status line.
-pub const STOPPING_MSG: &str =
-    "Stopping; nothing is left half-moved (Ctrl-C twice more aborts at once)...";
 
 /// "v" of every event (json.c JSON_VERSION).
 pub const JSON_VERSION: u64 = 1;
@@ -52,21 +46,12 @@ pub(crate) struct Link {
 pub struct Run {
     /// `g_stop`: "Parar" in the app, "stop"/EOF on stdin for xfdefrag-json.
     pub stop: Arc<AtomicBool>,
-    /// `g_signalled`: the stop came from a signal. The library gets no
-    /// signals: always false (kept so that ported conditions read as in C).
-    pub signalled: bool,
-    /// `g_writing`: the volume may be mid-change.
-    pub writing: bool,
     /// `g_changed`: this run has written to the volume (never cleared).
     pub changed: bool,
-    /// `g_abort_msg`: what an abort while writing says (text only).
-    pub abort_msg: String,
     /// `g_verbose` (-v, repeatable).
     pub verbose: i32,
     /// `g_quiet` (-q).
     pub quiet: bool,
-    /// `g_json`: always true in the library (ADR-003).
-    pub json: bool,
     /// `g_fd`: --fd N, or -1.
     pub fd: i32,
     code_next: Option<&'static str>,
@@ -79,26 +64,13 @@ pub struct Run {
 }
 
 impl Default for Run {
-    fn default() -> Run {
-        Run::new(Arc::new(AtomicBool::new(false)))
-    }
-}
-
-impl Run {
     /// A fresh context, as the C globals are at program start.
-    pub fn new(stop: Arc<AtomicBool>) -> Run {
+    fn default() -> Run {
         Run {
-            stop,
-            signalled: false,
-            writing: false,
+            stop: Arc::new(AtomicBool::new(false)),
             changed: false,
-            abort_msg: "\nAborted. Your files are intact; run 'xfdefrag recover' on the drive \
-                        to tidy up\nthe unfinished step (XFDefrag also does this by itself \
-                        the next time).\n"
-                .to_string(),
             verbose: 0,
             quiet: false,
-            json: true,
             fd: -1,
             code_next: None,
             code_scope: None,
@@ -107,11 +79,29 @@ impl Run {
             captured: Vec::new(),
         }
     }
+}
 
+impl Run {
     pub(crate) fn with_link(stop: Arc<AtomicBool>, link: Link) -> Run {
-        let mut r = Run::new(stop);
-        r.link = Some(link);
-        r
+        Run {
+            stop,
+            link: Some(link),
+            ..Run::default()
+        }
+    }
+}
+
+#[cfg(test)]
+impl Run {
+    /// The events captured so far (unit tests).
+    pub(crate) fn events(&self) -> Vec<Value> {
+        self.captured
+            .iter()
+            .filter_map(|o| match o {
+                Out::Event(v) => Some(v.clone()),
+                Out::Log(_) => None,
+            })
+            .collect()
     }
 }
 
@@ -142,24 +132,10 @@ pub fn stopped() -> bool {
     with_run(|r| r.stop.load(Ordering::SeqCst))
 }
 
-/// Set `g_stop` (as stdout_retry or the stdin watcher of json.c do).
-pub fn set_stop() {
+/// Set `g_stop`, as "Parar" does (tests).
+#[cfg(test)]
+pub(crate) fn set_stop() {
     with_run(|r| r.stop.store(true, Ordering::SeqCst));
-}
-
-/// `g_signalled` (always false in the library).
-pub fn signalled() -> bool {
-    with_run(|r| r.signalled)
-}
-
-/// `g_writing`
-pub fn writing() -> bool {
-    with_run(|r| r.writing)
-}
-
-/// `g_writing = on`
-pub fn set_writing(on: bool) {
-    with_run(|r| r.writing = on);
 }
 
 /// `g_changed`
@@ -175,11 +151,6 @@ pub fn set_changed() {
 /// `g_verbose`
 pub fn verbose() -> i32 {
     with_run(|r| r.verbose)
-}
-
-/// `g_json`
-pub fn json() -> bool {
-    with_run(|r| r.json)
 }
 
 /// `g_fd`
@@ -240,24 +211,17 @@ pub fn vmsg_str(text: &str) {
 /// `warnmsg` (use `warnmsg!`): "warning: " text, and a `warning` event with
 /// the pending errcode or "warning".
 pub fn warnmsg_str(text: &str) {
-    let (code, json) = with_run(|r| (r.code_next.take().unwrap_or("warning"), r.json));
+    let code = with_run(|r| r.code_next.take().unwrap_or("warning"));
     log(&format!("warning: {text}"));
-    if json {
-        json_message("warning", code, text);
-    }
+    json_message("warning", code, text);
 }
 
 /// `errmsg` (use `errmsg!`): "error: " text, and an `error` event with the
 /// pending errcode, else the errcode_scope, else "error".
 pub fn errmsg_str(text: &str) {
-    let (code, json) = with_run(|r| {
-        let c = r.code_next.take().or(r.code_scope).unwrap_or("error");
-        (c, r.json)
-    });
+    let code = with_run(|r| r.code_next.take().or(r.code_scope).unwrap_or("error"));
     log(&format!("error: {text}"));
-    if json {
-        json_message("error", code, text);
-    }
+    json_message("error", code, text);
 }
 
 /// `msg(fmt, ...)`
@@ -308,6 +272,12 @@ pub fn json_text(s: &[u8]) -> String {
     out
 }
 
+/// What `snprintf(buf, n, "%s", s)` keeps of `s`: its first `n - 1` bytes,
+/// as json.c prints them (a cut character becomes U+FFFD).
+pub(crate) fn cut(s: &[u8], n: usize) -> String {
+    json_text(&s[..s.len().min(n.saturating_sub(1))])
+}
+
 /// One event, built in the C's order (`json_begin`, `json_str`, ...,
 /// `json_end`): "v" and "event" first, then the fields as added.
 #[derive(Debug, Clone)]
@@ -325,12 +295,6 @@ impl Event {
     /// `json_str(key, val)`
     pub fn str(mut self, k: &str, v: &str) -> Event {
         self.0.insert(k.into(), Value::from(v));
-        self
-    }
-
-    /// `json_str(key, val)` for bytes that may not be UTF-8 (`json_text`).
-    pub fn bytes(mut self, k: &str, v: &[u8]) -> Event {
-        self.0.insert(k.into(), Value::from(json_text(v)));
         self
     }
 
@@ -382,7 +346,7 @@ pub fn json_message(event: &str, code: &str, text: &str) {
     }
     Event::new(event)
         .str("code", code)
-        .bytes("message", m)
+        .str("message", &json_text(m))
         .emit();
 }
 
@@ -390,16 +354,6 @@ pub fn json_message(event: &str, code: &str, text: &str) {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    fn events(r: &Run) -> Vec<Value> {
-        r.captured
-            .iter()
-            .filter_map(|o| match o {
-                Out::Event(v) => Some(v.clone()),
-                Out::Log(_) => None,
-            })
-            .collect()
-    }
 
     fn logs(r: &Run) -> Vec<String> {
         r.captured
@@ -426,7 +380,7 @@ mod tests {
         assert_eq!(errcode_scope(prev), Some("inconsistent"));
         errmsg!("scope gone\n");
         let r = uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         let codes: Vec<&str> = ev
             .iter()
             .map(|e| e["code"].as_str().unwrap_or(""))
@@ -438,7 +392,7 @@ mod tests {
             "error: read error at offset 512: Input/output error\n"
         );
         assert_eq!(
-            events(&r)[0],
+            r.events()[0],
             json!({"v":1,"event":"error","code":"io",
                    "message":"read error at offset 512: Input/output error"})
         );
@@ -452,7 +406,7 @@ mod tests {
         errcode("dirty");
         warnmsg!("dirty\n\n");
         let r = uninstall().unwrap_or_default();
-        let ev = events(&r);
+        let ev = r.events();
         assert_eq!(ev[0]["code"], "warning");
         assert_eq!(ev[0]["event"], "warning");
         assert_eq!(ev[1]["code"], "dirty");
@@ -491,7 +445,7 @@ mod tests {
         let text = format!("{}é\n", "x".repeat(2046));
         json_message("error", "io", &text);
         let r = uninstall().unwrap_or_default();
-        let m = events(&r)[0]["message"].as_str().unwrap_or("").to_string();
+        let m = r.events()[0]["message"].as_str().unwrap_or("").to_string();
         assert_eq!(m.len(), 2046 + 3);
         assert!(m.ends_with('\u{FFFD}'));
     }
@@ -511,6 +465,6 @@ mod tests {
             logs(&r),
             vec!["shown\n", "shown with -v\n", "error: errors still go out\n"]
         );
-        assert_eq!(events(&r).len(), 1);
+        assert_eq!(r.events().len(), 1);
     }
 }
