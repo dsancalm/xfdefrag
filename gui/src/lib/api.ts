@@ -131,7 +131,8 @@ export type Ev = { v: number; event: string } & Record<string, any>;
 
 export interface RunEnd {
 	exit: number;
-	stderr: string;
+	/** the engine's text for people, last lines (Details) */
+	log: string;
 	/** the engine sent "done": false if it died */
 	done: boolean;
 }
@@ -141,7 +142,7 @@ export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all
 // Each run gets an id: a stop is for the latest run only, also if it comes
 // before that run has started, and never stops a later one.
 let runId = 0;
-export const stopCli = () => invoke<void>('stop_cli', { id: runId });
+export const stopEngine = () => invoke<void>('stop_engine', { id: runId });
 /** Opens a real device once, asking the system for permission; rejects with
  * "permission" if the user said no. */
 export const openDrive = (device: string) => invoke<void>('open_drive', { device });
@@ -160,7 +161,7 @@ export const openRepo = () => invoke<void>('open_repo');
 /** Runs the engine; `onEvent` gets each JSON line as it comes. Rejects with a
  * code (not_open, busy_app…) if the app could not even start it; `again`
  * starts that run once more, under the same id. */
-export async function runCli(
+export async function runEngine(
 	args: string[],
 	device: string | null,
 	onEvent: (e: Ev) => void,
@@ -176,7 +177,7 @@ export async function runCli(
 		onEvent(e);
 		if (e.event === 'done') gotDone();
 	};
-	const end = await invoke<RunEnd>('run_cli', { id: again ? runId : ++runId, args, device, onEvent: ch });
+	const end = await invoke<RunEnd>('run_engine', { id: again ? runId : ++runId, args, device, onEvent: ch });
 	await Promise.race([done, new Promise((r) => setTimeout(r, 3000))]);
 	return end;
 }

@@ -1,5 +1,5 @@
 // What the window shows and the work behind it. Every action runs the engine
-// (api.runCli) and turns its JSON events into state; the screens only read.
+// (api.runEngine) and turns its JSON events into state; the screens only read.
 //
 // Real devices (Linux and macOS): the analysis opens the device once
 // (api.openDrive: unmounts it and the system asks for the password) and the
@@ -65,7 +65,7 @@ interface Collected extends api.RunEnd {
 /** The run's last error; without one, 'crashed' if it died (no "done": a
  * panic, or the app was killed), else 'error'. */
 function problemOf(c: Collected): Problem {
-	return c.errors.at(-1) ?? { code: c.done ? 'error' : 'crashed', message: c.stderr };
+	return c.errors.at(-1) ?? { code: c.done ? 'error' : 'crashed', message: c.log };
 }
 
 export interface WorkResult {
@@ -78,7 +78,7 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
-	remount: Released;
+	released: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
 	copy?: { name: string; dir: string; size: number };
@@ -138,7 +138,7 @@ class App {
 	// the drive being worked on
 	drive = $state<Drive | null>(null);
 	analysis = $state<Analysis | null>(null);
-	busy = $state(false); // an engine run the screen waits for (analysis, plan, recover)
+	busy = $state(false); // an engine run the screen waits for (analysis, plan, recover, format)
 	problem = $state<Problem | null>(null);
 	problemDuringWork = $state(false);
 	details = $state('');
@@ -229,7 +229,7 @@ class App {
 		const warnings: Problem[] = [];
 		const dev = this.drive!.device;
 		const start = (again = false) =>
-			api.runCli(
+			api.runEngine(
 				args,
 				dev,
 				(e) => {
@@ -269,7 +269,7 @@ class App {
 	}
 
 	private failFrom(c: Collected, duringWork = false) {
-		this.fail(problemOf(c), c.stderr, duringWork);
+		this.fail(problemOf(c), c.log, duringWork);
 	}
 
 	/** Lets go of the drive; with `remount`, mounts it again if the app
@@ -409,8 +409,7 @@ class App {
 			}
 			// closing the window while the system asked: quit lets the drive go
 			if (!(await this.openDrive()) || this.closing) return;
-			// busy until the drive is let go, so that no Retry or Back runs
-			// while it is being mounted again
+			// busy also while toDirty lets the drive go: no Retry or Back meanwhile
 			const c = await this.check();
 			if (!c) return;
 			const codes = c.warnings.map((w) => w.code);
@@ -516,7 +515,7 @@ class App {
 					// for the on-disk journal, so bytes and steps may differ).
 					if (e.defragment !== dry.defragment || e.mark_contiguous !== dry.mark_contiguous) {
 						mismatch = true;
-						api.stopCli();
+						api.stopEngine();
 					}
 				}
 				if (e.event === 'progress') this.onProgress(e as unknown as ProgressEv);
@@ -532,7 +531,7 @@ class App {
 	stop() {
 		if (this.stopping) return;
 		this.stopping = true;
-		api.stopCli();
+		api.stopEngine();
 	}
 
 	/** After a run that may have written: read the volume again for the
@@ -576,8 +575,8 @@ class App {
 			if (after) this.analysis = after;
 		}
 		// Still held: mounted again when going back to the list.
-		const remount = await this.heldState();
-		this.released = remount;
+		const released = await this.heldState();
+		this.released = released;
 		this.finishing = false;
 
 		// The stop sent on a changed plan may arrive after some moves, or
@@ -609,7 +608,7 @@ class App {
 			elapsed: result?.elapsed ?? last?.elapsed ?? 0,
 			before,
 			after,
-			remount,
+			released,
 			planChanged: mismatch,
 			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
 		};
@@ -830,10 +829,10 @@ class App {
 
 	async stopAndClose() {
 		this.closing = true;
-		api.stopCli();
+		api.stopEngine();
 		await this.current;
-		// Rust lets go of the drive and mounts it again, unless the run
-		// found a problem (a write failed half-way: it waits for recover).
+		// Rust lets go of the drive and mounts it again, unless it must stay
+		// unmounted (keep policy in src-tauri/src/engine.rs).
 		await api.quit();
 	}
 }

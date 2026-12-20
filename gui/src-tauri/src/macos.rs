@@ -463,7 +463,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bsd_names_as_the_cli_reads_them() {
+    fn bsd_names_as_the_engine_reads_them() {
         assert_eq!(bsd_name("/dev/disk4s1").as_deref(), Some("disk4s1"));
         assert_eq!(bsd_name("/dev/rdisk4s1").as_deref(), Some("disk4s1"));
         assert_eq!(bsd_name("disk12").as_deref(), Some("disk12"));

@@ -29,9 +29,7 @@ pub struct Drive {
 pub struct RunEnd {
     /// The engine's exit code (the one in its "done"); 1 if it crashed.
     exit: i32,
-    /// The last LOG_TAIL lines of text for people (for "Details"); the
-    /// window reads it as `stderr`.
-    #[serde(rename = "stderr")]
+    /// The last LOG_TAIL lines of text for people (for "Details").
     log: String,
     /// It sent an event after which the app must not mount the volume.
     #[serde(skip)]
