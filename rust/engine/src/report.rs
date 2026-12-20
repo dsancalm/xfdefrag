@@ -239,7 +239,7 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
 
 /// `draw_json`: the `progress` event at time `t`.
 fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
-    // C: L.st, always set with --json; its fields read 0 without it
+    // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
     Event::new("progress")
         .str("phase", if l.finished { "done" } else { l.phase })
@@ -276,8 +276,7 @@ fn draw(v: &Vol, force: bool) {
     }
 }
 
-/// `ui_live_begin`: `map` once, then `progress` events with the same cells
-/// (C also took the stats: they are `v.stats`).
+/// `ui_live_begin`: `map` once, then `progress` events with the same cells.
 pub fn ui_live_begin(v: &Vol) {
     let (per, ncells) = json_geometry(v);
     out::with_run(|r| {

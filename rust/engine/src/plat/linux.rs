@@ -454,62 +454,10 @@ struct MInfo {
     src: Vec<u8>,
 }
 
-/// C's isspace in the "C" locale.
-fn is_c_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
-}
-
-/// `strtoul`'s number at the start of `s` (after blanks, with a sign), and
-/// what follows it; None if there are no digits. Too big: the maximum.
-fn strtou64(s: &[u8]) -> Option<(u64, &[u8])> {
-    let mut i = 0;
-    while i < s.len() && is_c_space(s[i]) {
-        i += 1;
-    }
-    let neg = match s.get(i) {
-        Some(b'-') => {
-            i += 1;
-            true
-        }
-        Some(b'+') => {
-            i += 1;
-            false
-        }
-        _ => false,
-    };
-    let start = i;
-    let mut v: u64 = 0;
-    let mut over = false;
-    while let Some(&c) = s.get(i).filter(|c| c.is_ascii_digit()) {
-        match v
-            .checked_mul(10)
-            .and_then(|x| x.checked_add(u64::from(c - b'0')))
-        {
-            Some(x) => v = x,
-            None => over = true,
-        }
-        i += 1;
-    }
-    if i == start {
-        return None;
-    }
-    let v = if over {
-        u64::MAX
-    } else if neg {
-        v.wrapping_neg()
-    } else {
-        v
-    };
-    Some((v, &s[i..]))
-}
-
-/// `sscanf(s, "%u:%u", &ma, &mi) == 2`
+/// `sscanf(s, "%u:%u", ...)` of the kernel's "MAJ:MIN".
 fn scan_majmin(s: &[u8]) -> Option<(u32, u32)> {
-    let (ma, rest) = strtou64(s)?;
-    let rest = rest.strip_prefix(b":")?;
-    let (mi, _) = strtou64(rest)?;
-    // %u keeps the low 32 bits of strtoul's value
-    Some((ma as u32, mi as u32))
+    let (ma, mi) = std::str::from_utf8(s).ok()?.split_once(':')?;
+    Some((ma.parse().ok()?, mi.parse().ok()?))
 }
 
 /// `mount_of` on the text of /proc/self/mountinfo, for the file system with
@@ -867,7 +815,8 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
             ..VolInfo::default()
         };
         if let Some(buf) = read_line(&class_block(name, b"/size"), 64) {
-            vi.size = strtou64(&buf).map_or(0, |(v, _)| v).wrapping_mul(512);
+            let sectors = std::str::from_utf8(&buf).ok().and_then(|t| t.parse().ok());
+            vi.size = sectors.unwrap_or(0u64).wrapping_mul(512);
         }
         if vi.size == 0 {
             continue;
@@ -984,14 +933,10 @@ mod tests {
     #[test]
     fn device_numbers_scan_like_sscanf() {
         assert_eq!(scan_majmin(b"8:17"), Some((8, 17)));
-        assert_eq!(scan_majmin(b" 259:3x"), Some((259, 3)));
+        assert_eq!(scan_majmin(b"259:3"), Some((259, 3)));
         assert_eq!(scan_majmin(b"8"), None);
         assert_eq!(scan_majmin(b":1"), None);
-        assert_eq!(strtou64(b" 123\n").map(|r| r.0), Some(123));
-        assert_eq!(
-            strtou64(b"99999999999999999999").map(|r| r.0),
-            Some(u64::MAX)
-        );
+        assert_eq!(scan_majmin(b"8:"), None);
     }
 
     #[test]

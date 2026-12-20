@@ -55,7 +55,7 @@ pub type LogFn = Box<dyn FnMut(&str)>;
 #[derive(Default)]
 pub struct RunOpts {
     /// Set it to stop the run safely ("Parar"; xfdefrag-json: "stop" or the
-    /// end of stdin). C: g_stop.
+    /// end of stdin).
     pub stop: Arc<AtomicBool>,
     /// Text for people (the C CLI's stderr); optional, not part of the
     /// contract.
