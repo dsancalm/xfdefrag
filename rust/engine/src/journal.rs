@@ -31,7 +31,9 @@ use crate::disk::{disk_read, disk_sync, disk_write, Disk};
 use crate::exfat::exfat_set_checksum;
 use crate::out::{self, errcode, json_text};
 use crate::plat;
-use crate::util::{crc32_update, rd16, rd32, rd64, strerror, wr16, wr32, wr64, AlignedBuf};
+use crate::util::{
+    crc32_update, rd16, rd32, rd64, strerror, until_nul, wr16, wr32, wr64, AlignedBuf,
+};
 use crate::vol::{
     boot_parse, cl_busy, cl_valid, fat1_dirty, fat_bad, fat_get, fat_read_copy, is_journal_attr,
     vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open, vol_release,
@@ -283,9 +285,7 @@ fn bytes_path(b: &[u8]) -> &std::path::Path {
 
 /// `dir` as a C string (it stops at a NUL).
 fn dir_bytes(dir: Option<&str>) -> &[u8] {
-    let b = dir.map_or(&[][..], str::as_bytes);
-    let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    &b[..n]
+    until_nul(dir.unwrap_or("")).as_bytes()
 }
 
 /// strtoul(s, &end, 10): its value and whether `end` reached the end of s.
@@ -482,12 +482,15 @@ fn unsafe_dir_msg(d: &[u8]) -> String {
     )
 }
 
+/// A path's folder and the file name after its last '/' (None: no '/').
+fn split_dir(path: &[u8]) -> Option<(&[u8], &[u8])> {
+    let s = path.iter().rposition(|&c| c == b'/')?;
+    Some((&path[..s], &path[s + 1..]))
+}
+
 /// The file name after the last '/'.
 fn leaf(path: &[u8]) -> &[u8] {
-    match path.iter().rposition(|&c| c == b'/') {
-        Some(s) => &path[s + 1..],
-        None => path,
-    }
+    split_dir(path).map_or(path, |(_, name)| name)
 }
 
 /// Where a pending journal for this volume is: in the journal directory,
@@ -545,9 +548,9 @@ fn find_journal(id: &Ident, dir: Option<&str>) -> Vec<u8> {
 /// The directory of a journal file find_journal found, opened through
 /// open_journal_dir, and the file's name in it. None if it cannot be opened.
 fn journal_dir_of(dir: Option<&str>, path: &[u8]) -> Option<(File, Vec<u8>)> {
-    let slash = path.iter().rposition(|&c| c == b'/')?;
-    let fd = open_journal_dir(&path[..slash], dir).ok()?;
-    Some((fd, path[slash + 1..].to_vec()))
+    let (d, name) = split_dir(path)?;
+    let fd = open_journal_dir(d, dir).ok()?;
+    Some((fd, name.to_vec()))
 }
 
 /// Delete a journal file find_journal found, through its directory.
@@ -628,8 +631,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     let path = path_for(&id, dir);
     j.path = json_text(&path);
     // path_for: always DIR/NAME
-    let slash = path.iter().rposition(|&c| c == b'/').unwrap_or(0);
-    let (d, name) = (&path[..slash], &path[slash + 1..]);
+    let (d, name) = split_dir(&path).unwrap_or_default();
     if mkdirs(d) < 0 {
         let e = errno();
         errcode("journal");
@@ -1267,8 +1269,7 @@ fn restart_journal(
 ) -> Option<(Journal, Vec<u8>)> {
     let out = path_for(id, dir);
     // path_for: always DIR/NAME
-    let slash = out.iter().rposition(|&c| c == b'/').unwrap_or(0);
-    let (d, name) = (&out[..slash], &out[slash + 1..]);
+    let (d, name) = split_dir(&out).unwrap_or_default();
     let mut tmp = name.to_vec();
     tmp.extend_from_slice(b".new");
     let tmp = snprintf(tmp, 300);

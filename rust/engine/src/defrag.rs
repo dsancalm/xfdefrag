@@ -995,11 +995,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
     let mut qi = 0usize;
     while qi < q.len() && rc == MV_OK {
         let ni = q[qi];
-        let item = if (qi as u32) < ntargets {
-            qi as u32 + 1
-        } else {
-            ntargets
-        };
+        let item = (qi as u32 + 1).min(ntargets);
         qi += 1;
         if out::stopped() {
             rc = MV_STOPPED;
