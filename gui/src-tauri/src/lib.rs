@@ -197,10 +197,7 @@ fn on_fat(path: &str) -> Result<bool, String> {
         Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
         _ => e.to_string(),
     })?;
-    let (mut dev, mut mnt, mut root) = (String::new(), String::new(), String::new());
-    Ok(xfdefrag_engine::plat::plat_volume_of(
-        path, &mut dev, &mut mnt, &mut root,
-    ))
+    Ok(xfdefrag_engine::plat::plat_volume_of(path).is_some())
 }
 
 /// Opens the project's page in the browser.  The address is fixed here, so
