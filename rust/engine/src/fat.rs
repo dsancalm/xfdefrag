@@ -246,15 +246,14 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     0
 }
 
-/// `fat_load`: load a FAT32 volume from its boot sector `boot` into `v`
+/// `fat_load`: load a FAT32 volume from its boot sector `b` into `v`
 /// (tree, FAT, allocation). 0, or -1 (said).
 pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
-    let ss = u32::from(rd16(&b[11..]));
     let rsvd = u32::from(rd16(&b[14..]));
-    let nfats = u32::from(b[16]);
     let rootent = u32::from(rd16(&b[17..]));
     let fatsz16 = u32::from(rd16(&b[22..]));
     let g = boot_parse(b);
+    let (ss, nfats) = (g.ss, g.nfats);
     v.fs = g.fs;
     if g.fat_bytes > u64::from(u32::MAX) {
         errmsg!("FAT size in the boot sector is out of range\n");
@@ -277,16 +276,14 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
         errmsg!("unsupported FAT32 variant\n");
         return -1;
     }
-    let xf = rd16(&b[40..]);
-    if xf & 0x80 != 0 {
+    if g.one_fat {
         v.fat_mirror = false;
-        v.fat_active = u32::from(xf & 0x0F);
+        v.fat_active = g.active;
         if v.fat_active >= nfats {
             errmsg!("invalid active FAT number\n");
             return -1;
         }
     }
-    let root_cluster = rd32(&b[44..]);
     let fsi = u32::from(rd16(&b[48..]));
     if fsi >= 1 && fsi < rsvd {
         v.fsinfo_sec = fsi;
@@ -350,7 +347,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     let r = node_new(v, 0, N_ROOT, None);
-    if walk_chain(v, root_cluster, 0, r, Some("root directory")) < 0
+    if walk_chain(v, g.root_cl, 0, r, Some("root directory")) < 0
         || vol_claim_dir(v, r, "root directory") < 0
     {
         return -1;
@@ -384,7 +381,8 @@ pub fn fat_patch_first(e: &mut [u8], f: &mut FirstFix) {
 }
 
 /// `fat_update_fsinfo`: keep the FAT32 FSInfo free-cluster count accurate
-/// (fsck checks it); failures are only warnings.
+/// (fsck checks it); the count is only advisory, so failures are only
+/// warnings.
 pub fn fat_update_fsinfo(v: &mut Vol) {
     if v.fs != FS_FAT32 || v.fsinfo_sec == 0 {
         return;
@@ -392,7 +390,6 @@ pub fn fat_update_fsinfo(v: &mut Vol) {
     let mut b = AlignedBuf::new(v.ss as usize);
     let b = b.as_mut_slice();
     let off = u64::from(v.fsinfo_sec) * u64::from(v.ss);
-    // the count is only advisory: do not fail the run over it
     if let Err(e) = disk_read_quiet(&mut v.d, off, b) {
         warnmsg!(
             "could not read the FSInfo sector ({}); its free-cluster count was not updated\n",

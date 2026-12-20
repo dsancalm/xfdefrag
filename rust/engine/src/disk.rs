@@ -4,9 +4,8 @@
 //! offsets relative to the start of the filesystem (`base`) and handle
 //! alignment to the device block size. OS-specific parts are in `plat`.
 //!
-//! Not ported (ADR-003): `plat_authorize`, unmounting and mounting again
-//! (`plat_unmount`, `plat_remount`, `disk_remount`). A mounted volume opened
-//! for writing is refused with `mounted`, as the C CLI does with `--fd`.
+//! The engine never unmounts (ADR-003): a mounted volume opened for writing
+//! is refused with `mounted`, as the C CLI does with `--fd`.
 
 use std::fs::{File, Metadata};
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
@@ -44,7 +43,7 @@ pub struct Disk {
     pub mountpoint: String,
     /// Block or character device.
     pub is_dev: bool,
-    /// Whole disk (has a partition table).
+    /// macOS: a whole disk (disk4, not disk4s1).
     pub whole: bool,
     pub writable: bool,
     /// Writes are silently dropped.
