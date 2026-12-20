@@ -1771,9 +1771,7 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
             } else {
                 journal_file_invalidate(&mut v)
             }) < 0;
-            if let Some(mut jr) = v.j.take() {
-                journal_end(&mut jr, false);
-            }
+            end_run_journal(&mut v, false);
         }
         if !fail {
             fail = vol_flush(&mut v) < 0
