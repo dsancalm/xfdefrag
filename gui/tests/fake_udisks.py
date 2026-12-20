@@ -69,8 +69,6 @@ class Obj(dbus.service.Object):
     @dbus.service.method(FS, in_signature="a{sv}", out_signature="")
     def Unmount(self, options):
         self.note("unmount")
-        if self.cfg.get("busy"):
-            raise dbus.exceptions.DBusException("busy", name="org.freedesktop.UDisks2.Error.DeviceBusy")
         self.mounts = []
 
     @dbus.service.method(FS, in_signature="a{sv}", out_signature="s")
