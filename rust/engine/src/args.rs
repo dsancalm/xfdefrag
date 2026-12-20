@@ -138,19 +138,8 @@ fn not_fat_hint(path: &str) -> bool {
     };
     if st.is_file() {
         let mut b = [0u8; 4096];
-        let mut got = 0;
-        if let Ok(mut f) = File::open(path) {
-            // fread: until the buffer is full, the end or an error
-            while got < b.len() {
-                match f.read(&mut b[got..]) {
-                    Ok(0) => break,
-                    Ok(k) => got += k,
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
-            }
-        }
-        if got == b.len() && (vol_probe(&b) != FS_UNKNOWN || (b[510] == 0x55 && b[511] == 0xAA)) {
+        let full = File::open(path).is_ok_and(|mut f| f.read_exact(&mut b).is_ok());
+        if full && (vol_probe(&b) != FS_UNKNOWN || (b[510] == 0x55 && b[511] == 0xAA)) {
             return false; // a disk image
         }
     } else if !st.is_dir() {
@@ -747,6 +736,15 @@ mod tests {
         // a file that is no image, on a drive that is not FAT (real statfs)
         refused(
             &resolve("check", &[&tr.p("home/src.bin")], &[]),
+            "not_fat",
+            "is not a FAT/exFAT disk image",
+        );
+        // an image is at least its first 4096 bytes: one byte short, with
+        // the boot signature, is still no image
+        let short = tr.p("home/short.img");
+        std::fs::write(&short, &b[..4095]).expect("short");
+        refused(
+            &resolve("check", &[&short], &[]),
             "not_fat",
             "is not a FAT/exFAT disk image",
         );

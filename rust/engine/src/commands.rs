@@ -524,16 +524,6 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     }
     msg!(".\n");
 
-    if write && !o.yes && !out::stopped() {
-        // main_cmd refuses defrag without --yes or --dry-run, and the
-        // question (ask_yes_no) is not ported (ADR-003): C's answer when
-        // stdin is not a terminal, as it never is with --json.
-        errcode("usage");
-        errmsg!("not running interactively; add --yes to confirm\n");
-        *rc = EXIT_USAGE;
-        return true;
-    }
-
     if write && out::stopped() {
         // before the volume is touched
         msg!("{}", nothing_more_changed("Stopped"));
