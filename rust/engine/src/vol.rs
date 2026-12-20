@@ -93,7 +93,7 @@ macro_rules! repair_hint {
 pub const REPAIR_HINT: &str = repair_hint!();
 
 /// The end of an error after "<what failed>; " (with errcode "io"); the
-/// command then exits with 4 (C: NEEDS_RECOVER).
+/// command then exits with 4.
 pub const NEEDS_RECOVER: &str = "the volume needs repairing ('Repair now' in XFDefrag).\n";
 
 /// A run on a volume that was dirty before it (--force) ends.
@@ -111,8 +111,7 @@ pub const DIRTY_REFUSED: &str = concat!(
     ").\n"
 );
 
-/// A write command that stops or is cancelled before touching the volume
-/// (C: NOTHING_MORE_CHANGED(verb), which reads g_changed).
+/// A write command that stops or is cancelled before touching the volume.
 pub fn nothing_more_changed(verb: &str) -> String {
     if crate::out::changed() {
         format!("{verb}; nothing more was changed (the interrupted run was repaired).\n")
@@ -285,9 +284,9 @@ pub struct Vol {
     pub nlost: u32,
     pub nbad: u32,
 
-    /// The run's journal while one is open (C: `journal_t *j`).
+    /// The run's journal while one is open.
     pub j: Option<Journal>,
-    /// Defrag totals while defrag runs (C: `dfstats_t *stats`, NULL = None).
+    /// Defrag totals while defrag runs.
     pub stats: Option<DfStats>,
     /// data copy buffer (defrag)
     pub iobuf: Vec<u8>,
@@ -932,8 +931,8 @@ fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
     0
 }
 
-/// `node_read_data`: all of node `ni`'s clusters into `buf` (its length
-/// is C's *len). 0, or -1 (said).
+/// `node_read_data`: all of node `ni`'s clusters into `buf`. 0, or -1
+/// (said).
 pub fn node_read_data(v: &mut Vol, ni: u32, buf: &mut Vec<u8>) -> i32 {
     let n = &v.nodes[ni as usize];
     let total = u64::from(n.nclusters) * u64::from(v.cs);
@@ -1188,7 +1187,7 @@ pub fn vol_open(v: &mut Vol, force: bool) -> i32 {
 
 /// `vol_load`: vol_open without the errcode scope.
 fn vol_load(v: &mut Vol, force: bool) -> i32 {
-    vol_close(v); // C: memset(v, 0) with v->d kept
+    vol_close(v);
     let mut b = AlignedBuf::new(4096);
     if disk_read(&mut v.d, 0, b.as_mut_slice()) < 0 {
         return -1;
@@ -1259,7 +1258,7 @@ fn vol_check(v: &mut Vol, force: bool) -> i32 {
 }
 
 /// `vol_close`: free the model. Everything but the disk goes back to
-/// `Vol::new`'s state (C zeroed the struct, disk pointer included).
+/// `Vol::new`'s state.
 pub fn vol_close(v: &mut Vol) {
     let d = std::mem::take(&mut v.d);
     *v = Vol::new(d);
@@ -1287,8 +1286,8 @@ pub fn commit_add_span(c: &mut Commit, off: u64, before: &[u8], after: &[u8]) ->
 }
 
 /// `dir_patch`: prepare a commit rewriting bytes [off, off+len) of folder
-/// `dir`: `f` changes the bytes in place (C: patch_fn and its ctx); one span
-/// per run of changed sectors adjacent on disk. 0 or -1.
+/// `dir`: `f` changes the bytes in place; one span per run of changed
+/// sectors adjacent on disk. 0 or -1.
 pub fn dir_patch(
     v: &mut Vol,
     dir: u32,
