@@ -36,7 +36,7 @@ sobra, `cache/` (~280 MB con `eq.py`, ~5 GB con `eq_more.py`) al acabar.
   al hilo que llamó, que llama a `sink`/`log` y devuelve un acuse. Así la
   entrega es síncrona como el `fflush` de C y un `_exit(99)` del corte
   simulado no pierde nada. Fuera del hilo del motor no hay `Run`: no llaméis
-  a `out::*` desde otro hilo (las pruebas usan `Run::new` + `out::install`).
+  a `out::*` desde otro hilo (las pruebas usan `Run::default()` + `out::install`).
 - `--json` está siempre activo (ADR-003); la opción se acepta y no hace nada.
   `usage()` (`-h`) sale 0 sin eventos salvo `done`, como C con `--json`.
 - `getopt_long` imita a glibc: permuta con `-` inicial (RETURN_IN_ORDER),

@@ -17,8 +17,6 @@ use serde_json::{Map, Value};
 use crate::report::Live;
 use crate::util::{utf8_decode, UTF8_INVALID};
 
-pub use crate::{errmsg, msg, vmsg, warnmsg};
-
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_ERR: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
@@ -66,16 +64,10 @@ pub struct Run {
 }
 
 impl Default for Run {
-    fn default() -> Run {
-        Run::new(Arc::new(AtomicBool::new(false)))
-    }
-}
-
-impl Run {
     /// A fresh context, as the C globals are at program start.
-    pub fn new(stop: Arc<AtomicBool>) -> Run {
+    fn default() -> Run {
         Run {
-            stop,
+            stop: Arc::new(AtomicBool::new(false)),
             changed: false,
             verbose: 0,
             quiet: false,
@@ -87,11 +79,15 @@ impl Run {
             captured: Vec::new(),
         }
     }
+}
 
+impl Run {
     pub(crate) fn with_link(stop: Arc<AtomicBool>, link: Link) -> Run {
-        let mut r = Run::new(stop);
-        r.link = Some(link);
-        r
+        Run {
+            stop,
+            link: Some(link),
+            ..Run::default()
+        }
     }
 }
 
@@ -302,12 +298,6 @@ impl Event {
         self
     }
 
-    /// `json_str(key, val)` for bytes that may not be UTF-8 (`json_text`).
-    pub fn bytes(mut self, k: &str, v: &[u8]) -> Event {
-        self.0.insert(k.into(), Value::from(json_text(v)));
-        self
-    }
-
     /// `json_u64(key, val)`
     pub fn u64(mut self, k: &str, v: u64) -> Event {
         self.0.insert(k.into(), Value::from(v));
@@ -356,7 +346,7 @@ pub fn json_message(event: &str, code: &str, text: &str) {
     }
     Event::new(event)
         .str("code", code)
-        .bytes("message", m)
+        .str("message", &json_text(m))
         .emit();
 }
 
