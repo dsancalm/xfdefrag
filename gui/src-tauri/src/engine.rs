@@ -224,9 +224,10 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
 
 /// A `format` that wrote nothing (`-n`, or stopped before writing): it read
 /// only the boot sector, so a clean exit says nothing about a volume kept
-/// unmounted for repair. A finished `format -y` made a new, sound one.
+/// unmounted for repair. A finished `format -y` made a new, sound one. The
+/// label after --label is the user's text, not an option.
 fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
-    let has = |o: &str| args.iter().any(|a| a == o);
+    let has = |o: &str| args.windows(2).any(|w| w[1] == o && w[0] != "--label");
     args.first().is_some_and(|c| c == "format") && (exit != 0 || !has("-y") || has("-n"))
 }
 
@@ -349,6 +350,19 @@ mod tests {
         // a new file system: nothing left to repair
         assert!(!format_wrote_nothing(
             &args(&["format", "-y", "--type", "exfat", "/dev/sdb1"]),
+            0
+        ));
+        // the name typed for the drive is not an option
+        assert!(!format_wrote_nothing(
+            &args(&[
+                "format",
+                "-y",
+                "--type",
+                "fat32",
+                "--label",
+                "-n",
+                "/dev/sdb1"
+            ]),
             0
         ));
         assert!(!format_wrote_nothing(

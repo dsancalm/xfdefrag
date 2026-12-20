@@ -38,13 +38,6 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-map-well: var(--map-well);
-  --color-map-free: var(--map-free);
-  --color-map-used: var(--map-used);
-  --color-map-frag: var(--map-frag);
-  --color-map-sys: var(--map-sys);
-  --color-map-read: var(--map-read);
-  --color-map-write: var(--map-write);
-  --color-map-target: var(--map-target);
 }
 
 @layer base {
