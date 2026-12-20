@@ -25,13 +25,12 @@ use crate::util::{
     human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64, AlignedBuf,
 };
 use crate::vol::{
-    cl_busy, cl_off, cl_valid, commit_free, dir_patch, fat_entry_clean, fat_eoc, fat_link_run,
-    fat_set, fatlink_prepare, is_journal_file, node_append, node_cluster_at, node_new,
-    node_read_data, nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path,
-    vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE,
-    ATTR_HIDDEN, ATTR_LFN, ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN,
-    EX_NAME, EX_STREAM, FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS,
-    OWNER_NONE,
+    cl_busy, cl_off, cl_valid, dir_patch, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
+    fatlink_prepare, is_journal_file, node_append, node_cluster_at, node_new, node_read_data,
+    nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path, vol_free_count,
+    vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE, ATTR_HIDDEN, ATTR_LFN,
+    ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN, EX_NAME, EX_STREAM,
+    FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -40,7 +39,7 @@ use crate::{errmsg, msg, warnmsg};
 /// instead of recovered right away.
 fn do_commit(
     v: &mut Vol,
-    c: &mut Commit,
+    c: &Commit,
     new_start: u32,
     new_len: u32,
     old: &[Extent],
@@ -50,7 +49,6 @@ fn do_commit(
     if v.j.is_none() || journal_log(v, c, new_start, new_len, old) == 0 {
         rc = step_commit(v, c, vc);
     }
-    commit_free(c);
     rc
 }
 
@@ -661,10 +659,9 @@ fn grow_chain(v: &mut Vol, dir: u32, last: u32, keep: FreeRun) -> i32 {
                 &mut c,
             ) < 0)
     {
-        commit_free(&mut c);
         return MV_ERR;
     }
-    let cr = do_commit(v, &mut c, nc, 1, &[], &[]);
+    let cr = do_commit(v, &c, nc, 1, &[], &[]);
     if cr != MV_OK {
         return cr;
     }
@@ -802,10 +799,9 @@ fn grow_dir(v: &mut Vol, dir: u32, keep: FreeRun) -> i32 {
             &mut c,
         ) < 0
     {
-        commit_free(&mut c);
         return MV_ERR;
     }
-    let cr = do_commit(v, &mut c, first, n + 1, &old, &vc);
+    let cr = do_commit(v, &c, first, n + 1, &old, &vc);
     if cr != MV_OK {
         return cr;
     }
@@ -889,10 +885,9 @@ pub fn journal_file_remove(v: &mut Vol) -> i32 {
     let r = if dir_patch(v, parent, off, len, &mut patch_delete, &mut c) < 0 {
         MV_ERR
     } else {
-        do_commit(v, &mut c, 0, 0, &ext, &[])
+        do_commit(v, &c, 0, 0, &ext, &[])
     };
     if r != MV_OK {
-        commit_free(&mut c);
         return r;
     }
     if let Some(j) = v.j.as_mut() {
@@ -1125,13 +1120,12 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
     {
         MV_ERR
     } else {
-        do_commit(v, &mut c, first, ncl, &[], &[])
+        do_commit(v, &c, first, ncl, &[], &[])
     };
     if cr != MV_OK {
         if let Some(j) = v.j.as_mut() {
             journal_detach_disk(j);
         }
-        commit_free(&mut c);
         for k in 0..ncl {
             vol_release(v, first + k);
         }
@@ -1551,8 +1545,7 @@ pub fn copy_into(
                         }
                     }
                 }
-                let wl = (got as u64).div_ceil(cs) * cs;
-                let wl = wl as usize;
+                let wl = ((got as u64).div_ceil(cs) * cs) as usize;
                 b[got..wl].fill(0);
                 let off = cl_off(v, first) + done;
                 if disk_write(&mut v.d, off, &b[..wl]) < 0 {
@@ -1590,7 +1583,6 @@ pub fn copy_into(
         }
         MV_OK
     };
-    commit_free(&mut c);
     // on failure the newly allocated clusters (if any) are released again by
     // recovery; on success the old ones were freed above
     if rc == MV_OK {

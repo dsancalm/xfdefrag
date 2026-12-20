@@ -1,17 +1,15 @@
 //! defrag.c: the defragmentation engine (U5).
 
-use std::ops::Range;
-
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::out::{self, Event};
 use crate::report::{ui_cells, ui_phase, ui_redraw, EV_DONE, EV_READ, EV_WRITE};
-use crate::util::{hash64, human_size, sort_keys, SortKey};
+use crate::util::{hash64, human_size, sort_keys, AlignedBuf, SortKey};
 use crate::vol::{
-    cl_busy, cl_off, cl_valid, commit_free, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run,
-    fat_set, fatlink_prepare, node_cluster_at, node_find_extent, node_path, node_replace,
-    step_commit, vol_alloc, vol_flush, vol_free_count, vol_free_extents, vol_release, Commit,
-    Extent, Node, Vol, FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, OWNER_NONE,
+    cl_busy, cl_off, cl_valid, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
+    fatlink_prepare, node_cluster_at, node_find_extent, node_path, node_replace, step_commit,
+    vol_alloc, vol_flush, vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol,
+    FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
 
@@ -120,22 +118,14 @@ pub fn largest_free_run(v: &Vol) -> u32 {
 // Data copy and verification
 // ------------------------------------------------------------------
 
-/// Alignment of the data copy buffer.
-const ALIGN: usize = 4096;
-
-/// `chunk_buf`: the data copy buffer, io_chunk(v) bytes, as the range of
-/// `v.iobuf` it occupies. `Vol::iobuf` is a `Vec<u8>`: it is allocated
-/// ALIGN - 1 bytes larger and the range starts page aligned, as
-/// `util::AlignedBuf` does.
-fn chunk_buf(v: &mut Vol) -> Range<usize> {
+/// `chunk_buf`: make `v.iobuf`, the data copy buffer, at least
+/// io_chunk(v) bytes.
+fn chunk_buf(v: &mut Vol) {
     let chunk = io_chunk(v);
-    if v.iobuf.len().saturating_sub(ALIGN - 1) < chunk {
-        v.iobuf = Vec::new();
-        v.iobuf = vec![0u8; chunk + ALIGN - 1];
+    if v.iobuf.as_slice().len() < chunk {
+        v.iobuf = AlignedBuf::default(); // the old one goes first
+        v.iobuf = AlignedBuf::new(chunk);
     }
-    let addr = v.iobuf.as_ptr() as usize;
-    let off = (ALIGN - addr % ALIGN) % ALIGN;
-    off..off + chunk
 }
 
 /// `copy_data`: copy the old pieces of node `ni` (logical clusters from
@@ -153,7 +143,7 @@ fn copy_data(
     let cs = u64::from(v.cs);
     let valid_cl = f.valid.wrapping_add(cs - 1) / cs;
     let chunk = io_chunk(v);
-    let buf = chunk_buf(v);
+    chunk_buf(v);
     let mut vc: Vec<VChunk> = Vec::new();
     for e in old {
         let l = e.lstart;
@@ -169,19 +159,19 @@ fn copy_data(
             }
             let k = ((chunk / v.cs as usize) as u32).min(left);
             let bytes = k as usize * v.cs as usize;
-            let b = buf.start..buf.start + bytes;
             ui_cells(v, EV_READ, sc, k);
             let off = cl_off(v, sc);
-            if disk_read(&mut v.d, off, &mut v.iobuf[b.clone()]) < 0 {
+            if disk_read(&mut v.d, off, &mut v.iobuf.as_mut_slice()[..bytes]) < 0 {
                 return MV_ERR;
             }
             ui_cells(v, EV_WRITE, dc, k);
             let off = cl_off(v, dc);
-            if disk_write(&mut v.d, off, &v.iobuf[b.clone()]) < 0 {
+            let b = &v.iobuf.as_slice()[..bytes];
+            if disk_write(&mut v.d, off, b) < 0 {
                 return MV_ERR;
             }
             if v.verify {
-                vchunk_add(&mut vc, off, &v.iobuf[b]);
+                vchunk_add(&mut vc, off, b);
             }
             if let Some(st) = v.stats.as_mut() {
                 st.bytes_copied += bytes as u64;
@@ -207,19 +197,19 @@ pub fn vchunk_add(vc: &mut Vec<VChunk>, off: u64, buf: &[u8]) {
 /// `verify_chunks`: read the pieces back and compare. MV_OK, MV_STOPPED or
 /// MV_ERR.
 pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
-    let buf = chunk_buf(v);
+    chunk_buf(v);
     for c in vc {
         if out::stopped() {
             return MV_STOPPED; // the step is rolled back; nothing changes
         }
         disk_drop_cache(&mut v.d, c.off, c.len as u64);
         // INFALLIBLE: pieces are at most io_chunk bytes (copy_data, copy_into
-        // and grow_dir cut them so), the size of the buffer
-        let b = buf.start..buf.start + c.len;
-        if disk_read(&mut v.d, c.off, &mut v.iobuf[b.clone()]) < 0 {
+        // and grow_dir cut them so), and the buffer is at least that
+        let b = &mut v.iobuf.as_mut_slice()[..c.len];
+        if disk_read(&mut v.d, c.off, b) < 0 {
             return MV_ERR;
         }
-        if hash64(&v.iobuf[b], 0) != c.h {
+        if hash64(b, 0) != c.h {
             out::errcode("io");
             errmsg!(
                 "verification failed: data read back from offset {} differs from what was \
@@ -273,7 +263,6 @@ fn set_chain_mode(v: &mut Vol, ni: u32, nofat: bool) -> i32 {
         {
             rc = step_commit(v, &c, &[]);
         }
-        commit_free(&mut c);
         if rc != MV_OK {
             return rc;
         }
@@ -390,7 +379,6 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
             }
             rc = step_commit(v, &c, &vc);
             if rc == MV_FATAL {
-                commit_free(&mut c);
                 return rc; // the caller says what to do
             }
             if rc != MV_OK {
@@ -409,7 +397,6 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
             vol_release(v, dst.wrapping_add(k));
         }
         ui_cells(v, EV_DONE, dst, n);
-        commit_free(&mut c);
         return rc;
     }
 
@@ -434,13 +421,11 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     vol_free_extents(v, &old);
     ui_cells(v, EV_DONE, dst, n);
     count(v, |t| &mut t.moves);
-    rc = if journal_maybe_checkpoint(v) < 0 {
+    if journal_maybe_checkpoint(v) < 0 {
         MV_FATAL
     } else {
         MV_OK
-    };
-    commit_free(&mut c);
-    rc
+    }
 }
 
 // ------------------------------------------------------------------
@@ -1136,7 +1121,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             }
         }
     }
-    v.iobuf = Vec::new();
+    v.iobuf = AlignedBuf::default();
     if rc == MV_OK || rc == MV_STOPPED || rc == MV_FATAL {
         rc
     } else {
@@ -1277,9 +1262,9 @@ mod tests {
         vchunk_add(&mut vc, 8192, &data[8192..]);
         assert_eq!(verify_chunks(&mut v, &vc), MV_OK);
         // the copy buffer is page aligned, as C's xmalloc_aligned
-        let r = chunk_buf(&mut v);
-        assert_eq!(v.iobuf[r.clone()].as_ptr() as usize % ALIGN, 0);
-        assert_eq!(r.len(), io_chunk(&v));
+        chunk_buf(&mut v);
+        assert_eq!(v.iobuf.as_slice().as_ptr() as usize % 4096, 0);
+        assert!(v.iobuf.as_slice().len() >= io_chunk(&v));
 
         // the drive did not keep what was written at 8192
         let mut bad = data.clone();

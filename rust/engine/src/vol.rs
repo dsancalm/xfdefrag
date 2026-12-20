@@ -290,7 +290,7 @@ pub struct Vol {
     /// Defrag totals while defrag runs (C: `dfstats_t *stats`, NULL = None).
     pub stats: Option<DfStats>,
     /// data copy buffer (defrag)
-    pub iobuf: Vec<u8>,
+    pub iobuf: AlignedBuf,
     /// read back moved data
     pub verify: bool,
     /// exFAT: never set NoFatChain (--keep-chains)
