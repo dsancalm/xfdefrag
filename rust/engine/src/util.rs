@@ -350,26 +350,54 @@ mod tests {
         assert_ne!(hash64(b"abcdefgh12346", 0), hash64(b"abcdefgh12345", 0));
     }
 
-    /// Compares human_size with the C printed by a test program; run by hand:
-    /// HUMAN_SIZE_C=file cargo test human_size_equals_c_file -- --ignored
-    #[test]
-    #[ignore]
-    fn human_size_equals_c_file() {
-        let Ok(path) = std::env::var("HUMAN_SIZE_C") else {
-            return;
+    /// v1.3's human_size (util.c) with the C library's snprintf: Rust's
+    /// `{:.N}` must round as printf's `%.*f` does.
+    fn c_human_size(b: u64) -> String {
+        const U: [&std::ffi::CStr; 5] = [c"B", c"KiB", c"MiB", c"GiB", c"TiB"];
+        let mut x = b as f64;
+        let mut i = 0;
+        while x >= 999.5 && i < 4 {
+            x /= 1024.0;
+            i += 1;
+        }
+        if i == 0 {
+            return format!("{b} B");
+        }
+        let prec: libc::c_int = if x < 10.0 {
+            2
+        } else if x < 100.0 {
+            1
+        } else {
+            0
         };
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let mut lines = text.lines().skip(2);
+        let mut buf = [0u8; 32];
+        // SAFETY: snprintf writes at most 32 bytes, NUL included, into buf;
+        // the format takes an int, a double and a C string, as passed.
+        unsafe {
+            libc::snprintf(
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                c"%.*f %s".as_ptr(),
+                prec,
+                x,
+                U[i].as_ptr(),
+            )
+        };
+        until_nul(std::str::from_utf8(&buf).unwrap_or("")).to_string()
+    }
+
+    #[test]
+    fn human_size_equals_c_printf() {
         let mut s: u64 = 1;
-        for _ in 0..200000 {
+        for _ in 0..200_000 {
             s = s
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
             let v = s >> (s % 64);
-            assert_eq!(Some(human_size(v).as_str()), lines.next(), "{v}");
+            assert_eq!(human_size(v), c_human_size(v), "{v}");
         }
         for v in 0..3_000_000u64 {
-            assert_eq!(Some(human_size(v).as_str()), lines.next(), "{v}");
+            assert_eq!(human_size(v), c_human_size(v), "{v}");
         }
     }
 
