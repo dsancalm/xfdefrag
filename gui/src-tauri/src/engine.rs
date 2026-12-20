@@ -29,9 +29,7 @@ pub struct Drive {
 pub struct RunEnd {
     /// The engine's exit code (the one in its "done"); 1 if it crashed.
     exit: i32,
-    /// The last LOG_TAIL lines of text for people (for "Details"); the
-    /// window reads it as `stderr`.
-    #[serde(rename = "stderr")]
+    /// The last LOG_TAIL lines of text for people (for "Details").
     log: String,
     /// It sent an event after which the app must not mount the volume.
     #[serde(skip)]
@@ -459,7 +457,7 @@ mod tests {
     }
 
     /// A panic inside the engine ends the run with no "done", exit 1: the
-    /// drive is kept unmounted, as after a CLI that died.
+    /// drive is kept unmounted.
     #[test]
     fn a_crash_is_a_run_without_done() {
         fn fake(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {

@@ -6,8 +6,6 @@ import json
 import time
 import urllib.request
 
-W3C_ELEMENT = "element-6066-11e4-a52f-4a5b5c94a1a3"
-
 
 class Session:
     def __init__(self, app, url="http://127.0.0.1:4444"):
@@ -35,12 +33,6 @@ class Session:
 
     def js(self, script, *args):
         return self.cmd("POST", "/execute/sync", {"script": script, "args": list(args)})
-
-    def find(self, css):
-        return self.cmd("POST", "/element", {"using": "css selector", "value": css})[W3C_ELEMENT]
-
-    def click(self, css):
-        self.cmd("POST", "/element/%s/click" % self.find(css), {})
 
     def click_text(self, text, tag="button"):
         """Clicks the first <tag> whose text contains `text`."""

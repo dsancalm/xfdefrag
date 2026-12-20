@@ -14,7 +14,7 @@
 	const p = $derived(app.progress);
 	const dry = $derived(app.planResult);
 	const copying = $derived(app.kind === 'copy');
-	// Percentage: bytes copied over the bytes of the plan (the dry run).
+	// Percentage: bytes copied over those of the dry run (defrag) or of the file (copy).
 	const total = $derived(copying ? (p?.bytes_total ?? app.copySource?.size ?? 0) : (dry?.bytes_copied ?? 0));
 	const done = $derived(p?.bytes_copied ?? 0);
 	const pct = $derived(

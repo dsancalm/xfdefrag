@@ -35,14 +35,20 @@ struct Platform {
     version: &'static str,
 }
 
-/// Spanish if the system language is any Spanish (Spain or Latin America),
-/// English otherwise. Read here, not with navigator.language: the webview
-/// does not always follow the system.
+/// Whether the system language is any Spanish (Spain or Latin America).
+/// Read here, not with navigator.language: the webview does not always
+/// follow the system.
+fn spanish() -> bool {
+    sys_locale::get_locale()
+        .unwrap_or_default()
+        .to_lowercase()
+        .starts_with("es")
+}
+
 #[tauri::command]
 fn platform() -> Platform {
-    let loc = sys_locale::get_locale().unwrap_or_default().to_lowercase();
     Platform {
-        lang: if loc.starts_with("es") { "es" } else { "en" },
+        lang: if spanish() { "es" } else { "en" },
         version: env!("CARGO_PKG_VERSION"),
     }
 }
@@ -87,7 +93,7 @@ fn drive_state(state: tauri::State<AppState>, device: String) -> &'static str {
 /// is the one open_drive opened, passed with --fd ("not_open" if it is not
 /// open, or no longer reads: then the window opens it again).
 #[tauri::command]
-async fn run_cli(
+async fn run_engine(
     app: tauri::AppHandle,
     id: u64,
     args: Vec<String>,
@@ -105,11 +111,11 @@ async fn run_cli(
 /// Asks run `id` of the engine to stop (its `RunOpts::stop`): it abandons
 /// the move in progress and ends with 3.
 #[tauri::command]
-fn stop_cli(state: tauri::State<AppState>, id: u64) {
+fn stop_engine(state: tauri::State<AppState>, id: u64) {
     state.job.stop(id);
 }
 
-/// Lets go of a device opened for run_cli and, if `remount` and the app
+/// Lets go of a device opened for run_engine and, if `remount` and the app
 /// unmounted it, mounts it again: "ok" (mounted again), "none" (the app did
 /// not unmount it) or "kept" (left unmounted because the run found a
 /// problem: keep policy).
@@ -129,11 +135,10 @@ async fn release_drive(
 /// Size of a file the user picked to copy onto the drive. Opened (not
 /// blocking on a FIFO), so a file that cannot be read is told apart now;
 /// only a regular file, as rust/engine/src/copy.rs requires. With `device`, a file on
-/// that same volume is refused now ("source_on_dest"), while the drive is
-/// still mounted: an early hint only. The engine does the full check (also a
-/// file on another partition of a whole disk) and refuses with the same
-/// code; on Linux, once run_cli has unmounted the drive, such a file may
-/// also show as one that does not exist.
+/// that volume, if it is still mounted somewhere, is refused now
+/// ("source_on_dest"): an early hint only. The engine does the full check
+/// (also a file on another partition of a whole disk). A path on the held,
+/// unmounted drive is "no_such_file".
 #[tauri::command]
 async fn file_size(path: String, device: Option<String>) -> Result<u64, String> {
     tauri::async_runtime::spawn_blocking(move || source_size(&path, device))
@@ -230,8 +235,8 @@ pub fn run() {
             list_drives,
             open_drive,
             drive_state,
-            run_cli,
-            stop_cli,
+            run_engine,
+            stop_engine,
             release_drive,
             file_size,
             is_device,
