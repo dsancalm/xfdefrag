@@ -20,7 +20,10 @@
 //! Paths are kept as bytes (C strings): the directory may come from the
 //! environment and need not be UTF-8. Messages show them as json.c would.
 
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::fs::{FileExt, MetadataExt};
 
 use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_setup};
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
@@ -41,9 +44,9 @@ use crate::{errmsg, msg, warnmsg};
 #[derive(Debug, Default)]
 pub struct Journal {
     /// The journal file on this computer.
-    pub fd: Option<OwnedFd>,
+    pub fd: Option<File>,
     /// Its folder: the file is created and deleted through it.
-    pub dfd: Option<OwnedFd>,
+    pub dfd: Option<File>,
     pub path: String,
     pub seq: u32,
     pub since_reset: u32,
@@ -151,7 +154,8 @@ fn ident_of(v: &Vol) -> Ident {
 
 mod sys {
     use std::ffi::{CStr, CString};
-    use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+    use std::fs::File;
+    use std::os::fd::{FromRawFd, RawFd};
 
     /// A C string of `b` (up to a NUL, as C's "%s" would stop there).
     pub fn cstr(b: &[u8]) -> CString {
@@ -199,20 +203,20 @@ mod sys {
         }
     }
 
-    pub fn open(path: &[u8], flags: i32) -> Option<OwnedFd> {
+    pub fn open(path: &[u8], flags: i32) -> Option<File> {
         let p = cstr(path);
         // SAFETY: p is a NUL-terminated path.
         let fd = unsafe { libc::open(p.as_ptr(), flags) };
         // SAFETY: a new descriptor that nothing else owns.
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
     }
 
-    pub fn openat(dfd: RawFd, name: &[u8], flags: i32, mode: u32) -> Option<OwnedFd> {
+    pub fn openat(dfd: RawFd, name: &[u8], flags: i32, mode: u32) -> Option<File> {
         let p = cstr(name);
         // SAFETY: p is a NUL-terminated name; dfd is a descriptor number.
         let fd = unsafe { libc::openat(dfd, p.as_ptr(), flags, mode as libc::c_uint) };
         // SAFETY: a new descriptor that nothing else owns.
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+        (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
     }
 
     pub fn unlinkat(dfd: RawFd, name: &[u8]) -> i32 {
@@ -233,14 +237,6 @@ mod sys {
         unsafe { libc::mkdir(p.as_ptr(), mode as libc::mode_t) }
     }
 
-    pub fn is_dir(st: &libc::stat) -> bool {
-        st.st_mode & libc::S_IFMT == libc::S_IFDIR
-    }
-
-    pub fn is_reg(st: &libc::stat) -> bool {
-        st.st_mode & libc::S_IFMT == libc::S_IFREG
-    }
-
     /// stat(path) == 0 && S_ISDIR
     pub fn stat_is_dir(path: &[u8]) -> bool {
         let p = cstr(path);
@@ -248,14 +244,7 @@ mod sys {
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
         // SAFETY: p is a NUL-terminated path, st a live local.
         let r = unsafe { libc::stat(p.as_ptr(), &mut st) };
-        r == 0 && is_dir(&st)
-    }
-
-    pub fn fstat(fd: RawFd) -> Option<libc::stat> {
-        // SAFETY: an all-zero stat is a valid value; fstat fills it.
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: st is a live local; fd is a descriptor number.
-        (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(st)
+        r == 0 && st.st_mode & libc::S_IFMT == libc::S_IFDIR
     }
 
     /// fstatat(dfd, name, AT_SYMLINK_NOFOLLOW) == 0
@@ -267,35 +256,9 @@ mod sys {
         let r = unsafe { libc::fstatat(dfd, p.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
         r == 0
     }
-
-    pub fn pwrite(fd: RawFd, buf: &[u8], off: i64) -> isize {
-        // SAFETY: buf is a live slice of buf.len() bytes.
-        unsafe { libc::pwrite(fd, buf.as_ptr().cast(), buf.len(), off as libc::off_t) }
-    }
-
-    pub fn read(fd: RawFd, buf: &mut [u8]) -> isize {
-        // SAFETY: buf is a live, writable slice of buf.len() bytes.
-        unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) }
-    }
-
-    pub fn lseek_end(fd: RawFd) -> i64 {
-        // SAFETY: fd is a descriptor number.
-        unsafe { libc::lseek(fd, 0, libc::SEEK_END) as i64 }
-    }
-
-    pub fn ftruncate(fd: RawFd, len: i64) -> i32 {
-        // SAFETY: fd is a descriptor number.
-        unsafe { libc::ftruncate(fd, len as libc::off_t) }
-    }
 }
 
 use sys::errno;
-
-/// The descriptor number, -1 for none (C's closed value: calls on it fail
-/// with EBADF, as in C).
-fn raw(fd: &Option<OwnedFd>) -> RawFd {
-    fd.as_ref().map_or(-1, |f| f.as_raw_fd())
-}
 
 /// getenv, as bytes; None also when empty.
 fn env_set(name: &str) -> Option<Vec<u8>> {
@@ -414,7 +377,7 @@ fn fix_owner(path: &[u8]) {
     }
 }
 
-fn fix_owner_fd(fd: &OwnedFd) {
+fn fix_owner_fd(fd: &File) {
     if let Some((u, g)) = sudo_ids() {
         // not fatal
         let _ = std::os::unix::fs::fchown(fd, Some(u), Some(g));
@@ -482,7 +445,7 @@ const UNSAFE: i32 = -2;
 /// that only its owner (that user or root) can write to. The test is made
 /// on the open directory, and its files are then reached through it. Err:
 /// -1 on error (errno), -2 if unsafe.
-fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
+fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<File, i32> {
     let ids = if dir_chosen(dir) { None } else { sudo_ids() };
     let check = ids.is_some();
     let flags = libc::O_RDONLY
@@ -498,14 +461,16 @@ fn open_journal_dir(d: &[u8], dir: Option<&str>) -> Result<OwnedFd, i32> {
         });
     };
     if let Some((u, _)) = ids {
-        let ok = sys::fstat(fd.as_raw_fd()).is_some_and(|st| {
-            sys::is_dir(&st) && (st.st_uid == 0 || st.st_uid == u) && st.st_mode & 0o022 == 0
-        });
-        if !ok {
+        if !fd.metadata().is_ok_and(|m| owner_only(&m, u)) {
             return Err(UNSAFE);
         }
     }
     Ok(fd)
+}
+
+/// A directory that only its owner, root or the user `u`, can write to.
+fn owner_only(m: &std::fs::Metadata, u: u32) -> bool {
+    m.is_dir() && (m.uid() == 0 || m.uid() == u) && m.mode() & 0o022 == 0
 }
 
 /// UNSAFE_DIR_MSG with its %s.
@@ -578,7 +543,7 @@ fn find_journal(id: &Ident, dir: Option<&str>) -> Vec<u8> {
 
 /// The directory of a journal file find_journal found, opened through
 /// open_journal_dir, and the file's name in it. None if it cannot be opened.
-fn journal_dir_of(dir: Option<&str>, path: &[u8]) -> Option<(OwnedFd, Vec<u8>)> {
+fn journal_dir_of(dir: Option<&str>, path: &[u8]) -> Option<(File, Vec<u8>)> {
     let slash = path.iter().rposition(|&c| c == b'/')?;
     let fd = open_journal_dir(&path[..slash], dir).ok()?;
     Some((fd, path[slash + 1..].to_vec()))
@@ -591,12 +556,10 @@ fn remove_journal(dir: Option<&str>, path: &[u8]) {
     }
 }
 
-fn full_sync(fd: RawFd) -> i32 {
-    if plat::plat_fsync_file(fd).is_ok() {
-        0
-    } else {
-        -1
-    }
+/// Write `b` at `off` of `f` and make it durable. On failure errno says why
+/// (as after C's pwrite or fsync).
+fn write_synced(f: &File, b: &[u8], off: u64) -> bool {
+    f.write_all_at(b, off).is_ok() && plat::plat_fsync_file(f.as_raw_fd()).is_ok()
 }
 
 /// Make a new name in the journal directory survive a crash. A directory
@@ -612,22 +575,6 @@ fn sync_dir(dfd: RawFd) -> i32 {
         }
         _ => 0,
     }
-}
-
-fn write_all(fd: RawFd, buf: &[u8], mut off: i64) -> i32 {
-    let mut p = 0;
-    while p < buf.len() {
-        let r = sys::pwrite(fd, &buf[p..], off);
-        if r < 0 && errno() == libc::EINTR {
-            continue;
-        }
-        if r <= 0 {
-            return -1;
-        }
-        p += r as usize;
-        off += r as i64;
-    }
-    0
 }
 
 /// A run identity: unpredictable, so a journal can tell its own records
@@ -729,7 +676,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     };
     fix_owner_fd(&fd);
     let h = encode_header(&id, j.gen, if v.was_dirty { JH_FLAG_KEEP_DIRTY } else { 0 });
-    if write_all(fd.as_raw_fd(), &h, 0) < 0 || full_sync(fd.as_raw_fd()) < 0 || sync_dir(draw) < 0 {
+    if !write_synced(&fd, &h, 0) || sync_dir(draw) < 0 {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
@@ -787,10 +734,13 @@ pub fn journal_log(v: &mut Vol, c: &Commit, new_start: u32, new_len: u32, old: &
     }
     let crc = crc32_update(0, &r[..len - 4]);
     wr32(&mut r[p..], crc);
-    let fd = raw(&j.fd);
-    let end = sys::lseek_end(fd);
     let mut rc = 0;
-    if end < 0 || write_all(fd, &r, end) < 0 || full_sync(fd) < 0 {
+    let appended = j.fd.as_ref().is_some_and(|f| {
+        (&*f)
+            .seek(SeekFrom::End(0))
+            .is_ok_and(|end| write_synced(f, &r, end))
+    });
+    if !appended {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal: {}\n", strerror(e));
@@ -849,8 +799,7 @@ pub fn journal_note_disk(v: &mut Vol, on: bool) -> i32 {
     }
     j.had_disk = on;
     let h = encode_header(&id, j.gen, host_flags(j, was_dirty));
-    let fd = raw(&j.fd);
-    if write_all(fd, &h, 0) < 0 || full_sync(fd) < 0 {
+    if !j.fd.as_ref().is_some_and(|f| write_synced(f, &h, 0)) {
         let e = errno();
         errcode("journal");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
@@ -931,8 +880,10 @@ fn journal_checkpoint(v: &mut Vol) -> i32 {
         }
     }
     let h = encode_header(&id, j.gen, host_flags(j, was_dirty));
-    let fd = raw(&j.fd);
-    if sys::ftruncate(fd, J_HDR_SIZE as i64) < 0 || write_all(fd, &h, 0) < 0 || full_sync(fd) < 0 {
+    let truncated =
+        j.fd.as_ref()
+            .is_some_and(|f| f.set_len(J_HDR_SIZE as u64).is_ok() && write_synced(f, &h, 0));
+    if !truncated {
         let e = errno();
         errcode("journal");
         errmsg!("cannot truncate journal: {}\n", strerror(e));
@@ -987,24 +938,13 @@ fn read_journal(dir: Option<&str>, path: &[u8]) -> Option<Vec<u8>> {
     let fd = sys::openat(dfd.as_raw_fd(), &name, flags, 0);
     drop(dfd);
     let fd = fd?;
-    let st = sys::fstat(fd.as_raw_fd())?;
-    if !sys::is_reg(&st) || st.st_size > 1 << 30 {
+    let m = fd.metadata().ok()?;
+    if !m.is_file() || m.len() > 1 << 30 {
         return None;
     }
-    let size = st.st_size as usize;
-    let mut b = vec![0u8; size];
-    let mut got = 0;
-    while got < size {
-        let r = sys::read(fd.as_raw_fd(), &mut b[got..]);
-        if r < 0 && errno() == libc::EINTR {
-            continue;
-        }
-        if r <= 0 {
-            break;
-        }
-        got += r as usize;
-    }
-    b.truncate(got);
+    // a read error keeps what was read before it, as a short read does
+    let mut b = Vec::with_capacity(m.len() as usize);
+    let _ = fd.take(m.len()).read_to_end(&mut b);
     Some(b)
 }
 
@@ -1361,10 +1301,7 @@ fn restart_journal(
     if let Some(f) = &fd {
         fix_owner_fd(f);
     }
-    let fdr = raw(&fd);
-    if fd.is_none()
-        || write_all(fdr, &h, 0) < 0
-        || full_sync(fdr) < 0
+    if !fd.as_ref().is_some_and(|f| write_synced(f, &h, 0))
         || sys::renameat(draw, &tmp, name) < 0
         || sync_dir(draw) < 0
     {
@@ -1403,11 +1340,7 @@ fn rewrite_header(dir: Option<&str>, path: &[u8], id: &Ident, gen: u32, flags: u
     drop(dfd);
     let Some(fd) = fd else { return -1 };
     let h = encode_header(id, gen, flags);
-    let f = fd.as_raw_fd();
-    let ok = sys::fstat(f).is_some_and(|st| sys::is_reg(&st))
-        && write_all(f, &h, 0) == 0
-        && full_sync(f) == 0;
-    if ok {
+    if fd.metadata().is_ok_and(|m| m.is_file()) && write_synced(&fd, &h, 0) {
         0
     } else {
         -1
@@ -2204,6 +2137,30 @@ mod tests {
         assert!(!same_sector(&a, &b, 3, -1, 0x0C));
     }
 
+    /// Under sudo the journal folder is in the user's home: one that someone
+    /// else can write to could hold a journal planted for root to apply.
+    #[test]
+    fn under_sudo_only_a_folder_its_owner_alone_can_write_is_used() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("owner");
+        let set = |mode| std::fs::set_permissions(&d, std::fs::Permissions::from_mode(mode));
+        let meta = || std::fs::metadata(&d).unwrap();
+        let me = meta().uid();
+        set(0o755).unwrap();
+        assert!(owner_only(&meta(), me));
+        for mode in [0o775, 0o757, 0o777] {
+            set(mode).unwrap();
+            assert!(!owner_only(&meta(), me), "{mode:o}");
+        }
+        set(0o700).unwrap();
+        // another user's folder: only root's is trusted
+        assert_eq!(owner_only(&meta(), me.wrapping_add(1)), me == 0);
+        let f = d.join("f");
+        std::fs::write(&f, b"").unwrap();
+        assert!(!owner_only(&std::fs::metadata(&f).unwrap(), me), "a file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// The copy on the volume is found by name, in any case, as FAT and
     /// exFAT compare names.
     #[test]
@@ -2505,7 +2462,7 @@ mod tests {
                     .unwrap();
                 let first = if b.len() > 72 { rd32(&b[72..]) } else { 1 };
                 v.j = Some(Journal {
-                    fd: Some(file.into()),
+                    fd: Some(file),
                     gen: f.hgen,
                     seq: first.wrapping_sub(1),
                     ..Journal::default()
@@ -2528,7 +2485,7 @@ mod tests {
                 let p = tmp.join("d");
                 let file = std::fs::File::create(&p).unwrap();
                 v.j = Some(Journal {
-                    fd: Some(file.into()),
+                    fd: Some(file),
                     gen: f.dgen,
                     ..Journal::default()
                 });
