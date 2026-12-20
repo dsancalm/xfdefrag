@@ -991,6 +991,46 @@ mod tests {
     }
 
     #[test]
+    fn format_and_copy_progress_ends_with_every_byte_written() {
+        // The app draws its bar from these keys and the last event closes it
+        let p = start_image("progress", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 300_000]).unwrap();
+        let (rc, fmt) = engine(&["format", "-y", "--type", "exfat", img]);
+        assert_eq!(rc, 0);
+        let (rc, cp) = engine(&["copy", "-y", src.to_str().unwrap(), &format!("{img}:/")]);
+        assert_eq!(rc, 0, "{cp:?}");
+        for (phase, evs) in [("format", fmt), ("copy", cp)] {
+            let pr: Vec<&Value> = evs.iter().filter(|e| e["event"] == "progress").collect();
+            assert!(!pr.is_empty(), "{phase}");
+            for e in &pr {
+                let keys: Vec<&str> = e.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+                assert_eq!(
+                    keys,
+                    [
+                        "v",
+                        "event",
+                        "phase",
+                        "bytes_copied",
+                        "bytes_total",
+                        "elapsed",
+                        "stopping"
+                    ]
+                );
+                assert_eq!(
+                    (&e["phase"], &e["stopping"]),
+                    (&json!(phase), &json!(false))
+                );
+            }
+            let last = pr.last().unwrap();
+            assert_eq!(last["bytes_copied"], last["bytes_total"], "{phase}");
+        }
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
     fn a_dry_run_writes_nothing_and_tells_the_sizes() {
         let p = start_image("dry", 64 << 20);
         let img = p.to_str().unwrap();
