@@ -2218,6 +2218,77 @@ mod u2_tests {
             format!("{}: no FAT or exFAT filesystem found", img.0.display())
         );
     }
+
+    /// The smallest exFAT volume exfat_load accepts: 512-byte sectors and
+    /// clusters, the FAT in sector 24, 64 clusters from sector 32, the
+    /// allocation bitmap (`bmp_len` bytes) in cluster 2, the root folder in
+    /// cluster 4, no up-case table.
+    fn exfat_image(bmp_len: u64) -> Vec<u8> {
+        let mut img = vec![0u8; 96 * 512];
+        let b = &mut img[..512];
+        b[3..11].copy_from_slice(b"EXFAT   ");
+        wr64(&mut b[72..], 96);
+        wr32(&mut b[80..], 24);
+        wr32(&mut b[84..], 1);
+        wr32(&mut b[88..], 32);
+        wr32(&mut b[92..], 64);
+        wr32(&mut b[96..], 4);
+        wr16(&mut b[104..], 0x0100);
+        b[108] = 9;
+        b[110] = 1;
+        b[510] = 0x55;
+        b[511] = 0xAA;
+        let sum = {
+            let mut s: u32 = 0;
+            for (i, &x) in img[..11 * 512].iter().enumerate() {
+                if i != 106 && i != 107 && i != 112 {
+                    s = s.rotate_right(1).wrapping_add(u32::from(x));
+                }
+            }
+            s
+        };
+        for i in 0..128 {
+            wr32(&mut img[11 * 512 + 4 * i..], sum);
+        }
+        for (c, x) in [
+            (0, 0xFFFF_FFF8),
+            (1, 0xFFFF_FFFF),
+            (2, 0xFFFF_FFFF),
+            (4, 0xFFFF_FFFF),
+        ] {
+            wr32(&mut img[24 * 512 + 4 * c..], x);
+        }
+        img[32 * 512] = 0x05; // clusters 2 and 4 in use
+        let root = &mut img[34 * 512..35 * 512];
+        root[0] = 0x81;
+        wr32(&mut root[20..], 2);
+        wr64(&mut root[24..], bmp_len);
+        img
+    }
+
+    // A bitmap whose size is past anything the volume holds is refused
+    // with a message: its cluster count must not wrap to 0, which would
+    // follow the chain as if it were a folder's and fail without a word
+    // (the app would show an error with no reason).
+    #[test]
+    fn an_exfat_bitmap_larger_than_the_volume_is_said() {
+        install(Run::default());
+        let img = temp_img("exfat", &exfat_image(8));
+        let mut v = Vol::new(disk_on(&img.0));
+        assert_eq!(vol_open(&mut v, false), 0);
+        assert!(events().is_empty());
+        assert_eq!((v.fs, v.ncl, vol_free_count(&v)), (FS_EXFAT, 64, 62));
+        install(Run::default());
+        let img = temp_img("exfat-bmp", &exfat_image(u64::MAX));
+        let mut v = Vol::new(disk_on(&img.0));
+        assert_eq!(vol_open(&mut v, true), -1);
+        let ev = events();
+        assert_eq!(ev[0]["code"], "inconsistent");
+        assert_eq!(
+            ev[0]["message"],
+            "$AllocationBitmap: size larger than the volume"
+        );
+    }
 }
 
 /// Real images (rust/eq/mkimg.py: mkfs.vfat + mtools, mkfs.exfat) loaded by

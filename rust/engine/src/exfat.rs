@@ -67,7 +67,7 @@ fn sys_object(
     if fc == 0 || len == 0 {
         return (0, ni);
     }
-    let cnt = len.wrapping_add(u64::from(v.cs) - 1) / u64::from(v.cs);
+    let cnt = len.div_ceil(u64::from(v.cs));
     if cnt > u64::from(v.ncl) {
         errmsg!("{}: size larger than the volume\n", name);
         return (-1, ni);
@@ -333,7 +333,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
                 );
                 return -1;
             }
-            let cnt = dlen.wrapping_add(u64::from(v.cs) - 1) / u64::from(v.cs);
+            let cnt = dlen.div_ceil(u64::from(v.cs));
             if cnt == 0 || cnt > u64::from(v.ncl) {
                 errmsg!("{}: invalid size {} for allocated file\n", path, dlen);
                 return -1;
