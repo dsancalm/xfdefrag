@@ -6,7 +6,9 @@
 //! for Linux, so there is no pkexec helper to install.
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 use std::sync::Mutex;
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -185,7 +187,7 @@ fn code(e: zbus::Error, otherwise: &str) -> String {
 }
 
 struct Open {
-    fd: OwnedFd,
+    fd: File,
     path: OwnedObjectPath,
 }
 
@@ -209,7 +211,7 @@ impl Held {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
-            if reads(h.fd.as_raw_fd()) {
+            if reads(&h.fd) {
                 return Ok(h.fd.as_raw_fd());
             }
             held.remove(dev);
@@ -241,7 +243,7 @@ impl Held {
         let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
         // try_clone's copy is close-on-exec: no program the app starts gets
         // it; the engine, in this process, works on a copy of it (--fd).
-        let fd = OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?;
+        let fd = File::from(OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?);
         let raw = fd.as_raw_fd();
         held.insert(
             dev.to_string(),
@@ -259,7 +261,7 @@ impl Held {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         match held.get(dev) {
-            Some(h) if reads(h.fd.as_raw_fd()) => Ok(h.fd.as_raw_fd()),
+            Some(h) if reads(&h.fd) => Ok(h.fd.as_raw_fd()),
             Some(_) => {
                 held.remove(dev);
                 Err("not_open".into())
@@ -353,10 +355,9 @@ impl Held {
 
 /// Whether the descriptor still reads: a drive unplugged and plugged in
 /// again keeps its name, but the old descriptor fails every read.
-fn reads(fd: i32) -> bool {
+fn reads(fd: &File) -> bool {
     let mut sector = [0u8; 512];
-    let n = unsafe { libc::pread(fd, sector.as_mut_ptr().cast(), sector.len(), 0) };
-    n == sector.len() as isize
+    fd.read_at(&mut sector, 0).is_ok_and(|n| n == sector.len())
 }
 
 /// The device a name stands for: a link such as /dev/disk/by-id/... names
@@ -392,7 +393,7 @@ mod tests {
         let name = dev.rsplit('/').next().unwrap();
         let f = std::env::temp_dir().join(format!("xfdefrag-held-{}-{name}", std::process::id()));
         std::fs::write(&f, vec![0u8; bytes]).unwrap();
-        let fd: OwnedFd = std::fs::File::open(&f).unwrap().into();
+        let fd = File::open(&f).unwrap();
         std::fs::remove_file(&f).unwrap();
         let raw = fd.as_raw_fd();
         let path =
