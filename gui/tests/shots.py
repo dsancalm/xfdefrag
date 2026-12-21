@@ -164,6 +164,51 @@ def pick_in_gtk_dialog(env, path):
         x("key", "--window", dlg, "Return")
 
 
+def pick_gap(e, s, args, tx, suffix, dev):
+    """Copies a small file into a gap chosen with the mouse on the map of the
+    drive on screen (many gaps, still in pieces) and checks on the image that
+    it went there, then goes back to the analysis."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
+    import fsinspect
+    img = os.path.join(e.tmp, "pendrive.img")
+    src = os.path.join(e.tmp, "small.bin")
+    n = 3
+    with open(src, "wb") as f:
+        f.write(os.urandom(n * fsinspect.FS(img).cs))
+    s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    s.wait_text(tx("Carpeta de destino", "Destination folder"))
+    s.click_text(tx("Elegir archivos", "Choose files"))
+    pick_in_gtk_dialog(e.env, src)
+    s.wait_text(tx("Es el más pequeño donde cabe", "It’s the smallest one it fits in"), 30)
+    # a click on each cell of the map until one changes the gap: from the end,
+    # far from the one proposed
+    cell = s.js("""
+        const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), p = r.width / 64;
+        for (let i = Math.floor(r.height / p) * 64 - 1; i >= 0; i--) {
+            const at = { bubbles: true, clientX: r.left + (i % 64 + .5) * p, clientY: r.top + (Math.floor(i / 64) + .5) * p };
+            c.dispatchEvent(new MouseEvent('mousemove', at));
+            if (c.style.cursor !== 'pointer') continue;
+            c.dispatchEvent(new MouseEvent('click', at));
+            return i;
+        }""")
+    s.wait_text(tx("Volver al más pequeño", "Back to the smallest"))
+    shot(s, args.out, "07c-copia-otro-hueco" + suffix)
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+    subprocess.run(["sync", dev], check=True)
+    fs = fsinspect.FS(img)
+    got = next(f[3] for f in fs.files() if f[0] == "/small.bin")
+    per = -(-fs.ncl // 2048)
+    expect(got == list(range(got[0], got[0] + n)), "the copy is in pieces: %s" % got)
+    # the gap reaches the cell clicked on, and may start before it
+    expect((got[0] - 2) // per <= cell, "copied to %s, not to the gap of cell %d" % (got, cell))
+    expect((got[0] - 2) // per > cell - 64, "copied to %s, far from cell %d" % (got, cell))
+    s.click_text(tx("Analizar otra vez", "Analyze again"))
+    # the analysis screen, once the new check is over (the old one shows meanwhile)
+    s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
+           120, tx("Desfragmentar…", "Defragment…"))
+
+
 def shot(s, out, name):
     time.sleep(0.25)  # let the canvas and transitions settle
     path = os.path.join(out, name + ".png")
@@ -212,7 +257,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     pick(os.path.join(other, small.upper()), small.upper())
     s.wait_text(tx("Se llama igual que otro de la cola", "Same name as another file in the queue"))
     expect(not ready(), "two files of the same name can be copied")
-    shot(s, args.out, "07c-cola-repetido" + suffix)
+    shot(s, args.out, "07d-cola-repetido" + suffix)
     s.js("document.querySelector('button[aria-label*=\"%s\"]').click()" % small.upper())
     expect(queue() == [big, iso, mid, small] and ready(), queue())
     # more than fits: one that fits alone, but not with the others
@@ -222,15 +267,15 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
     expect(not ready(), "a queue that does not fit can be copied")
     s.js("document.querySelector('button[aria-label*=\"z.img\"]').click()")
-    shot(s, args.out, "07d-cola" + suffix)
+    shot(s, args.out, "07e-cola" + suffix)
 
     # iso is on the drive already: skipped, and the ones after it are copied
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("1 de 4", "1 of 4"))
-    shot(s, args.out, "07e-cola-progreso" + suffix)
+    shot(s, args.out, "07f-cola-progreso" + suffix)
     s.wait_text(tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files"), 300)
     s.wait_text(tx("Ya hay un archivo o una carpeta con ese nombre", "There’s already a file or folder with that name"))
-    shot(s, args.out, "07f-cola-hecha" + suffix)
+    shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click_text(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == [iso], queue())
     s.click_text(tx("Reemplazar", "Replace"), "label")
@@ -254,7 +299,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     os.remove(slower)
     s.wait_text(tx("Copia detenida", "Copy stopped"), 120)
     s.wait_text(tx("Copiados 1 de 3 archivos", "Copied 1 of 3 files"))
-    shot(s, args.out, "07g-cola-detenida" + suffix)
+    shot(s, args.out, "07h-cola-detenida" + suffix)
     s.click_text(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == parts[1:], queue())
     on_drive = {"/" + n: folder + n for n in (big, iso, mid, small)}
@@ -331,6 +376,9 @@ def main():
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         expect(NO_MOVING_PARTS[es] not in s.js("return document.body.innerText"), "no-moving-parts notice on a loop device")
         shot(s, args.out, "02-analisis" + suffix)
+
+        # Copy into a gap chosen on the map: 07c
+        pick_gap(e, s, args, tx, suffix, pen)
 
         # Plan with "gather the free space": 03
         s.click_text(tx("Agrupar también", "Also gather"), "label")
