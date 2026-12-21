@@ -210,3 +210,9 @@ un *pull request*.
 
 Licencia MIT. El texto completo está en [LICENSE](LICENSE), y cada archivo de código lo indica con
 `SPDX-License-Identifier: MIT`.
+
+Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licencia ISC (algunos
+vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
+salvo el logo de GitHub, que es de Octicons (MIT).
+La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
+iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro.
