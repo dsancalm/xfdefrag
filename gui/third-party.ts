@@ -38,7 +38,8 @@ function licenseFiles(dir: string): string[] {
 }
 
 function cargo(root: string, args: string[]): string {
-	const manifest = ['--locked', '--manifest-path', join(root, 'src-tauri/Cargo.toml')];
+	// no colours even with CARGO_TERM_COLOR=always (CI): the output is parsed
+	const manifest = ['--locked', '--color', 'never', '--manifest-path', join(root, 'src-tauri/Cargo.toml')];
 	return execFileSync('cargo', [...args, ...manifest], { encoding: 'utf8', maxBuffer: 1 << 28 });
 }
 
