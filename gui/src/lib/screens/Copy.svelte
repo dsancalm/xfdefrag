@@ -62,6 +62,12 @@
 	// repeated key breaks the list
 	const folders = $derived(['/', ...[...new Set(a?.folders)].sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
+	/** Takes a file out; the focus goes on to its neighbour, not to nowhere. */
+	function remove(e: MouseEvent, path: string) {
+		const li = (e.currentTarget as HTMLElement).closest('li');
+		(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector('button')?.focus();
+		app.removeCopySource(path);
+	}
 	const mountNote = $derived(releasedNote(app.released));
 </script>
 
@@ -93,7 +99,7 @@
 									type="button"
 									class="-m-1 cursor-pointer self-start rounded p-1 text-muted-foreground hover:text-foreground"
 									aria-label={t('copy.remove', { a: f.name })}
-									onclick={() => app.removeCopySource(f.path)}
+									onclick={(e) => remove(e, f.path)}
 								>
 									<X class="size-4" />
 								</button>
@@ -112,7 +118,7 @@
 
 			<div class="flex flex-col gap-1.5">
 				<span id="dest-label" class="font-medium">{t('copy.dest', { a: name })}</span>
-				<Select.Root type="single" bind:value={app.copyDest}>
+				<Select.Root type="single" bind:value={app.copyDest} onValueChange={() => app.forgetCopyProblems()}>
 					<Select.Trigger class="h-9 w-full border-input bg-background" aria-labelledby="dest-label">
 						<span class="flex min-w-0 items-center gap-2.5">
 							<Folder class="text-muted-foreground" /><span class="truncate">{label(app.copyDest)}</span>
@@ -152,7 +158,7 @@
 			{/if}
 
 			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
-				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
+				<Checkbox bind:checked={app.copyOverwrite} onCheckedChange={() => app.forgetCopyProblems()} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
 			</label>
 		</div>
@@ -161,6 +167,8 @@
 			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
 			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 		{/if}
+
+		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 
 		{#snippet actions()}
 			{#if verdict}

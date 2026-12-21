@@ -183,7 +183,8 @@ export const es = {
 	'result.copyLead': '{a} está en {b}, en un solo bloque.',
 	'result.copySome': 'Copia terminada, con archivos sin copiar',
 	'result.copyQueue': 'Copiados {a} de {b} archivos en {c}, cada uno en un solo bloque.',
-	'result.copyQueueStopped': 'El que estaba a medias no se copió. Los que faltan siguen en la cola.',
+	'result.copyUndone': 'El que estaba a medias no se copió.',
+	'result.copyWaiting': 'Los que faltan siguen en la cola.',
 	'result.copyRest': 'Volver a la cola…',
 	'result.copyStopped': 'Copia detenida',
 	'result.copyStoppedLead': 'El archivo no se copió y los demás están intactos.',
@@ -267,6 +268,7 @@ export const es = {
 	'stops.no_space': 'no cabe en una pieza junto con los demás. Quítalo, desfragmenta agrupando el espacio libre, o libera espacio.',
 	'stops.same_name': 'se llama igual que otro de la cola y van a la misma carpeta. Quita uno de los dos.',
 	'stops.too_large': 'FAT no admite archivos de 4 GiB o más; exFAT sí. Quítalo de la cola.',
+	'copy.cut': 'Antes del fallo se copiaron {a} de {b} archivos, y están enteros en la unidad. Los demás siguen en la cola.',
 	'copy.go': 'Copiar en una pieza',
 	'copy.error': 'No se pudo copiar',
 

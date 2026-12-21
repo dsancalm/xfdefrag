@@ -49,7 +49,8 @@
 			<p class="mt-1 text-muted-foreground">
 				{#if several}
 					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: app.copyDest })}
-					{#if stopped}{t('result.copyQueueStopped')}{/if}
+					{#if w.undone}{t('result.copyUndone')}{/if}
+					{#if stopped}{t('result.copyWaiting')}{/if}
 				{:else if stopped}
 					{t('result.copyStoppedLead')}
 				{:else}

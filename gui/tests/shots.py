@@ -70,6 +70,7 @@ class Env:
             "GDK_SCALE": "2", "LD_PRELOAD": so, "XFDEFRAG_SLOW_US": "1500",
             "XFDEFRAG_STATE_DIR": os.path.join(self.tmp, "journal"),
             "XFDEFRAG_SLOW_FILE": os.path.join(self.tmp, "slower"),
+            "XFDEFRAG_FAIL_FILE": os.path.join(self.tmp, "failing"),
             "GTK_THEME": "Adwaita:dark" if self.args.theme == "dark" else "Adwaita",
             "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         })
@@ -302,8 +303,28 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07h-cola-detenida" + suffix)
     s.click_text(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == parts[1:], queue())
+
+    # the drive fails in the second of three: the repair screen says that the
+    # first was copied, and after the repair the rest are still in the queue
+    with open(os.path.join(other, "d.bin"), "wb") as f:
+        f.write(os.urandom(9_000_000))
+    pick(os.path.join(other, "d.bin"), "d.bin")
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
+    open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
+    s.wait_text(tx("Hay que repararla", "It needs repairing"), 120)
+    cut = tx("Antes del fallo se copiaron 1 de 3 archivos", "Before the failure, 1 of 3 files were copied")
+    s.wait_text(cut)
+    shot(s, args.out, "07i-cola-fallo" + suffix)
+    os.remove(e.env["XFDEFRAG_FAIL_FILE"])
+    s.click_text(tx("Reparar ahora", "Repair now"))
+    s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
+    s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    s.wait_text(cut)
+    expect(queue() == parts[1:], queue())
     on_drive = {"/" + n: folder + n for n in (big, iso, mid, small)}
-    on_drive["/a.bin"] = os.path.join(other, "a.bin")
+    for n in ("a.bin", "d.bin"):
+        on_drive["/" + n] = os.path.join(other, n)
     return on_drive, ["/b.bin", "/c.bin", "/z.img"]
 
 

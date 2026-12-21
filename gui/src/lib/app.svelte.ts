@@ -95,6 +95,8 @@ export interface WorkResult {
 	/** copy: the files copied, in order, and those of the queue that were not */
 	copied: CopySource[];
 	left: CopySource[];
+	/** stopped with a file half-way, which was undone */
+	undone: boolean;
 }
 
 /** How going back to the list will leave the held drive: mounted again
@@ -184,6 +186,9 @@ class App {
 	copyAt = $state(0);
 	copyCount = $state(0);
 	copyName = $state('');
+	/** a problem of the drive ended the last work with `done` of `of` copied:
+	 * they left the queue, so the screens that follow say so */
+	copyCut = $state<{ done: number; of: number } | null>(null);
 	copyDest = $state('/');
 	copyOverwrite = $state(false);
 	copyProblem = $state<Problem | null>(null);
@@ -374,6 +379,7 @@ class App {
 		this.work = null;
 		this.consolidate = false;
 		this.copyQueue = [];
+		this.copyCut = null;
 		this.analyze();
 	}
 
@@ -415,6 +421,7 @@ class App {
 
 	async analyze() {
 		this.screen = 'analysis';
+		this.forgetCopyProblems();
 		this.repaired = null;
 		this.formatted = null;
 		this.problem = null;
@@ -576,7 +583,7 @@ class App {
 		c: Collected,
 		before: Analysis | null,
 		mismatch = false,
-		files: Pick<WorkResult, 'copied' | 'left'> = { copied: [], left: [] }
+		files: Pick<WorkResult, 'copied' | 'left' | 'undone'> = { copied: [], left: [], undone: false }
 	) {
 		this.finishing = true;
 		const result = first<ResultEv>(c.events, 'result');
@@ -724,11 +731,17 @@ class App {
 				picked.push({ path, name: base(path), dir: dirOf(path), size });
 			} catch (e) {
 				const p = api.codeOf(e);
-				this.copyProblem = { ...p, message: `${path}\n${p.message}`.trim() };
+				const all: (string | undefined)[] = [this.copyProblem?.message, path, p.message];
+				this.copyProblem = { ...p, message: all.filter(Boolean).join('\n') };
 			}
 		}
 		this.copyPick = null;
 		this.copyQueue = addToQueue(this.copyQueue, picked);
+	}
+
+	/** Something the last errors may have depended on is different now. */
+	forgetCopyProblems() {
+		this.copyQueue = this.copyQueue.map(({ problem: _, ...f }) => f);
 	}
 
 	removeCopySource(path: string) {
@@ -759,25 +772,28 @@ class App {
 	 * reason of its own is skipped; a problem of the drive ends the work. The
 	 * files copied leave the queue; the others stay in it. */
 	async copy() {
-		const files = this.copyQueue.map(({ problem: _, ...f }) => f);
+		this.forgetCopyProblems();
+		const files = this.copyQueue;
 		if (!files.length) return;
 		// with several the engine chooses, by the same rule: a folder that
 		// grows may have taken a cluster of the gap foreseen for the next one
 		const gap = this.copyGap;
 		const before = this.analysis;
-		const total = files.reduce((n, f) => n + f.size, 0);
+		let total = files.reduce((n, f) => n + f.size, 0);
 		// the folder form (trailing '/'): the engine adds the file's name, and a
 		// folder of that name is an error ('exists'), not a folder to copy into
 		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
 		this.copyProblem = null;
 		this.work = null;
+		this.copyCut = null;
 		this.copyCount = files.length;
 		this.startProgress('copy');
 		const t0 = performance.now();
 		const copied: CopySource[] = [];
 		const left: CopySource[] = [];
-		let offset = 0; // bytes of the files before this one
+		let offset = 0; // bytes of the files copied before this one
 		let end!: Collected; // the run that says how the work ended
+		let undone = false;
 		for (const [i, f] of files.entries()) {
 			this.copyAt = i;
 			this.copyName = f.name;
@@ -806,20 +822,24 @@ class App {
 				);
 			} catch (e) {
 				this.copyQueue = [...left, ...files.slice(i)];
+				if (copied.length) this.copyCut = { done: copied.length, of: files.length };
 				this.copyProblem = api.codeOf(e);
 				this.screen = 'copy';
 				return;
 			}
-			offset += f.size;
 			if (c.exit === 0) {
 				copied.push(f);
+				offset += f.size;
 				end = c;
-			} else if (onlyThatFile(c.errors)) {
+			} else if (c.done && onlyThatFile(c.errors)) {
 				left.push({ ...f, problem: problemOf(c) });
+				total -= f.size;
 				if (!copied.length) end = c;
 			} else {
 				left.push(...files.slice(i));
 				end = c;
+				undone = c.exit === 3;
+				if (!undone && copied.length) this.copyCut = { done: copied.length, of: files.length };
 				break;
 			}
 			if ((this.stopping || this.closing) && i + 1 < files.length) {
@@ -830,7 +850,7 @@ class App {
 			}
 		}
 		this.copyQueue = left;
-		await this.afterWork('copy', end, before, false, { copied, left });
+		await this.afterWork('copy', end, before, false, { copied, left, undone });
 	}
 
 	// ---- 8 · format -----------------------------------------------------

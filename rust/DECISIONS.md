@@ -267,6 +267,7 @@ puede leer…) salta ese y sigue; uno de la unidad para la cola. Lo no copiado s
 queda en ella.
 Consequences: Un corte o una parada afecta como mucho al archivo en curso, con
 las mismas garantías y pruebas que una copia suelta, y `rust/eq` no cambia. A
-cambio, la unidad se vuelve a leer entre archivo y archivo. El cálculo previo es una estimación: no
+cambio, la unidad se lee dos veces por archivo: con muchos archivos pequeños en una
+unidad grande se nota. El cálculo previo es una estimación: no
 cuenta el clúster que puede tomar una carpeta al crecer (ese archivo fallaría
 con `no_space` y la cola seguiría).

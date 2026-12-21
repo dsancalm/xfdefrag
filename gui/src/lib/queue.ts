@@ -1,7 +1,6 @@
 // The copy queue: which files go, in what order, where each one fits and
 // what stops it. Plain functions, without the window or the engine.
 import type { Problem } from './api';
-import { smallestGap } from './gaps.ts';
 
 /** A file on this computer, to copy onto the drive. */
 export interface CopySource {
@@ -49,12 +48,16 @@ export function placeQueue(queue: CopySource[], gaps: Uint32Array, cluster: numb
 		names.add(key(f.name));
 		if (fat32 && f.size >= 4 * 1024 ** 3) return no('too_large');
 		if (len === 0) return { start: 0, len, obstacle: null };
-		const gap = smallestGap(free, len);
-		if (!gap) return no('no_space');
-		const i = free.findIndex((c, k) => k % 2 === 0 && c === gap.start);
-		free[i] += len;
-		free[i + 1] -= len;
-		return { start: gap.start, len, obstacle: null };
+		// smallestGap's rule, without its objects: a drive in pieces can have
+		// 100,000 gaps, and this runs for every file
+		let best = -1;
+		for (let i = 0; i < free.length; i += 2)
+			if (free[i + 1] >= len && (best < 0 || free[i + 1] < free[best + 1])) best = i;
+		if (best < 0) return no('no_space');
+		const start = free[best];
+		free[best] += len;
+		free[best + 1] -= len;
+		return { start, len, obstacle: null };
 	});
 }
 
