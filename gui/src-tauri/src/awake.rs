@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Keeps the computer from sleeping for lack of activity while the engine
-//! works. The screen may still turn off, and closing the lid or choosing
-//! Sleep still sleep. Best effort: without it the run goes on all the same.
+//! works. The screen may still turn off (Xfce keeps it on too) and closing
+//! the lid still sleeps; some Linux desktops also hold back or confirm the
+//! Suspend button. Best effort: without it the run goes on all the same.
 
 /// Held during a run; the system may sleep again once it is dropped (or the
 /// app dies, however it dies).
@@ -156,7 +157,9 @@ mod tests {
             Bus(p, addr.trim().to_string())
         }
         fn builder(&self) -> Builder<'static> {
-            Builder::address(self.1.as_str()).unwrap()
+            Builder::address(self.1.as_str())
+                .unwrap()
+                .method_timeout(std::time::Duration::from_secs(5))
         }
     }
 

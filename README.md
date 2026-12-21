@@ -36,8 +36,9 @@ sola pieza.
   tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
   apareciendo en la lista y puedes volver a formatearla.
 - **El ordenador no se duerme a mitad**: mientras trabaja, la app evita que el equipo se suspenda
-  por inactividad. La pantalla sí puede apagarse, y cerrar la tapa o elegir Suspender siguen
-  mandando.
+  por inactividad. La pantalla puede apagarse (en Xfce se queda encendida) y cerrar la tapa sigue
+  suspendiendo. En algunos escritorios de Linux, Suspender pide confirmación o no actúa hasta que
+  termina.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
