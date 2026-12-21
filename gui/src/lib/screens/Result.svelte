@@ -38,6 +38,8 @@
 	<Side>
 		{#if stopped}
 			<Hand class="mb-2.5 size-7 text-muted-foreground" />
+		{:else if failed.length}
+			<TriangleAlert class="mb-2.5 size-7 text-foreground" />
 		{:else}
 			<CircleCheck class="mb-2.5 size-7 text-primary" />
 		{/if}

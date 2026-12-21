@@ -17,7 +17,7 @@
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { cellOf } from '$lib/gaps';
-	import { placeQueue, type Obstacle } from '$lib/queue';
+	import { placeQueue } from '$lib/queue';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
@@ -42,21 +42,21 @@
 		return m;
 	});
 	const largest = $derived(a?.info.largest_free ?? 0);
-	const stops = (o: Obstacle) => places.some((p) => p.obstacle === o);
-	const ready = $derived(queue.length > 0 && places.every((p) => !p.obstacle));
+	// the first file that cannot go
+	const stopped = $derived(places.findIndex((p) => p.obstacle));
+	const ready = $derived(queue.length > 0 && stopped < 0);
 	// what the whole queue comes to: a heading and what to do about it
 	const verdict = $derived.by(() => {
 		if (!queue.length) return null;
-		const several = queue.length > 1;
-		if (ready)
-			return several
-				? [t('copy.fitAll', { n: queue.length }), t('copy.fitAllRest')]
-				: [t('copy.fits'), ''];
-		if (stops('too_large')) return [t('copy.tooLarge'), t('copy.tooLargeRest')];
-		if (stops('same_name')) return [t('copy.sameName'), t('copy.sameNameRest')];
-		return several
-			? [t('copy.noFitAll'), t('copy.noFitAllRest')]
-			: [t('copy.noFit'), t('copy.noFitRest', { a: bytes(largest) })];
+		if (queue.length === 1) {
+			if (ready) return [t('copy.fits'), ''];
+			return places[0]?.obstacle === 'too_large'
+				? [t('copy.tooLarge'), t('copy.tooLargeRest')]
+				: [t('copy.noFit'), t('copy.noFitRest', { a: bytes(largest) })];
+		}
+		if (ready) return [t('copy.fitAll', { n: queue.length }), t('copy.fitAllRest')];
+		const no = places[stopped]?.obstacle;
+		return no ? [`${queue[stopped].name}:`, t(`stops.${no}`)] : null;
 	});
 	// once each: a damaged volume can hold two folders of the same name, and a
 	// repeated key breaks the list
@@ -82,7 +82,7 @@
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
 				{#if queue.length}
-					<ul class="max-h-64 overflow-y-auto rounded-md border border-input bg-background">
+					<ul class="max-h-44 overflow-y-auto rounded-md border border-input bg-background">
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
@@ -170,7 +170,7 @@
 					{:else}
 						<CircleX class="mt-px size-4 text-destructive" />
 					{/if}
-					<span><b class="font-medium text-foreground">{verdict[0]}</b> {verdict[1]}</span>
+					<span><b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}</span>
 				</p>
 			{/if}
 			<Button size="lg" disabled={!ready} onclick={() => app.copy()}>{t('copy.go')}</Button>

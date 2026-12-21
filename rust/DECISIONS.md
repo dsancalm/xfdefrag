@@ -248,3 +248,25 @@ motor habría elegido otro. El archivo empieza donde empieza el hueco, para no p
 dos el espacio que sobra.
 Consequences: `rust/eq` no cubre `--start`; lo cubre `case_copy_start` de
 `tests/run_tests.py`, con un corte en cada escritura.
+
+## ADR-019: La cola de copia vive en la app (v1.6.4)
+Status: accepted (2026-12-21)
+Context: Dioni pidió copiar varios archivos de una vez, cada uno en una pieza,
+como una cola. El motor copia uno por ejecución: abre la unidad, escribe el
+diario, copia, confirma y vuelve a leer el volumen.
+Decision: La app lanza una ejecución de `copy` por archivo, una detrás de otra
+(`copy` en `gui/src/lib/app.svelte.ts`), y el motor no cambia. Ordena la cola de
+mayor a menor (`gui/src/lib/queue.ts`): cada archivo va al hueco más pequeño
+donde cabe, y en ese orden los pequeños no gastan los huecos que necesitan los
+grandes. Antes de empezar calcula con el evento `gaps` dónde iría cada uno; si
+alguno no cabe, es demasiado grande para FAT32 o se llama igual que otro, no deja
+empezar. Con varios archivos no pasa `--start`: una carpeta que crece puede
+ocupar un clúster del hueco previsto para el siguiente, y el motor elige con la
+misma regla en el momento. Un error que solo es de un archivo (ya existe, no se
+puede leer…) salta ese y sigue; uno de la unidad para la cola. Lo no copiado se
+queda en ella.
+Consequences: Un corte o una parada afecta como mucho al archivo en curso, con
+las mismas garantías y pruebas que una copia suelta, y `rust/eq` no cambia. A
+cambio, la unidad se vuelve a leer entre archivo y archivo. El cálculo previo es una estimación: no
+cuenta el clúster que puede tomar una carpeta al crecer (ese archivo fallaría
+con `no_space` y la cola seguiría).
