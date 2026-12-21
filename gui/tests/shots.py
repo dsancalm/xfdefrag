@@ -61,7 +61,7 @@ class Env:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bus = self.start(["dbus-daemon", "--session", "--nofork", "--print-address"],
                          stdout=subprocess.PIPE, text=True)
-        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus.stdout.readline().strip()
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = self.env["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
         so = os.path.join(self.tmp, "slow_writes.so")
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", so, os.path.join(HERE, "slow_writes.c"), "-ldl"], check=True)
         lang = "es_ES.UTF-8" if self.args.lang == "es" else "en_US.UTF-8"
@@ -110,6 +110,10 @@ class Env:
 
     def calls(self):
         return open(self.log).read().split("\n")[:-1]
+
+    def awake(self):
+        """What keeps the computer from sleeping (flags=4: not the screen)."""
+        return [w.split(" ", 1)[1] for w in open(self.log + ".awake").read().splitlines()]
 
     def app(self):
         self.driver = self.start(["tauri-driver", "--port", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -232,9 +236,15 @@ def main():
         s.click_text(tx("Desfragmentar ahora", "Defragment now"))
         s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
                120, tx("Agrupando", "Gathering"))
+        expect(e.awake() == ["XFDefrag flags=4"], e.awake())  # no sleep while it works
         shot(s, args.out, "04-progreso" + suffix)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se volverá a montar al volver", "The drive will be mounted again when you go back"), 600)
+        for _ in range(50):
+            if not e.awake():
+                break
+            time.sleep(0.1)
+        expect(e.awake() == [], e.awake())  # the drive is still held, but it may sleep
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
         expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
         shot(s, args.out, "05-resultado" + suffix)

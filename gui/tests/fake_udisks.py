@@ -8,6 +8,8 @@ ObjectManager.GetManagedObjects, Filesystem.Unmount/Mount and
 Block.OpenDevice, for loop devices set up on real images. Mounting only
 changes the MountPoints property. Every call is appended to LOG, so a test
 can check the order (unmount, open, ... mount).
+It is also GNOME's session manager, which the app asks not to suspend
+(src-tauri/src/awake.rs): LOG.awake has a line while someone holds that.
 
     fake_udisks.py CONFIG.json LOG
 CONFIG: [{"device": "/dev/loop0", "removable": true, "mounted_at": "/media/usuario/X",
@@ -108,6 +110,30 @@ class Manager(dbus.service.Object):
         return out
 
 
+class Session(dbus.service.Object):
+    def __init__(self, bus, log):
+        super().__init__(bus, "/org/gnome/SessionManager")
+        self.bus, self.log, self.held = bus, log, set()
+        self.note()
+
+    def note(self):
+        with open(self.log, "w") as f:
+            f.writelines(sorted(self.held))
+
+    @dbus.service.method("org.gnome.SessionManager", in_signature="susu", out_signature="u", sender_keyword="sender")
+    def Inhibit(self, app, window, reason, flags, sender):
+        line = "%s %s flags=%d\n" % (sender, app, flags)
+
+        def owner(name):
+            if not name:  # as GNOME: over when the one who asked leaves the bus
+                self.held.discard(line)
+                self.note()
+        self.held.add(line)
+        self.note()
+        self.bus.watch_name_owner(sender, owner)
+        return 1
+
+
 def main():
     cfg, log = json.load(open(sys.argv[1])), sys.argv[2]
     DBusGMainLoop(set_as_default=True)
@@ -115,9 +141,11 @@ def main():
     name = dbus.service.BusName("org.freedesktop.UDisks2", bus)
     objs = [Obj(bus, "%s/block_devices/%s" % (ROOT, os.path.basename(c["device"])), c, log) for c in cfg]
     Manager(bus, objs)
+    session = dbus.service.BusName("org.gnome.SessionManager", bus)
+    Session(bus, log + ".awake")
     print("ready", flush=True)
     GLib.MainLoop().run()
-    del name
+    del name, session
 
 
 if __name__ == "__main__":
