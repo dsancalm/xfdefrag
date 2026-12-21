@@ -25,6 +25,9 @@ export const es = {
 		'XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.',
 	'licenses.loading': 'Cargando…',
 	'licenses.dev': 'La lista se crea al compilar la app.',
+	'licenses.system': 'Bibliotecas del sistema',
+	'licenses.systemBody':
+		'Acompañan a la app dentro del AppImage; casi todas son de Ubuntu. Junto a cada una está la dirección de su código fuente. Los textos completos de las licencias están al final.',
 	'licenses.close': 'Cerrar',
 	'drives.loading': 'Buscando unidades…',
 	'drives.error': 'No se pudo leer la lista de unidades',

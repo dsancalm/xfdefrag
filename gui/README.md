@@ -13,7 +13,8 @@ prueba en un solo sitio.
 
 ## Compilar
 
-Hace falta Rust (stable) y Node con pnpm 10 (se ha probado con Node 22). En
+Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los
+avisos de licencia que la app enseña) y Node con pnpm 10 (se ha probado con Node 22). En
 Linux, además, las bibliotecas de sistema que pide Tauri, que están en sus
 [requisitos previos](https://v2.tauri.app/es/start/prerequisites/#linux).
 

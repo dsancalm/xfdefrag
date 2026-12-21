@@ -25,6 +25,9 @@ export const en: Record<keyof typeof es, string> = {
 		'XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licences.',
 	'licenses.loading': 'Loading…',
 	'licenses.dev': 'The list is made when the app is built.',
+	'licenses.system': 'System libraries',
+	'licenses.systemBody':
+		'They go with the app inside the AppImage; most come from Ubuntu. The address of its source code is next to each one. The full licence texts are at the end.',
 	'licenses.close': 'Close',
 	'drives.loading': 'Looking for drives…',
 	'drives.error': 'Couldn’t read the list of drives',

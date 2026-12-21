@@ -4,8 +4,8 @@
 // `cargo tree` (normal dependencies of src-tauri, for the targets of the OS
 // being built), the JavaScript packages from the modules of the client
 // bundle, plus what neither lists: the CSS that Tailwind writes, the fonts,
-// the GitHub mark and the shadcn-svelte components copied into
-// src/lib/components/ui. A package that ships no licence file takes the one
+// the GitHub mark, the shadcn-svelte components copied into
+// src/lib/components/ui and Rust's standard library. A package that ships no licence file takes the one
 // in licenses/<owner>-<repo>.txt (its repository's), and the build fails if
 // there is none. Computed in `vite build` (beforeBuildCommand of
 // `tauri build`); in `vite dev` the list is empty.
@@ -28,6 +28,8 @@ interface Pkg {
 	license: string;
 	url: string;
 	files: string[];
+	/** instead of files */
+	texts?: string[];
 }
 
 function licenseFiles(dir: string): string[] {
@@ -68,6 +70,42 @@ function rustCrates(root: string): Pkg[] {
 	});
 }
 
+/** The notices of Rust's standard library, which every Rust program carries:
+ * the page its toolchain ships (who wrote what), the licence files of each
+ * crate in it, and the licences it names without the text. */
+function rustStd(root: string): Pkg[] {
+	const rustc = (...args: string[]) => execFileSync('rustc', args, { encoding: 'utf8', cwd: join(root, 'src-tauri') }).trim();
+	const doc = join(rustc('--print', 'sysroot'), 'share/doc/rust');
+	const read = (f: string) => {
+		if (!existsSync(join(doc, f))) throw new Error(`third-party: ${join(doc, f)} not found: build with a Rust toolchain from rustup`);
+		return readFileSync(join(doc, f), 'utf8');
+	};
+	const page = read('COPYRIGHT-library.html');
+	const std = (name: string, texts: string[]): Pkg => ({ name, license: '', url: '', files: [], texts });
+	const licenses = ['MIT', 'Apache-2.0', 'BSD-2-Clause', 'Unicode-3.0'].map((l) => read(`licenses/${l}.txt`));
+	const pkgs = [std(`Rust standard library ${rustc('--version').split(' ')[1]}`, [htmlText(page.replace(/<details>.*?<\/details>/gs, '')), ...licenses])];
+	let taken = 0;
+	for (const section of page.split('<h3>').slice(1)) {
+		const name = htmlText(section.split('</h3>')[0]).replace(/^\W+/, '');
+		const texts = [...section.matchAll(/<pre>(.*?)<\/pre>/gs)].map((m) => htmlText(m[1]));
+		taken += texts.length;
+		if (texts.length) pkgs.push(std(`${name} (Rust standard library)`, texts));
+	}
+	if (!taken || taken !== page.split('<details>').length - 1) throw new Error('third-party: COPYRIGHT-library.html has another format');
+	return pkgs;
+}
+
+/** The text of a page of plain markup (COPYRIGHT-library.html). */
+function htmlText(html: string): string {
+	const entities: Record<string, string> = { lt: '<', gt: '>', quot: '"', amp: '&' };
+	return html
+		.replace(/<head>.*?<\/head>/s, '')
+		.replace(/<[^>]+>/g, '')
+		.replace(/&(?:#(\d+)|(\w+));/g, (all, n, name) => (n ? String.fromCodePoint(+n) : (entities[name] ?? all)))
+		.replace(/[ \t]+$/gm, '')
+		.replace(/\n{3,}/g, '\n\n');
+}
+
 function npmPackage(dir: string): Pkg {
 	const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 	const repo = typeof p.repository === 'string' ? p.repository : p.repository?.url;
@@ -106,6 +144,7 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	for (const name of ['tailwindcss', 'tw-animate-css']) dirs.add(join(root, 'node_modules', name));
 	for (const dir of dirs) pkgs.push(npmPackage(dir));
 	pkgs.push(
+		...rustStd(root),
 		{ name: 'Atkinson Hyperlegible Next', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-next.txt')] },
 		{ name: 'Atkinson Hyperlegible Mono', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-mono.txt')] },
 		{ name: 'Octicons (mark-github)', license: 'MIT', url: '', files: [join(root, 'src/lib/components/LICENSE-octicons.txt')] },
@@ -117,8 +156,9 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	for (const p of pkgs) {
 		// MPL-2.0 asks to say where the source code is
 		const name = /MPL/.test(p.license) && p.url ? `${p.name} (${p.url})` : p.name;
-		for (const f of p.files.length ? p.files : vendored(root, p)) {
-			const text = readFileSync(f, 'utf8').replace(/\r\n?/g, '\n').trim();
+		const texts = p.texts ?? (p.files.length ? p.files : vendored(root, p)).map((f) => readFileSync(f, 'utf8'));
+		for (const raw of texts) {
+			const text = raw.replace(/\r\n?/g, '\n').trim();
 			const key = text.replace(/\s+/g, ' ');
 			const g = byText.get(key) ?? { names: [], text };
 			if (!g.names.includes(name)) g.names.push(name);
