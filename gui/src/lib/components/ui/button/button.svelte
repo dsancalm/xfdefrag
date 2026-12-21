@@ -6,14 +6,14 @@
 	// Sizes and shapes of the approved design (v1.1/diseno): h-9 default,
 	// h-10 for the main action, h-8 small; rounded-md (6,4 px).
 	export const buttonVariants = tv({
-		base: "focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent text-sm font-medium outline-none transition-colors select-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+		base: "aria-invalid:ring-destructive/20 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent text-sm font-medium transition-colors select-none active:brightness-90 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 		variants: {
 			variant: {
 				default: "bg-primary text-primary-foreground hover:bg-primary/90",
 				outline: "border-input bg-background text-foreground hover:bg-accent",
 				ghost: "text-foreground hover:bg-accent",
 				destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-				link: "text-foreground h-auto! px-0! underline decoration-input underline-offset-3 hover:decoration-foreground",
+				link: "text-foreground h-auto! min-h-6 px-0! underline decoration-input underline-offset-3 hover:decoration-foreground",
 			},
 			size: {
 				default: "h-9 px-4",

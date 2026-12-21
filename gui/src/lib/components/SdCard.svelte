@@ -2,6 +2,6 @@
 	// SD card, drawn with Lucide's stroke (the design's own icon).
 </script>
 
-<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 	<path d="M8 2h7l4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5Z" /><path d="M9 6v3" /><path d="M12 6v3" /><path d="M15 6v3" />
 </svg>

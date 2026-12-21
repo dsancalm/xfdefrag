@@ -40,7 +40,7 @@
 	</MapPanel>
 
 	<Side>
-		<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{t('copy.title')}</h1>
+		<h1 class="text-xl leading-7 font-semibold">{t('copy.title')}</h1>
 		<p class="mt-1 text-muted-foreground">{t('copy.lead')}</p>
 
 		<div class="mt-5 flex flex-col gap-4">

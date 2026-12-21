@@ -37,7 +37,7 @@
 <div
 	bind:this={ref}
 	data-slot="alert"
-	role="alert"
+	role={variant === "default" ? "status" : "alert"}
 	class={cn(alertVariants({ variant }), className)}
 	{...restProps}
 >

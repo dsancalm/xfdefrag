@@ -59,7 +59,7 @@
 		</Side>
 	{:else}
 		<Side>
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">
+			<h1 class="text-xl leading-7 font-semibold">
 				{nFiles === 0 ? t('analysis.title0') : tn(nFiles, 'analysis.title1', 'analysis.title')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">
@@ -124,7 +124,7 @@
 			{/if}
 
 			{#snippet actions()}
-				<label class="mb-2 grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5 gap-y-1">
+				<label class="mb-2 grid grid-cols-[16px_1fr] items-start gap-x-2.5 gap-y-1">
 					<Checkbox bind:checked={app.consolidate} disabled={app.busy} class="mt-0.5" />
 					<b class="font-medium">{t('analysis.consolidate')}</b>
 					<small class="col-start-2 text-[13px] leading-[18px] text-muted-foreground">{t('analysis.consolidateHelp')}</small>

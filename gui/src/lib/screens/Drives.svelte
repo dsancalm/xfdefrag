@@ -44,7 +44,7 @@
 	<main class="flex min-h-0 flex-col overflow-y-auto px-10 pt-8 pb-6">
 		<div class="mb-5 flex items-end justify-between gap-4">
 			<div>
-				<h1 class="text-2xl leading-8 font-semibold tracking-[-0.005em]">{t('drives.title')}</h1>
+				<h1 class="text-2xl leading-8 font-semibold">{t('drives.title')}</h1>
 				<p class="mt-1 text-muted-foreground">{t('drives.lead')}</p>
 			</div>
 			<Button variant="outline" size="sm" disabled={app.drivesLoading} onclick={() => app.refresh()}>
@@ -57,16 +57,16 @@
 				{#each app.drives as d (d.device)}
 					<li class="border-t first:border-t-0">
 						<button
-							class="-mx-3 grid w-[calc(100%+24px)] cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+							class="-mx-3 grid w-[calc(100%+24px)] grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left hover:bg-accent active:brightness-95"
 							onclick={() => app.choose(d)}
 						>
 							<span class="row-span-2 text-muted-foreground">
-								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" />{:else}<HardDrive class="size-6" />{/if}
+								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" strokeWidth={1.5} />{:else}<HardDrive class="size-6" strokeWidth={1.5} />{/if}
 							</span>
 							<b class="truncate text-base leading-6 font-semibold">{d.label || t('drives.noName')}</b>
 							<span class="col-start-3 row-span-2 row-start-1 font-mono text-[13px] text-muted-foreground">{d.device}</span>
 							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground" />
-							<span class="col-start-2 flex min-w-0 gap-3.5 text-[13px] text-muted-foreground">
+							<span class="col-start-2 grid min-w-0 grid-cols-[44px_56px_minmax(0,1fr)] gap-x-3 text-[13px] text-muted-foreground">
 								<span>{d.fs}</span><span>{bytes(d.size)}</span>
 								{#if isOld(d)}<span class="truncate">{t('drives.oldFat', { a: d.fs })}</span>
 								{:else}<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
@@ -79,7 +79,7 @@
 			<div class="border-y py-10 text-muted-foreground">{t('drives.loading')}</div>
 		{:else if app.drivesProblem?.code === 'no_udisks'}
 			<div class="border-y pt-10 pb-11 text-muted-foreground">
-				<HardDrive class="size-8" />
+				<HardDrive class="size-8" strokeWidth={1.5} />
 				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.noUdisks.title')}</h2>
 				<p class="max-w-[460px]">{t('drives.noUdisks.body')}</p>
 			</div>
@@ -87,7 +87,7 @@
 			<ErrorAlert title={t('drives.error')} problem={app.drivesProblem} details={app.drivesProblem.message} />
 		{:else}
 			<div class="border-y pt-10 pb-11 text-muted-foreground">
-				<Usb class="size-8" />
+				<Usb class="size-8" strokeWidth={1.5} />
 				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.empty.title')}</h2>
 				<p class="max-w-[460px]">{t('drives.empty.body')}</p>
 			</div>
@@ -97,15 +97,15 @@
 			<Button variant="ghost" size="sm" class="-ml-3" onclick={() => app.openImage()}>
 				<Disc3 />{t('drives.openImage')}
 			</Button>
-			<label class="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-muted-foreground">
+			<label class="inline-flex items-center gap-2.5 text-[13px] text-muted-foreground">
 				<Switch checked={app.showAll} onCheckedChange={(v) => app.toggleAll(v)} />
 				{t('drives.showAll')}
 			</label>
 		</div>
 
 		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
-			<Info class="size-3.5" />
-			{t('drives.password')}
+			<Info class="size-3.5 shrink-0" />
+			<span class="text-balance">{t('drives.password')}</span>
 			<span class="ml-auto text-xs whitespace-nowrap">XFDefrag {app.version}</span>
 			<Licenses />
 			<Button variant="ghost" size="icon" class="-my-2 -mr-2.5 size-8" title={t('drives.github')} aria-label={t('drives.github')} onclick={() => openRepo()}>

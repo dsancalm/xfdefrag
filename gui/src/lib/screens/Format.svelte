@@ -1,13 +1,15 @@
 <script lang="ts">
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+	import { RadioGroup } from 'bits-ui';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { Button } from '$lib/components/ui/button';
+	import { Button, buttonVariants } from '$lib/components/ui/button';
 	import * as Select from '$lib/components/ui/select';
 	import { Progress } from '$lib/components/ui/progress';
 	import Frame from '$lib/components/Frame.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
+	import { cn } from '$lib/utils';
 	import { app, labelOk, releasedNote, type FormatFs } from '$lib/app.svelte';
 	import type { FormatSize } from '$lib/api';
 	import { t, bytes, blockSize, percent } from '$lib/i18n/index.svelte';
@@ -28,8 +30,10 @@
 	}
 	const best = $derived(app.formatSizes[app.formatFs]?.default);
 	const unitText = (u: number) => blockSize(u) + (u === best ? ` (${t('format.recommended')})` : '');
-	const fsButton = (on: boolean) =>
-		`h-auto flex-col items-start gap-0.5 px-3 py-2 text-left ${on ? 'border-primary ring-1 ring-primary' : ''}`;
+	const fsButton = cn(
+		buttonVariants({ variant: 'outline' }),
+		'h-auto flex-col items-start justify-start gap-0.5 px-3 py-2 text-left aria-checked:border-primary aria-checked:ring-1 aria-checked:ring-primary'
+	);
 </script>
 
 <Frame>
@@ -73,23 +77,23 @@
 			<div class="mt-5 flex flex-col gap-4">
 				<div class="flex flex-col gap-1.5">
 					<span id="fs-label" class="font-medium">{t('format.fs')}</span>
-					<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-labelledby="fs-label">
+					<RadioGroup.Root
+						class="grid grid-cols-2 gap-2"
+						aria-labelledby="fs-label"
+						orientation="horizontal"
+						value={app.formatFs}
+						onValueChange={(v) => app.setFormatFs(v as FormatFs)}
+						disabled={app.formatting}
+					>
 						{#each ['exFAT', 'FAT32'] as const as fs (fs)}
-							<Button
-								variant="outline"
-								role="radio"
-								aria-checked={app.formatFs === fs}
-								class={fsButton(app.formatFs === fs)}
-								disabled={app.formatting || !fits(fs)}
-								onclick={() => app.setFormatFs(fs)}
-							>
+							<RadioGroup.Item value={fs} class={fsButton} disabled={!fits(fs)}>
 								<b class="font-semibold">{fs}</b>
-								<small class="text-xs whitespace-normal text-muted-foreground">
+								<small class="text-xs font-normal whitespace-normal text-muted-foreground">
 									{fits(fs) ? (fs === 'exFAT' ? t('format.exfatShort') : t('format.fat32Short')) : t('format.noFit')}
 								</small>
-							</Button>
+							</RadioGroup.Item>
 						{/each}
-					</div>
+					</RadioGroup.Root>
 				</div>
 
 				<div class="flex flex-col gap-1.5">
@@ -100,7 +104,7 @@
 						onValueChange={(v) => (app.formatUnit = Number(v))}
 						disabled={app.formatting}
 					>
-						<Select.Trigger class="h-9 w-full border-input bg-background" aria-labelledby="unit-label">
+						<Select.Trigger aria-labelledby="unit-label">
 							<span class="truncate">{unitText(app.formatUnit)}</span>
 						</Select.Trigger>
 						<Select.Content class="max-h-80">
@@ -120,7 +124,7 @@
 					<label for="fmt-label" class="font-medium">{t('format.label')}</label>
 					<input
 						id="fmt-label"
-						class="h-9 rounded-md border border-input bg-background px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+						class="h-9 rounded-md border border-input bg-background px-3 aria-invalid:border-destructive"
 						bind:value={app.formatLabel}
 						maxlength={11}
 						spellcheck="false"
@@ -167,17 +171,17 @@
 </Frame>
 
 <AlertDialog.Root bind:open={app.formatAsk}>
-	<AlertDialog.Content class="max-w-sm! gap-3 rounded-lg p-6">
+	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title class="text-base font-semibold">{t('format.askTitle', { a: name })}</AlertDialog.Title>
-			<AlertDialog.Description class="text-[13px] leading-[18px] text-muted-foreground">
+			<AlertDialog.Title>{t('format.askTitle', { a: name })}</AlertDialog.Title>
+			<AlertDialog.Description>
 				<span class="mb-2 block font-mono text-foreground">
 					{app.drive?.device} · {bytes(app.drive?.size || app.formatSizes[app.formatFs]?.volume_bytes || 0)}{app.fs ? ` · ${app.fs}` : ''}
 				</span>
 				{t('format.askBody', { a: app.formatFs, b: blockSize(app.formatUnit) })}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
-		<AlertDialog.Footer class="mx-0 mt-2 mb-0 gap-2 border-0 bg-transparent p-0">
+		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{t('format.askKeep')}</AlertDialog.Cancel>
 			<AlertDialog.Action variant="destructive" onclick={() => app.format()}>
 				{t('format.askGo')}

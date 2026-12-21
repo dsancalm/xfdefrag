@@ -35,13 +35,13 @@
 
 	<Side>
 		{#if stopped}
-			<Hand class="mb-2.5 size-7 text-muted-foreground" />
+			<Hand class="mb-2.5 size-7 text-muted-foreground" strokeWidth={1.5} />
 		{:else}
-			<CircleCheck class="mb-2.5 size-7 text-primary" />
+			<CircleCheck class="mb-2.5 size-7 text-primary" strokeWidth={1.5} />
 		{/if}
 
 		{#if w.kind === 'copy'}
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{stopped ? t('result.copyStopped') : t('result.copyTitle')}</h1>
+			<h1 class="text-xl leading-7 font-semibold">{stopped ? t('result.copyStopped') : t('result.copyTitle')}</h1>
 			<p class="mt-1 text-muted-foreground">
 				{#if stopped}{t('result.copyStoppedLead')}{:else if w.copy}{t('result.copyLead', { a: w.copy.name, b: w.copy.dir })}{/if}
 				{mountNote}
@@ -55,7 +55,7 @@
 				</table>
 			{/if}
 		{:else}
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">
+			<h1 class="text-xl leading-7 font-semibold">
 				{stopped ? t('result.stoppedTitle') : nowFrag === 0 ? t('result.done0') : tn(nowFrag, 'result.done1', 'result.doneN')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">

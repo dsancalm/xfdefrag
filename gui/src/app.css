@@ -41,8 +41,12 @@
 }
 
 @layer base {
-  * { @apply border-border outline-ring/50; }
+  * { @apply border-border; }
   body { @apply bg-background text-foreground font-sans text-sm antialiased; font-feature-settings: "tnum" 1; }
+  /* The one focus ring: solid, because the ring at 50% is only 2.2:1 on the
+   * light theme; an outline, because high-contrast modes drop box shadows. */
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+  h1:focus { outline: none; }
   ::selection { background: color-mix(in oklch, var(--primary) 28%, transparent); }
 }
 

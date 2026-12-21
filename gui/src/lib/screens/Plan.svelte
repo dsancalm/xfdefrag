@@ -42,7 +42,7 @@
 		</Side>
 	{:else}
 		<Side>
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{t('plan.title')}</h1>
+			<h1 class="text-xl leading-7 font-semibold">{t('plan.title')}</h1>
 			<p class="mt-1 text-muted-foreground">{t('plan.lead')}</p>
 
 			{#if r}

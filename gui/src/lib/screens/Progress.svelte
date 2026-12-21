@@ -41,14 +41,14 @@
 	</MapPanel>
 
 	<Side>
-		<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">
+		<h1 class="text-xl leading-7 font-semibold">
 			{app.stopping ? t('progress.stoppingTitle') : copying ? t('progress.copyTitle') : t('progress.title')}
 		</h1>
 		<div class="mt-5 mb-2 flex items-baseline justify-between">
 			<b class="text-[30px] leading-9 font-semibold tracking-[-0.01em]">{percent(pct / 100)}</b>
 			{#if total}<span class="text-[13px] text-muted-foreground">{t('progress.of', { a: bytes(done), b: bytes(total) })}</span>{/if}
 		</div>
-		<Progress value={pct} max={100} aria-label={t('progress.title')} />
+		<Progress value={pct} max={100} aria-label={copying ? t('progress.copyTitle') : t('progress.title')} />
 
 		<p class="mt-5 text-[13px] leading-[18px] text-muted-foreground" aria-live="polite">
 			{#if app.finishing}
@@ -76,12 +76,12 @@
 		{#snippet actions()}
 			{#if app.stopping}
 				<Button variant="outline" size="lg" disabled>{t('progress.stopping')}</Button>
-				<p class="text-center text-[13px] leading-[18px] text-muted-foreground">{t('progress.stoppingHelp')}</p>
+				<p class="text-[13px] leading-[18px] text-muted-foreground">{t('progress.stoppingHelp')}</p>
 			{:else}
 				<Button variant="outline" size="lg" disabled={app.finishing} onclick={() => app.stop()}>
 					<Square class="size-3.5" />{t('progress.stop')}
 				</Button>
-				<p class="text-center text-[13px] leading-[18px] text-muted-foreground">{t('progress.stopHelp')}</p>
+				<p class="text-[13px] leading-[18px] text-muted-foreground">{t('progress.stopHelp')}</p>
 			{/if}
 		{/snippet}
 	</Side>

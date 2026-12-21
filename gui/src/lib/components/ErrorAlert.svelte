@@ -22,7 +22,7 @@
 		<p>{text}</p>
 		{#if details && details !== text}
 			<details class="mt-2 text-muted-foreground">
-				<summary class="cursor-pointer">{t('error.details')}</summary>
+				<summary>{t('error.details')}</summary>
 				<pre class="selectable mt-1 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">{details}</pre>
 			</details>
 		{/if}

@@ -21,7 +21,7 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Portal>
-		<Dialog.Overlay class="fixed inset-0 z-50 bg-black/10 supports-backdrop-filter:backdrop-blur-xs" />
+		<Dialog.Overlay class="fixed inset-0 z-50 bg-black/40 dark:bg-black/60" />
 		<Dialog.Content
 			class="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] w-[calc(100vw-64px)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg bg-popover p-6 text-popover-foreground ring-1 ring-foreground/10"
 		>
@@ -33,7 +33,7 @@
 				role="region"
 				aria-label={t('licenses.title')}
 				tabindex="0"
-				class="selectable min-h-0 flex-1 overflow-y-auto rounded-md border bg-card p-4 text-xs leading-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+				class="selectable min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-md border bg-card p-4 text-xs leading-4"
 			>
 				{#if !data}
 					<p class="text-muted-foreground">{t('licenses.loading')}</p>
