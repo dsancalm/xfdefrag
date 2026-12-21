@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Theme switch, language menu, download button for the visitor's system,
-// header that steps aside, steps list, copy buttons, screenshot viewer and
-// chart bars. The page works without it: every download is already listed in
-// the HTML.
+// header that steps aside, steps list, FAT-chain figure, copy buttons,
+// screenshot viewer and chart bars. The page works without it: every download
+// is already listed in the HTML.
 (function () {
   'use strict';
 
@@ -235,6 +235,21 @@
       var step = document.getElementById(a.hash.slice(1));
       if (step) steps.observe(step);
     });
+  }
+
+  // --------------------------------------------------------------- FAT chain
+  // The figure of the exFAT flag reads its clusters once, when it is on screen.
+
+  var chains = document.querySelectorAll('.chain');
+  if (chains.length && 'IntersectionObserver' in window) {
+    var play = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        e.target.classList.add('play');
+        play.unobserve(e.target);
+      });
+    }, { threshold: 0.8 });
+    chains.forEach(function (c) { play.observe(c); });
   }
 
   // ------------------------------------------------------------ copy buttons
