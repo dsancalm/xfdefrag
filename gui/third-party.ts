@@ -4,8 +4,8 @@
 // `cargo tree` (normal dependencies of src-tauri, for the targets of the OS
 // being built), the JavaScript packages from the modules of the client
 // bundle, plus what neither lists: the CSS that Tailwind writes, the fonts,
-// the GitHub mark and the shadcn-svelte components copied into
-// src/lib/components/ui. A package that ships no licence file takes the one
+// the GitHub mark, the shadcn-svelte components copied into
+// src/lib/components/ui and Rust's standard library. A package that ships no licence file takes the one
 // in licenses/<owner>-<repo>.txt (its repository's), and the build fails if
 // there is none. Computed in `vite build` (beforeBuildCommand of
 // `tauri build`); in `vite dev` the list is empty.
@@ -68,6 +68,28 @@ function rustCrates(root: string): Pkg[] {
 	});
 }
 
+/** The notices of Rust's standard library, which every Rust program carries:
+ * the ones its toolchain ships, and the licences they name without the text. */
+function rustStd(root: string): Pkg {
+	const rustc = (...args: string[]) => execFileSync('rustc', args, { encoding: 'utf8', cwd: join(root, 'src-tauri') }).trim();
+	const doc = join(rustc('--print', 'sysroot'), 'share/doc/rust');
+	const files = ['COPYRIGHT-library.html', ...['MIT', 'Apache-2.0', 'BSD-2-Clause', 'Unicode-3.0'].map((l) => `licenses/${l}.txt`)];
+	const missing = files.find((f) => !existsSync(join(doc, f)));
+	if (missing) throw new Error(`third-party: ${join(doc, missing)} not found: build with a Rust toolchain from rustup`);
+	return { name: `Rust standard library ${rustc('--version').split(' ')[1]}`, license: 'MIT OR Apache-2.0', url: '', files: files.map((f) => join(doc, f)) };
+}
+
+/** The text of a page of plain markup (COPYRIGHT-library.html). */
+function htmlText(html: string): string {
+	const entities: Record<string, string> = { lt: '<', gt: '>', quot: '"', amp: '&' };
+	return html
+		.replace(/<head>.*?<\/head>/s, '')
+		.replace(/<[^>]+>/g, '')
+		.replace(/&(?:#(\d+)|(\w+));/g, (all, n, name) => (n ? String.fromCodePoint(+n) : (entities[name] ?? all)))
+		.replace(/[ \t]+$/gm, '')
+		.replace(/\n{3,}/g, '\n\n');
+}
+
 function npmPackage(dir: string): Pkg {
 	const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 	const repo = typeof p.repository === 'string' ? p.repository : p.repository?.url;
@@ -106,6 +128,7 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	for (const name of ['tailwindcss', 'tw-animate-css']) dirs.add(join(root, 'node_modules', name));
 	for (const dir of dirs) pkgs.push(npmPackage(dir));
 	pkgs.push(
+		rustStd(root),
 		{ name: 'Atkinson Hyperlegible Next', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-next.txt')] },
 		{ name: 'Atkinson Hyperlegible Mono', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-mono.txt')] },
 		{ name: 'Octicons (mark-github)', license: 'MIT', url: '', files: [join(root, 'src/lib/components/LICENSE-octicons.txt')] },
@@ -118,7 +141,8 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 		// MPL-2.0 asks to say where the source code is
 		const name = /MPL/.test(p.license) && p.url ? `${p.name} (${p.url})` : p.name;
 		for (const f of p.files.length ? p.files : vendored(root, p)) {
-			const text = readFileSync(f, 'utf8').replace(/\r\n?/g, '\n').trim();
+			const raw = readFileSync(f, 'utf8').replace(/\r\n?/g, '\n');
+			const text = (f.endsWith('.html') ? htmlText(raw) : raw).trim();
 			const key = text.replace(/\s+/g, ' ');
 			const g = byText.get(key) ?? { names: [], text };
 			if (!g.names.includes(name)) g.names.push(name);
