@@ -268,7 +268,7 @@ export const es = {
 	'stops.no_space': 'no cabe en una pieza junto con los demás. Quítalo, desfragmenta agrupando el espacio libre, o libera espacio.',
 	'stops.same_name': 'se llama igual que otro de la cola y van a la misma carpeta. Quita uno de los dos.',
 	'stops.too_large': 'FAT no admite archivos de 4 GiB o más; exFAT sí. Quítalo de la cola.',
-	'copy.cut': 'Antes del fallo se copiaron {a} de {b} archivos, y están enteros en la unidad. Los demás siguen en la cola.',
+	'copy.cut': 'Copiados antes del fallo: {a} de {b} archivos, enteros en la unidad. Los demás siguen en la cola.',
 	'copy.go': 'Copiar en una pieza',
 	'copy.error': 'No se pudo copiar',
 

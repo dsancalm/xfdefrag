@@ -313,7 +313,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 120)
-    cut = tx("Antes del fallo se copiaron 1 de 3 archivos", "Before the failure, 1 of 3 files were copied")
+    cut = tx("Copiados antes del fallo: 1 de 3 archivos", "Copied before the failure: 1 of 3 files")
     s.wait_text(cut)
     shot(s, args.out, "07i-cola-fallo" + suffix)
     os.remove(e.env["XFDEFRAG_FAIL_FILE"])

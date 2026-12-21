@@ -259,7 +259,7 @@ export const en: Record<keyof typeof es, string> = {
 	'stops.no_space': 'it doesn’t fit in one piece along with the others. Remove it, defragment and gather the free space, or free up some space.',
 	'stops.same_name': 'it has the same name as another file in the queue, and they go to the same folder. Remove one of them.',
 	'stops.too_large': 'FAT doesn’t allow files of 4 GiB or more; exFAT does. Remove it from the queue.',
-	'copy.cut': 'Before the failure, {a} of {b} files were copied, and they are whole on the drive. The rest are still in the queue.',
+	'copy.cut': 'Copied before the failure: {a} of {b} files, whole on the drive. The rest are still in the queue.',
 	'copy.go': 'Copy in one piece',
 	'copy.error': 'Couldn’t copy the file',
 
