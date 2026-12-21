@@ -92,12 +92,19 @@ export interface DrawOpts {
 	marks?: Uint8Array | null;
 }
 
-/** The dot on a marked cell, of side `s`. */
+/** How much of the target colour covers its cells: enough to stand out among
+ * marked cells. */
+const TARGET_ALPHA = 0.5;
+
+/** The dot on a marked cell, of side `s`, with a rim that sets it off from
+ * any class of cell. */
 function dot(g: CanvasRenderingContext2D, col: Colours, x: number, y: number, s: number) {
-	g.fillStyle = col.target;
-	g.beginPath();
-	g.arc(x + s / 2, y + s / 2, s * 0.2, 0, 2 * Math.PI);
-	g.fill();
+	for (const [fill, r] of [[col.well, 0.36], [col.target, 0.24]] as const) {
+		g.fillStyle = fill;
+		g.beginPath();
+		g.arc(x + s / 2, y + s / 2, s * r, 0, 2 * Math.PI);
+		g.fill();
+	}
 }
 
 /** The cell under a pointer event on a map of `cols` columns. */
@@ -125,15 +132,18 @@ export function drawMap(canvas: HTMLCanvasElement, cells: ArrayLike<number>, opt
 	const gap = Math.max(1.5, pitch * 0.18);
 	const s = pitch - gap;
 	const px = (v: number) => Math.round(v * dpr) / dpr;
+	const [t0, t1] = opts.target ?? [-1, -1];
 	for (let i = 0; i < cells.length; i++) {
-		cell(g, col, cells[i], px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
-		if (opts.marks?.[i]) dot(g, col, px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
+		// the target's cells look alike, whatever else a cell holds
+		const inTarget = i >= t0 && i <= t1;
+		cell(g, col, inTarget ? 0 : cells[i], px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
+		if (opts.marks?.[i] && !inTarget) dot(g, col, px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
 	}
 	if (opts.target) {
 		const [a, b] = opts.target;
 		g.save();
 		g.fillStyle = col.target;
-		g.globalAlpha = 0.16;
+		g.globalAlpha = TARGET_ALPHA;
 		for (let i = a; i <= b; i++)
 			g.fillRect(px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s), px(s));
 		g.restore();
@@ -184,7 +194,7 @@ export function drawSwatch(canvas: HTMLCanvasElement, cls: Swatch) {
 	const col = colours(canvas);
 	if (cls === 't') {
 		g.fillStyle = col.target;
-		g.globalAlpha = 0.16;
+		g.globalAlpha = TARGET_ALPHA;
 		g.fillRect(0, 0, s, s);
 		g.globalAlpha = 1;
 		g.strokeStyle = col.target;
