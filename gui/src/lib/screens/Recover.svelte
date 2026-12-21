@@ -69,6 +69,7 @@
 			<h2 class="text-title font-semibold">{dirty ? t('dirty.title') : t('recover.title')}</h2>
 			<p class="mt-1 text-muted-foreground">{dirty ? t('dirty.lead') : t('recover.lead')}</p>
 		{/if}
+		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 		{#snippet actions()}
 			{#if dirty}
 				<Button size="lg" onclick={() => app.analyze()}>{t('top.reanalyze')}</Button>

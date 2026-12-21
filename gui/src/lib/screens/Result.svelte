@@ -47,12 +47,13 @@
 			<h1 class="text-title font-semibold">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
 			<p class="mt-1 text-muted-foreground">
 				{#if several}
-					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: app.copyDest })}
-					{#if stopped}{t('result.copyQueueStopped')}{/if}
+					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: w.dest })}
+					{#if w.undone}{t('result.copyUndone')}{/if}
+					{#if stopped}{t('result.copyWaiting')}{/if}
 				{:else if stopped}
 					{t('result.copyStoppedLead')}
 				{:else}
-					{t('result.copyLead', { a: w.copied[0].name, b: app.copyDest })}
+					{t('result.copyLead', { a: w.copied[0].name, b: w.dest })}
 				{/if}
 				{mountNote}
 			</p>

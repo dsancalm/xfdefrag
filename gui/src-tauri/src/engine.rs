@@ -122,9 +122,16 @@ pub fn run(
             done: true,
         });
     }
+    let awake = crate::awake::stay_awake();
     // A closed window: the run goes on (closing asks to stop first).
     let end = run_engine(xfdefrag_engine::run, &args, stop, &mut |v| {
         let _ = on_event.send(v);
+    });
+    // The next file of a copy queue follows at once with a hold of its own: no
+    // gap in between, in which a computer long idle would go to sleep.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        drop(awake);
     });
     // Before the slot is freed (closing the window then remounts what is
     // safe to mount).

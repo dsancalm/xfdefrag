@@ -68,8 +68,16 @@ cargo test
   pantalla de copia propone el más pequeño donde cabe el archivo (`src/lib/gaps.ts`). Los demás
   donde cabe llevan un punto en el mapa y se eligen con un clic o con los botones «anterior» y
   «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
-- **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, y el
-  motor elige el hueco de cada una (`src/lib/queue.ts`, ADR-019). `pnpm test` prueba esas reglas.
+- **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, cada una
+  con su `--start` (`src/lib/queue.ts`, ADR-019). `pnpm test` prueba esas reglas.
+- **Sin suspensión**: durante cada ejecución del motor, y 3 segundos más para
+  que no haya un hueco entre dos archivos de la cola, la app pide al sistema
+  que no se suspenda por inactividad
+  (`src-tauri/src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide
+  al escritorio por D-Bus (`org.gnome.SessionManager` en GNOME, Cinnamon y
+  MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si no responde
+  ninguno, a logind. Si nada de eso funciona, el trabajo sigue igual, y si la
+  app muere el permiso se suelta solo.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
   suelta: al volver a la lista o al cerrar la ventana. La pantalla de
   resultado lo avisa. No se montan mientras el volumen esté sucio o

@@ -7,16 +7,20 @@
  *   XFDEFRAG_SLOW_US=3000 LD_PRELOAD=$PWD/slow_writes.so ...
  * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 200 ms
  * instead: the test creates it just before pressing Stop, so that the
- * "stopping" screen lasts long enough to be seen. */
+ * "stopping" screen lasts long enough to be seen.
+ * While the file named by XFDEFRAG_FAIL_FILE exists, they fail with EIO, as
+ * on a drive that is failing. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 static int slow = -1;
 
-static void wait_a_bit(void)
+/* 0, or -1 if the write must fail */
+static int wait_a_bit(void)
 {
 	if (slow < 0) {
 		char exe[256] = "";
@@ -26,9 +30,15 @@ static void wait_a_bit(void)
 		slow = (b && !strcmp(b + 1, "xfdefrag-gui") && us) ? atoi(us) : 0;
 	}
 	if (slow <= 0)
-		return;
+		return 0;
+	const char *bad = getenv("XFDEFRAG_FAIL_FILE");
+	if (bad && access(bad, F_OK) == 0) {
+		errno = EIO;
+		return -1;
+	}
 	const char *f = getenv("XFDEFRAG_SLOW_FILE");
 	usleep(f && access(f, F_OK) == 0 ? 200000 : (useconds_t)slow);
+	return 0;
 }
 
 ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
@@ -36,7 +46,8 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
 	static ssize_t (*real)(int, const void *, size_t, off_t);
 	if (!real)
 		real = (ssize_t (*)(int, const void *, size_t, off_t))dlsym(RTLD_NEXT, "pwrite");
-	wait_a_bit();
+	if (wait_a_bit() < 0)
+		return -1;
 	return real(fd, buf, n, off);
 }
 

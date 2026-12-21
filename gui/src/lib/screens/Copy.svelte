@@ -1,11 +1,14 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import Folder from '@lucide/svelte/icons/folder';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import X from '@lucide/svelte/icons/x';
+	import * as Alert from '$lib/components/ui/alert';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Select from '$lib/components/ui/select';
@@ -20,7 +23,6 @@
 	import { glide } from '$lib/motion';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { cellOf } from '$lib/gaps';
-	import { placeQueue } from '$lib/queue';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
@@ -29,7 +31,7 @@
 	const gaps = $derived(app.copyGaps);
 	const gap = $derived(app.copyGap);
 	const nth = $derived(gaps.findIndex((g) => g.start === gap?.start));
-	const places = $derived(a ? placeQueue(queue, a.gaps, a.info.cluster_size, app.fs !== 'exFAT') : []);
+	const places = $derived(app.copyPlaces);
 	// where the files go: the gap chosen for one, the places foreseen for several
 	const targets = $derived.by(() => {
 		const per = a?.map?.per;
@@ -65,6 +67,15 @@
 	// repeated key breaks the list
 	const folders = $derived(['/', ...[...new Set(a?.folders)].sort((x, y) => x.localeCompare(y))]);
 	const label = (f: string) => (f === '/' ? t('copy.root') : f);
+	let pickButton = $state<HTMLElement | null>(null);
+	/** Takes a file out; the focus goes on to its neighbour, not to nowhere. */
+	async function remove(e: MouseEvent, path: string) {
+		const li = (e.currentTarget as HTMLElement).closest('li');
+		(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector('button')?.focus();
+		app.removeCopySource(path);
+		await tick();
+		pickButton?.focus(); // there only when the queue is empty
+	}
 	const mountNote = $derived(releasedNote(app.released));
 </script>
 
@@ -96,7 +107,7 @@
 									type="button"
 									class="-m-1 self-start rounded p-1 text-muted-foreground hover:text-foreground"
 									aria-label={t('copy.remove', { a: f.name })}
-									onclick={() => app.removeCopySource(f.path)}
+									onclick={(e) => remove(e, f.path)}
 								>
 									<X class="size-4" />
 								</button>
@@ -107,7 +118,7 @@
 					</ul>
 					<Button variant="link" class="self-start text-[13px]" onclick={() => app.pickCopySources()}>{t('copy.add')}</Button>
 				{:else}
-					<Button variant="outline" class="justify-start" onclick={() => app.pickCopySources()}>
+					<Button bind:ref={pickButton} variant="outline" class="justify-start" onclick={() => app.pickCopySources()}>
 						<FileIcon class="text-muted-foreground" />{t('copy.pick')}
 					</Button>
 				{/if}
@@ -115,7 +126,7 @@
 
 			<div class="flex flex-col gap-1.5">
 				<span id="dest-label" class="font-medium">{t('copy.dest', { a: name })}</span>
-				<Select.Root type="single" bind:value={app.copyDest}>
+				<Select.Root type="single" bind:value={app.copyDest} onValueChange={() => app.forgetCopyProblems()}>
 					<Select.Trigger aria-labelledby="dest-label">
 						<span class="flex min-w-0 items-center gap-2.5">
 							<Folder class="text-muted-foreground" /><span class="truncate">{label(app.copyDest)}</span>
@@ -155,7 +166,7 @@
 			{/if}
 
 			<label class="grid grid-cols-[16px_1fr] items-start gap-x-2.5">
-				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
+				<Checkbox bind:checked={app.copyOverwrite} onCheckedChange={() => app.forgetCopyProblems()} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
 			</label>
 		</div>
@@ -163,7 +174,11 @@
 		{#if app.copyProblem}
 			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
 			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
+		{:else if queue.length && !app.work && queue.every((f) => f.problem)}
+			<Alert.Root variant="destructive" class="mt-4"><TriangleAlert /><Alert.Title>{t('copy.none')}</Alert.Title></Alert.Root>
 		{/if}
+
+		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 
 		{#snippet actions()}
 			{#if verdict}
