@@ -4334,7 +4334,7 @@ dependencies = [
 
 [[package]]
 name = "xfdefrag-engine"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "core-foundation-sys",
  "libc",
@@ -4343,7 +4343,7 @@ dependencies = [
 
 [[package]]
 name = "xfdefrag-gui"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "libc",
  "serde",

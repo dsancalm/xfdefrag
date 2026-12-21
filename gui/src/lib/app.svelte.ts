@@ -31,7 +31,7 @@ import type {
 } from './api';
 import { clustersOf, gapsFor, smallestGap, type Gap } from './gaps';
 import { setLang, t, type Key } from './i18n/index.svelte';
-import { addToQueue, onlyThatFile, type CopySource } from './queue';
+import { addToQueue, onlyThatFile, placeQueue, type CopySource } from './queue';
 
 export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy' | 'format';
 export type FormatFs = 'exFAT' | 'FAT32';
@@ -97,6 +97,8 @@ export interface WorkResult {
 	left: CopySource[];
 	/** stopped with a file half-way, which was undone */
 	undone: boolean;
+	/** the folder they went to */
+	dest: string;
 }
 
 /** How going back to the list will leave the held drive: mounted again
@@ -192,6 +194,10 @@ class App {
 	copyDest = $state('/');
 	copyOverwrite = $state(false);
 	copyProblem = $state<Problem | null>(null);
+	/** where each file of the queue goes, or what stops it */
+	copyPlaces = $derived(
+		this.analysis ? placeQueue(this.copyQueue, this.analysis.gaps, this.analysis.info.cluster_size, this.fs !== 'exFAT') : []
+	);
 	/** the start of the gap the user chose; null: the smallest that fits */
 	private copyPick = $state<number | null>(null);
 	/** the gaps the chosen file fits in, in disk order */
@@ -583,7 +589,7 @@ class App {
 		c: Collected,
 		before: Analysis | null,
 		mismatch = false,
-		files: Pick<WorkResult, 'copied' | 'left' | 'undone'> = { copied: [], left: [], undone: false }
+		files: Pick<WorkResult, 'copied' | 'left' | 'undone' | 'dest'> = { copied: [], left: [], undone: false, dest: '' }
 	) {
 		this.finishing = true;
 		const result = first<ResultEv>(c.events, 'result');
@@ -746,6 +752,7 @@ class App {
 
 	removeCopySource(path: string) {
 		this.copyPick = null;
+		this.copyCut = null; // it says that the others are in the queue
 		this.copyQueue = this.copyQueue.filter((f) => f.path !== path);
 	}
 
@@ -775,9 +782,8 @@ class App {
 		this.forgetCopyProblems();
 		const files = this.copyQueue;
 		if (!files.length) return;
-		// with several the engine chooses, by the same rule: a folder that
-		// grows may have taken a cluster of the gap foreseen for the next one
-		const gap = this.copyGap;
+		// where the map shows them; 0, an empty file, takes no clusters
+		const starts = this.copyGap ? [this.copyGap.start] : this.copyPlaces.map((p) => p.start);
 		const before = this.analysis;
 		let total = files.reduce((n, f) => n + f.size, 0);
 		// the folder form (trailing '/'): the engine adds the file's name, and a
@@ -798,14 +804,13 @@ class App {
 			this.copyAt = i;
 			this.copyName = f.name;
 			const waited = (performance.now() - t0) / 1000;
-			let c: Collected;
-			try {
-				c = await this.collect(
+			const run = (start: number) =>
+				this.collect(
 					[
 						'copy',
 						'-y',
 						...(this.copyOverwrite ? ['--overwrite'] : []),
-						...(gap ? ['--start', String(gap.start)] : []),
+						...(start ? ['--start', String(start)] : []),
 						f.path,
 						`${this.drive!.device}:${dest}`
 					],
@@ -820,6 +825,14 @@ class App {
 						});
 					}
 				);
+			let c: Collected;
+			try {
+				c = await run(starts[i]);
+				if (files.length > 1 && c.errors.some((e) => e.code === 'gap_taken')) {
+					// the folder grew into it with an earlier file, and nothing was
+					// written: this one goes to the smallest gap there is now
+					c = this.stopping || this.closing ? { ...c, exit: 3 } : await run(0);
+				}
 			} catch (e) {
 				this.copyQueue = [...left, ...files.slice(i)];
 				if (copied.length) this.copyCut = { done: copied.length, of: files.length };
@@ -850,7 +863,7 @@ class App {
 			}
 		}
 		this.copyQueue = left;
-		await this.afterWork('copy', end, before, false, { copied, left, undone });
+		await this.afterWork('copy', end, before, false, { copied, left, undone, dest: this.copyDest });
 	}
 
 	// ---- 8 · format -----------------------------------------------------
@@ -958,6 +971,7 @@ class App {
 			return;
 		}
 		this.analysis = null;
+		this.copyCut = null;
 		this.drive = { ...this.drive!, fs: made.fs, label: made.label };
 		await this.analyze();
 		if (this.screen === 'analysis' && this.analysis) this.formatted = made;

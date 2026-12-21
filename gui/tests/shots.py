@@ -30,6 +30,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,7 +62,7 @@ class Env:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bus = self.start(["dbus-daemon", "--session", "--nofork", "--print-address"],
                          stdout=subprocess.PIPE, text=True)
-        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus.stdout.readline().strip()
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = self.env["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
         so = os.path.join(self.tmp, "slow_writes.so")
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", so, os.path.join(HERE, "slow_writes.c"), "-ldl"], check=True)
         lang = "es_ES.UTF-8" if self.args.lang == "es" else "en_US.UTF-8"
@@ -111,6 +112,10 @@ class Env:
 
     def calls(self):
         return open(self.log).read().split("\n")[:-1]
+
+    def awake(self):
+        """What keeps the computer from sleeping (flags=4: not the screen)."""
+        return [w.split(" ", 1)[1] for w in open(self.log + ".awake").read().splitlines()]
 
     def app(self):
         self.driver = self.start(["tauri-driver", "--port", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -274,11 +279,28 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("1 de 4", "1 of 4"))
     shot(s, args.out, "07f-cola-progreso" + suffix)
-    s.wait_text(tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files"), 300)
+    # nor does the computer get to sleep between one file and the next
+    done = tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files")
+    asleep, end = threading.Event(), threading.Event()
+
+    def watch():
+        while not end.wait(0.002):
+            if not e.awake():
+                asleep.set()
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    s.wait_text(done, 300)
+    end.set()
+    watcher.join()
+    expect(not asleep.is_set(), "it could sleep in the middle of the queue")
     s.wait_text(tx("Ya hay un archivo o una carpeta con ese nombre", "There’s already a file or folder with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click_text(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == [iso], queue())
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
+    with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
+        f.write(os.urandom(100_000))
     s.click_text(tx("Reemplazar", "Replace"), "label")
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
@@ -411,9 +433,15 @@ def main():
         s.click_text(tx("Desfragmentar ahora", "Defragment now"))
         s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
                120, tx("Agrupando", "Gathering"))
+        expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
         shot(s, args.out, "04-progreso" + suffix)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se volverá a montar al volver", "The drive will be mounted again when you go back"), 600)
+        for _ in range(100):
+            if not e.awake():
+                break
+            time.sleep(0.1)
+        expect(e.awake() == [], e.awake())  # the drive is still held, but it may sleep
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
         expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
         shot(s, args.out, "05-resultado" + suffix)

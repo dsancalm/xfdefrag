@@ -270,6 +270,7 @@ export const es = {
 	'stops.too_large': 'FAT no admite archivos de 4 GiB o más; exFAT sí. Quítalo de la cola.',
 	'copy.cut': 'Copiados antes del fallo: {a} de {b} archivos, enteros en la unidad. Los demás siguen en la cola.',
 	'copy.go': 'Copiar en una pieza',
+	'copy.none': 'No se copió nada. El motivo está en la lista.',
 	'copy.error': 'No se pudo copiar',
 
 	// Pantalla 8: formatear

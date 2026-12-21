@@ -261,6 +261,7 @@ export const en: Record<keyof typeof es, string> = {
 	'stops.too_large': 'FAT doesn’t allow files of 4 GiB or more; exFAT does. Remove it from the queue.',
 	'copy.cut': 'Copied before the failure: {a} of {b} files, whole on the drive. The rest are still in the queue.',
 	'copy.go': 'Copy in one piece',
+	'copy.none': 'Nothing was copied. The list says why.',
 	'copy.error': 'Couldn’t copy the file',
 
 	'format.badge': 'Erases everything',

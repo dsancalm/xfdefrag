@@ -35,7 +35,7 @@ export function addToQueue(queue: CopySource[], picked: CopySource[]): CopySourc
 }
 
 /** Where each file goes, copied in this order into the free `gaps`
- * (lib/gaps.ts). An estimate: a folder that grows takes a cluster more. All
+ * (lib/gaps.ts). A folder that grows may still take one of those clusters. All
  * of them share a destination folder, so of several files of the same name
  * only the first can go. */
 export function placeQueue(queue: CopySource[], gaps: Uint32Array, cluster: number, fat32: boolean): Place[] {
