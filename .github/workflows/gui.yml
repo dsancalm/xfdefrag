@@ -59,6 +59,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Svelte and TypeScript
         run: pnpm check
+      - name: Tests of the plain functions
+        run: pnpm test
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'
         run: npx --yes unslop-anything@4.0.0 detect src --platform web

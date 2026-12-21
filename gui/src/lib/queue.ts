@@ -1,6 +1,7 @@
-// The copy queue: which files go, in what order and whether each one fits.
-// Plain functions, without the window or the engine.
+// The copy queue: which files go, in what order, where each one fits and
+// what stops it. Plain functions, without the window or the engine.
 import type { Problem } from './api';
+import { smallestGap } from './gaps.ts';
 
 /** A file on this computer, to copy onto the drive. */
 export interface CopySource {
@@ -15,37 +16,45 @@ export interface CopySource {
 /** Why a file of the queue cannot be copied as things are. */
 export type Obstacle = 'same_name' | 'too_large' | 'no_space';
 
+/** Where a file of the queue would go: `len` clusters from `start` (0 of
+ * them if it is empty), or what stops it. */
+export interface Place {
+	start: number;
+	len: number;
+	obstacle: Obstacle | null;
+}
+
 /** FAT and exFAT do not tell upper from lower case. */
 const key = (name: string) => name.normalize('NFC').toUpperCase();
 
 /** The queue with `picked` added, largest first: each file takes the
- * smallest gap where it fits, and in that order the small ones do not use up
+ * smallest gap it fits in, and in that order the small ones do not use up
  * the gaps the large ones need. A file already in it is not added twice. */
 export function addToQueue(queue: CopySource[], picked: CopySource[]): CopySource[] {
 	const byPath = new Map([...queue, ...picked].map((f) => [f.path, f]));
 	return [...byPath.values()].sort((a, b) => b.size - a.size);
 }
 
-/** What stops each file (null: nothing), copied in this order into the free
- * `gaps` (start, length, start, length… in clusters), each one into the smallest where it fits, as the
- * engine does (best_fit_in in rust/engine/src/copy.rs). All of them share a
- * destination folder, so two files of the same name cannot both go. */
-export function obstacles(queue: CopySource[], gaps: ArrayLike<number>, cluster: number, fat32: boolean): (Obstacle | null)[] {
-	const free = Array.from(gaps).filter((_, i) => i % 2);
+/** Where each file goes, copied in this order into the free `gaps`
+ * (lib/gaps.ts). An estimate: a folder that grows takes a cluster more. All
+ * of them share a destination folder, so of several files of the same name
+ * only the first can go. */
+export function placeQueue(queue: CopySource[], gaps: Uint32Array, cluster: number, fat32: boolean): Place[] {
+	const free = Uint32Array.from(gaps);
 	const names = new Set<string>();
 	return queue.map((f) => {
-		if (names.has(key(f.name))) return 'same_name';
+		const len = Math.ceil(f.size / cluster);
+		const no = (obstacle: Obstacle): Place => ({ start: 0, len, obstacle });
+		if (names.has(key(f.name))) return no('same_name');
 		names.add(key(f.name));
-		if (fat32 && f.size >= 4 * 1024 ** 3) return 'too_large';
-		const need = Math.ceil(f.size / cluster);
-		if (need === 0) return null;
-		let best = -1;
-		free.forEach((n, i) => {
-			if (n >= need && (best < 0 || n < free[best])) best = i;
-		});
-		if (best < 0) return 'no_space';
-		free[best] -= need;
-		return null;
+		if (fat32 && f.size >= 4 * 1024 ** 3) return no('too_large');
+		if (len === 0) return { start: 0, len, obstacle: null };
+		const gap = smallestGap(free, len);
+		if (!gap) return no('no_space');
+		const i = free.findIndex((c, k) => k % 2 === 0 && c === gap.start);
+		free[i] += len;
+		free[i + 1] -= len;
+		return { start: gap.start, len, obstacle: null };
 	});
 }
 

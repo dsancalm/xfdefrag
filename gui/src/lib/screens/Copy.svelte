@@ -3,6 +3,8 @@
 	import Folder from '@lucide/svelte/icons/folder';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import X from '@lucide/svelte/icons/x';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
@@ -14,17 +16,34 @@
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
-	import { largestFreeRun, parseCells } from '$lib/map';
-	import { obstacles } from '$lib/queue';
+	import { cellOf } from '$lib/gaps';
+	import { placeQueue, type Obstacle } from '$lib/queue';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
 	const queue = $derived(app.copyQueue);
 	const name = $derived(app.driveName);
-	const target = $derived(a?.map ? largestFreeRun(parseCells(a.map.cells)) : null);
+	const gaps = $derived(app.copyGaps);
+	const gap = $derived(app.copyGap);
+	const nth = $derived(gaps.findIndex((g) => g.start === gap?.start));
+	const places = $derived(a ? placeQueue(queue, a.gaps, a.info.cluster_size, app.fs !== 'exFAT') : []);
+	// where the files go: the gap chosen for one, the places foreseen for several
+	const targets = $derived.by(() => {
+		const per = a?.map?.per;
+		if (!per) return [];
+		const go = gap ? [{ start: gap.start, len: app.copyClusters }] : places.filter((p) => p.start);
+		return go.map((p): [number, number] => [cellOf(p.start, per), cellOf(p.start + p.len - 1, per)]);
+	});
+	// the cells of the gaps to choose from
+	const marks = $derived.by(() => {
+		if (!a?.map || gaps.length < 2) return null;
+		const m = new Uint8Array(a.map.cells.length);
+		for (const g of gaps) m.fill(1, cellOf(g.start, a.map.per), cellOf(g.start + g.len - 1, a.map.per) + 1);
+		return m;
+	});
 	const largest = $derived(a?.info.largest_free ?? 0);
-	const blocked = $derived(a ? obstacles(queue, a.gaps, a.info.cluster_size, app.fs !== 'exFAT') : []);
-	const ready = $derived(queue.length > 0 && blocked.every((b) => !b));
+	const stops = (o: Obstacle) => places.some((p) => p.obstacle === o);
+	const ready = $derived(queue.length > 0 && places.every((p) => !p.obstacle));
 	// what the whole queue comes to: a heading and what to do about it
 	const verdict = $derived.by(() => {
 		if (!queue.length) return null;
@@ -32,9 +51,9 @@
 		if (ready)
 			return several
 				? [t('copy.fitAll', { n: queue.length }), t('copy.fitAllRest')]
-				: [t('copy.fits'), t('copy.fitsRest', { a: bytes(largest) })];
-		if (blocked.includes('too_large')) return [t('copy.tooLarge'), t('copy.tooLargeRest')];
-		if (blocked.includes('same_name')) return [t('copy.sameName'), t('copy.sameNameRest')];
+				: [t('copy.fits'), ''];
+		if (stops('too_large')) return [t('copy.tooLarge'), t('copy.tooLargeRest')];
+		if (stops('same_name')) return [t('copy.sameName'), t('copy.sameNameRest')];
 		return several
 			? [t('copy.noFitAll'), t('copy.noFitAllRest')]
 			: [t('copy.noFit'), t('copy.noFitRest', { a: bytes(largest) })];
@@ -51,7 +70,7 @@
 		<TopBar back="top.analysis" onback={() => (app.screen = app.work ? 'result' : 'analysis')} />
 	{/snippet}
 
-	<MapPanel map={a?.map ?? null} {target} empty={t('map.noData')}>
+	<MapPanel map={a?.map ?? null} {targets} {marks} onpick={(c) => app.pickGapAt(c)} empty={t('map.noData')}>
 		{#if a}<Facts info={a.info} />{/if}
 	</MapPanel>
 
@@ -65,7 +84,8 @@
 				{#if queue.length}
 					<ul class="max-h-64 overflow-y-auto rounded-md border border-input bg-background">
 						{#each queue as f, i (f.path)}
-							{@const why = blocked[i] ? t(`obstacle.${blocked[i]}`) : f.problem ? problemText(f.problem) : ''}
+							{@const no = places[i]?.obstacle}
+							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
 							<li class="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
 								<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
 								<b class="font-medium break-all">{f.name}</b>
@@ -105,6 +125,31 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
+
+			{#if a && gap}
+				<div class="flex flex-col gap-1.5">
+					<span class="font-medium">{t('copy.gap')}</span>
+					<div class="flex items-center gap-2">
+						<p class="min-w-0 flex-1" aria-live="polite">
+							{t('copy.gapOf', { a: bytes(gap.len * a.info.cluster_size) })}
+							<small class="block text-xs text-muted-foreground">
+								{gaps.length > 1 ? t('copy.gapNth', { n: nth + 1, m: gaps.length }) : t('copy.gapOnly')}
+							</small>
+						</p>
+						{#if gaps.length > 1}
+							<Button variant="outline" size="icon" aria-label={t('copy.gapPrev')} disabled={nth === 0} onclick={() => app.stepGap(-1)}><ChevronLeft /></Button>
+							<Button variant="outline" size="icon" aria-label={t('copy.gapNext')} disabled={nth === gaps.length - 1} onclick={() => app.stepGap(1)}><ChevronRight /></Button>
+						{/if}
+					</div>
+					{#if gaps.length > 1}
+						{#if app.copyGapAuto}
+							<p class="text-xs text-muted-foreground">{t('copy.gapAuto')}</p>
+						{:else}
+							<Button variant="link" class="self-start text-[13px]" onclick={() => app.resetGap()}>{t('copy.gapReset')}</Button>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 
 			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
 				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
