@@ -164,6 +164,7 @@ def pick_gap(e, s, args, tx, suffix, dev):
     it went there, then goes back to the analysis."""
     sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
     import fsinspect
+    from run_tests import exfat_used
     img = os.path.join(e.tmp, "pendrive.img")
     src = os.path.join(e.tmp, "small.bin")
     n = 3
@@ -174,6 +175,18 @@ def pick_gap(e, s, args, tx, suffix, dev):
     s.click_text(tx("Elegir un archivo", "Choose a file"))
     pick_in_gtk_dialog(e.env, src)
     s.wait_text(tx("Es el más pequeño donde cabe", "It’s the smallest one it fits in"), 30)
+    fs = fsinspect.FS(img)
+    used = exfat_used(img) + [1]
+    gaps, at = [], None  # (start, clusters) of the free runs, read from the image
+    for c, u in enumerate(used, 2):
+        if not u and at is None:
+            at = c
+        elif u and at is not None:
+            gaps.append((at, c - at))
+            at = None
+    fits = [g for g in gaps if g[1] >= n]
+    nth = fits.index(min(fits, key=lambda g: (g[1], g[0]))) + 1
+    s.wait_text(tx("Hueco %d de los %d donde cabe", "Gap %d of the %d it fits in") % (nth, len(fits)))
     # a click on each cell of the map until one changes the gap: from the end,
     # far from the one proposed
     cell = s.js("""
@@ -190,13 +203,11 @@ def pick_gap(e, s, args, tx, suffix, dev):
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
     subprocess.run(["sync", dev], check=True)
-    fs = fsinspect.FS(img)
-    got = next(f[3] for f in fs.files() if f[0] == "/small.bin")
+    got = next(f[3] for f in fsinspect.FS(img).files() if f[0] == "/small.bin")
     per = -(-fs.ncl // 2048)
-    expect(got == list(range(got[0], got[0] + n)), "the copy is in pieces: %s" % got)
-    # the gap reaches the cell clicked on, and may start before it
-    expect((got[0] - 2) // per <= cell, "copied to %s, not to the gap of cell %d" % (got, cell))
-    expect((got[0] - 2) // per > cell - 64, "copied to %s, far from cell %d" % (got, cell))
+    lo, hi = 2 + cell * per, 2 + (cell + 1) * per
+    want = min((g for g in fits if g[0] < hi and g[0] + g[1] > lo), key=lambda g: (g[1], g[0]))[0]
+    expect(got == list(range(want, want + n)), "cell %d: copied to %s, not to %d" % (cell, got, want))
     s.click_text(tx("Analizar otra vez", "Analyze again"))
     # the analysis screen, once the new check is over (the old one shows meanwhile)
     s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",

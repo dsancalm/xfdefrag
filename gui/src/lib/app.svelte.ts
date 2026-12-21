@@ -595,8 +595,13 @@ class App {
 		}
 
 		let after: Analysis | null = null;
-		// also when the gap was no longer free: what is shown is out of date
-		if (c.exit === 0 || c.exit === 3 || c.errors.some((e) => e.code === 'gap_taken')) {
+		// the file grew, or the gap is no longer free: what is shown is out of date
+		const gapTaken = c.errors.some((e) => e.code === 'gap_taken');
+		if (gapTaken && this.copySource) {
+			const src = this.copySource;
+			src.size = await api.fileSize(src.path).catch(() => src.size);
+		}
+		if (c.exit === 0 || c.exit === 3 || gapTaken) {
 			const again = await this.check();
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
 			if (after) this.analysis = after;

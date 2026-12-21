@@ -1309,6 +1309,33 @@ def case_copy_start(ctx, fs, size_mb, spc):
     return "3 places, %d crash points survived" % cuts
 
 
+def case_copy_start_journal(ctx):
+    """copy --start into a volume that it nearly fills: the place held for
+    the file still counts as free when deciding whether the journal fits on
+    the volume, so the copy cut off can be recovered on another computer."""
+    path = os.path.join(ctx.tmp, "startjnl.img")
+    with open(path, "wb") as f:
+        f.truncate(64 << 20)
+    img = Image(path)
+    img.mkfs("exfat", "STARTJNL", 8)
+    start, free = ev1(xjson(ctx, "check", "--gaps", path)[1], "gaps")["runs"][-2:]
+    src = os.path.join(ctx.tmp, "startjnl.src")
+    with open(src, "wb") as f:
+        f.truncate((free - 300) * fsinspect.FS(path).cs)
+    r = ctx.xfdefrag("copy", "--start", str(start), src, path + ":/BIG.BIN", check=False,
+                     XFDEFRAG_CRASH_AFTER=12)
+    assert r.returncode == 99, r.out
+    shutil.rmtree(ctx.state)
+    os.makedirs(ctx.state)
+    ev = ev1(ctx.xfdefrag("recover", path).events, "recover")
+    assert ev["found"] and not is_dirty(path), ev
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    os.remove(src)
+    os.remove(path)
+    return "recovered without this computer's journal"
+
+
 def case_copy_too_big(ctx):
     """A source larger than all the free space (sparse here, and with more
     clusters than 32 bits can count) is refused before anything is written:
@@ -3100,6 +3127,7 @@ def main():
     add("copy-nospace", case_copy_too_big, (), short=False)
     add("copy-start", case_copy_start, ("exfat", 32, 8))
     add("copy-start", case_copy_start, ("fat32", 40, 1))
+    add("copy-start", case_copy_start_journal, ())
     add("recover-wiped", case_recover_wiped, (), short=False)
     add("dir-damage", case_dir_damage, ("fat32",), short=False)
     add("dir-damage", case_dir_damage, ("exfat",), short=False)
