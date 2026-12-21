@@ -8,6 +8,8 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
+	import Figures from '$lib/components/Figures.svelte';
+	import Note from '$lib/components/Note.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import { app } from '$lib/app.svelte';
 	import { t, tn, num, bytes } from '$lib/i18n/index.svelte';
@@ -46,13 +48,13 @@
 			<p class="mt-1 text-muted-foreground">{t('plan.lead')}</p>
 
 			{#if r}
-				<table class="mt-5 w-full border-collapse">
-					<tbody>
-						<tr><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('plan.files')}</th><td class="py-2 pl-3 text-right font-medium">{num(moved)}</td></tr>
-						<tr class="border-t"><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('plan.bytes')}</th><td class="py-2 pl-3 text-right font-medium">{bytes(r.bytes_copied)}</td></tr>
-						<tr class="border-t"><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('plan.steps')}</th><td class="py-2 pl-3 text-right font-medium">{num(r.steps)}</td></tr>
-					</tbody>
-				</table>
+				<Figures
+					rows={[
+						{ label: t('plan.files'), value: num(moved) },
+						{ label: t('plan.bytes'), value: bytes(r.bytes_copied) },
+						{ label: t('plan.steps'), value: num(r.steps) }
+					]}
+				/>
 				<p class="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">
 					{#if r.packed}{t('plan.split', { a: num(r.defragmented), b: num(r.packed) })}{/if}
 					{#if r.marked_contiguous}{' '}{t('plan.mark', { n: r.marked_contiguous })}{/if}
@@ -60,11 +62,11 @@
 				</p>
 			{/if}
 
-			<ul class="mt-6 flex flex-col gap-2.5 text-[13px] leading-[18px] text-muted-foreground">
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><HardDrive class="mt-px size-4 text-foreground" /><span>{app.drive?.image ? t('plan.imageNote') : t('plan.unmount')}</span></li>
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><Check class="mt-px size-4 text-foreground" /><span>{t('plan.verify')}</span></li>
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><Hand class="mt-px size-4 text-foreground" /><span>{t('plan.stop')}</span></li>
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><TriangleAlert class="mt-px size-4 text-foreground" /><span><b class="font-medium text-foreground">{t('plan.unplug')}</b> {t('plan.unplugRest')}</span></li>
+			<ul class="mt-6 flex flex-col gap-2.5">
+				<li><Note icon={HardDrive}>{app.drive?.image ? t('plan.imageNote') : t('plan.unmount')}</Note></li>
+				<li><Note icon={Check}>{t('plan.verify')}</Note></li>
+				<li><Note icon={Hand}>{t('plan.stop')}</Note></li>
+				<li><Note icon={TriangleAlert}><b class="font-medium text-foreground">{t('plan.unplug')}</b> {t('plan.unplugRest')}</Note></li>
 			</ul>
 
 			{#snippet actions()}

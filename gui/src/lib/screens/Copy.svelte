@@ -13,6 +13,7 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
+	import Note from '$lib/components/Note.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
@@ -82,7 +83,7 @@
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
 				{#if queue.length}
-					<ul class="max-h-48 overflow-y-auto rounded-md border border-input bg-background">
+					<ul class="max-h-48 overflow-y-auto overscroll-contain rounded-md border border-input bg-background">
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
@@ -91,7 +92,7 @@
 								<b class="font-medium break-all">{f.name}</b>
 								<button
 									type="button"
-									class="-m-1 cursor-pointer self-start rounded p-1 text-muted-foreground hover:text-foreground"
+									class="-m-1 self-start rounded p-1 text-muted-foreground hover:text-foreground"
 									aria-label={t('copy.remove', { a: f.name })}
 									onclick={() => app.removeCopySource(f.path)}
 								>
@@ -113,7 +114,7 @@
 			<div class="flex flex-col gap-1.5">
 				<span id="dest-label" class="font-medium">{t('copy.dest', { a: name })}</span>
 				<Select.Root type="single" bind:value={app.copyDest}>
-					<Select.Trigger class="h-9 w-full border-input bg-background" aria-labelledby="dest-label">
+					<Select.Trigger aria-labelledby="dest-label">
 						<span class="flex min-w-0 items-center gap-2.5">
 							<Folder class="text-muted-foreground" /><span class="truncate">{label(app.copyDest)}</span>
 						</span>
@@ -151,7 +152,7 @@
 				</div>
 			{/if}
 
-			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
+			<label class="grid grid-cols-[16px_1fr] items-start gap-x-2.5">
 				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
 			</label>
@@ -164,14 +165,11 @@
 
 		{#snippet actions()}
 			{#if verdict}
-				<p class="mb-2 grid grid-cols-[16px_1fr] gap-2.5 text-[13px] leading-[18px] text-muted-foreground">
-					{#if ready}
-						<CircleCheck class="mt-px size-4 text-primary" />
-					{:else}
-						<CircleX class="mt-px size-4 text-destructive" />
-					{/if}
-					<span><b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}</span>
-				</p>
+				<div class="mb-2">
+					<Note icon={ready ? CircleCheck : CircleX} tone={ready ? 'text-primary' : 'text-destructive'}>
+						<b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}
+					</Note>
+				</div>
 			{/if}
 			<Button size="lg" disabled={!ready} onclick={() => app.copy()}>{t('copy.go')}</Button>
 		{/snippet}

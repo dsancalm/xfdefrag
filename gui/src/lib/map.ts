@@ -12,6 +12,7 @@ interface Colours {
 	read: string;
 	write: string;
 	target: string;
+	edge: string;
 }
 
 function colours(el: Element): Colours {
@@ -25,7 +26,8 @@ function colours(el: Element): Colours {
 		sys: v('--map-sys'),
 		read: v('--map-read'),
 		write: v('--map-write'),
-		target: v('--map-target')
+		target: v('--map-target'),
+		edge: v('--input')
 	};
 }
 
@@ -203,7 +205,15 @@ export function drawSwatch(canvas: HTMLCanvasElement, cls: Swatch) {
 	} else if (cls === 'g') {
 		cell(g, col, 0, 0, 0, s);
 		dot(g, col, 0, 0, s);
-	} else cell(g, col, cls, 0, 0, s);
+	} else {
+		cell(g, col, cls, 0, 0, s);
+		if (cls === 0) {
+			// free: a rim, or on its own it hardly shows on the page
+			g.strokeStyle = col.edge;
+			g.lineWidth = 1;
+			g.strokeRect(0.5, 0.5, s - 1, s - 1);
+		}
+	}
 }
 
 export function parseCells(s: string): Uint8Array {

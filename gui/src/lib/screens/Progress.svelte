@@ -7,6 +7,7 @@
 	import Frame from '$lib/components/Frame.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
+	import Figures from '$lib/components/Figures.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import { app, base, dirOf } from '$lib/app.svelte';
 	import { t, num, bytes, duration, percent, type Key } from '$lib/i18n/index.svelte';
@@ -25,6 +26,18 @@
 	const phaseKey = $derived(`phase.${p?.phase ?? 'start'}` as Key);
 	const path = $derived(copying ? app.copyName : (p?.path ?? ''));
 	const where = $derived(copying ? app.copyDest : dirOf(p?.path ?? ''));
+	const figures = $derived([
+		...(!copying
+			? [
+					{ label: t('progress.files'), value: t('progress.ofN', { a: num(filesDone), b: num(filesTotal) }) },
+					{ label: t('progress.step'), value: t('progress.ofN', { a: num(p?.steps ?? 0), b: num(dry?.steps ?? 0) }) }
+				]
+			: app.copyCount > 1
+				? [{ label: t('progress.file'), value: t('progress.ofN', { a: num(app.copyAt + 1), b: num(app.copyCount) }) }]
+				: []),
+		{ label: t('progress.speed'), value: app.speed ? t('progress.perSec', { a: bytes(app.speed) }) : '–' },
+		{ label: t('progress.time'), value: duration(p?.elapsed ?? 0) }
+	]);
 </script>
 
 <Frame>
@@ -62,19 +75,7 @@
 			{/if}
 		</p>
 
-		<table class="mt-5 w-full border-collapse">
-			<tbody>
-				{#if !copying}
-					<tr><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('progress.files')}</th><td class="py-2 pl-3 text-right font-medium">{t('progress.ofN', { a: num(filesDone), b: num(filesTotal) })}</td></tr>
-					<tr class="border-t"><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('progress.step')}</th><td class="py-2 pl-3 text-right font-medium">{t('progress.ofN', { a: num(p?.steps ?? 0), b: num(dry?.steps ?? 0) })}</td></tr>
-				{/if}
-				{#if copying && app.copyCount > 1}
-					<tr><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('progress.file')}</th><td class="py-2 pl-3 text-right font-medium">{t('progress.ofN', { a: num(app.copyAt + 1), b: num(app.copyCount) })}</td></tr>
-				{/if}
-				<tr class={copying && app.copyCount < 2 ? '' : 'border-t'}><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('progress.speed')}</th><td class="py-2 pl-3 text-right font-medium">{app.speed ? t('progress.perSec', { a: bytes(app.speed) }) : '–'}</td></tr>
-				<tr class="border-t"><th class="py-2 text-left text-[13px] font-normal text-muted-foreground">{t('progress.time')}</th><td class="py-2 pl-3 text-right font-medium">{duration(p?.elapsed ?? 0)}</td></tr>
-			</tbody>
-		</table>
+		<Figures rows={figures} />
 
 		{#snippet actions()}
 			{#if app.stopping}
