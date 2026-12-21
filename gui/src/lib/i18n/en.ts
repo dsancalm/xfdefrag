@@ -19,6 +19,14 @@ export const en: Record<keyof typeof es, string> = {
 	'drives.noUdisks.body':
 		'The app needs udisks2 to find drives and ask for permission to open them, and this system doesn’t have it. Install the udisks2 package or open a disk image.',
 	'drives.github': 'View the source on GitHub',
+	'licenses.open': 'Licences',
+	'licenses.title': 'Third-party licences',
+	'licenses.body':
+		'XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licences.',
+	'licenses.loading': 'Loading…',
+	'licenses.dev': 'The list is made when the app is built.',
+	'licenses.bare': 'No licence text in the package (name, licence and source code)',
+	'licenses.close': 'Close',
 	'drives.loading': 'Looking for drives…',
 	'drives.error': 'Couldn’t read the list of drives',
 	'about.title': 'What XFDefrag does',

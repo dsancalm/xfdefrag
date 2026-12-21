@@ -10,6 +10,7 @@
 	import ClusterMap from '$lib/components/ClusterMap.svelte';
 	import SdCard from '$lib/components/SdCard.svelte';
 	import GithubMark from '$lib/components/GithubMark.svelte';
+	import Licenses from '$lib/components/Licenses.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app } from '$lib/app.svelte';
 	import { t, bytes } from '$lib/i18n/index.svelte';
@@ -105,7 +106,8 @@
 		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
 			<Info class="size-3.5" />
 			{t('drives.password')}
-			<span class="ml-auto text-xs">XFDefrag {app.version}</span>
+			<span class="ml-auto text-xs whitespace-nowrap">XFDefrag {app.version}</span>
+			<Licenses />
 			<Button variant="ghost" size="icon" class="-my-2 -mr-2.5 size-8" title={t('drives.github')} aria-label={t('drives.github')} onclick={() => openRepo()}>
 				<GithubMark />
 			</Button>

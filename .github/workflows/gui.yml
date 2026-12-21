@@ -59,6 +59,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Svelte and TypeScript
         run: pnpm check
+      # The build writes the third-party notices (gui/third-party.ts) from
+      # cargo metadata for this OS: a failure here would only show at release.
+      - name: Frontend build
+        run: pnpm build
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'
         run: npx --yes unslop-anything@4.0.0 detect src --platform web

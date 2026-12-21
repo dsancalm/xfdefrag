@@ -19,6 +19,14 @@ export const es = {
 	'drives.noUdisks.body':
 		'La app necesita udisks2 para encontrar las unidades y pedir permiso para abrirlas, y este sistema no lo tiene. Instala el paquete udisks2 o abre una imagen de disco.',
 	'drives.github': 'Ver el código en GitHub',
+	'licenses.open': 'Licencias',
+	'licenses.title': 'Licencias de terceros',
+	'licenses.body':
+		'XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.',
+	'licenses.loading': 'Cargando…',
+	'licenses.dev': 'La lista se crea al compilar la app.',
+	'licenses.bare': 'Sin texto de licencia en el paquete (nombre, licencia y código fuente)',
+	'licenses.close': 'Cerrar',
 	'drives.loading': 'Buscando unidades…',
 	'drives.error': 'No se pudo leer la lista de unidades',
 	'about.title': 'Qué hace XFDefrag',

@@ -20,6 +20,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tauri-apps/cli": "^2.13.1",
+		"@types/node": "^22.20.8",
 		"bits-ui": "^2.24.1",
 		"cn": "^0.5.2",
 		"svelte": "^5.57.3",
