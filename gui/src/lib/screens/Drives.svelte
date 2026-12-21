@@ -81,7 +81,7 @@
 							<span class="col-start-2 grid min-w-0 grid-cols-[44px_56px_minmax(0,1fr)] gap-x-3 text-[13px] text-muted-foreground">
 								<span>{d.fs}</span><span>{bytes(d.size)}</span>
 								{#if isOld(d)}<span class="truncate">{t('drives.oldFat', { a: d.fs })}</span>
-								{:else}<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
+								{:else}<span class="truncate" title={d.mounted_at}>{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
 							</span>
 						</button>
 					</li>

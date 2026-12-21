@@ -21,14 +21,14 @@ performance.now = () => now;
 
 /** Runs frames until none is asked for, or for `ms`; the boxes filled. */
 function run(ms: number) {
-	fills = 0;
+	const before = fills;
 	for (const end = now + ms; frame && now < end; ) {
 		now += 16;
 		const f = frame;
 		frame = null;
 		f(now);
 	}
-	return fills;
+	return fills - before;
 }
 
 const full = () => new Uint8Array(2048).fill(1);
@@ -46,18 +46,22 @@ test('while a drive is worked on only the cells that change are drawn', () => {
 	run(5000);
 	const cells = full();
 	cells[10] = 0;
+	fills = 0;
 	v.set(cells, { cols: 64, motion: true });
-	const n = run(5000);
+	run(5000);
+	const n = fills;
 	assert.ok(n > 0 && n < 40, String(n));
 	assert.equal(frame, null);
 });
 
-test('a cell at work keeps beating until it is done', () => {
+test('a cell at work keeps beating until it is done, at a pace that leaves the processor to the engine', () => {
 	const v = new MapView(canvas, full());
 	const cells = full();
 	cells[10] = 5;
 	v.set(cells, { cols: 64, motion: true });
-	run(5000);
+	run(1000);
+	const n = run(1000);
+	assert.ok(n > 5 && n < 20, `${n} frames in a second`);
 	assert.notEqual(frame, null);
 	v.set(full(), { cols: 64, motion: true });
 	run(5000);

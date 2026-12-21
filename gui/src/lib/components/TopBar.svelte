@@ -21,13 +21,13 @@
 	<Button variant="ghost" size="sm" class="pl-2" disabled={backDisabled} onclick={onback}>
 		<ChevronLeft />{t(back)}
 	</Button>
-	<span class="h-5 w-px bg-border" aria-hidden="true"></span>
+	<span class="h-5 w-px shrink-0 bg-border" aria-hidden="true"></span>
 	<div class="flex min-w-0 items-baseline gap-3">
 		<b class="truncate text-base font-semibold" title={name}>{name}</b>
 		{#if app.fs}<span class="shrink-0 text-[13px] text-muted-foreground">{app.fs}</span>{/if}
 		{#if size}<span class="shrink-0 text-[13px] text-muted-foreground">{bytes(size)}</span>{/if}
 		<!-- gives way first: the drive list has it too -->
-		<span class="selectable truncate font-mono text-[13px] text-muted-foreground max-[960px]:hidden" title={d?.device}>{d?.device}</span>
+		<span class="selectable min-w-0 shrink-[99] truncate font-mono text-[13px] text-muted-foreground max-[960px]:hidden" title={d?.device}>{d?.device}</span>
 	</div>
 	{#if reanalyze}
 		<div class="ml-auto flex shrink-0 items-center gap-2">

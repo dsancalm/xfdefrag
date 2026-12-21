@@ -5,6 +5,7 @@
 	import { Dialog } from 'bits-ui';
 	import { Button } from '$lib/components/ui/button';
 	import { t } from '$lib/i18n/index.svelte';
+	import { dialog, veil } from '$lib/motion';
 	import { systemNotices } from '$lib/api';
 	import type { Group, ThirdParty } from 'virtual:third-party';
 
@@ -35,9 +36,9 @@
 		{/snippet}
 	</Dialog.Trigger>
 	<Dialog.Portal>
-		<Dialog.Overlay class="fixed inset-0 z-50 bg-black/40 dark:bg-black/60" />
+		<Dialog.Overlay class={veil} />
 		<Dialog.Content
-			class="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-64px)] w-[calc(100vw-64px)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg bg-popover p-6 text-popover-foreground ring-1 ring-foreground/10"
+			class="{dialog} flex max-h-[calc(100vh-64px)] w-[calc(100vw-64px)] max-w-2xl flex-col"
 		>
 			<Dialog.Title class="text-base font-semibold">{t('licenses.title')}</Dialog.Title>
 			<Dialog.Description class="text-[13px] leading-[18px] text-muted-foreground">{t('licenses.body')}</Dialog.Description>

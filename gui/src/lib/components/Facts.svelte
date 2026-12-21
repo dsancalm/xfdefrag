@@ -13,7 +13,7 @@
 	);
 </script>
 
-<dl class="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,1.3fr)] gap-x-3">
+<dl class="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,.75fr)_minmax(0,1.1fr)_minmax(0,1.3fr)] gap-x-3">
 	<div class="border-t pt-3">
 		<dt class="text-xs text-muted-foreground">{t('facts.capacity')}</dt>
 		<dd class="mt-1 text-base leading-6 font-semibold">

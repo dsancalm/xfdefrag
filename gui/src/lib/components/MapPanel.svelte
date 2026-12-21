@@ -1,7 +1,7 @@
 <script module lang="ts">
-	/** The cells of the last map shown. The next screen's map starts from
-	 * them: between screens only what changed on the drive moves. */
-	let last: Uint8Array | undefined;
+	/** The last map shown, and of which drive. The next screen's map starts from
+	 * it: between screens only what changed on the drive moves. */
+	let last: { device?: string; cells?: Uint8Array } = {};
 </script>
 
 <script lang="ts">
@@ -10,6 +10,7 @@
 	import type { Snippet } from 'svelte';
 	import ClusterMap from './ClusterMap.svelte';
 	import Legend from './Legend.svelte';
+	import { app } from '$lib/app.svelte';
 	import { parseCells, type Swatch } from '$lib/map';
 	import { t, blockSize, type Key } from '$lib/i18n/index.svelte';
 	import type { MapEv } from '$lib/api';
@@ -51,9 +52,10 @@
 	});
 	const blank = new Uint8Array(2048);
 	const cellsShown = $derived(shown ? parseCells(shown) : blank);
-	const from = last;
+	// svelte-ignore state_referenced_locally (only where it starts)
+	const from = last.device === app.drive?.device ? last.cells : undefined;
 	$effect(() => {
-		last = cellsShown;
+		last = { device: app.drive?.device, cells: cellsShown };
 	});
 </script>
 

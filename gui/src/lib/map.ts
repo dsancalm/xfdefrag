@@ -180,7 +180,7 @@ export class MapView {
 		const old = this.#cells.length === n ? this.#cells : new Uint8Array(n);
 		if (this.#start.length !== n) {
 			this.#was = new Uint8Array(n);
-			this.#start = new Float64Array(n).fill(-Infinity);
+			this.#start = new Float64Array(n).fill(-CHANGE);
 			this.#moving = new Uint8Array(n);
 		}
 		if (opts.motion) {
@@ -193,7 +193,7 @@ export class MapView {
 				this.#was[i] = old[i];
 				this.#start[i] = now + spread * this.#along(i, n, opts.cols);
 			}
-		} else this.#start.fill(-Infinity);
+		} else this.#start.fill(-CHANGE);
 		const key = String(opts.targets ?? '');
 		// nothing but the cells changed: those that did are enough
 		const few = opts.motion && this.#pitch > 0 && old === this.#cells && key === this.#targetsKey && opts.marks === this.#opts.marks;
@@ -283,7 +283,9 @@ export class MapView {
 		if (moves || whole || this.#moving[i]) {
 			const x = this.#px((i % cols) * this.#pitch);
 			const y = this.#px(Math.floor(i / cols) * this.#pitch);
-			if (!whole) g.clearRect(x, y, s, s);
+			// a pixel more: at a scale of 1.25 or 1.5 the edges are not whole pixels
+			const m = 1 / this.#dpr;
+			if (!whole) g.clearRect(x - m, y - m, s + 2 * m, s + 2 * m);
 			// the targets' cells look alike, whatever else a cell holds
 			const inTarget = targets.some(([a, b]) => i >= a && i <= b);
 			if (t < 1) {
@@ -294,7 +296,7 @@ export class MapView {
 				const d = (s * (1 - k)) / 4;
 				cell(g, this.#col, inTarget ? 0 : cls, x + d, y + d, s - 2 * d);
 			} else {
-				g.globalAlpha = beats ? 0.8 + 0.2 * Math.cos((now / BEAT) * 2 * Math.PI) : 1;
+				g.globalAlpha = beats ? 0.8 + 0.2 * Math.cos(((now - this.#start[i] - CHANGE) / BEAT) * 2 * Math.PI) : 1;
 				cell(g, this.#col, inTarget ? 0 : cls, x, y, s);
 			}
 			if (lit) {
