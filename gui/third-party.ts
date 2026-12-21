@@ -28,6 +28,8 @@ interface Pkg {
 	license: string;
 	url: string;
 	files: string[];
+	/** instead of files */
+	texts?: string[];
 }
 
 function licenseFiles(dir: string): string[] {
@@ -69,14 +71,28 @@ function rustCrates(root: string): Pkg[] {
 }
 
 /** The notices of Rust's standard library, which every Rust program carries:
- * the ones its toolchain ships, and the licences they name without the text. */
-function rustStd(root: string): Pkg {
+ * the page its toolchain ships (who wrote what), the licence files of each
+ * crate in it, and the licences it names without the text. */
+function rustStd(root: string): Pkg[] {
 	const rustc = (...args: string[]) => execFileSync('rustc', args, { encoding: 'utf8', cwd: join(root, 'src-tauri') }).trim();
 	const doc = join(rustc('--print', 'sysroot'), 'share/doc/rust');
-	const files = ['COPYRIGHT-library.html', ...['MIT', 'Apache-2.0', 'BSD-2-Clause', 'Unicode-3.0'].map((l) => `licenses/${l}.txt`)];
-	const missing = files.find((f) => !existsSync(join(doc, f)));
-	if (missing) throw new Error(`third-party: ${join(doc, missing)} not found: build with a Rust toolchain from rustup`);
-	return { name: `Rust standard library ${rustc('--version').split(' ')[1]}`, license: 'MIT OR Apache-2.0', url: '', files: files.map((f) => join(doc, f)) };
+	const read = (f: string) => {
+		if (!existsSync(join(doc, f))) throw new Error(`third-party: ${join(doc, f)} not found: build with a Rust toolchain from rustup`);
+		return readFileSync(join(doc, f), 'utf8');
+	};
+	const page = read('COPYRIGHT-library.html');
+	const std = (name: string, texts: string[]): Pkg => ({ name, license: '', url: '', files: [], texts });
+	const licenses = ['MIT', 'Apache-2.0', 'BSD-2-Clause', 'Unicode-3.0'].map((l) => read(`licenses/${l}.txt`));
+	const pkgs = [std(`Rust standard library ${rustc('--version').split(' ')[1]}`, [htmlText(page.replace(/<details>.*?<\/details>/gs, '')), ...licenses])];
+	let taken = 0;
+	for (const section of page.split('<h3>').slice(1)) {
+		const name = htmlText(section.split('</h3>')[0]).replace(/^\W+/, '');
+		const texts = [...section.matchAll(/<pre>(.*?)<\/pre>/gs)].map((m) => htmlText(m[1]));
+		taken += texts.length;
+		if (texts.length) pkgs.push(std(`${name} (Rust standard library)`, texts));
+	}
+	if (!taken || taken !== page.split('<details>').length - 1) throw new Error('third-party: COPYRIGHT-library.html has another format');
+	return pkgs;
 }
 
 /** The text of a page of plain markup (COPYRIGHT-library.html). */
@@ -128,7 +144,7 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	for (const name of ['tailwindcss', 'tw-animate-css']) dirs.add(join(root, 'node_modules', name));
 	for (const dir of dirs) pkgs.push(npmPackage(dir));
 	pkgs.push(
-		rustStd(root),
+		...rustStd(root),
 		{ name: 'Atkinson Hyperlegible Next', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-next.txt')] },
 		{ name: 'Atkinson Hyperlegible Mono', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-mono.txt')] },
 		{ name: 'Octicons (mark-github)', license: 'MIT', url: '', files: [join(root, 'src/lib/components/LICENSE-octicons.txt')] },
@@ -140,9 +156,9 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	for (const p of pkgs) {
 		// MPL-2.0 asks to say where the source code is
 		const name = /MPL/.test(p.license) && p.url ? `${p.name} (${p.url})` : p.name;
-		for (const f of p.files.length ? p.files : vendored(root, p)) {
-			const raw = readFileSync(f, 'utf8').replace(/\r\n?/g, '\n');
-			const text = (f.endsWith('.html') ? htmlText(raw) : raw).trim();
+		const texts = p.texts ?? (p.files.length ? p.files : vendored(root, p)).map((f) => readFileSync(f, 'utf8'));
+		for (const raw of texts) {
+			const text = raw.replace(/\r\n?/g, '\n').trim();
 			const key = text.replace(/\s+/g, ' ');
 			const g = byText.get(key) ?? { names: [], text };
 			if (!g.names.includes(name)) g.names.push(name);

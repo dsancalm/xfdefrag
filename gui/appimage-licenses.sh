@@ -38,7 +38,7 @@ collect() {
 	# whole folders that linuxdeploy-plugin-gtk copies, without their licences
 	local lib
 	lib=/usr/lib/$(uname -m)-linux-gnu
-	for p in "${MISSED[@]}" $(owners "$lib/gio/modules/*" "$lib/girepository-1.0/*" /usr/lib/girepository-1.0/'*' /usr/share/glib-2.0/schemas/'*'); do
+	for p in "${MISSED[@]}" $(owners "$lib/gio/modules/*" "$lib/gdk-pixbuf-2.0/*" "$lib/girepository-1.0/*" /usr/share/glib-2.0/schemas/'*'); do
 		if [ -e "/usr/share/doc/$p/copyright" ]; then
 			install -Dm644 "/usr/share/doc/$p/copyright" "$out/doc/$p/copyright"
 		fi
@@ -46,8 +46,10 @@ collect() {
 	# the full texts that those files refer to
 	mkdir "$out/common-licenses"
 	find /usr/share/common-licenses -type f -exec cp -t "$out/common-licenses" {} +
-	# where the source code of each package is: package, source, version (address)
-	dpkg-query -W -f '${Package} ${source:Package} ${source:Version} (https://launchpad.net/ubuntu/+source/${source:Package}/${source:Version})\n' |
+	# where the source code of each package is: package, source, version (address).
+	# A package with another name shows up in the check.
+	dpkg-query -W -f '${Package} ${source:Package} ${source:Version} (https://launchpad.net/ubuntu/+source/${source:Package}/${source:Version})\n' \
+		'lib*' 'gir1.2-*' 'glib-networking*' 'gsettings-desktop-schemas*' 'dconf-gsettings-backend*' |
 		sort -u >>"$out/doc/sources.txt"
 }
 
@@ -56,8 +58,8 @@ check() {
 	for f in common-licenses/LGPL-2.1 doc/sources.txt; do
 		[ -s "$share/$f" ] || { echo "the AppImage has no usr/share/$f" >&2; return 1; }
 	done
-	find "$1/usr/lib" "$share/glib-2.0" -type f \( -name '*.so' -o -name '*.so.*' -o -name '*.typelib' \
-		-o -name '*.gschema.xml' -o -name 'WebKit*Process' \) -printf '%f\n' | sort -u >"$tmp/files"
+	# all but what is made while bundling
+	find "$1/usr/lib" "$share/glib-2.0" -type f ! -name '*.cache' ! -name gschemas.compiled -printf '%f\n' | sort -u >"$tmp/files"
 	# "package: path" of every installed file with one of those names
 	sed 's|^|*/|' "$tmp/files" | xargs -d '\n' dpkg-query -S 2>/dev/null | grep -v '^diversion ' >"$tmp/owners" || true
 	(cd "$share/doc" && find . -name copyright -size +0 | cut -d/ -f2) >"$tmp/licensed"

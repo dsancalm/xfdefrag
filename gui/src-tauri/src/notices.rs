@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -16,10 +17,8 @@ pub struct Group {
 
 /// usr/share of the AppImage this app runs from; None outside one. APPDIR
 /// alone does not tell: an app started from another AppImage inherits it.
-fn share() -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("APPDIR")?)
-        .canonicalize()
-        .ok()?;
+fn share(appdir: Option<OsString>) -> Option<PathBuf> {
+    let dir = PathBuf::from(appdir?).canonicalize().ok()?;
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     exe.starts_with(&dir).then(|| dir.join("usr/share"))
 }
@@ -71,7 +70,9 @@ fn texts(dir: &Path, file: &str, name: impl Fn(&str) -> String) -> Vec<Group> {
 }
 
 pub fn system() -> Vec<Group> {
-    share().map(|s| read(&s)).unwrap_or_default()
+    share(std::env::var_os("APPDIR"))
+        .map(|s| read(&s))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -113,8 +114,16 @@ mod tests {
         assert_eq!(got, want.map(|(n, t)| (n.to_string(), t.to_string())));
     }
 
+    // An APPDIR inherited from another AppImage would show that one's.
     #[test]
-    fn nothing_outside_an_appimage() {
-        assert_eq!(system(), []);
+    fn only_the_appimage_that_holds_this_program() {
+        let exe = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let own = exe.parent().unwrap();
+        assert_eq!(share(Some(own.into())), Some(own.join("usr/share")));
+        let other = own.join("another.AppDir");
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(share(Some(other.clone().into())), None);
+        std::fs::remove_dir(other).unwrap();
+        assert_eq!(share(None), None);
     }
 }

@@ -14,15 +14,15 @@
 
 	async function load() {
 		if (data) return;
-		system = await systemNotices();
 		data = JSON.parse((await import('virtual:third-party')).default);
+		system = await systemNotices();
 	}
 </script>
 
-{#snippet list(groups: Group[])}
+{#snippet list(groups: Group[], heading: 'h3' | 'h4')}
 	{#each groups as g, i (i)}
 		<section class={['[content-visibility:auto] [contain-intrinsic-size:auto_400px]', i && 'mt-5 border-t pt-4']}>
-			<h3 class="mb-2 font-semibold break-words text-foreground">{g.names.join(', ')}</h3>
+			<svelte:element this={heading} class="mb-2 font-semibold break-words text-foreground">{g.names.join(', ')}</svelte:element>
 			<pre class="font-mono text-[11px] leading-4 whitespace-pre-wrap text-muted-foreground">{g.text}</pre>
 		</section>
 	{/each}
@@ -54,11 +54,11 @@
 				{:else if !data.groups.length}
 					<p class="text-muted-foreground">{t('licenses.dev')}</p>
 				{:else}
-					{@render list(data.groups)}
+					{@render list(data.groups, 'h3')}
 					{#if system.length}
 						<h3 class="mt-8 mb-1 text-sm font-semibold text-foreground">{t('licenses.system')}</h3>
 						<p class="mb-4 text-muted-foreground">{t('licenses.systemBody')}</p>
-						{@render list(system)}
+						{@render list(system, 'h4')}
 					{/if}
 				{/if}
 			</div>
