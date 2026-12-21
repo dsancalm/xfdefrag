@@ -13,7 +13,8 @@ prueba en un solo sitio.
 
 ## Compilar
 
-Hace falta Rust (stable) y Node con pnpm 10 (se ha probado con Node 22). En
+Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los
+avisos de licencia que la app enseña) y Node con pnpm 10 (se ha probado con Node 22). En
 Linux, además, las bibliotecas de sistema que pide Tauri, que están en sus
 [requisitos previos](https://v2.tauri.app/es/start/prerequisites/#linux).
 
@@ -63,6 +64,12 @@ cargo test
   que abandona el movimiento en curso (o lo termina, si ya escribía el
   cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
   antes y espera a que el motor acabe.
+- **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
+  pantalla de copia propone el más pequeño donde cabe el archivo (`src/lib/gaps.ts`). Los demás
+  donde cabe llevan un punto en el mapa y se eligen con un clic o con los botones «anterior» y
+  «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
+- **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, y el
+  motor elige el hueco de cada una (`src/lib/queue.ts`, ADR-019). `pnpm test` prueba esas reglas.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
   suelta: al volver a la lista o al cerrar la ventana. La pantalla de
   resultado lo avisa. No se montan mientras el volumen esté sucio o

@@ -28,7 +28,11 @@ sola pieza.
   relee toda la unidad para ver que es coherente.
 - **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
 - **Espacio libre en un bloque**, si lo pides.
-- **Copia en una pieza**: copia un archivo a la unidad y se asegura de que queda en un solo bloque.
+- **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda
+  en un solo bloque. Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios
+  iguales), o al que elijas con un clic en el mapa si es uno solo. Si eliges varios forman una cola
+  (desde la v1.6.4): van uno detrás de otro, del más grande al más pequeño, y la app te dice antes de
+  empezar cuáles no caben en una pieza.
 - **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
   tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
   necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
@@ -215,4 +219,6 @@ Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licenc
 vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
 salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
-iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro.
+iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro. En la AppImage
+también salen los de las bibliotecas del sistema que la acompañan (WebKitGTK, GTK y otras de
+Ubuntu, muchas con licencia LGPL), con la dirección del código fuente de cada una.

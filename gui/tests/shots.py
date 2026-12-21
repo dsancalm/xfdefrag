@@ -141,7 +141,8 @@ class Env:
 
 def pick_in_gtk_dialog(env, path):
     """Types `path` into the GTK file chooser (there is no window manager
-    under Xvfb, so the dialog is focused by hand)."""
+    under Xvfb, so the dialog is focused by hand). A folder (a path ending in
+    /): picks all the files in it."""
     x = lambda *a: subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout.split()
     for _ in range(50):
         wins = x("search", "--onlyvisible", "--name", ".")
@@ -156,6 +157,56 @@ def pick_in_gtk_dialog(env, path):
     x("type", "--window", dlg, "--delay", "15", path)
     time.sleep(0.5)
     x("key", "--window", dlg, "Return")
+    if path.endswith("/"):
+        time.sleep(1)  # it goes into the folder, with the focus on the list
+        x("key", "--window", dlg, "ctrl+a")
+        time.sleep(0.3)
+        x("key", "--window", dlg, "Return")
+
+
+def pick_gap(e, s, args, tx, suffix, dev):
+    """Copies a small file into a gap chosen with the mouse on the map of the
+    drive on screen (many gaps, still in pieces) and checks on the image that
+    it went there, then goes back to the analysis."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
+    import fsinspect
+    img = os.path.join(e.tmp, "pendrive.img")
+    src = os.path.join(e.tmp, "small.bin")
+    n = 3
+    with open(src, "wb") as f:
+        f.write(os.urandom(n * fsinspect.FS(img).cs))
+    s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    s.wait_text(tx("Carpeta de destino", "Destination folder"))
+    s.click_text(tx("Elegir archivos", "Choose files"))
+    pick_in_gtk_dialog(e.env, src)
+    s.wait_text(tx("Es el más pequeño donde cabe", "It’s the smallest one it fits in"), 30)
+    # a click on each cell of the map until one changes the gap: from the end,
+    # far from the one proposed
+    cell = s.js("""
+        const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), p = r.width / 64;
+        for (let i = Math.floor(r.height / p) * 64 - 1; i >= 0; i--) {
+            const at = { bubbles: true, clientX: r.left + (i % 64 + .5) * p, clientY: r.top + (Math.floor(i / 64) + .5) * p };
+            c.dispatchEvent(new MouseEvent('mousemove', at));
+            if (c.style.cursor !== 'pointer') continue;
+            c.dispatchEvent(new MouseEvent('click', at));
+            return i;
+        }""")
+    s.wait_text(tx("Volver al más pequeño", "Back to the smallest"))
+    shot(s, args.out, "07c-copia-otro-hueco" + suffix)
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+    subprocess.run(["sync", dev], check=True)
+    fs = fsinspect.FS(img)
+    got = next(f[3] for f in fs.files() if f[0] == "/small.bin")
+    per = -(-fs.ncl // 2048)
+    expect(got == list(range(got[0], got[0] + n)), "the copy is in pieces: %s" % got)
+    # the gap reaches the cell clicked on, and may start before it
+    expect((got[0] - 2) // per <= cell, "copied to %s, not to the gap of cell %d" % (got, cell))
+    expect((got[0] - 2) // per > cell - 64, "copied to %s, far from cell %d" % (got, cell))
+    s.click_text(tx("Analizar otra vez", "Analyze again"))
+    # the analysis screen, once the new check is over (the old one shows meanwhile)
+    s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
+           120, tx("Desfragmentar…", "Defragment…"))
 
 
 def shot(s, out, name):
@@ -168,6 +219,110 @@ def shot(s, out, name):
 def expect(cond, what):
     if not cond:
         raise AssertionError(what)
+
+
+def copy_queue(e, s, tx, args, suffix, copied):
+    """Several files at once, after `copied` (host path) was copied alone:
+    the queue says what cannot go, skips a file that fails for a reason of its
+    own, and stopping leaves the rest in it. Returns {path on the drive: host
+    file} and the paths that must not be there."""
+    def queue():
+        return s.js("return [...document.querySelectorAll('aside ul b')].map(b => b.textContent)")
+
+    def pick(path, *names):
+        s.click_text(tx("Añadir más archivos", "Add more files") if queue() else tx("Elegir archivos", "Choose files"))
+        pick_in_gtk_dialog(e.env, path)
+        for n in names:
+            s.wait_text(n, 30)
+
+    def ready():
+        return s.js("return [...document.querySelectorAll('button')].some(b => b.textContent.trim() === arguments[0] && !b.disabled)",
+                    tx("Copiar en una pieza", "Copy in one piece"))
+
+    folder = os.path.dirname(copied) + "/"
+    iso = os.path.basename(copied)
+    big, mid, small = tx("copia-portátil.img", "laptop-backup.img"), tx("consola.vhd", "console.vhd"), "firmware.bin"
+    for name, size in ((small, 700_001), (big, 24_000_000), (mid, 7_340_033)):
+        with open(folder + name, "wb") as f:
+            f.write(os.urandom(size))
+    s.click_text(tx("Copiar más archivos", "Copy more files"))
+    pick(folder, big, mid, small, iso)
+    expect(queue() == [big, iso, mid, small], queue())  # largest first
+    s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each one in one piece"))
+    # the same name from another folder would replace the first one
+    other = os.path.join(folder, "otra")
+    os.mkdir(other)
+    with open(os.path.join(other, small.upper()), "wb") as f:
+        f.write(b"x")
+    pick(os.path.join(other, small.upper()), small.upper())
+    s.wait_text(tx("Se llama igual que otro de la cola", "Same name as another file in the queue"))
+    expect(not ready(), "two files of the same name can be copied")
+    shot(s, args.out, "07d-cola-repetido" + suffix)
+    s.js("document.querySelector('button[aria-label*=\"%s\"]').click()" % small.upper())
+    expect(queue() == [big, iso, mid, small] and ready(), queue())
+    # more than fits: one that fits alone, but not with the others
+    with open(os.path.join(other, "z.img"), "wb") as f:
+        f.truncate(80_000_000)
+    pick(os.path.join(other, "z.img"), "z.img")
+    s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
+    expect(not ready(), "a queue that does not fit can be copied")
+    s.js("document.querySelector('button[aria-label*=\"z.img\"]').click()")
+    shot(s, args.out, "07e-cola" + suffix)
+
+    # iso is on the drive already: skipped, and the ones after it are copied
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("1 de 4", "1 of 4"))
+    shot(s, args.out, "07f-cola-progreso" + suffix)
+    s.wait_text(tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files"), 300)
+    s.wait_text(tx("Ya hay un archivo o una carpeta con ese nombre", "There’s already a file or folder with that name"))
+    shot(s, args.out, "07g-cola-hecha" + suffix)
+    s.click_text(tx("Volver a la cola", "Back to the queue"))
+    expect(queue() == [iso], queue())
+    s.click_text(tx("Reemplazar", "Replace"), "label")
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+
+    # stopped in the second of three: the first stays, the others wait
+    parts = ["a.bin", "b.bin", "c.bin"]
+    for i, n in enumerate(parts):
+        with open(os.path.join(other, n), "wb") as f:
+            f.write(os.urandom(9_000_000 - i * 1_000_000))
+    s.click_text(tx("Copiar más archivos", "Copy more files"))
+    for n in parts:
+        pick(os.path.join(other, n), n)
+    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
+    slower = e.env["XFDEFRAG_SLOW_FILE"]
+    open(slower, "w").close()
+    s.click_text(tx("Detener", "Stop"))
+    s.wait_text(tx("Deteniendo", "Stopping"))
+    os.remove(slower)
+    s.wait_text(tx("Copia detenida", "Copy stopped"), 120)
+    s.wait_text(tx("Copiados 1 de 3 archivos", "Copied 1 of 3 files"))
+    shot(s, args.out, "07h-cola-detenida" + suffix)
+    s.click_text(tx("Volver a la cola", "Back to the queue"))
+    expect(queue() == parts[1:], queue())
+    on_drive = {"/" + n: folder + n for n in (big, iso, mid, small)}
+    on_drive["/a.bin"] = os.path.join(other, "a.bin")
+    return on_drive, ["/b.bin", "/c.bin", "/z.img"]
+
+
+def check_copies(img, on_drive, absent):
+    """Each file is on the image, whole and in one piece (tests/fsinspect.py,
+    not the engine), and the system's fsck finds nothing."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
+    import fsinspect
+    fs = fsinspect.FS(img)
+    files = {f[0]: f for f in fs.files()}
+    for path, src in on_drive.items():
+        _, _, size, clusters, _ = files[path]
+        data = open(src, "rb").read()
+        expect(size == len(data) and fs.data(clusters)[:size] == data, "%s differs from %s" % (path, src))
+        expect(len(fsinspect.extents(clusters)) == 1, "%s is in pieces" % path)
+    for path in absent:
+        expect(path not in files, "%s is on the drive" % path)
+    r = subprocess.run(["fsck.exfat", "-n", img], capture_output=True, text=True)
+    expect(r.returncode == 0, r.stdout + r.stderr)
 
 
 def main():
@@ -222,6 +377,9 @@ def main():
         expect(NO_MOVING_PARTS[es] not in s.js("return document.body.innerText"), "no-moving-parts notice on a loop device")
         shot(s, args.out, "02-analisis" + suffix)
 
+        # Copy into a gap chosen on the map: 07c
+        pick_gap(e, s, args, tx, suffix, pen)
+
         # Plan with "gather the free space": 03
         s.click_text(tx("Agrupar también", "Also gather"), "label")
         s.click_text(tx("Desfragmentar…", "Defragment…"))
@@ -242,7 +400,7 @@ def main():
         s.click_text(tx("Analizar otra vez", "Analyze again"))
         # the analysis screen, once the new check is over (the old one shows meanwhile)
         s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
-               120, tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
+               120, tx("Copiar archivos en una pieza", "Copy files in one piece"))
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
 
         # Copy in one piece: 07 (the file is picked in the GTK dialog)
@@ -253,9 +411,9 @@ def main():
         src = os.path.join(e.home, tx("Descargas", "Downloads"), tx("imagen-disco.iso", "disk-image.iso"))
         with open(src, "wb") as f:
             f.write(os.urandom(1024 * 1024) * 12)
-        s.click_text(tx("Copiar un archivo en una pieza", "Copy a file in one piece"))
+        s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
         s.wait_text(tx("Carpeta de destino", "Destination folder"))
-        s.click_text(tx("Elegir un archivo", "Choose a file"))
+        s.click_text(tx("Elegir archivos", "Choose files"))
         pick_in_gtk_dialog(e.env, src)
         s.wait_text(src.rsplit("/", 1)[1], 30)
         s.wait_text(tx("Cabe en una pieza", "It fits in one piece"))
@@ -264,11 +422,16 @@ def main():
         s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         shot(s, args.out, "07b-copia-hecha" + suffix)
+        on_drive, absent = copy_queue(e, s, tx, args, suffix, src)
+        expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())  # still held
+        s.click_text(tx("Análisis", "Analysis"))
 
         # Stop half way on the other drive: 04b stopping, 05b stopped
         s.click_text(tx("Unidades", "Drives"))
         s.wait_text("SD_CAMARA")
         expect(e.calls()[-1] == "mount " + pen, e.calls())  # mounted again on Back
+        subprocess.run(["sync"], check=True)
+        check_copies(os.path.join(e.tmp, "pendrive.img"), on_drive, absent)
         open(e.log, "w").close()
         s.click_text("SD_CAMARA")
         s.wait_text(tx("Los más troceados", "Most fragmented"))

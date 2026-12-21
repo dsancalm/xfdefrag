@@ -1,5 +1,6 @@
 // The Rust side (src-tauri) and the engine's JSON events (rust/engine/src/lib.rs).
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { Group } from 'virtual:third-party';
 
 export interface Drive {
 	device: string;
@@ -50,6 +51,10 @@ export interface MapEv {
 	cluster_size: number;
 	cells: string;
 }
+/** Every free run, in clusters and disk order: start, length, start, length… */
+export interface GapsEv {
+	runs: number[];
+}
 export interface PlanEv {
 	defragment: number;
 	mark_contiguous: number;
@@ -84,10 +89,6 @@ export interface ProgressEv {
 	stopping: boolean;
 	/** defrag */
 	cells?: string;
-}
-export interface CopyEv {
-	dest: string;
-	size: number;
 }
 export interface RecheckEv {
 	consistent: boolean;
@@ -156,6 +157,8 @@ export const fileSize = (path: string, device: string | null = null) =>
 export const isDevice = (path: string) => invoke<boolean>('is_device', { path });
 export const onFatVolume = (path: string) => invoke<boolean>('on_fat_volume', { path });
 export const quit = () => invoke<void>('quit');
+/** The licences of the libraries inside the AppImage (none on macOS). */
+export const systemNotices = () => invoke<Group[]>('system_notices');
 export const openRepo = () => invoke<void>('open_repo');
 
 /** Runs the engine; `onEvent` gets each JSON line as it comes. Rejects with a

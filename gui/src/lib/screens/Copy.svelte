@@ -3,6 +3,9 @@
 	import Folder from '@lucide/svelte/icons/folder';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import X from '@lucide/svelte/icons/x';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Select from '$lib/components/ui/select';
@@ -12,17 +15,49 @@
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
-	import { app, releasedNote } from '$lib/app.svelte';
-	import { largestFreeRun, parseCells } from '$lib/map';
+	import { app, problemText, releasedNote } from '$lib/app.svelte';
+	import { cellOf } from '$lib/gaps';
+	import { placeQueue } from '$lib/queue';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
-	const src = $derived(app.copySource);
+	const queue = $derived(app.copyQueue);
 	const name = $derived(app.driveName);
-	const target = $derived(a?.map ? largestFreeRun(parseCells(a.map.cells)) : null);
+	const gaps = $derived(app.copyGaps);
+	const gap = $derived(app.copyGap);
+	const nth = $derived(gaps.findIndex((g) => g.start === gap?.start));
+	const places = $derived(a ? placeQueue(queue, a.gaps, a.info.cluster_size, app.fs !== 'exFAT') : []);
+	// where the files go: the gap chosen for one, the places foreseen for several
+	const targets = $derived.by(() => {
+		const per = a?.map?.per;
+		if (!per) return [];
+		const go = gap ? [{ start: gap.start, len: app.copyClusters }] : places.filter((p) => p.start);
+		return go.map((p): [number, number] => [cellOf(p.start, per), cellOf(p.start + p.len - 1, per)]);
+	});
+	// the cells of the gaps to choose from
+	const marks = $derived.by(() => {
+		if (!a?.map || gaps.length < 2) return null;
+		const m = new Uint8Array(a.map.cells.length);
+		for (const g of gaps) m.fill(1, cellOf(g.start, a.map.per), cellOf(g.start + g.len - 1, a.map.per) + 1);
+		return m;
+	});
 	const largest = $derived(a?.info.largest_free ?? 0);
-	const tooLarge = $derived(!!src && app.fs !== 'exFAT' && src.size >= 4 * 1024 ** 3);
-	const fits = $derived(!!src && src.size <= largest);
+	// the first file that cannot go
+	const stopped = $derived(places.findIndex((p) => p.obstacle));
+	const ready = $derived(queue.length > 0 && stopped < 0);
+	// what the whole queue comes to: a heading and what to do about it
+	const verdict = $derived.by(() => {
+		if (!queue.length) return null;
+		if (queue.length === 1) {
+			if (ready) return [t('copy.fits'), ''];
+			return places[0]?.obstacle === 'too_large'
+				? [t('copy.tooLarge'), t('copy.tooLargeRest')]
+				: [t('copy.noFit'), t('copy.noFitRest', { a: bytes(largest) })];
+		}
+		if (ready) return [t('copy.fitAll', { n: queue.length }), t('copy.fitAllRest')];
+		const no = places[stopped]?.obstacle;
+		return no ? [`${queue[stopped].name}:`, t(`stops.${no}`)] : null;
+	});
 	// once each: a damaged volume can hold two folders of the same name, and a
 	// repeated key breaks the list
 	const folders = $derived(['/', ...[...new Set(a?.folders)].sort((x, y) => x.localeCompare(y))]);
@@ -35,7 +70,7 @@
 		<TopBar back="top.analysis" onback={() => (app.screen = app.work ? 'result' : 'analysis')} />
 	{/snippet}
 
-	<MapPanel map={a?.map ?? null} {target} empty={t('map.noData')}>
+	<MapPanel map={a?.map ?? null} {targets} {marks} onpick={(c) => app.pickGapAt(c)} empty={t('map.noData')}>
 		{#if a}<Facts info={a.info} />{/if}
 	</MapPanel>
 
@@ -46,15 +81,30 @@
 		<div class="mt-5 flex flex-col gap-4">
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
-				{#if src}
-					<div class="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 rounded-md border border-input bg-background px-3 py-2.5">
-						<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
-						<b class="font-medium break-all">{src.name}</b>
-						<small class="col-start-2 text-xs text-muted-foreground">{t('copy.in', { a: bytes(src.size), b: src.dir })}</small>
-					</div>
-					<Button variant="link" class="self-start text-[13px]" onclick={() => app.pickCopySource()}>{t('copy.pickOther')}</Button>
+				{#if queue.length}
+					<ul class="max-h-48 overflow-y-auto rounded-md border border-input bg-background">
+						{#each queue as f, i (f.path)}
+							{@const no = places[i]?.obstacle}
+							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
+							<li class="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
+								<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
+								<b class="font-medium break-all">{f.name}</b>
+								<button
+									type="button"
+									class="-m-1 cursor-pointer self-start rounded p-1 text-muted-foreground hover:text-foreground"
+									aria-label={t('copy.remove', { a: f.name })}
+									onclick={() => app.removeCopySource(f.path)}
+								>
+									<X class="size-4" />
+								</button>
+								<small class="col-start-2 text-xs text-muted-foreground">{t('copy.in', { a: bytes(f.size), b: f.dir })}</small>
+								{#if why}<small class="col-start-2 text-xs text-destructive">{why}</small>{/if}
+							</li>
+						{/each}
+					</ul>
+					<Button variant="link" class="self-start text-[13px]" onclick={() => app.pickCopySources()}>{t('copy.add')}</Button>
 				{:else}
-					<Button variant="outline" class="justify-start" onclick={() => app.pickCopySource()}>
+					<Button variant="outline" class="justify-start" onclick={() => app.pickCopySources()}>
 						<FileIcon class="text-muted-foreground" />{t('copy.pick')}
 					</Button>
 				{/if}
@@ -76,6 +126,31 @@
 				</Select.Root>
 			</div>
 
+			{#if a && gap}
+				<div class="flex flex-col gap-1.5">
+					<span class="font-medium">{t('copy.gap')}</span>
+					<div class="flex items-center gap-2">
+						<p class="min-w-0 flex-1" aria-live="polite">
+							{t('copy.gapOf', { a: bytes(gap.len * a.info.cluster_size) })}
+							<small class="block text-xs text-muted-foreground">
+								{gaps.length > 1 ? t('copy.gapNth', { n: nth + 1, m: gaps.length }) : t('copy.gapOnly')}
+							</small>
+						</p>
+						{#if gaps.length > 1}
+							<Button variant="outline" size="icon" aria-label={t('copy.gapPrev')} disabled={nth === 0} onclick={() => app.stepGap(-1)}><ChevronLeft /></Button>
+							<Button variant="outline" size="icon" aria-label={t('copy.gapNext')} disabled={nth === gaps.length - 1} onclick={() => app.stepGap(1)}><ChevronRight /></Button>
+						{/if}
+					</div>
+					{#if gaps.length > 1}
+						{#if app.copyGapAuto}
+							<p class="text-xs text-muted-foreground">{t('copy.gapAuto')}</p>
+						{:else}
+							<Button variant="link" class="self-start text-[13px]" onclick={() => app.resetGap()}>{t('copy.gapReset')}</Button>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+
 			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
 				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
@@ -88,21 +163,17 @@
 		{/if}
 
 		{#snippet actions()}
-			{#if src}
+			{#if verdict}
 				<p class="mb-2 grid grid-cols-[16px_1fr] gap-2.5 text-[13px] leading-[18px] text-muted-foreground">
-					{#if tooLarge}
-						<CircleX class="mt-px size-4 text-destructive" />
-						<span><b class="font-medium text-foreground">{t('copy.tooLarge')}</b> {t('copy.tooLargeRest')}</span>
-					{:else if fits}
+					{#if ready}
 						<CircleCheck class="mt-px size-4 text-primary" />
-						<span><b class="font-medium text-foreground">{t('copy.fits')}</b> {t('copy.fitsRest', { a: bytes(largest) })}</span>
 					{:else}
 						<CircleX class="mt-px size-4 text-destructive" />
-						<span><b class="font-medium text-foreground">{t('copy.noFit')}</b> {t('copy.noFitRest', { a: bytes(largest) })}</span>
 					{/if}
+					<span><b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}</span>
 				</p>
 			{/if}
-			<Button size="lg" disabled={!src || !fits || tooLarge} onclick={() => app.copy()}>{t('copy.go')}</Button>
+			<Button size="lg" disabled={!ready} onclick={() => app.copy()}>{t('copy.go')}</Button>
 		{/snippet}
 	</Side>
 </Frame>
