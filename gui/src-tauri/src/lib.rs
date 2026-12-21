@@ -11,6 +11,7 @@ mod awake;
 mod engine;
 #[cfg(target_os = "macos")]
 mod macos;
+mod notices;
 #[cfg(target_os = "linux")]
 mod udisks;
 #[cfg(target_os = "macos")]
@@ -52,6 +53,14 @@ fn platform() -> Platform {
         lang: if spanish() { "es" } else { "en" },
         version: env!("CARGO_PKG_VERSION"),
     }
+}
+
+/// The licences of the libraries inside the AppImage; none elsewhere.
+#[tauri::command]
+async fn system_notices() -> Result<Vec<notices::Group>, String> {
+    tauri::async_runtime::spawn_blocking(notices::system)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// FAT and exFAT volumes. On Linux from udisks2 (the engine's `list` would
@@ -243,6 +252,7 @@ pub fn run() {
             is_device,
             on_fat_volume,
             open_repo,
+            system_notices,
             quit
         ])
         .on_window_event(|win, ev| {
