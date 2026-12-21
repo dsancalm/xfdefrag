@@ -5,10 +5,11 @@
  *  - one accent (--primary, green) for actions and progress, and as the
  *    ground of the download section; vermilion only means "in pieces", amber
  *    "reading", as in the app's cluster map;
- *  - radii: controls 6.4 px, code blocks 8 px, the app window and the tiles
- *    11.2 px, map cells 0;
- *  - one family (Atkinson Hyperlegible Next); the Mono only for commands,
- *    file names and device paths;
+ *  - radii: controls 6.4 px, code blocks 8 px, the app window 11.2 px, the
+ *    tiles 18 px (as the drive map under the cover), map cells 0;
+ *  - two families: Manrope for the brand and every heading, Atkinson
+ *    Hyperlegible Next for the text; the Mono only for commands, file names
+ *    and device paths;
  *  - movement: only transform, opacity or filter animate, all of it is off
  *    under prefers-reduced-motion (the block before "print" kills it), and a
  *    scroll-linked movement is only where it explains a figure (the motion
@@ -24,10 +25,12 @@
 
 :root {
   --sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --display: Manrope, var(--sans);
   --mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --r-control: calc(var(--radius) * 0.8);
   --r-box: var(--radius);
   --r-window: calc(var(--radius) * 1.4);
+  --r-tile: 18px;
   --wrap: 1160px;
   --gutter: clamp(20px, 5vw, 48px);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -73,9 +76,9 @@ a:hover { text-decoration-thickness: 2px; }
 
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; border-radius: 2px; }
 
-h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
-h2 { font-size: clamp(1.75rem, 1.2rem + 1.9vw, 2.5rem); line-height: 1.12; letter-spacing: -0.02em; }
-h3 { font-size: 1.3125rem; line-height: 1.3; letter-spacing: -0.005em; }
+h1, h2, h3 { margin: 0; font-family: var(--display); text-wrap: balance; }
+h2 { font-size: clamp(1.875rem, 1.2rem + 2.2vw, 2.75rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.04em; }
+h3 { font-size: 1.3125rem; font-weight: 750; line-height: 1.25; letter-spacing: -0.025em; }
 p { margin: 0; text-wrap: pretty; }
 
 code, kbd, .mono { font-family: var(--mono); font-size: 0.92em; }
@@ -233,11 +236,11 @@ html:not(.js) .theme { display: none; }
 
 /* ------------------------------------------------------------------ sections */
 
-.section { padding-block: clamp(72px, 9vw, 128px); }
+.section { padding-block: clamp(64px, 7.5vw, 108px); }
 /* One second ground for the page: the card colour, edge to edge. */
 .section.band { background: var(--card); border-block: 1px solid var(--border); }
-.section-head { max-width: 40em; margin-bottom: clamp(32px, 5vw, 56px); }
-.section-head p, .work-head p, .cuts-intro, .ba-intro, .closing-head p {
+.section-head { max-width: 40em; margin-bottom: clamp(28px, 3.5vw, 44px); }
+.section-head p, .work-head p, .cuts-intro, .ba-intro, .closing-head > h2 + p {
   margin-top: 20px; font-size: 1.1875rem; line-height: 1.55; color: var(--muted-foreground);
 }
 
@@ -277,7 +280,7 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 
 .work-steps { margin: 0; padding: 0; list-style: none; }
 .work-steps > li + li { margin-top: clamp(72px, 9vw, 136px); }
-.work-steps h3 { font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem); letter-spacing: -0.015em; }
+.work-steps h3 { font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem); }
 .work-steps p { margin-top: 12px; max-width: 38em; }
 .work-steps figure { margin-top: 28px; }
 
@@ -292,7 +295,7 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 .ba-source { margin-top: 20px; font-size: 0.9375rem; color: var(--muted-foreground); }
 
 .bars { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
-.bars caption { text-align: left; font-weight: 600; font-size: 1.0625rem; }
+.bars caption { text-align: left; font-family: var(--display); font-weight: 750; font-size: 1.125rem; letter-spacing: -0.025em; }
 .legend { display: flex; gap: 20px; margin: 8px 0 16px; padding: 0; list-style: none; font-size: 0.875rem; color: var(--muted-foreground); }
 .legend li { display: flex; align-items: center; gap: 8px; }
 .key { width: 14px; height: 10px; border-radius: 2px; }
@@ -337,58 +340,132 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 .flow dd { margin: 0; color: var(--muted-foreground); }
 .flow code { color: var(--foreground); }
 
-/* What it does: four tiles that fill a 4 x 2 grid with no hole. The copy tile
- * takes 2 x 2, the formats 2 x 1, the last two 1 x 1 each. */
-.bento { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; grid-template-columns: minmax(0, 1fr); grid-auto-flow: dense; }
+/* What it does: four tiles on a 12-column grid with no hole, 7 + 5 and then
+ * 5 + 7. Each tile carries a figure of its own, and in the two smaller ones of
+ * each row the figure is what takes up the height the row has left over. */
+.bento { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 700px) {
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tile-big, .tile-wide { grid-column: span 2; }
+  .tile-copy, .tile-free { grid-column: span 2; }
 }
 @media (min-width: 1000px) {
-  .bento { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .tile-big { grid-row: span 2; }
+  .bento { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .tile-copy, .tile-free { grid-column: span 7; }
+  .tile-formats, .tile-flag { grid-column: span 5; }
 }
 .tile {
   display: flex; flex-direction: column;
-  padding: 28px; border-radius: var(--r-window);
+  padding: clamp(22px, 2.4vw, 32px); border-radius: var(--r-tile);
   background: var(--card); border: 1px solid var(--border);
 }
-.tile h3 { font-size: 1.1875rem; }
-.tile p { margin-top: 8px; font-size: 0.9375rem; color: var(--muted-foreground); }
-.tile-big h3 { font-size: clamp(1.375rem, 1.1rem + 0.8vw, 1.75rem); letter-spacing: -0.015em; }
-.tile-big p { font-size: 1.0625rem; max-width: 30em; }
-.tile-big figure { margin-top: auto; padding-top: 28px; }
-.tile-big .window { box-shadow: 0 1px 2px rgb(28 27 25 / 0.06), 0 18px 36px -18px rgb(28 27 25 / 0.3); }
-.tile-wide { justify-content: flex-end; }
-.tile-wide h3 { font-size: clamp(1.625rem, 1.2rem + 1.4vw, 2.375rem); line-height: 1.1; letter-spacing: -0.025em; }
-.tile-map { width: 100%; height: 44px; margin-bottom: 24px; }
+.tile p { margin-top: 8px; font-size: 1rem; line-height: 1.55; color: var(--muted-foreground); max-width: 36em; }
+.tile-copy h3 { font-size: clamp(1.5rem, 1.15rem + 0.9vw, 1.875rem); letter-spacing: -0.035em; }
+.tile-copy p { font-size: 1.0625rem; }
+.tile-copy figure { margin-top: auto; padding-top: 28px; }
+.tile-copy .window { box-shadow: 0 1px 2px rgb(28 27 25 / 0.06), 0 18px 36px -18px rgb(28 27 25 / 0.3); }
+.dark .tile-copy .window { box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 36px -18px rgb(0 0 0 / 0.8); }
 
-/* Questions */
-.faq { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 960px) { .faq { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 64px; } }
+/* The cluster sizes the app formats with, as a staircase: 11 steps from 1 KB
+ * to 1 MB, the 64 KB one in green. Choosing FAT32 dims the steps it cannot
+ * use. No script: the radio buttons drive it through :has(). */
+.units { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; margin: 0; padding: 28px 0 0; border: 0; }
+.units-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.units-fs { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--secondary); }
+.units-fs label {
+  position: relative; display: inline-flex; align-items: center; height: 34px; padding: 0 14px;
+  border-radius: 7px; font-size: 0.9375rem; font-weight: 600; color: var(--muted-foreground); cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+.units-fs input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.units-fs label:has(input:checked) { background: var(--card); color: var(--foreground); box-shadow: 0 1px 2px rgb(28 27 25 / 0.14); }
+.dark .units-fs label:has(input:checked) { background: var(--accent); box-shadow: none; }
+.units-fs label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.units-range { margin: 0; font-size: 0.875rem; }
+.units-range span + span { display: none; }
+.units:has(label + label input:checked) .units-range span { display: none; }
+.units:has(label + label input:checked) .units-range span + span { display: inline; }
+.units-scale { flex: 1 1 auto; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); grid-template-rows: minmax(72px, 1fr) auto; column-gap: 5px; align-items: end; margin-top: 20px; }
+.units-scale i { grid-row: 1; height: 100%; border-radius: 4px; background: var(--map-used); transform-origin: 50% 100%; transition: opacity 260ms var(--ease-out), transform 260ms var(--ease-out); }
+.units-scale i:nth-child(1) { height: 18%; }
+.units-scale i:nth-child(2) { height: 26%; }
+.units-scale i:nth-child(3) { height: 34%; }
+.units-scale i:nth-child(4) { height: 43%; }
+.units-scale i:nth-child(5) { height: 51%; }
+.units-scale i:nth-child(6) { height: 59%; }
+.units-scale i:nth-child(7) { height: 67%; background: var(--primary); }
+.units-scale i:nth-child(8) { height: 75%; }
+.units-scale i:nth-child(9) { height: 84%; }
+.units-scale i:nth-child(10) { height: 92%; }
+.units-scale span { grid-row: 2; margin-top: 8px; font-size: 0.8125rem; line-height: 1.3; color: var(--muted-foreground); white-space: nowrap; transition: opacity 260ms var(--ease-out); }
+.units-scale span:nth-of-type(1) { grid-column: 1 / span 3; justify-self: start; }
+.units-scale span:nth-of-type(2) { grid-column: 6 / span 3; justify-self: center; color: var(--foreground); font-weight: 600; }
+.units-scale span:nth-of-type(3) { grid-column: 9 / span 3; justify-self: end; }
+.units:has(label + label input:checked) .units-scale i:nth-child(n+8) { opacity: 0.22; transform: scaleY(0.82); }
+.units:has(label + label input:checked) .units-scale span:nth-of-type(3) { opacity: 0.45; }
+
+/* The map of the free-space tile takes the height the row leaves it; its
+ * intrinsic size is ignored, so drawing it cannot resize the tile. */
+.tile-map { width: 100%; height: 0; min-height: 88px; flex: 1 1 auto; margin-bottom: 24px; }
+/* Both maps are drawn by clustermap.js: without it there is nothing to show. */
+html:not(.js) .tile-map, html:not(.js) .closing-art { display: none; }
+
+/* The exFAT flag: the same six clusters read twice. Following the FAT, one
+ * at a time, each pointing to the next; with the flag, all at once. The
+ * highlight is the amber the app uses for what it is reading. */
+.chain { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: start; align-items: center; gap: 8px; margin-top: auto; padding-top: 28px; font-size: 0.875rem; color: var(--muted-foreground); white-space: nowrap; }
+.chain span:nth-of-type(3) { margin-top: 10px; }
+@media (min-width: 1000px) {
+  .chain { grid-template-columns: auto auto; gap: 14px 20px; }
+  .chain span:nth-of-type(3) { margin-top: 0; }
+}
+.chain-row { display: grid; grid-template-columns: repeat(6, 22px); gap: 12px; }
+.chain-row i { position: relative; height: 22px; border-radius: 3px; background: var(--map-used); }
+.chain-row i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--map-read); opacity: 0; }
+.chain-fat i + i::before { content: ""; position: absolute; right: 100%; top: 50%; width: 12px; height: 2px; margin-top: -1px; background: var(--map-free); }
+.chain-run { gap: 0; grid-template-columns: repeat(6, 1fr); width: 192px; }
+.chain-run i { border-radius: 0; }
+.chain-run i:first-child { border-radius: 3px 0 0 3px; }
+.chain-run i:last-child { border-radius: 0 3px 3px 0; }
+
+/* Questions: the heading keeps its place on the left while the list is read. */
+.faq { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 960px) {
+  .faq { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 64px; }
+  .faq-head { position: sticky; top: calc(96px + env(safe-area-inset-top, 0px)); align-self: start; }
+}
+.faq-head p { margin-top: 16px; color: var(--muted-foreground); }
+.faq-head a { color: var(--foreground); font-weight: 600; }
 .faq-list { border-bottom: 1px solid var(--border); }
 .faq details { border-top: 1px solid var(--border); }
 .faq summary {
   display: flex; align-items: center; justify-content: space-between; gap: 24px;
-  min-height: 64px; padding: 14px 0; cursor: pointer; list-style: none;
-  font-weight: 600; font-size: 1.125rem; line-height: 1.35;
+  min-height: 72px; padding: 16px 0; cursor: pointer; list-style: none;
+  font-family: var(--display); font-weight: 700; font-size: 1.1875rem; line-height: 1.3; letter-spacing: -0.02em;
 }
 .faq summary::-webkit-details-marker { display: none; }
+/* A plus that turns into a cross once the answer is open. */
 .faq summary::after {
-  content: ""; flex: none; width: 9px; height: 9px; margin: -4px 6px 0 0;
-  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
-  transform: rotate(45deg); transition: transform 240ms var(--ease-out);
+  content: ""; flex: none; width: 32px; height: 32px; border-radius: 50%;
+  background:
+    linear-gradient(currentColor, currentColor) center / 12px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 12px no-repeat,
+    var(--secondary);
+  transition: transform 320ms var(--ease-out);
 }
-.faq details[open] summary::after { transform: translate(0, 5px) rotate(-135deg); }
-.faq details p { padding-bottom: 22px; max-width: 40em; color: var(--muted-foreground); }
+.faq details[open] summary::after { transform: rotate(45deg); }
+@media (hover: hover) {
+  .faq summary:hover::after { background-color: var(--accent); filter: brightness(0.95); }
+}
+.faq details p { padding: 0 56px 26px 0; max-width: 42em; color: var(--muted-foreground); }
 .faq details a { color: var(--foreground); }
 /* The answer fades and rises into place; only opacity and transform move. */
 @media (prefers-reduced-motion: no-preference) {
-  .faq details[open] p { animation: rise-in 260ms var(--ease-out) both; }
+  .faq details[open] p { animation: rise-in 320ms var(--ease-out) both; }
 }
 
 /* Download: the close of the page, on the app's green. Text and the button
- * swap to the green's own foreground. */
+ * swap to the green's own foreground. Beside the heading, a cluster map in
+ * tints of that foreground defragments itself once. */
 .closing {
   --on: var(--primary-foreground);
   --on-soft: color-mix(in srgb, var(--primary-foreground) 86%, var(--primary));
@@ -406,54 +483,122 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 }
 .dark .closing .btn-primary { background: var(--primary); color: var(--primary-foreground); }
 .dark .closing .btn-primary:hover { background: color-mix(in srgb, var(--primary) 88%, var(--foreground)); }
-.closing-head { max-width: 44em; }
-.closing h2 { font-size: clamp(2.25rem, 1.2rem + 3.8vw, 4.25rem); line-height: 1.02; letter-spacing: -0.035em; }
-.closing-head p { color: var(--on-soft); }
-.closing .btn-primary { background: var(--on); color: var(--primary); }
+.closing-top { display: grid; gap: 36px; grid-template-columns: minmax(0, 1fr); }
+.closing-art { position: relative; height: 96px; }
+.closing-art canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+html:not(.dark) .closing-art canvas {
+  --map-well: var(--primary);
+  --map-free: rgb(255 255 255 / 0.1);
+  --map-used: rgb(255 255 255 / 0.34);
+  --map-frag: rgb(255 255 255 / 0.8);
+  --map-sys: rgb(255 255 255 / 0.5);
+  --map-read: #FFC94D;
+  --map-write: #FFFFFF;
+}
+@media (min-width: 960px) {
+  .closing-top { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; }
+  .closing-art { height: auto; min-height: 320px; }
+  /* The map fades out towards the words it stands beside. */
+  .closing-art canvas { -webkit-mask-image: linear-gradient(to right, transparent, #000 55%); mask-image: linear-gradient(to right, transparent, #000 55%); }
+}
+.closing h2 { font-size: clamp(2.25rem, 1.2rem + 3.8vw, 4.25rem); line-height: 1.02; }
+.closing-head > h2 + p { max-width: 34em; color: var(--on-soft); }
+.closing .btn-primary { min-height: 60px; padding: 10px 26px 10px 20px; border-radius: 10px; background: var(--on); color: var(--primary); box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.45); }
 .closing .btn-primary:hover { background: color-mix(in srgb, var(--on) 90%, var(--primary)); }
 .closing .get-note { color: var(--on-soft); }
 .closing a { color: inherit; }
-.dl-primary { margin-top: 40px; }
-.backup { display: flex; gap: 12px; margin-top: 32px; max-width: 46em; font-size: 0.9375rem; color: var(--on-soft); }
+.dl-primary { margin-top: 36px; }
+.backup { display: flex; gap: 12px; margin-top: 32px; max-width: 40em; font-size: 0.9375rem; line-height: 1.6; color: var(--on-soft); }
 .backup strong { color: var(--on); font-weight: 600; }
 .backup .icon { margin-top: 2px; color: var(--on); }
-.closing .files { margin-top: 56px; }
-.closing .files th, .closing .files td { border-color: var(--on-line); }
-.closing .files thead th, .closing .files tbody th small { color: var(--on-soft); }
-.closing .files tr.mine th::after { background: var(--on-line); color: var(--on); }
-.first-run { margin-top: 56px; max-width: 60em; }
-.first-run h3 { margin-bottom: 12px; }
-.first-run ul { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; font-size: 0.9375rem; }
+.closing .files { margin-top: clamp(48px, 6vw, 80px); }
+.closing .files th, .closing .files td, .closing .first-run dl > div { border-color: var(--on-line); }
+.closing .files thead th, .closing .files tbody th small, .closing .files td:last-child, .closing .sums span, .closing .first-run dd { color: var(--on-soft); }
+.closing .files tr.mine th span::after { background: var(--on); color: var(--primary); }
+.dark .closing .files tr.mine th span::after { background: var(--primary); color: var(--primary-foreground); }
+.closing .sums a, .closing .first-run code { color: var(--on); }
 
-.files { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
-.files caption { text-align: left; font-weight: 600; font-size: 1.0625rem; padding-bottom: 12px; }
-.files th, .files td { text-align: left; padding: 14px 16px 14px 0; border-top: 1px solid var(--border); vertical-align: top; }
-.files thead th { border-top: 0; color: var(--muted-foreground); font-weight: 500; padding-top: 0; }
-.files tbody th { font-weight: 600; width: 24%; }
-.files tbody th small { display: block; font-weight: 400; color: var(--muted-foreground); }
-.files a { font-family: var(--mono); font-size: 0.875rem; overflow-wrap: anywhere; }
-.files tr.mine th::after { content: attr(data-mine); display: table; margin-top: 6px; padding: 1px 8px; border-radius: 999px; background: color-mix(in oklch, var(--primary) 16%, transparent); color: var(--foreground); font-size: 0.75rem; font-weight: 500; }
+/* What to do the first time, on the same two columns as the downloads. */
+.first-run { margin-top: clamp(48px, 6vw, 72px); }
+.first-run h3, .files caption { font-family: var(--display); font-weight: 750; font-size: 1.25rem; letter-spacing: -0.025em; line-height: 1.25; }
+.first-run dl { margin: 16px 0 0; font-size: 0.9375rem; }
+.first-run dl > div { display: grid; grid-template-columns: 26% minmax(0, 1fr); padding: 18px 0; border-top: 1px solid var(--border); }
+.first-run dt { padding-right: 20px; font-weight: 600; }
+.first-run dd { margin: 0; max-width: 46em; }
+@media (max-width: 640px) {
+  .first-run dl > div { display: block; padding: 14px 0; }
+  .first-run dd { margin-top: 4px; }
+}
+
+/* The downloads, for the app and for the CLI: the same three columns. */
+.files { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.9375rem; }
+.files caption { text-align: left; padding-bottom: 16px; }
+.files th, .files td { text-align: left; padding: 18px 20px 18px 0; border-top: 1px solid var(--border); vertical-align: top; }
+.files thead th { border-top: 0; color: var(--muted-foreground); font-size: 0.875rem; font-weight: 500; padding-block: 0 10px; }
+.files thead th:nth-child(1) { width: 26%; }
+.files thead th:nth-child(2) { width: 40%; }
+/* On a tablet the file names need more of the row to stay on one line. */
+@media (max-width: 900px) {
+  .files thead th:nth-child(1) { width: 24%; }
+  .files thead th:nth-child(2) { width: 47%; }
+}
+.files tbody th { font-weight: 600; }
+.files tbody th small { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted-foreground); }
+.files td:last-child { padding-right: 0; color: var(--muted-foreground); }
+.files a { display: inline-flex; align-items: flex-start; gap: 10px; font-family: var(--mono); font-size: 0.875rem; line-height: 1.6; overflow-wrap: anywhere; }
+.files a .icon { width: 18px; height: 18px; margin-top: 2px; transition: transform 220ms var(--ease-out); }
+@media (hover: hover) {
+  .files a:hover .icon { transform: translateY(2px); }
+}
+.files tr.mine th span::after {
+  content: attr(data-mine); display: inline-block; margin-left: 10px; padding: 2px 9px; border-radius: 999px; vertical-align: 1px;
+  background: color-mix(in oklch, var(--primary) 16%, transparent); color: var(--foreground);
+  font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+/* On a phone each download is a block: the system, the file as a button of
+ * its own, and what it needs under it. */
 @media (max-width: 640px) {
   .files, .files tbody, .files tr, .files th, .files td { display: block; width: auto; }
   .files thead { display: none; }
-  .files tbody tr { padding: 12px 0; border-top: 1px solid var(--border); }
-  .closing .files tbody tr { border-color: var(--on-line); }
   .files caption { display: block; }
-  .files tbody th, .files td { border: 0; padding: 3px 0; width: auto; }
-  .files td::before { content: attr(data-label) ": "; font-weight: 500; }
+  .files tbody tr { padding: 16px 0; border-top: 1px solid var(--border); }
+  .closing .files tbody tr { border-color: var(--on-line); }
+  .files tbody th, .files td { border: 0; padding: 0; }
+  .files a { display: flex; align-items: center; min-height: 48px; margin-top: 10px; padding: 8px 14px; border: 1px solid var(--input); border-radius: 10px; text-decoration: none; }
+  .closing .files a { border-color: var(--on-line); }
+  .files a .icon { margin-top: 0; }
+  .files td:last-child { margin-top: 10px; font-size: 0.875rem; }
+  .files td:last-child::before { content: attr(data-label) ": "; }
 }
-.sums { margin-top: 16px; font-size: 0.9375rem; }
+/* The checksums and the release notes: two links, each with what it is for. */
+.sums { display: flex; flex-wrap: wrap; gap: 0 40px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 0.9375rem; }
+.sums li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.sums a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+.sums a .icon { width: 16px; height: 16px; }
+.sums span { color: var(--muted-foreground); }
 
-/* The CLI of v1.3.0: still there, set quieter than the rest. */
-.legacy .section-head h2 { font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2rem); }
-.install { display: grid; gap: 40px; grid-template-columns: minmax(0, 1fr); margin-top: 56px; }
-@media (min-width: 900px) { .install { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; } }
-.install h3 { margin-bottom: 12px; font-size: 1.125rem; }
-.install p, .install li { font-size: 0.9375rem; }
-.install ul { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; }
+/* The CLI of v1.3.0: still there, set quieter than the rest, with its
+ * heading on the left like the questions. */
+.legacy h2 { font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2rem); letter-spacing: -0.035em; }
+.cli { display: grid; gap: 32px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 960px) {
+  .cli { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 64px; }
+  .cli-head { position: sticky; top: calc(96px + env(safe-area-inset-top, 0px)); align-self: start; }
+}
+.cli-head p { margin-top: 16px; color: var(--muted-foreground); }
+/* The column is narrower here: the file names need more of it. */
+.cli .files thead th:nth-child(1) { width: 28%; }
+.cli .files thead th:nth-child(2) { width: 46%; }
+.install, .usage { margin-top: 48px; }
+.install h3, .usage h3 { font-size: 1.25rem; }
+.install p, .usage li { font-size: 0.9375rem; }
+.install h3 + p { margin-top: 12px; }
+.usage ul { display: grid; gap: 14px 40px; margin: 16px 0 0; padding: 0; list-style: none; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 700px) { .usage ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.usage li { padding-top: 14px; border-top: 1px solid var(--border); }
 /* A flag such as -c must not break at its hyphen; only a whole command wraps. */
-.install li code { white-space: nowrap; }
-.install li code.cmd { white-space: normal; }
+.usage li code { white-space: nowrap; }
+.usage li code.cmd { white-space: normal; }
 .code { position: relative; margin: 12px 0 0; }
 .code + p { margin-top: 20px; }
 .code pre {
@@ -482,8 +627,10 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 
 /* -------------------------------------------------------------------- footer */
 
-.foot { border-top: 1px solid var(--border); padding-block: 40px 56px; font-size: 0.9375rem; color: var(--muted-foreground); }
-.foot .wrap { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: baseline; justify-content: space-between; }
+.foot { border-top: 1px solid var(--border); padding-block: 36px 48px; font-size: 0.9375rem; color: var(--muted-foreground); }
+.foot .wrap { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between; }
+.foot p { display: flex; align-items: center; gap: 12px; }
+.foot p svg { width: 22px; height: 22px; flex: none; }
 .foot ul { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
 .foot a { color: var(--foreground); }
 
@@ -563,7 +710,7 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
  * it is never hidden, only a little smaller before it arrives. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
-    .work-steps .window, .cuts-shot .window, .tile-big .window {
+    .work-steps .window, .cuts-shot .window, .tile-copy .window {
       transform-origin: 50% 0;
       animation: shot-in linear both;
       animation-timeline: view();
@@ -587,13 +734,26 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 }
 @keyframes bar-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
+/* The FAT chain is read once when it comes on screen (main.js sets .play):
+ * six hops along the first row, one sweep over the second. */
+@media (prefers-reduced-motion: no-preference) {
+  .chain.play .chain-fat i::after { animation: chain-hop 520ms linear both; }
+  .chain.play .chain-fat i:nth-child(2)::after { animation-delay: 520ms; }
+  .chain.play .chain-fat i:nth-child(3)::after { animation-delay: 1040ms; }
+  .chain.play .chain-fat i:nth-child(4)::after { animation-delay: 1560ms; }
+  .chain.play .chain-fat i:nth-child(5)::after { animation-delay: 2080ms; }
+  .chain.play .chain-fat i:nth-child(6)::after { animation-delay: 2600ms; }
+  .chain.play .chain-run i::after { animation: chain-hop 900ms linear both; }
+}
+@keyframes chain-hop { 0%, 100% { opacity: 0; } 12%, 78% { opacity: 1; } }
+
 /* A link's rule takes its ink on hover instead of jumping thicker. */
 @media (hover: hover) {
-  .foot a, .sums a, .ba-source a, .get-links a, .license a, .backup a {
+  .foot a, .sums a, .files a, .faq-head a, .ba-source a, .get-links a, .license a, .backup a {
     text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
     transition: text-decoration-color 160ms var(--ease-out);
   }
-  .foot a:hover, .sums a:hover, .ba-source a:hover, .get-links a:hover, .license a:hover, .backup a:hover {
+  .foot a:hover, .sums a:hover, .files a:hover, .faq-head a:hover, .ba-source a:hover, .get-links a:hover, .license a:hover, .backup a:hover {
     text-decoration-color: currentColor;
   }
 }
@@ -617,9 +777,14 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
   .nav a, .tool { height: 44px; }
   .tool { width: 44px; }
   .tool.text { width: auto; }
-  .foot ul a, .files a, .sums a, .ba-source a, .get-links a {
+  /* A link inside a sentence stays a link in a sentence (the two under the
+   * chart): 44 px there would pull its line away from the others. */
+  .foot ul a, .get-links a {
     display: inline-block; min-height: 44px; padding-block: 11px;
   }
+  .files a { min-height: 44px; align-items: center; }
+  .files a .icon { margin-top: 0; }
+  .units-fs label { height: 44px; padding: 0 18px; }
   .get-links { gap: 0 20px; }
   /* A thumb is wider than a cursor: the small square buttons grow too. */
   .copy { width: 44px; height: 44px; top: 6px; right: 6px; }
@@ -647,7 +812,7 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 /* --------------------------------------------------------------------- print */
 
 @media print {
-  .top, .lang-strip, .stage canvas, .tile-map, .copy { display: none; }
+  .top, .lang-strip, .stage canvas, .tile-map, .closing-art, .copy { display: none; }
   .closing { background: none; color: inherit; }
 }
 

@@ -9,6 +9,7 @@
   'use strict';
 
   var FREE = 0, USED = 1, FRAG = 2, SYS = 3, READ = 4, WRITE = 5;
+  var GAP = 0.18;   // the space between two cells, as a share of their pitch
   var reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   function rng(seed) {
@@ -98,19 +99,46 @@
     return null;
   }
 
-  // Free space in one block: a defragmented volume, data first and free space after.
-  function orderedScene(cols, rows) {
-    var n = cols * rows, c = new Uint8Array(n), r = rng(3);
-    for (var i = 0; i < n; i++) {
-      var col = i % cols;
-      c[i] = col < 3 && i < cols ? SYS : col < cols * 0.7 ? USED : col < cols * 0.74 && r() < 0.5 ? USED : FREE;
+  // Free space in one block: a volume whose files are whole but whose free
+  // space is in holes. Each step fills one hole with clusters taken from the
+  // end of the data, until the free space is a single block.
+  function gatherScene(cols, rows) {
+    var n = cols * rows, r = rng(5), c = new Uint8Array(n);
+    var end = Math.floor(n * 0.8), i = 3;
+    c[0] = c[1] = c[2] = SYS;
+    while (i < end) {
+      var hole = r() < 0.22, len = hole ? 1 + Math.floor(r() * 4) : 3 + Math.floor(r() * 9);
+      for (var k = 0; k < len && i < end; k++) c[i++] = hole ? FREE : USED;
     }
-    return { cells: c, steps: [] };
+    var v = new Uint8Array(c), moves = [], tail = end - 1;
+    for (var at = 3; at < tail; at++) {
+      var src = [], dst = [];
+      while (at < tail && v[at] === FREE) {
+        while (tail > at && v[tail] !== USED) tail--;
+        if (tail <= at) break;
+        v[at] = USED; v[tail] = FREE;
+        dst.push(at++); src.push(tail--);
+      }
+      if (dst.length) moves.push({ src: src, dst: dst });
+    }
+    var steps = moves.map(function (m) {
+      return function (p, view) {
+        var k = Math.ceil(p * m.dst.length);
+        for (var j = 0; j < m.dst.length; j++) {
+          view[m.src[j]] = p >= 1 ? FREE : j < k ? READ : USED;
+          view[m.dst[j]] = p >= 1 ? USED : j < k ? WRITE : FREE;
+        }
+      };
+    });
+    return { cells: c, steps: steps };
   }
 
+  // `fit`: the cells fill the width of the canvas exactly, from its left
+  // edge, and as many rows as its height holds (a figure inside a tile).
+  // Without it the map keeps its pitch and hugs the right edge of the page.
   var SCENES = {
-    hero: { pitch: 13, build: function (cols, rows) { return defragScene(cols, rows, 11, { fill: 0.72 }); }, step: 320, delay: 1000 },
-    ordered: { pitch: 9, rows: 4, build: orderedScene, step: 0, delay: 0 }
+    closing: { pitch: 15, build: function (cols, rows) { return defragScene(cols, rows, 23, { fill: 0.68, per: 44 }); }, step: 260, delay: 600 },
+    gather: { pitch: 11, fit: true, build: gatherScene, step: 170, delay: 500 }
   };
 
   // ------------------------------------------------------------------- maps
@@ -130,7 +158,7 @@
     var w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
     var cols = Math.max(8, Math.floor(w / sc.pitch));
-    var rows = sc.rows || Math.max(4, Math.floor(h / sc.pitch));
+    var rows = Math.max(4, Math.floor(h / (sc.fit ? w / (cols - GAP) : sc.pitch) + GAP));
     if (cols === this.cols && rows === this.rows) { this.draw(); return; }
     this.cols = cols; this.rows = rows;
     var built = sc.build(cols, rows);
@@ -167,11 +195,12 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
     var col = colours(cv);
-    var pitch = Math.min(w / this.cols, h / this.rows);
-    var gap = Math.max(1.5, pitch * 0.18), s = pitch - gap;
+    var fit = this.scene.fit;
+    var pitch = fit ? w / (this.cols - GAP) : Math.min(w / this.cols, h / this.rows);
+    var gap = fit ? pitch * GAP : Math.max(1.5, pitch * GAP), s = pitch - gap;
     function px(v) { return Math.round(v * dpr) / dpr; }
     // Right-aligned, so the map hugs the edge of the page.
-    var x0 = w - pitch * this.cols + gap;
+    var x0 = fit ? 0 : w - pitch * this.cols + gap;
     for (var i = 0; i < this.view.length; i++) {
       cell(g, col, this.view[i], px(x0 + (i % this.cols) * pitch), px(Math.floor(i / this.cols) * pitch), px(s));
     }
