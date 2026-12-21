@@ -1,13 +1,14 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "XFDefrag",
-  "version": "1.6.1",
+  "version": "1.6.3",
   "identifier": "io.github.dsancalm.xfdefrag",
   "build": {
     "frontendDist": "../build",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "beforeBuildCommand": "pnpm build",
+    "beforeBundleCommand": "./appimage-licenses.sh collect"
   },
   "app": {
     "windows": [
@@ -46,7 +47,10 @@
     },
     "linux": {
       "appimage": {
-        "bundleMediaFramework": false
+        "bundleMediaFramework": false,
+        "files": {
+          "/usr/share": "target/appimage-share"
+        }
       }
     }
   }

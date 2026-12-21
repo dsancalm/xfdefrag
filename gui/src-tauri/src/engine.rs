@@ -122,6 +122,7 @@ pub fn run(
             done: true,
         });
     }
+    let _awake = crate::awake::stay_awake();
     // A closed window: the run goes on (closing asks to stop first).
     let end = run_engine(xfdefrag_engine::run, &args, stop, &mut |v| {
         let _ = on_event.send(v);

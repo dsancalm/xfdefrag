@@ -37,6 +37,10 @@ sola pieza.
   también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
   tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
   apareciendo en la lista y puedes volver a formatearla.
+- **El ordenador no se duerme a mitad**: mientras trabaja, la app evita que el equipo se suspenda
+  por inactividad. La pantalla puede apagarse (en Xfce se queda encendida) y cerrar la tapa sigue
+  suspendiendo. En algunos escritorios de Linux, Suspender pide confirmación o no actúa hasta que
+  termina.
 - **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
   obligaría a reescribir las entradas `..` de sus subcarpetas).
 - **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
@@ -217,4 +221,6 @@ Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licenc
 vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
 salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
-iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro.
+iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro. En la AppImage
+también salen los de las bibliotecas del sistema que la acompañan (WebKitGTK, GTK y otras de
+Ubuntu, muchas con licencia LGPL), con la dirección del código fuente de cada una.

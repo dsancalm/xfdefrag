@@ -150,6 +150,7 @@ jobs:
           cat XFDefrag.desktop
           grep -qx 'Exec=xfdefrag-gui' XFDefrag.desktop
           test -s "$(readlink -f .DirIcon)"
+          "$GITHUB_WORKSPACE/gui/appimage-licenses.sh" check .    # its system libraries
       - name: Check the disk image
         if: runner.os == 'macOS'
         run: |

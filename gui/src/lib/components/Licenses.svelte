@@ -1,18 +1,32 @@
 <script lang="ts">
 	// The third-party notices: the licence texts of what the app carries
-	// inside (gui/third-party.ts writes them at build time), loaded on open.
+	// inside (gui/third-party.ts writes them at build time) and, in the
+	// AppImage, of the system libraries next to it, loaded on open.
 	import { Dialog } from 'bits-ui';
 	import { Button } from '$lib/components/ui/button';
 	import { t } from '$lib/i18n/index.svelte';
-	import type { ThirdParty } from 'virtual:third-party';
+	import { systemNotices } from '$lib/api';
+	import type { Group, ThirdParty } from 'virtual:third-party';
 
 	let open = $state(false);
-	let data = $state<ThirdParty | null>(null);
+	let data = $state.raw<ThirdParty | null>(null);
+	let system = $state.raw<Group[]>([]);
 
 	async function load() {
-		if (!data) data = JSON.parse((await import('virtual:third-party')).default);
+		if (data) return;
+		data = JSON.parse((await import('virtual:third-party')).default);
+		system = await systemNotices();
 	}
 </script>
+
+{#snippet list(groups: Group[], heading: 'h3' | 'h4')}
+	{#each groups as g, i (i)}
+		<section class={['[content-visibility:auto] [contain-intrinsic-size:auto_400px]', i && 'mt-5 border-t pt-4']}>
+			<svelte:element this={heading} class="mb-2 font-semibold break-words text-foreground">{g.names.join(', ')}</svelte:element>
+			<pre class="font-mono text-[11px] leading-4 whitespace-pre-wrap text-muted-foreground">{g.text}</pre>
+		</section>
+	{/each}
+{/snippet}
 
 <Dialog.Root bind:open onOpenChange={(v) => v && load()}>
 	<Dialog.Trigger>
@@ -40,12 +54,12 @@
 				{:else if !data.groups.length}
 					<p class="text-muted-foreground">{t('licenses.dev')}</p>
 				{:else}
-					{#each data.groups as g, i (i)}
-						<section class={i ? 'mt-5 border-t pt-4' : ''}>
-							<h3 class="mb-2 font-semibold text-foreground">{g.names.join(', ')}</h3>
-							<pre class="font-mono text-[11px] leading-4 whitespace-pre-wrap text-muted-foreground">{g.text}</pre>
-						</section>
-					{/each}
+					{@render list(data.groups, 'h3')}
+					{#if system.length}
+						<h3 class="mt-8 mb-1 text-sm font-semibold text-foreground">{t('licenses.system')}</h3>
+						<p class="mb-4 text-muted-foreground">{t('licenses.systemBody')}</p>
+						{@render list(system, 'h4')}
+					{/if}
 				{/if}
 			</div>
 			<div class="flex justify-end">
