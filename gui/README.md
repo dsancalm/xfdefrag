@@ -63,6 +63,13 @@ cargo test
   que abandona el movimiento en curso (o lo termina, si ya escribía el
   cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
   antes y espera a que el motor acabe.
+- **Sin suspensión**: durante cada ejecución del motor, y solo entonces, la
+  app pide al sistema que no se suspenda por inactividad
+  (`src-tauri/src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide
+  al escritorio por D-Bus (`org.gnome.SessionManager` en GNOME, Cinnamon y
+  MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si no responde
+  ninguno, a logind. Si nada de eso funciona, el trabajo sigue igual, y si la
+  app muere el permiso se suelta solo.
 - **Volver a montar**: solo las unidades que la app desmontó, cuando las
   suelta: al volver a la lista o al cerrar la ventana. La pantalla de
   resultado lo avisa. No se montan mientras el volumen esté sucio o

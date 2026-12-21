@@ -7,6 +7,7 @@
 //! Authorization Services and authopen), keeps it open until the user goes
 //! back to the list, and hands it to the engine with --fd.
 
+mod awake;
 mod engine;
 #[cfg(target_os = "macos")]
 mod macos;

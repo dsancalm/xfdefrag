@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "xfdefrag-gui"
-version = "1.6.1"
+version = "1.6.2"
 description = "xfdefrag: defragment FAT and exFAT drives (graphical app)"
 authors = ["xfdefrag"]
 license = "MIT"
@@ -14,10 +14,10 @@ name = "xfdefrag_gui_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
