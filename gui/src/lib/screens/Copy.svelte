@@ -82,7 +82,7 @@
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
 				{#if queue.length}
-					<ul class="max-h-44 overflow-y-auto rounded-md border border-input bg-background">
+					<ul class="max-h-48 overflow-y-auto rounded-md border border-input bg-background">
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}

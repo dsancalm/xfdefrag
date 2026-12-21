@@ -132,14 +132,14 @@ export function drawMap(canvas: HTMLCanvasElement, cells: ArrayLike<number>, opt
 	const gap = Math.max(1.5, pitch * 0.18);
 	const s = pitch - gap;
 	const px = (v: number) => Math.round(v * dpr) / dpr;
-	const [t0, t1] = opts.target ?? [-1, -1];
+	const targets = opts.targets ?? [];
 	for (let i = 0; i < cells.length; i++) {
-		// the target's cells look alike, whatever else a cell holds
-		const inTarget = i >= t0 && i <= t1;
+		// the targets' cells look alike, whatever else a cell holds
+		const inTarget = targets.some(([a, b]) => i >= a && i <= b);
 		cell(g, col, inTarget ? 0 : cells[i], px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
 		if (opts.marks?.[i] && !inTarget) dot(g, col, px((i % cols) * pitch), px(Math.floor(i / cols) * pitch), px(s));
 	}
-	for (const [a, b] of opts.targets ?? []) {
+	for (const [a, b] of targets) {
 		g.save();
 		g.fillStyle = col.target;
 		g.globalAlpha = TARGET_ALPHA;
