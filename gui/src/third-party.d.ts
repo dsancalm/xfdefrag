@@ -8,8 +8,6 @@ declare module 'virtual:third-party' {
 	}
 	export interface ThirdParty {
 		groups: Group[];
-		/** packages that ship no licence file: name, SPDX expression, source */
-		bare: string[];
 	}
 	const json: string;
 	export default json;

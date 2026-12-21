@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 // The third-party notices shown in the app (Licenses.svelte): the licence
 // texts of every package that ends up inside it. The Rust crates come from
-// `cargo metadata` (normal dependencies of src-tauri, for the targets of the
-// OS being built), the JavaScript packages from the modules of the client
-// bundle, plus what neither lists: the CSS that Tailwind writes, the fonts
-// and the GitHub mark. Computed in `vite build` (beforeBuildCommand of
+// `cargo tree` (normal dependencies of src-tauri, for the targets of the OS
+// being built), the JavaScript packages from the modules of the client
+// bundle, plus what neither lists: the CSS that Tailwind writes, the fonts,
+// the GitHub mark and the shadcn-svelte components copied into
+// src/lib/components/ui. A package that ships no licence file takes the one
+// in licenses/<owner>-<repo>.txt (its repository's), and the build fails if
+// there is none. Computed in `vite build` (beforeBuildCommand of
 // `tauri build`); in `vite dev` the list is empty.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -34,46 +37,40 @@ function licenseFiles(dir: string): string[] {
 		.sort();
 }
 
+function cargo(root: string, args: string[]): string {
+	const manifest = ['--locked', '--manifest-path', join(root, 'src-tauri/Cargo.toml')];
+	return execFileSync('cargo', [...args, ...manifest], { encoding: 'utf8', maxBuffer: 1 << 28 });
+}
+
 function rustCrates(root: string): Pkg[] {
 	const triples = TRIPLES[process.platform];
 	if (!triples) throw new Error(`third-party: no targets for ${process.platform}`);
-	const args = ['metadata', '--locked', '--format-version', '1', '--manifest-path', join(root, 'src-tauri/Cargo.toml')];
-	for (const t of triples) args.push('--filter-platform', t);
-	const meta = JSON.parse(execFileSync('cargo', args, { encoding: 'utf8', maxBuffer: 1 << 28 }));
-	const packages = new Map<string, any>(meta.packages.map((p: any) => [p.id, p]));
-	const nodes = new Map<string, any>(meta.resolve.nodes.map((n: any) => [n.id, n]));
-	// what the app links: normal dependencies only (no build or dev ones)
-	const seen = new Set<string>();
-	const stack = [meta.resolve.root as string];
-	while (stack.length) {
-		const id = stack.pop()!;
-		if (seen.has(id)) continue;
-		seen.add(id);
-		for (const d of nodes.get(id).deps) if (d.dep_kinds.some((k: any) => k.kind === null)) stack.push(d.pkg);
+	// what the app links: normal dependencies only (no build or dev ones),
+	// as cargo builds them (cargo metadata's resolve also lists optional
+	// dependencies that no enabled feature turns on)
+	const tree = cargo(root, ['tree', '-e', 'normal', '--prefix', 'none', '-f', '{p}', ...triples.flatMap((t) => ['--target', t])]);
+	const meta = JSON.parse(cargo(root, ['metadata', '--format-version', '1']));
+	const packages = new Map<string, any>(meta.packages.filter((p: any) => p.source).map((p: any) => [`${p.name} ${p.version}`, p]));
+	const names = new Set<string>();
+	for (const line of tree.split('\n')) {
+		if (!line) continue;
+		const m = line.replace(/ \(\*\)$/, '').match(/^(\S+) v(\S+)(?: \(proc-macro\))?(?: \((.+)\))?$/);
+		if (!m) throw new Error(`third-party: cargo tree line not understood: ${line}`);
+		if (m[3]?.startsWith('/')) continue; // our own crates (src-tauri, rust/engine)
+		if (m[3]) throw new Error(`third-party: crate from an unexpected source: ${line}`);
+		names.add(`${m[1]} ${m[2]}`);
 	}
-	const crates: Pkg[] = [];
-	for (const id of seen) {
-		const p = packages.get(id);
-		if (!p.source) continue; // our own crates (src-tauri, rust/engine)
-		crates.push({
-			name: `${p.name} ${p.version}`,
-			license: p.license ?? '?',
-			url: p.repository ?? `https://crates.io/crates/${p.name}`,
-			files: licenseFiles(dirname(p.manifest_path))
-		});
-	}
-	return crates;
+	return [...names].map((name) => {
+		const p = packages.get(name);
+		if (!p) throw new Error(`third-party: ${name} is not in cargo metadata`);
+		return { name, license: p.license ?? '?', url: p.repository ?? '', files: licenseFiles(dirname(p.manifest_path)) };
+	});
 }
 
 function npmPackage(dir: string): Pkg {
 	const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 	const repo = typeof p.repository === 'string' ? p.repository : p.repository?.url;
-	return {
-		name: `${p.name} ${p.version}`,
-		license: p.license ?? '?',
-		url: repo ?? `https://www.npmjs.com/package/${p.name}`,
-		files: licenseFiles(dir)
-	};
+	return { name: `${p.name} ${p.version}`, license: p.license ?? '?', url: repo ?? '', files: licenseFiles(dir) };
 }
 
 /** The package a bundled module belongs to: the nearest package.json with a
@@ -84,6 +81,15 @@ function packageDir(file: string): string | null {
 		if (existsSync(pj) && JSON.parse(readFileSync(pj, 'utf8')).name) return dir;
 	}
 	return null;
+}
+
+/** licenses/<owner>-<repo>.txt for a package that ships no licence file. */
+function vendored(root: string, p: Pkg): string[] {
+	const m = p.url.match(/github\.com\/([^/]+)\/([^/.#?]+)/);
+	const file = m && join(root, 'licenses', `${m[1]}-${m[2]}.txt`);
+	if (!file || !existsSync(file))
+		throw new Error(`third-party: ${p.name} (${p.license}, ${p.url || 'no repository'}) ships no licence file: add its text to gui/licenses/`);
+	return [file];
 }
 
 function notices(root: string, moduleIds: string[]): ThirdParty {
@@ -101,22 +107,20 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	pkgs.push(
 		{ name: 'Atkinson Hyperlegible Next', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-next.txt')] },
 		{ name: 'Atkinson Hyperlegible Mono', license: 'OFL-1.1', url: '', files: [join(root, 'static/fonts/OFL-atkinson-mono.txt')] },
-		{ name: 'Octicons (mark-github)', license: 'MIT', url: '', files: [join(root, 'src/lib/components/LICENSE-octicons.txt')] }
+		{ name: 'Octicons (mark-github)', license: 'MIT', url: '', files: [join(root, 'src/lib/components/LICENSE-octicons.txt')] },
+		{ name: 'shadcn-svelte (src/lib/components/ui)', license: 'MIT', url: '', files: [join(root, 'licenses/shadcn-svelte.txt')] }
 	);
 
 	// one entry per distinct text, with every package that ships it
 	const byText = new Map<string, Group>();
-	const bare: string[] = [];
 	for (const p of pkgs) {
-		if (!p.files.length) {
-			bare.push(`${p.name} (${p.license}) ${p.url}`);
-			continue;
-		}
-		for (const f of p.files) {
+		// MPL-2.0 asks to say where the source code is
+		const name = /MPL/.test(p.license) && p.url ? `${p.name} (${p.url})` : p.name;
+		for (const f of p.files.length ? p.files : vendored(root, p)) {
 			const text = readFileSync(f, 'utf8').replace(/\r\n?/g, '\n').trim();
 			const key = text.replace(/\s+/g, ' ');
 			const g = byText.get(key) ?? { names: [], text };
-			if (!g.names.includes(p.name)) g.names.push(p.name);
+			if (!g.names.includes(name)) g.names.push(name);
 			byText.set(key, g);
 		}
 	}
@@ -124,7 +128,7 @@ function notices(root: string, moduleIds: string[]): ThirdParty {
 	const groups = [...byText.values()];
 	for (const g of groups) g.names.sort(order);
 	groups.sort((a, b) => order(a.names[0], b.names[0]));
-	return { groups, bare: bare.sort(order) };
+	return { groups };
 }
 
 export function thirdParty(): Plugin {
@@ -136,11 +140,11 @@ export function thirdParty(): Plugin {
 		// a placeholder: the modules of the bundle are only known at its end
 		load(id) {
 			if (id !== '\0' + ID) return null;
-			const empty: ThirdParty = { groups: [], bare: [] };
+			const empty: ThirdParty = { groups: [] };
 			return `export default ${JSON.stringify(dev ? JSON.stringify(empty) : TOKEN)};`;
 		},
 		generateBundle(_, bundle) {
-			if (this.environment.name !== 'client') return;
+			if (this.environment.config.consumer !== 'client') return;
 			const ids = Object.values(bundle).flatMap((c) => (c.type === 'chunk' ? c.moduleIds : []));
 			const json = JSON.stringify(notices(this.environment.config.root, ids));
 			const token = new RegExp(`(["'\`])${TOKEN}\\1`);

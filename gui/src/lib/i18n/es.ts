@@ -25,7 +25,6 @@ export const es = {
 		'XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.',
 	'licenses.loading': 'Cargando…',
 	'licenses.dev': 'La lista se crea al compilar la app.',
-	'licenses.bare': 'Sin texto de licencia en el paquete (nombre, licencia y código fuente)',
 	'licenses.close': 'Cerrar',
 	'drives.loading': 'Buscando unidades…',
 	'drives.error': 'No se pudo leer la lista de unidades',

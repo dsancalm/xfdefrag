@@ -25,7 +25,6 @@ export const en: Record<keyof typeof es, string> = {
 		'XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licences.',
 	'licenses.loading': 'Loading…',
 	'licenses.dev': 'The list is made when the app is built.',
-	'licenses.bare': 'No licence text in the package (name, licence and source code)',
 	'licenses.close': 'Close',
 	'drives.loading': 'Looking for drives…',
 	'drives.error': 'Couldn’t read the list of drives',

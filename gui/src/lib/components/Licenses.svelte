@@ -27,7 +27,14 @@
 		>
 			<Dialog.Title class="text-base font-semibold">{t('licenses.title')}</Dialog.Title>
 			<Dialog.Description class="text-[13px] leading-[18px] text-muted-foreground">{t('licenses.body')}</Dialog.Description>
-			<div class="selectable min-h-0 flex-1 overflow-y-auto rounded-md border bg-card p-4 text-xs leading-4">
+			<!-- focusable so the keyboard can scroll it (WebKit does not focus scroll areas on its own) -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div
+				role="region"
+				aria-label={t('licenses.title')}
+				tabindex="0"
+				class="selectable min-h-0 flex-1 overflow-y-auto rounded-md border bg-card p-4 text-xs leading-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+			>
 				{#if !data}
 					<p class="text-muted-foreground">{t('licenses.loading')}</p>
 				{:else if !data.groups.length}
@@ -39,14 +46,6 @@
 							<pre class="font-mono text-[11px] leading-4 whitespace-pre-wrap text-muted-foreground">{g.text}</pre>
 						</section>
 					{/each}
-					{#if data.bare.length}
-						<section class="mt-5 border-t pt-4">
-							<h3 class="mb-2 font-semibold text-foreground">{t('licenses.bare')}</h3>
-							<ul class="font-mono text-[11px] leading-4 text-muted-foreground">
-								{#each data.bare as b (b)}<li>{b}</li>{/each}
-							</ul>
-						</section>
-					{/if}
 				{/if}
 			</div>
 			<div class="flex justify-end">
