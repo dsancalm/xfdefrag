@@ -219,6 +219,13 @@ pub fn json_map(v: &Vol) {
         .emit();
 }
 
+/// `json_gaps`: the `gaps` event: every free run as start, length, start,
+/// length… in clusters and disk order.
+pub fn json_gaps(v: &Vol) {
+    let runs = free_runs(v).iter().flat_map(|r| [r.start, r.len]).collect();
+    Event::new("gaps").nums("runs", runs).emit();
+}
+
 // ------------------------------------------------------------------
 // Live map: `progress` events
 // ------------------------------------------------------------------
@@ -463,6 +470,18 @@ mod tests {
         assert_eq!(
             keys,
             ["v", "event", "per", "cluster_size", "clusters", "cells"]
+        );
+    }
+
+    #[test]
+    fn gaps_event_lists_every_free_run_in_disk_order() {
+        // the app chooses where a copy goes from these: 7 and 11 are free
+        out::install(Run::default());
+        json_gaps(&small_vol());
+        let r = out::uninstall().unwrap_or_default();
+        assert_eq!(
+            r.events(),
+            vec![json!({"v":1,"event":"gaps","runs":[7, 1, 11, 1]})]
         );
     }
 

@@ -50,6 +50,10 @@ export interface MapEv {
 	cluster_size: number;
 	cells: string;
 }
+/** Every free run, in clusters and disk order: start, length, start, length… */
+export interface GapsEv {
+	runs: number[];
+}
 export interface PlanEv {
 	defragment: number;
 	mark_contiguous: number;

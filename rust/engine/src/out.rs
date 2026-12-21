@@ -317,6 +317,12 @@ impl Event {
         self
     }
 
+    /// A list of numbers (not in v1.3).
+    pub fn nums(mut self, k: &str, v: Vec<u32>) -> Event {
+        self.0.insert(k.into(), Value::from(v));
+        self
+    }
+
     /// The event as a JSON value.
     pub fn value(self) -> Value {
         Value::Object(self.0)

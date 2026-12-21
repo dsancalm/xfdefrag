@@ -29,6 +29,8 @@ sola pieza.
 - **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
 - **Espacio libre en un bloque**, si lo pides.
 - **Copia en una pieza**: copia un archivo a la unidad y se asegura de que queda en un solo bloque.
+  Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios iguales), o al
+  que elijas con un clic en el mapa.
 - **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
   tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
   necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve

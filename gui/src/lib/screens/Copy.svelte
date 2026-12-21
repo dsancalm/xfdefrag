@@ -3,6 +3,8 @@
 	import Folder from '@lucide/svelte/icons/folder';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleX from '@lucide/svelte/icons/circle-x';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { Button } from '$lib/components/ui/button';
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import * as Select from '$lib/components/ui/select';
@@ -13,13 +15,25 @@
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
 	import { app, releasedNote } from '$lib/app.svelte';
-	import { largestFreeRun, parseCells } from '$lib/map';
+	import { cellOf } from '$lib/gaps';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 
 	const a = $derived(app.analysis);
 	const src = $derived(app.copySource);
 	const name = $derived(app.driveName);
-	const target = $derived(a?.map ? largestFreeRun(parseCells(a.map.cells)) : null);
+	const gaps = $derived(app.copyGaps);
+	const gap = $derived(app.copyGap);
+	const nth = $derived(gaps.findIndex((g) => g.start === gap?.start));
+	const target = $derived<[number, number] | null>(
+		a?.map && gap ? [cellOf(gap.start, a.map.per), cellOf(gap.start + app.copyClusters - 1, a.map.per)] : null
+	);
+	// the cells of the gaps to choose from
+	const marks = $derived.by(() => {
+		if (!a?.map || gaps.length < 2) return null;
+		const m = new Uint8Array(a.map.cells.length);
+		for (const g of gaps) m.fill(1, cellOf(g.start, a.map.per), cellOf(g.start + g.len - 1, a.map.per) + 1);
+		return m;
+	});
 	const largest = $derived(a?.info.largest_free ?? 0);
 	const tooLarge = $derived(!!src && app.fs !== 'exFAT' && src.size >= 4 * 1024 ** 3);
 	const fits = $derived(!!src && src.size <= largest);
@@ -35,7 +49,7 @@
 		<TopBar back="top.analysis" onback={() => (app.screen = app.work ? 'result' : 'analysis')} />
 	{/snippet}
 
-	<MapPanel map={a?.map ?? null} {target} empty={t('map.noData')}>
+	<MapPanel map={a?.map ?? null} {target} {marks} onpick={(c) => app.pickGapAt(c)} empty={t('map.noData')}>
 		{#if a}<Facts info={a.info} />{/if}
 	</MapPanel>
 
@@ -76,6 +90,31 @@
 				</Select.Root>
 			</div>
 
+			{#if a && gap}
+				<div class="flex flex-col gap-1.5">
+					<span class="font-medium">{t('copy.gap')}</span>
+					<div class="flex items-center gap-2">
+						<p class="min-w-0 flex-1" aria-live="polite">
+							{t('copy.gapOf', { a: bytes(gap.len * a.info.cluster_size) })}
+							<small class="block text-xs text-muted-foreground">
+								{gaps.length > 1 ? t('copy.gapNth', { n: nth + 1, m: gaps.length }) : t('copy.gapOnly')}
+							</small>
+						</p>
+						{#if gaps.length > 1}
+							<Button variant="outline" size="icon" aria-label={t('copy.gapPrev')} disabled={nth === 0} onclick={() => app.stepGap(-1)}><ChevronLeft /></Button>
+							<Button variant="outline" size="icon" aria-label={t('copy.gapNext')} disabled={nth === gaps.length - 1} onclick={() => app.stepGap(1)}><ChevronRight /></Button>
+						{/if}
+					</div>
+					{#if gaps.length > 1}
+						{#if app.copyGapAuto}
+							<p class="text-xs text-muted-foreground">{t('copy.gapAuto')}</p>
+						{:else}
+							<Button variant="link" class="self-start text-[13px]" onclick={() => app.resetGap()}>{t('copy.gapReset')}</Button>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+
 			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
 				<Checkbox bind:checked={app.copyOverwrite} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
@@ -95,7 +134,7 @@
 						<span><b class="font-medium text-foreground">{t('copy.tooLarge')}</b> {t('copy.tooLargeRest')}</span>
 					{:else if fits}
 						<CircleCheck class="mt-px size-4 text-primary" />
-						<span><b class="font-medium text-foreground">{t('copy.fits')}</b> {t('copy.fitsRest', { a: bytes(largest) })}</span>
+						<span><b class="font-medium text-foreground">{t('copy.fits')}</b></span>
 					{:else}
 						<CircleX class="mt-px size-4 text-destructive" />
 						<span><b class="font-medium text-foreground">{t('copy.noFit')}</b> {t('copy.noFitRest', { a: bytes(largest) })}</span>

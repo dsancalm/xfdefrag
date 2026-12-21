@@ -20,6 +20,7 @@ import type {
 	FormatEv,
 	FormatSizesEv,
 	Fragmentation,
+	GapsEv,
 	Info,
 	MapEv,
 	PlanEv,
@@ -29,6 +30,7 @@ import type {
 	RecoverEv,
 	ResultEv
 } from './api';
+import { clustersOf, gapsFor, smallestGap, type Gap } from './gaps';
 import { setLang, t } from './i18n/index.svelte';
 
 export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy' | 'format';
@@ -53,6 +55,8 @@ export interface Analysis {
 	files: FileEv[];
 	folders: string[];
 	map: MapEv | null;
+	/** the free runs (lib/gaps.ts) */
+	gaps: Uint32Array;
 }
 
 /** What one engine run said. */
@@ -118,7 +122,8 @@ function analysisFrom(events: Ev[]): Analysis | null {
 		frag: first<Fragmentation>(events, 'fragmentation'),
 		files: events.filter((e) => e.event === 'file') as unknown as FileEv[],
 		folders: events.filter((e) => e.event === 'folder').map((e) => e.path as string),
-		map: first<MapEv>(events, 'map')
+		map: first<MapEv>(events, 'map'),
+		gaps: Uint32Array.from(first<GapsEv>(events, 'gaps')?.runs ?? [])
 	};
 }
 
@@ -175,6 +180,15 @@ class App {
 	copyDest = $state('/');
 	copyOverwrite = $state(false);
 	copyProblem = $state<Problem | null>(null);
+	/** the start of the gap the user chose; null: the smallest that fits */
+	private copyPick = $state<number | null>(null);
+	/** the gaps the chosen file fits in, in disk order */
+	copyGaps = $derived(this.analysis ? gapsFor(this.analysis.gaps, this.copyClusters) : []);
+	private copySmallest = $derived(this.analysis && smallestGap(this.analysis.gaps, this.copyClusters));
+	/** the one it goes to: the file starts where the gap starts */
+	copyGap = $derived<Gap | null>(this.copyGaps.find((g) => g.start === this.copyPick) ?? this.copySmallest);
+	/** it is the one the app proposes */
+	copyGapAuto = $derived(this.copyGap?.start === this.copySmallest?.start);
 
 	// 8 · format: the sizes that fit (format -n), what is chosen, progress
 	formatSizes = $state<Partial<Record<FormatFs, FormatSizesEv>>>({});
@@ -219,6 +233,11 @@ class App {
 	/** The drive's fs as precisely as known (check gives FAT32). */
 	get fs() {
 		return this.analysis?.info.fs || this.drive?.fs || '';
+	}
+
+	/** How many clusters the file to copy takes. */
+	get copyClusters() {
+		return Math.ceil((this.copySource?.size ?? 0) / (this.analysis?.info.cluster_size ?? 1));
 	}
 
 	// ---- running the engine ---------------------------------------------
@@ -374,10 +393,11 @@ class App {
 		this.screen = 'recover';
 	}
 
-	/** check --map: the volume, what is in pieces, the folders, the map. */
+	/** check --map --gaps: the volume, what is in pieces, the folders, the
+	 * map, the free runs. */
 	private async check(): Promise<Collected | null> {
 		try {
-			return await this.collect(['check', '--map', this.drive!.device]);
+			return await this.collect(['check', '--map', '--gaps', this.drive!.device]);
 		} catch (e) {
 			this.fail(api.codeOf(e));
 			return null;
@@ -470,7 +490,13 @@ class App {
 		}
 		const a = analysisFrom(c.events);
 		// With nothing to do the dry run sends no map: keep the analysis one.
-		if (a) this.analysis = { ...a, folders: this.analysis?.folders ?? [], map: a.map ?? this.analysis?.map ?? null };
+		if (a)
+			this.analysis = {
+				...a,
+				folders: this.analysis?.folders ?? [],
+				map: a.map ?? this.analysis?.map ?? null,
+				gaps: this.analysis?.gaps ?? a.gaps
+			};
 		this.plan = plan;
 		this.planResult = res;
 	}
@@ -569,7 +595,8 @@ class App {
 		}
 
 		let after: Analysis | null = null;
-		if (c.exit === 0 || c.exit === 3) {
+		// also when the gap was no longer free: what is shown is out of date
+		if (c.exit === 0 || c.exit === 3 || c.errors.some((e) => e.code === 'gap_taken')) {
 			const again = await this.check();
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
 			if (after) this.analysis = after;
@@ -664,6 +691,7 @@ class App {
 		this.repaired = null;
 		this.copyProblem = null;
 		this.copyOverwrite = false;
+		this.copyPick = null;
 		if (!this.analysis?.folders.includes(this.copyDest)) this.copyDest = '/';
 		this.screen = 'copy';
 	}
@@ -680,11 +708,32 @@ class App {
 			return;
 		}
 		this.copyProblem = null;
+		this.copyPick = null;
 		this.copySource = { path, name: base(path), dir: dirOf(path), size };
+	}
+
+	/** Chooses the gap at map cell `cell`; the smallest the file fits in, if
+	 * the cell reaches several. */
+	pickGapAt(cell: number) {
+		const a = this.analysis;
+		if (!a?.map) return;
+		const g = smallestGap(a.gaps, this.copyClusters, ...clustersOf(cell, a.map.per));
+		if (g) this.copyPick = g.start;
+	}
+
+	/** Chooses the gap `by` places further on the drive (-1, 1). */
+	stepGap(by: number) {
+		const g = this.copyGaps[this.copyGaps.findIndex((x) => x.start === this.copyGap?.start) + by];
+		if (g) this.copyPick = g.start;
+	}
+
+	resetGap() {
+		this.copyPick = null;
 	}
 
 	async copy() {
 		const src = this.copySource;
+		const gap = this.copyGap;
 		if (!src) return;
 		const before = this.analysis;
 		// the folder form (trailing '/'): the engine adds the file's name, and a
@@ -700,6 +749,7 @@ class App {
 					'copy',
 					'-y',
 					...(this.copyOverwrite ? ['--overwrite'] : []),
+					...(gap ? ['--start', String(gap.start)] : []),
 					src.path,
 					`${this.drive!.device}:${dest}`
 				],
