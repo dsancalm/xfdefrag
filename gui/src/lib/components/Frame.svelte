@@ -1,13 +1,11 @@
 <script lang="ts">
-	// Top bar + map side + task column: the window of every screen after
-	// the drive list (design: the map never moves between screens).
+	// The window of every screen after the drive list: top bar and map on the
+	// left, task panel on the right (the map never moves between screens).
 	import type { Snippet } from 'svelte';
 	let { top, children }: { top: Snippet; children: Snippet } = $props();
 </script>
 
-<div class="grid h-full grid-rows-[52px_minmax(0,1fr)]">
+<div class="grid h-full grid-cols-[minmax(0,1fr)_364px] grid-rows-[60px_minmax(0,1fr)] [&>aside]:col-start-2 [&>aside]:row-span-2 [&>aside]:row-start-1">
 	{@render top()}
-	<div class="grid min-h-0 grid-cols-[minmax(0,1fr)_352px]">
-		{@render children()}
-	</div>
+	{@render children()}
 </div>

@@ -36,15 +36,15 @@
 
 	<Side>
 		{#if stopped}
-			<Hand class="mb-2.5 size-7 text-muted-foreground" strokeWidth={1.5} />
+			<Hand class="draw mb-3 size-9 text-muted-foreground" strokeWidth={1.5} />
 		{:else if failed.length}
-			<TriangleAlert class="mb-2.5 size-7 text-foreground" strokeWidth={1.5} />
+			<TriangleAlert class="draw mb-3 size-9 text-foreground" strokeWidth={1.5} />
 		{:else}
-			<CircleCheck class="mb-2.5 size-7 text-primary" strokeWidth={1.5} />
+			<CircleCheck class="draw mb-3 size-9 text-primary" strokeWidth={1.5} />
 		{/if}
 
 		{#if w.kind === 'copy'}
-			<h1 class="text-xl leading-7 font-semibold">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
+			<h1 class="text-title font-semibold">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
 			<p class="mt-1 text-muted-foreground">
 				{#if several}
 					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: app.copyDest })}
@@ -65,7 +65,7 @@
 				/>
 			{/if}
 		{:else}
-			<h1 class="text-xl leading-7 font-semibold">
+			<h1 class="text-title font-semibold">
 				{stopped ? t('result.stoppedTitle') : nowFrag === 0 ? t('result.done0') : tn(nowFrag, 'result.done1', 'result.doneN')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">
@@ -82,9 +82,9 @@
 				<Figures
 					columns={[t('result.before'), t('result.now')]}
 					rows={[
-						{ label: t('result.fragFiles'), was: num(before.frag?.files ?? 0), value: num(nowFrag) },
-						{ label: t('result.holes'), was: num(before.info.free_pieces), value: num(after.info.free_pieces) },
-						{ label: t('result.largest'), was: bytes(before.info.largest_free), value: bytes(after.info.largest_free) },
+						{ label: t('result.fragFiles'), was: before.frag?.files ?? 0, value: nowFrag, format: num },
+						{ label: t('result.holes'), was: before.info.free_pieces, value: after.info.free_pieces, format: num },
+						{ label: t('result.largest'), was: before.info.largest_free, value: after.info.largest_free, format: bytes },
 						{ label: t('result.copied'), value: bytes(w.result?.bytes_copied ?? 0) }
 					]}
 				/>

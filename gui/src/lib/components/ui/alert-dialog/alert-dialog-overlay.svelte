@@ -12,6 +12,6 @@
 <AlertDialogPrimitive.Overlay
 	bind:ref
 	data-slot="alert-dialog-overlay"
-	class={cn("motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 bg-black/40 duration-100 dark:bg-black/60 fixed inset-0 z-50", className)}
+	class={cn("motion-reduce:animate-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 bg-black/40 duration-250 data-[state=closed]:duration-150 dark:bg-black/60 fixed inset-0 z-50", className)}
 	{...restProps}
 />

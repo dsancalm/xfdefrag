@@ -1,12 +1,18 @@
+<script module lang="ts">
+	/** The cells of the last map shown. The next screen's map starts from
+	 * them: between screens only what changed on the drive moves. */
+	let last: Uint8Array | undefined;
+</script>
+
 <script lang="ts">
 	// Left side of the window: the drive map with its legend, and below it
 	// whatever the screen adds (the volume's figures, a warning).
 	import type { Snippet } from 'svelte';
 	import ClusterMap from './ClusterMap.svelte';
 	import Legend from './Legend.svelte';
+	import { parseCells, type Swatch } from '$lib/map';
 	import { t, blockSize, type Key } from '$lib/i18n/index.svelte';
 	import type { MapEv } from '$lib/api';
-	import type { Swatch } from '$lib/map';
 
 	let {
 		map,
@@ -16,6 +22,7 @@
 		marks = null,
 		onpick = undefined,
 		empty = '',
+		scan = false,
 		children
 	}: {
 		map: MapEv | null;
@@ -25,6 +32,8 @@
 		marks?: Uint8Array | null;
 		onpick?: (cell: number) => void;
 		empty?: string;
+		/** the drive is being read */
+		scan?: boolean;
 		children?: Snippet;
 	} = $props();
 
@@ -40,22 +49,34 @@
 		if (marks) out.push({ cls: 'g', key: 'cls.g' });
 		return out;
 	});
-	const blank = '0'.repeat(2048);
+	const blank = new Uint8Array(2048);
+	const cellsShown = $derived(shown ? parseCells(shown) : blank);
+	const from = last;
+	$effect(() => {
+		last = cellsShown;
+	});
 </script>
 
-<section class="flex min-h-0 flex-col overflow-y-auto px-6 pt-5 pb-6">
+<section class="flex min-h-0 flex-col overflow-y-auto pt-2 pr-5 pb-6 pl-6">
 	<div class="mb-2.5 flex items-baseline justify-between">
 		<h2 class="text-sm font-semibold">{t('map.title')}</h2>
 		{#if map}
 			<span class="text-xs text-muted-foreground">{t('map.cell', { a: blockSize(map.per * map.cluster_size) })}</span>
 		{/if}
 	</div>
-	<div class="relative rounded-lg bg-map-well p-2">
-		{#if shown}
-			<ClusterMap cells={shown} {targets} {marks} {onpick} label={t('map.aria', { a: t('map.title') })} />
-		{:else}
-			<ClusterMap cells={blank} dim label={empty} />
-			<p class="absolute inset-0 grid place-items-center text-muted-foreground">{empty}</p>
+	<div class="relative rounded-xl bg-map-well p-3 inset-ring inset-ring-foreground/5">
+		<ClusterMap
+			cells={cellsShown}
+			{from}
+			{targets}
+			{marks}
+			{onpick}
+			scan={scan && !shown}
+			dim={!shown && !scan}
+			label={shown ? t('map.aria', { a: t('map.title') }) : empty}
+		/>
+		{#if !shown}
+			<p class="absolute inset-0 grid place-items-center"><span class="rounded-full bg-card px-4 py-1.5 text-muted-foreground shadow-panel">{empty}</span></p>
 		{/if}
 	</div>
 	{#if shown}

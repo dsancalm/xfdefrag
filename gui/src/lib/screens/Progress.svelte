@@ -7,6 +7,7 @@
 	import Frame from '$lib/components/Frame.svelte';
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
+	import Count from '$lib/components/Count.svelte';
 	import Figures from '$lib/components/Figures.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import { app, base, dirOf } from '$lib/app.svelte';
@@ -54,11 +55,11 @@
 	</MapPanel>
 
 	<Side>
-		<h1 class="text-xl leading-7 font-semibold">
+		<h1 class="text-title font-semibold">
 			{app.stopping ? t('progress.stoppingTitle') : copying ? t('progress.copyTitle') : t('progress.title')}
 		</h1>
 		<div class="mt-5 mb-2 flex items-baseline justify-between">
-			<b class="text-[30px] leading-9 font-semibold tracking-[-0.01em]">{percent(pct / 100)}</b>
+			<b class="text-5xl leading-12 font-semibold tracking-[-0.025em]"><Count value={pct} from={0} duration={300} format={(n) => percent(n / 100)} /></b>
 			{#if total}<span class="text-[13px] text-muted-foreground">{t('progress.of', { a: bytes(done), b: bytes(total) })}</span>{/if}
 		</div>
 		<Progress value={pct} max={100} aria-label={copying ? t('progress.copyTitle') : t('progress.title')} />

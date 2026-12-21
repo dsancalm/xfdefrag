@@ -31,12 +31,12 @@
 
 	{#if !p}
 		<Side>
-			<h1 class="text-xl leading-7 font-semibold">{t('plan.computing')}</h1>
+			<h1 class="text-title font-semibold">{t('plan.computing')}</h1>
 			<p class="mt-1 text-muted-foreground">{t('plan.computingLead')}</p>
 		</Side>
 	{:else if p.nothing_to_do}
 		<Side>
-			<h1 class="text-xl leading-7 font-semibold">{t('plan.nothing')}</h1>
+			<h1 class="text-title font-semibold">{t('plan.nothing')}</h1>
 			<p class="mt-1 text-muted-foreground">{p.consolidate ? t('plan.nothingFree') : t('plan.nothingLead')}</p>
 			{#snippet actions()}
 				<Button variant="outline" size="lg" onclick={() => app.openCopy()}>{t('analysis.copy')}</Button>
@@ -44,7 +44,7 @@
 		</Side>
 	{:else}
 		<Side>
-			<h1 class="text-xl leading-7 font-semibold">{t('plan.title')}</h1>
+			<h1 class="text-title font-semibold">{t('plan.title')}</h1>
 			<p class="mt-1 text-muted-foreground">{t('plan.lead')}</p>
 
 			{#if r}

@@ -3,7 +3,7 @@
  * El comentario de cada línea es el mismo color en hexadecimal. */
 
 :root {
-  --radius: 0.5rem;
+  --radius: 0.75rem;
   --background: oklch(0.955 0.007 88.6); /* #F2F0EB */
   --foreground: oklch(0.222 0.004 84.6); /* #1C1B19 */
   --card: oklch(0.985 0.003 84.6); /* #FBFAF8 */

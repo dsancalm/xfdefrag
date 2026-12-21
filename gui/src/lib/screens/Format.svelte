@@ -32,7 +32,7 @@
 	const unitText = (u: number) => blockSize(u) + (u === best ? ` (${t('format.recommended')})` : '');
 	const fsButton = cn(
 		buttonVariants({ variant: 'outline' }),
-		'h-auto flex-col items-start justify-start gap-0.5 px-3 py-2 text-left aria-checked:border-primary aria-checked:ring-1 aria-checked:ring-primary'
+		'h-auto flex-col items-start justify-start gap-0.5 px-3 py-2 text-left'
 	);
 </script>
 
@@ -45,11 +45,11 @@
 		/>
 	{/snippet}
 
-	<section class="max-w-[620px] overflow-y-auto px-12 py-10">
+	<section class="enter max-w-[620px] overflow-y-auto px-12 pt-6 pb-10">
 		<span class="inline-flex items-center gap-2 rounded-full bg-warning py-1 pr-2.5 pl-2 text-[13px] font-medium text-warning-foreground">
 			<TriangleAlert class="size-3.5" />{t('format.badge')}
 		</span>
-		<h1 class="mt-3.5 text-2xl leading-8 font-semibold">{t('format.headline', { a: name })}</h1>
+		<h1 class="mt-3.5 text-display font-semibold">{t('format.headline', { a: name })}</h1>
 		<p class="mt-3 text-base leading-6 text-muted-foreground">{t('format.p1')}</p>
 
 		<h2 class="mt-7 mb-2 text-sm font-semibold">{t('format.which')}</h2>
@@ -70,7 +70,7 @@
 	</section>
 
 	<Side>
-		<h2 class="text-xl leading-7 font-semibold">{t('format.title')}</h2>
+		<h2 class="text-title font-semibold">{t('format.title')}</h2>
 		<p class="mt-1 text-muted-foreground">{ready || app.formatProblem ? t('format.lead') : t('format.reading')}</p>
 
 		{#if ready}
@@ -78,7 +78,7 @@
 				<div class="flex flex-col gap-1.5">
 					<span id="fs-label" class="font-medium">{t('format.fs')}</span>
 					<RadioGroup.Root
-						class="grid grid-cols-2 gap-2"
+						class="relative grid grid-cols-2 gap-2"
 						aria-labelledby="fs-label"
 						orientation="horizontal"
 						value={app.formatFs}
@@ -93,6 +93,11 @@
 								</small>
 							</RadioGroup.Item>
 						{/each}
+						<!-- the mark of the chosen one slides from one to the other -->
+						<span
+							class="pointer-events-none absolute inset-y-0 left-0 w-[calc(50%-4px)] rounded-md border-2 border-primary transition-transform duration-300 ease-settle {app.formatFs === 'FAT32' ? 'translate-x-[calc(100%+8px)]' : ''}"
+							aria-hidden="true"
+						></span>
 					</RadioGroup.Root>
 				</div>
 

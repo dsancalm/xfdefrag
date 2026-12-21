@@ -16,6 +16,8 @@
 	import Note from '$lib/components/Note.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
+	import { flip } from 'svelte/animate';
+	import { glide } from '$lib/motion';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { cellOf } from '$lib/gaps';
 	import { placeQueue } from '$lib/queue';
@@ -76,7 +78,7 @@
 	</MapPanel>
 
 	<Side>
-		<h1 class="text-xl leading-7 font-semibold">{t('copy.title')}</h1>
+		<h1 class="text-title font-semibold">{t('copy.title')}</h1>
 		<p class="mt-1 text-muted-foreground">{t('copy.lead')}</p>
 
 		<div class="mt-5 flex flex-col gap-4">
@@ -87,7 +89,7 @@
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
-							<li class="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
+							<li animate:flip={glide()} class="grid animate-rise grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
 								<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
 								<b class="font-medium break-all">{f.name}</b>
 								<button
