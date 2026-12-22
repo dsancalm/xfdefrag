@@ -2987,14 +2987,15 @@ def case_json(ctx, fs, size_mb, spc, seed):
 def live_map_errors(ev, end):
     """What a user would see wrong on the live map of a run: its events, all
     of them (XFDEFRAG_ALL_PROGRESS), against `end`, the cells of a later
-    `check --map`.  A cell may change only where the step under way reads or
-    writes; when a file begins or is given up, what it has in place may also
-    turn from in pieces to in use, or back (ADR-021)."""
+    `check --map`.  A cell, here one cluster, may change only where the step
+    under way reads or writes; when a file begins or is given up, what it has
+    in place may also turn from in pieces to in use, or back (ADR-021)."""
     cells = list(ev1(ev, "map")["cells"])
     prog = [e for e in ev if e["event"] == "progress"]
     bad, work, steps, name, begun = [], set(), 0, None, 0
     for n, e in enumerate(prog):
-        if e["steps"] != steps:
+        gave_up = e["steps"] != steps  # maybe: after the last step it could take
+        if gave_up:
             work, steps = set(), e["steps"]
         # the new path comes one event before the map knows where it goes
         begun = 2 if (e["phase"], e["path"]) != name else begun - 1
@@ -3005,10 +3006,14 @@ def live_map_errors(ev, end):
             elif c != cells[i]:
                 if c == "3" and end[i] != "3":
                     bad.append("event %d: cell %d shows as system" % (n, i))
-                elif i not in work and not (begun > 0 and cells[i] + c in ("12", "21")):
+                elif i not in work and not (begun > 0 and cells[i] + c in ("12", "21")) \
+                        and not (gave_up and cells[i] + c == "12"):
                     bad.append("event %d: cell %d goes %s>%s with nothing done there" % (n, i, cells[i], c))
                 cells[i] = c
-    if prog[-1]["cells"] != end:
+    # the recovery journal is on the drive from before the first map, and goes
+    # after the last
+    if any(a != b and a + b + ev1(ev, "map")["cells"][i] != "303"
+           for i, (a, b) in enumerate(zip(prog[-1]["cells"], end))):
         bad.append("the last map is not the drive's")
     return bad
 
@@ -3023,6 +3028,7 @@ def case_live_map(ctx, fs, size_mb, spc, seed):
     rc, ev, _ = xjson(ctx, "defrag", "-y", "-c", img.path, env=ctx.env(XFDEFRAG_ALL_PROGRESS=1))
     assert rc == 0, ev[-3:]
     _, ck, _ = xjson(ctx, "check", "--map", img.path)
+    assert ev1(ck, "map")["per"] == 1
     bad = live_map_errors(ev, ev1(ck, "map")["cells"])
     assert not bad, "%d: %s" % (len(bad), bad[:5])
     steps = ev1(ev, "result")["steps"]
@@ -3198,7 +3204,7 @@ def main():
     add("crash", case_journal_home, ("fat32", 64, 1, 17))
     add("json", case_json, ("exfat", 64, 8, 71))
     add("json", case_json, ("fat32", 96, 1, 72), short=False)
-    add("live-map", case_live_map, ("exfat", 16, 8, 3))
+    add("live-map", case_live_map, ("exfat", 16, 16, 3))  # a cell for each cluster
     add("jsonstop", case_json_stop, ("fat32", 96, 1, 72), short=False)
     for torn in (False, True):
         add("crash", case_copy_crash, ("exfat", 48, 4, 21, torn), short=torn)
