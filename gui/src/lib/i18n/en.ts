@@ -139,6 +139,8 @@ export const en: Record<keyof typeof es, string> = {
 	'progress.step': 'Step',
 	'progress.speed': 'Speed',
 	'progress.time': 'Time',
+	'progress.elapsed': 'Time elapsed',
+	'progress.left': 'Time left',
 	'progress.ofN': '{a} of {b}',
 	'progress.perSec': '{a}/s',
 	'phase.start': 'Starting…',

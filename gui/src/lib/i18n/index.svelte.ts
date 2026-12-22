@@ -69,6 +69,16 @@ export function duration(sec: number): string {
 	return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
+/** A time that is only an estimate: 35 s, 12 min or 1 h 20 min. */
+export function roughly(sec: number): string {
+	const s = Math.max(1, Math.ceil(sec / 5)) * 5;
+	if (s < 60) return `${s} s`;
+	let min = Math.round(sec / 60);
+	if (min >= 60) min = Math.round(sec / 300) * 5;
+	const h = Math.floor(min / 60);
+	return [h && `${num(h)} h`, min % 60 && `${min % 60} min`].filter(Boolean).join(' ');
+}
+
 export function percent(p: number): string {
 	return new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 }).format(p);
 }

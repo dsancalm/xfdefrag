@@ -32,6 +32,7 @@ import type {
 import { clustersOf, gapsFor, smallestGap, type Gap } from './gaps';
 import { setLang, t, type Key } from './i18n/index.svelte';
 import { addToQueue, onlyThatFile, placeQueue, type CopySource } from './queue';
+import { Remaining, type Work } from './remaining';
 
 export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy' | 'format';
 export type FormatFs = 'exFAT' | 'FAT32';
@@ -175,6 +176,9 @@ class App {
 	stopping = $state(false);
 	finishing = $state(false);
 	speed = $state(0);
+	/** seconds that the work will still take; null while that is not known */
+	left = $state<number | null>(null);
+	private remaining!: Remaining;
 	/** when the work began and when it last copied something (performance.now) */
 	startedAt = 0;
 	copiedAt = 0;
@@ -591,13 +595,15 @@ class App {
 
 	// ---- 4 · work -------------------------------------------------------
 
-	private startProgress(kind: 'defrag' | 'copy') {
+	private startProgress(kind: 'defrag' | 'copy', total: Work) {
 		this.kind = kind;
 		this.progress = null;
 		this.cells = this.analysis?.map?.cells ?? '';
 		this.stopping = false;
 		this.finishing = false;
 		this.speed = 0;
+		this.left = null;
+		this.remaining = new Remaining(total);
 		this.samples = [];
 		this.startedAt = this.copiedAt = performance.now();
 		this.problem = null;
@@ -605,8 +611,9 @@ class App {
 		this.screen = 'progress';
 	}
 
-	private onProgress(p: ProgressEv) {
+	private onProgress(p: ProgressEv, steps: number) {
 		this.progress = p;
+		this.left = this.remaining.at(p.elapsed, { written: p.bytes_copied, verified: p.bytes_verified ?? 0, steps });
 		if (p.cells) this.cells = p.cells;
 		if (p.stopping) this.stopping = true;
 		// speed over the last ~3 s; while a piece is read back nothing is copied
@@ -622,7 +629,8 @@ class App {
 	async defragment() {
 		const dry = this.plan;
 		const before = this.analysis;
-		this.startProgress('defrag');
+		const { bytes_copied = 0, steps = 0, marked_contiguous = 0 } = this.planResult ?? {};
+		this.startProgress('defrag', { written: bytes_copied, verified: bytes_copied, steps: steps + marked_contiguous });
 		let mismatch = false;
 		let c: Collected;
 		try {
@@ -635,7 +643,10 @@ class App {
 						api.stopEngine();
 					}
 				}
-				if (e.event === 'progress') this.onProgress(e as unknown as ProgressEv);
+				if (e.event !== 'progress') return;
+				const p = e as unknown as ProgressEv;
+				// marking a file is not one of the engine's `steps`, but takes as long
+				this.onProgress(p, (p.steps ?? 0) + (p.item && p.phase === 'mark_contiguous' ? p.item - 1 : 0));
 			});
 		} catch (e) {
 			this.fail(api.codeOf(e));
@@ -878,7 +889,7 @@ class App {
 		this.work = null;
 		this.copyCut = null;
 		this.copyCount = files.length;
-		this.startProgress('copy');
+		this.startProgress('copy', { written: total, verified: total, steps: files.length });
 		const t0 = performance.now();
 		const copied: CopySource[] = [];
 		const left: CopySource[] = [];
@@ -903,12 +914,16 @@ class App {
 					(e) => {
 						if (e.event !== 'progress') return;
 						const p = e as unknown as ProgressEv;
-						this.onProgress({
-							...p,
-							bytes_copied: offset + p.bytes_copied,
-							bytes_total: total,
-							elapsed: waited + p.elapsed
-						});
+						this.onProgress(
+							{
+								...p,
+								bytes_copied: offset + p.bytes_copied,
+								bytes_verified: offset + (p.bytes_verified ?? 0),
+								bytes_total: total,
+								elapsed: waited + p.elapsed
+							},
+							i + 1
+						);
 					}
 				);
 			let c: Collected;
@@ -927,6 +942,7 @@ class App {
 				return;
 			}
 			offset += f.size;
+			if (c.exit !== 0) this.remaining.jump(); // the rest of it was not copied
 			if (c.exit === 0) {
 				copied.push(f);
 				end = c;
