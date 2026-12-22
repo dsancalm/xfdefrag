@@ -3,7 +3,9 @@
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::out::{self, Event};
-use crate::report::{ui_cells, ui_phase, ui_redraw, EV_DONE, EV_READ, EV_WRITE};
+use crate::report::{
+    ui_cells, ui_phase, ui_redraw, ui_step, ui_target, Target, EV_DONE, EV_READ, EV_WRITE,
+};
 use crate::util::{hash64, human_size, sort_keys, AlignedBuf, SortKey};
 use crate::vol::{
     cl_busy, cl_off, cl_valid, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
@@ -202,6 +204,8 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
         if out::stopped() {
             return MV_STOPPED; // the step is rolled back; nothing changes
         }
+        let cl = 2 + ((c.off - v.heap_off) / u64::from(v.cs)) as u32;
+        ui_cells(v, EV_READ, cl, (c.len as u32).div_ceil(v.cs));
         disk_drop_cache(&mut v.d, c.off, c.len as u64);
         // INFALLIBLE: pieces are at most io_chunk bytes (copy_data, copy_into
         // and grow_dir cut them so), and the buffer is at least that
@@ -355,6 +359,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         vol_alloc(v, dst.wrapping_add(k));
     }
     fat_link_run(v, dst, n, next);
+    ui_step(v, ni, lidx, n, dst);
 
     let mut c = Commit::default();
     let mut vc: Vec<VChunk> = Vec::new();
@@ -845,6 +850,17 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
     }
 }
 
+/// Makes file ni contiguous in the cheapest window, if there is one.
+fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
+    let Some(start) = best_window(p, v, ni) else {
+        return MV_NOSPACE;
+    };
+    ui_target(Some(Target { ni, start }));
+    let rc = place(p, v, ni, start);
+    ui_target(None);
+    rc
+}
+
 /// `consolidate`: move contiguous files down into gaps until nothing more
 /// can be packed.
 fn consolidate(v: &mut Vol) -> i32 {
@@ -997,7 +1013,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         ui_phase("defragment", Some(&path), item, ntargets);
         ui_redraw(v);
         vmsg!("Defragmenting {} ({} pieces)\n", path, pieces);
-        let r = best_window(&mut p, v, ni).map_or(MV_NOSPACE, |s| place(&mut p, v, ni, s));
+        let r = fix(&mut p, v, ni);
         if r == MV_OK {
             pin(v, &mut target, ni);
         } else if r != MV_NOSPACE {
@@ -1038,7 +1054,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         ui_phase("make_room", Some(&path), 0, 0);
         ui_redraw(v);
         vmsg!("Second attempt for {}\n", path);
-        let r = best_window(&mut p, v, ni).map_or(MV_NOSPACE, |s| place(&mut p, v, ni, s));
+        let r = fix(&mut p, v, ni);
         if r == MV_OK {
             pin(v, &mut target, ni);
         } else if r != MV_NOSPACE {
@@ -1114,6 +1130,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
                     rc = MV_STOPPED;
                     break;
                 }
+                ui_redraw(v);
                 rc = set_chain_mode(v, ni, true);
                 if rc == MV_OK {
                     count(v, |t| &mut t.flags_set);
@@ -1134,6 +1151,7 @@ mod tests {
     use super::*;
     use crate::disk::Disk;
     use crate::out::{Out, Run};
+    use crate::report::ui_live_begin;
     use crate::util::{bit_get, bit_set, rd32, wr32};
     use crate::vol::{FS_FAT32, N_FILE, N_ROOT};
     use std::fmt::Write as _;
@@ -1559,5 +1577,64 @@ mod tests {
         out::install(Run::default());
         check_against_c("dry", dry);
         out::uninstall();
+    }
+
+    #[test]
+    fn the_live_map_fills_in_where_each_step_wrote() {
+        // a file in three pieces, 10-13, 20-23 and 30-33: the first stays
+        // and the others go after it in two steps; the rest is taken
+        out::install(Run::default());
+        let (mut v, _) = gen(1, FS_FAT32, true);
+        v.ncl = 40;
+        v.busy = vec![0; 1];
+        v.owner = vec![OWNER_NONE; 40];
+        v.fat = vec![0; v.fat.len().max(42 * 4)];
+        let ext = |lstart, pstart| Extent {
+            lstart,
+            pstart,
+            len: 4,
+        };
+        let file = |flags, ext: Vec<Extent>| Node {
+            ntype: N_FILE,
+            flags,
+            nclusters: 4 * ext.len() as u32,
+            ext,
+            ..Node::default()
+        };
+        v.nodes.truncate(1);
+        v.nodes
+            .push(file(NF_MOVABLE, vec![ext(0, 10), ext(4, 20), ext(8, 30)]));
+        v.nodes.push(file(0, vec![ext(0, 2), ext(4, 24)]));
+        v.nodes.push(file(0, vec![ext(0, 34), ext(4, 38)]));
+        for (ni, n) in v.nodes.iter().enumerate().skip(1) {
+            for c in n.ext.iter().flat_map(|e| e.pstart..e.pstart + e.len) {
+                bit_set(&mut v.busy, u64::from(c - 2));
+                v.owner[(c - 2) as usize] = ni as u32;
+            }
+        }
+        ui_live_begin(&v);
+        out::with_run(|r| r.live.every = 0.0);
+        assert_eq!(defrag_run(&mut v, &DfOpts::default()), MV_OK);
+        let run = out::uninstall().unwrap();
+        let f: Vec<String> = run
+            .captured
+            .iter()
+            .filter_map(|o| match o {
+                Out::Event(e) if e["event"] == "progress" => {
+                    Some(e["cells"].as_str().unwrap().to_string())
+                }
+                _ => None,
+            })
+            .collect();
+        // each step turns to 1 what it wrote, there and then; nothing changes
+        // class where no one is working when the file is finished
+        assert_eq!(
+            f[1..],
+            [
+                "1111000022220000002222111100222211111111",
+                "1111000011111111110000111100002211111111",
+                "1111000011111111111100111100000011111111",
+            ]
+        );
     }
 }

@@ -98,6 +98,14 @@ test('a new map crosses the canvas: when its first cells are there, the last hav
 	assert.ok(alpha < 0.5, String(alpha));
 });
 
+test('while a drive is worked on a big change shows at once: late, it would seem to happen where nothing is being done', () => {
+	const v = new MapView(canvas);
+	v.set(full(), { cols: 64, motion: true, live: true });
+	run(400);
+	assert.equal(frame, null);
+	assert.equal(alpha, 1);
+});
+
 test('while the drive is read the sweep goes on, and it ends with the reading', () => {
 	const v = new MapView(canvas);
 	v.set(new Uint8Array(2048), { cols: 64, motion: true, scan: true });

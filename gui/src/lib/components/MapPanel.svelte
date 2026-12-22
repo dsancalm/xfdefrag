@@ -74,6 +74,7 @@
 			{marks}
 			{onpick}
 			scan={scan && !shown}
+			{live}
 			dim={!shown && !scan}
 			label={shown ? t('map.aria', { a: t('map.title') }) : empty}
 		/>

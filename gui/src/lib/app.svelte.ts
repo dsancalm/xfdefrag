@@ -542,7 +542,8 @@ class App {
 		this.progress = p;
 		if (p.cells) this.cells = p.cells;
 		if (p.stopping) this.stopping = true;
-		// speed over the last ~3 s
+		// speed over the last ~3 s; while a piece is read back nothing is copied
+		if (p.bytes_copied === this.samples.at(-1)?.b) return;
 		this.samples.push({ t: p.elapsed, b: p.bytes_copied });
 		while (this.samples.length > 2 && p.elapsed - this.samples[0].t > 3) this.samples.shift();
 		const a = this.samples[0];
