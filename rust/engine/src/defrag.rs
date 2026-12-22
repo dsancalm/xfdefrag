@@ -1116,20 +1116,25 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         rc = consolidate(v);
     }
     if rc == MV_OK && !v.keep_chains && v.fs == FS_EXFAT {
-        ui_phase("mark_contiguous", None, 0, 0);
+        let selected = |n: &Node| !o.only_selected || n.flags & NF_SELECTED != 0;
+        let nodes = &v.nodes[1..nnodes as usize];
+        let all = nodes
+            .iter()
+            .filter(|n| selected(n) && node_needs_flag(v, n));
+        let all = all.count() as u32;
+        let mut done = 0u32;
         let mut i = 1u32;
         while i < nnodes && rc == MV_OK {
             let n = &v.nodes[i as usize];
             let ni = i;
             i += 1;
-            if o.only_selected && n.flags & NF_SELECTED == 0 {
-                continue;
-            }
-            if node_needs_flag(v, n) {
+            if selected(n) && node_needs_flag(v, n) {
                 if out::stopped() {
                     rc = MV_STOPPED;
                     break;
                 }
+                done += 1;
+                ui_phase("mark_contiguous", None, done, all);
                 ui_redraw(v);
                 rc = set_chain_mode(v, ni, true);
                 if rc == MV_OK {
@@ -1636,5 +1641,30 @@ mod tests {
                 "1111000011111111111100111100000011111111",
             ]
         );
+    }
+
+    #[test]
+    fn marking_contiguous_files_says_how_many_are_left() {
+        // on a slow drive it takes longer than the moves, which may be none
+        out::install(Run::default());
+        let (mut v, _) = gen(3, FS_EXFAT, true);
+        v.keep_chains = false;
+        ui_live_begin(&v);
+        out::with_run(|r| r.live.every = 0.0);
+        assert_eq!(defrag_run(&mut v, &DfOpts::default()), MV_OK);
+        let set = u64::from(v.stats.unwrap().flags_set);
+        let run = out::uninstall().unwrap();
+        let said: Vec<(u64, u64)> = run
+            .captured
+            .iter()
+            .filter_map(|o| match o {
+                Out::Event(e) if e["phase"] == "mark_contiguous" => {
+                    Some((e["item"].as_u64().unwrap(), e["items"].as_u64().unwrap()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(set > 1, "a volume with files to mark");
+        assert_eq!(said, (1..=set).map(|i| (i, set)).collect::<Vec<_>>());
     }
 }

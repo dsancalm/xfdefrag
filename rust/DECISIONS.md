@@ -196,7 +196,8 @@ cambiar qué partición se usa; para eso `Disk` guarda el tipo que encontró
 se rechaza como en la v1.3 (`unsupported`, con su mensaje). Se borra todo lo
 demás que solo usaban FAT12/16 (raíz fija, entradas de 12/16 bits, bit de
 limpio de FAT16). En Linux la app las muestra en la lista de unidades,
-desactivadas y con el motivo (udisks2 da el tipo); en macOS DiskArbitration
+con el aviso de que solo se pueden formatear (udisks2 da el tipo; hasta la v1.6 salían
+desactivadas); en macOS DiskArbitration
 solo dice «msdos», así que el motivo sale al elegirla (`err.old_fat`).
 Consequences: Con FAT32 y exFAT, `rust/eq` debe dar igual que la v1.3.0; con
 FAT12/16 cada paso debe ser ese rechazo, sin tocar la imagen. Recuperar un
@@ -282,7 +283,8 @@ Decision: Cada animación enseña un cambio: las celdas pasan de una clase a otr
 mapa de una pantalla empieza donde acabó el de la anterior, las cifras del resultado
 van de antes a ahora. `MapView` (`gui/src/lib/map.ts`) dibuja solo las celdas que se
 mueven, a unos 16 cuadros por segundo mientras cambian pocas, y no pide ninguno en
-reposo. Curvas y duraciones están en `gui/src/app.css`. Sin bibliotecas nuevas. Con
+reposo. Las curvas y duraciones del CSS están en `gui/src/app.css`; las del lienzo y las
+transiciones de Svelte, en `map.ts` y `motion.ts`. Sin bibliotecas nuevas. Con
 «reducir movimiento» en el sistema, todo aparece de golpe.
 Consequences: Medido al desfragmentar, a doble resolución y sin tarjeta gráfica, el
 proceso web usa el 33 % de un núcleo; antes, el 14 %. `gui/src/lib/map.test.ts` falla
@@ -307,5 +309,45 @@ copia, así que mira cada pieza de una vez y no clúster a clúster: con un arch
 de lo contrario, dibujar tardaba más que copiar.
 Consequences: Una pieza que se queda donde está pasa a «en uso» al empezar su archivo,
 sin que se escriba en ella. Si se para a medias, el mapa final vuelve a enseñar en
-piezas el archivo sin acabar. `check --map` y el evento `map` no cambian, y `rust/eq`
+piezas el archivo sin acabar; igual si el motor lo deja por falta de sitio. `check --map` y el evento `map` no cambian, y `rust/eq`
 tampoco (no compara `progress`).
+
+## ADR-022: La copia también dibuja el mapa, y las leyes del mapa se prueban (v1.6.7)
+Status: accepted (2026-12-22)
+Context: Una auditoría encontró que al copiar el mapa no se movía, y que durante la
+relectura de la copia el motor no decía nada: con un archivo grande, la app parecía
+parada. El fallo del ADR-021 había pasado todas las pruebas porque ninguna miraba `cells`.
+Decision: `copy` manda los mismos `progress` con `cells` que `defrag`, y la fase `verify`
+mientras relee lo escrito. Dibujar en una unidad enorme cuesta (57 ms con 32 millones de
+clústeres), así que el intervalo de 250 ms crece para que no pase de la décima parte del
+tiempo. `XFDEFRAG_ALL_PROGRESS=1` quita el intervalo, solo para las pruebas: con él,
+`live_map_errors` (`tests/run_tests.py`) comprueba en cada evento que solo cambian las
+celdas donde se trabaja, y `gui/src/lib/app.test.ts` pasa el motor de verdad por el estado
+de la ventana.
+Consequences: Los eventos nuevos son solo de `progress`, que `rust/eq` no compara. Los
+archivos que se copian no cambian.
+
+## ADR-023: Un solo trabajo a la vez por unidad o imagen (v1.6.7)
+Status: accepted (2026-12-22)
+Context: Dos ventanas sobre la misma imagen corrompían archivos: cada una deshacía los
+movimientos de la otra. En Linux, `O_EXCL` ya protegía los dispositivos. En macOS nada
+impedía que otro programa montara la unidad mientras el motor escribía.
+Decision: El motor bloquea la imagen con `flock` (exclusivo si va a escribir, compartido si
+solo lee) y responde `busy` si está cogida. En macOS la app abre el dispositivo con
+`O_EXLOCK`, también a través de `authopen`; `dkopen` (`IOMediaBSDClient.cpp` de Apple)
+rechaza entonces cualquier otra apertura, y con ella el montaje. `gui.yml` lo prueba en un
+Mac. Al volver a la lista o cerrar, la app no monta nada mientras haya un trabajo: lo para
+y espera. Cmd-Q pregunta como el botón de cerrar; el Dock y el cierre de sesión no se
+pueden negar, así que ahí para el trabajo y monta la unidad antes de salir.
+Consequences: Un sistema de archivos sin `flock` deja la imagen sin bloquear, como antes.
+
+## ADR-024: Lo escrito sale de la caché de Linux trozo a trozo (v1.6.7)
+Status: accepted (2026-12-22)
+Context: Linux acepta las escrituras en memoria y las manda a la unidad en el `fsync` del
+final del paso. En una memoria USB lenta la app llegaba enseguida al 99 % con una velocidad
+que no era la de la unidad, y se quedaba parada; «Detener» esperaba lo mismo.
+Decision: Una escritura de 1 MB o más espera con `sync_file_range` a salir de la caché
+(`disk.rs`, `WRITE_OUT`). No es una barrera: el orden del diario lo siguen dando los mismos
+`fsync`. En macOS el dispositivo en crudo no tiene caché y no hace falta.
+Consequences: El porcentaje y la velocidad son los de la unidad. Los bytes escritos y su
+orden no cambian, así que `rust/eq` sigue igual.

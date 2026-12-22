@@ -1127,9 +1127,12 @@ def fam_stop(ctx):
                 yield Case("stop", "%s__block%dk_%s_defrag" % (tag, k // 1024, how), base,
                            [S("defrag", "-y", "-c", "{IMG}", stdin=("block", k, how)),
                             S("check", "{IMG}"), S("recover", "-y", "{IMG}")])
-            yield Case("stop", "%s__block%dk_copy" % (tag, k // 1024), base,
-                       [S("copy", "{SRC}", "{IMG}:/S.BIN", stdin=("block", k, "stop")),
-                        S("check", "{IMG}")])
+            # since v1.6.7 a copy sends its map: with a small pipe it is stuck,
+            # and so stopped, before the C has filled it
+            if k > 8192:
+                yield Case("stop", "%s__block%dk_copy" % (tag, k // 1024), base,
+                           [S("copy", "{SRC}", "{IMG}:/S.BIN", stdin=("block", k, "stop")),
+                            S("check", "{IMG}")])
             yield Case("stop", "%s__block%dk_recover" % (tag, k // 1024), base,
                        [S("defrag", "-y", "{IMG}", env=CUT(30)),
                         S("recover", "-y", "{IMG}", stdin=("block", k, "stop")), S("check", "{IMG}")])

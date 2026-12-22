@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 <script lang="ts">
 	// A line of small print with its icon.
 	import type { Component, Snippet } from 'svelte';

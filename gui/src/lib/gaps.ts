@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The drive's gaps (free runs of clusters), as the engine's "gaps" event
 // lists them: start, length, start, length… in disk order. No state here.
 

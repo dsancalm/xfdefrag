@@ -39,12 +39,13 @@
 	} = $props();
 
 	const shown = $derived(cells || map?.cells || '');
-	const present = $derived(new Set(shown));
+	// of the drive too, not only of this moment: the legend stays still
+	const system = $derived(shown.includes('3') || !!map?.cells.includes('3'));
 	const legend = $derived.by(() => {
 		const out: { cls: Swatch; key: Key }[] = [];
 		const compact = live || targets.length > 0;
 		out.push({ cls: 1, key: 'cls.1' }, { cls: 2, key: 'cls.2' }, { cls: 0, key: 'cls.0' });
-		if (present.has('3')) out.push({ cls: 3, key: compact ? 'cls.3' : 'cls.3long' });
+		if (system) out.push({ cls: 3, key: compact ? 'cls.3' : 'cls.3long' });
 		if (live) out.push({ cls: 4, key: 'cls.4' }, { cls: 5, key: 'cls.5' });
 		if (targets.length) out.push({ cls: 't', key: targets.length > 1 ? 'cls.tn' : 'cls.t' });
 		if (marks) out.push({ cls: 'g', key: 'cls.g' });
@@ -76,7 +77,7 @@
 			scan={scan && !shown}
 			{live}
 			dim={!shown && !scan}
-			label={shown ? t('map.aria', { a: t('map.title') }) : empty}
+			label={shown ? t('map.aria', { a: app.driveName }) : empty}
 		/>
 		{#if !shown}
 			<p class="absolute inset-0 grid place-items-center"><span class="rounded-full bg-card px-4 py-1.5 text-muted-foreground shadow-panel">{empty}</span></p>

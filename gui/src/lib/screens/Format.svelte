@@ -49,7 +49,7 @@
 		<span class="inline-flex items-center gap-2 rounded-full bg-warning py-1 pr-2.5 pl-2 text-[13px] font-medium text-warning-foreground">
 			<TriangleAlert class="size-3.5" />{t('format.badge')}
 		</span>
-		<h1 class="mt-3.5 text-display font-semibold">{t('format.headline', { a: name })}</h1>
+		<h1 class="mt-3.5 text-display font-semibold wrap-anywhere">{t('format.headline', { a: name })}</h1>
 		<p class="mt-3 text-base leading-6 text-muted-foreground">{t('format.p1')}</p>
 
 		<h2 class="mt-7 mb-2 text-sm font-semibold">{t('format.which')}</h2>
@@ -71,11 +71,12 @@
 
 	<Side>
 		<h2 class="text-title font-semibold">{t('format.title')}</h2>
-		<p class="mt-1 text-muted-foreground">{ready || app.formatProblem ? t('format.lead') : t('format.reading')}</p>
+		<p class="mt-1 text-muted-foreground">{app.formatHalf ? t('format.half') : app.formatting ? t('format.progressLead') : ready || app.formatProblem ? t('format.lead') : t('format.reading')}</p>
 
 		{#if app.formatProblem}
 			<div class="mt-4"><ErrorAlert title={t('format.error')} problem={app.formatProblem} details={app.formatProblem.message} /></div>
-			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
+			<!-- after one that failed half-way, only formatting again helps -->
+			{#if mountNote && !app.formatHalf}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 		{/if}
 
 		{#if ready}
@@ -178,9 +179,9 @@
 <AlertDialog.Root bind:open={app.formatAsk}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title>{t('format.askTitle', { a: name })}</AlertDialog.Title>
+			<AlertDialog.Title class="wrap-anywhere">{t('format.askTitle', { a: name })}</AlertDialog.Title>
 			<AlertDialog.Description>
-				<span class="mb-2 block font-mono text-foreground">
+				<span class="mb-2 block font-mono wrap-anywhere text-foreground">
 					{app.drive?.device} · {bytes(app.drive?.size || app.formatSizes[app.formatFs]?.volume_bytes || 0)}{app.fs ? ` · ${app.fs}` : ''}
 				</span>
 				{t('format.askBody', { a: app.formatFs, b: blockSize(app.formatUnit) })}

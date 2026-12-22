@@ -17,6 +17,8 @@ use crate::vol::{vol_probe, FS_EXFAT, FS_UNKNOWN};
 /// `_IOR(0x12, 114, size_t)` from <linux/fs.h> (libc does not have it);
 /// the same number on x86_64 and arm64.
 const BLKGETSIZE64: libc::Ioctl = 0x8008_1272;
+/// `_IO(0x12, 94)`, likewise.
+const BLKROGET: libc::Ioctl = 0x125E;
 
 /// `plat_resolve`: map the user's spec to the node to open (Linux: as given).
 pub fn plat_resolve(_d: &mut Disk) {}
@@ -277,11 +279,44 @@ pub fn plat_geometry(d: &mut Disk) {
     }
 }
 
+/// Whether the device refuses writes (the switch of an SD card): it opens
+/// for writing all the same, and each write fails.
+pub fn plat_read_only(f: &File) -> bool {
+    let mut ro: libc::c_int = 0;
+    // SAFETY: BLKROGET writes one int to `ro`.
+    unsafe {
+        libc::ioctl(f.as_raw_fd(), BLKROGET as _, &mut ro as *mut libc::c_int) == 0 && ro != 0
+    }
+}
+
 /// `plat_sync`: write barrier including the device's cache (fsync does it
 /// for block devices).
 pub fn plat_sync(d: &Disk) -> std::io::Result<()> {
     let fd = d.fd.as_ref().map_or(-1, |f| f.as_raw_fd());
     plat_fsync_file(fd)
+}
+
+/// `plat_write_out`: wait until [abs, abs+len) of `f` has been written from
+/// the page cache to the drive (not a barrier: plat_sync is).
+pub fn plat_write_out(f: &File, abs: u64, len: u64) -> std::io::Result<()> {
+    let how = libc::SYNC_FILE_RANGE_WAIT_BEFORE
+        | libc::SYNC_FILE_RANGE_WRITE
+        | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+    // SAFETY: sync_file_range on a descriptor this File owns.
+    let r = unsafe {
+        libc::sync_file_range(
+            f.as_raw_fd(),
+            abs as libc::off64_t,
+            len as libc::off64_t,
+            how,
+        )
+    };
+    let e = std::io::Error::last_os_error();
+    match (r, e.raw_os_error()) {
+        // a file system without it: plat_sync does the work
+        (0, _) | (_, Some(libc::EINVAL | libc::ENOSYS | libc::ESPIPE)) => Ok(()),
+        _ => Err(e),
+    }
 }
 
 /// `plat_drop_cache`: drop cached pages of [off, off+len) of the filesystem.
@@ -704,6 +739,11 @@ pub fn plat_names_equal(a: &str, b: &str) -> bool {
     p == a.len() && q == b.len()
 }
 
+/// Linux hands names out as they are and looks them up the same way.
+pub fn plat_composed(name: &str) -> String {
+    name.to_string()
+}
+
 /// `geteuid() == 0`
 pub fn plat_is_root() -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail.
@@ -850,6 +890,33 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The window shows what is written: if it stayed in the page cache, a slow
+    /// drive would look fast and then stand still at 99 %.
+    #[test]
+    fn a_write_out_leaves_nothing_in_the_page_cache() {
+        let p = std::env::temp_dir().join(format!("xfd-writeout-{}", std::process::id()));
+        let f = File::create(&p).unwrap();
+        f.write_all_at(&vec![7u8; 4 << 20], 0).unwrap();
+        plat_write_out(&f, 0, 4 << 20).unwrap();
+        // struct cachestat_range { off, len }; struct cachestat { nr_cache,
+        // nr_dirty, nr_writeback, nr_evicted, nr_recently_evicted }
+        let (range, mut st) = ([0u64, 4 << 20], [0u64; 5]);
+        // SAFETY: cachestat(2) (Linux 6.5; 451 on every architecture) reads
+        // the first and fills the second.
+        let r = unsafe { libc::syscall(451, f.as_raw_fd(), &range, &mut st, 0) };
+        std::fs::remove_file(&p).unwrap();
+        if r == 0 {
+            assert_eq!(st[1..3], [0, 0], "dirty, in writeback");
+        }
+        // an error is not kept to itself: the fsync after it may not see it
+        let f = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH)
+            .open("/")
+            .unwrap();
+        assert!(plat_write_out(&f, 0, 4 << 20).is_err());
+    }
 
     #[test]
     fn partition_names_follow_the_kernel() {

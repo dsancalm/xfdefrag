@@ -634,7 +634,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     let (d, name) = split_dir(&path).unwrap_or_default();
     if mkdirs(d) < 0 {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!(
             "cannot create journal directory {}: {}\n",
             json_text(d),
@@ -646,7 +646,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
         Ok(fd) => fd,
         Err(r) => {
             let e = errno();
-            errcode("journal");
+            errcode("journal_write");
             if r == UNSAFE {
                 errmsg!("not using journal directory {}", unsafe_dir_msg(d));
             } else {
@@ -665,14 +665,14 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     // O_TRUNC would follow a planted symlink or hard link.
     if sys::unlinkat(draw, name) < 0 && errno() != libc::ENOENT {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot replace journal {}: {}\n", j.path, strerror(e));
         return -1;
     }
     let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     let Some(fd) = sys::openat(draw, name, flags, 0o600) else {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot create journal {}: {}\n", j.path, strerror(e));
         return -1;
     };
@@ -680,7 +680,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
     let h = encode_header(&id, j.gen, if v.was_dirty { JH_FLAG_KEEP_DIRTY } else { 0 });
     if !write_synced(&fd, &h, 0) || sync_dir(draw) < 0 {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
         drop(fd);
         sys::unlinkat(draw, name);
@@ -744,7 +744,7 @@ pub fn journal_log(v: &mut Vol, c: &Commit, new_start: u32, new_len: u32, old: &
     });
     if !appended {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot write journal: {}\n", strerror(e));
         rc = -1;
     }
@@ -803,7 +803,7 @@ pub fn journal_note_disk(v: &mut Vol, on: bool) -> i32 {
     let h = encode_header(&id, j.gen, host_flags(j, was_dirty));
     if !j.fd.as_ref().is_some_and(|f| write_synced(f, &h, 0)) {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot write journal {}: {}\n", j.path, strerror(e));
         return -1;
     }
@@ -887,7 +887,7 @@ fn journal_checkpoint(v: &mut Vol) -> i32 {
             .is_some_and(|f| f.set_len(J_HDR_SIZE as u64).is_ok() && write_synced(f, &h, 0));
     if !truncated {
         let e = errno();
-        errcode("journal");
+        errcode("journal_write");
         errmsg!("cannot truncate journal: {}\n", strerror(e));
         return -1;
     }
@@ -1891,7 +1891,7 @@ pub fn journal_start(v: &mut Vol, jdir: Option<&str>, on_volume: bool, keep: u32
         return journal_fail(v);
     }
     if r < 0 {
-        errcode("journal");
+        errcode("io"); // the drive did not take it: "journal" is one cut off
         errmsg!("could not set up the recovery journal on the volume\n");
         return journal_abort(v, jdir);
     }

@@ -14,10 +14,10 @@
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format).
 
-use crate::copy::bytes_progress;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
+use crate::report::bytes_progress;
 use crate::util::{now_seconds, wr16, wr32, wr64, AlignedBuf};
 use crate::vol::boot_parse;
 use crate::{errmsg, msg};
@@ -475,7 +475,7 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
         let now = now_seconds();
         if end || now - last >= PROGRESS_EVERY {
             last = now;
-            bytes_progress("format", done, total, now - t0, false);
+            bytes_progress("format", done, total, now - t0, false).emit();
         }
     };
     let zeros = AlignedBuf::new(CHUNK);
@@ -1007,7 +1007,7 @@ mod tests {
             for e in &pr {
                 let keys: Vec<&str> = e.as_object().unwrap().keys().map(|k| k.as_str()).collect();
                 assert_eq!(
-                    keys,
+                    keys[..7],
                     [
                         "v",
                         "event",
@@ -1018,14 +1018,134 @@ mod tests {
                         "stopping"
                     ]
                 );
-                assert_eq!(
-                    (&e["phase"], &e["stopping"]),
-                    (&json!(phase), &json!(false))
-                );
+                assert_eq!(e["stopping"], false);
+                // read back once written
+                assert!(e["phase"] == phase || (phase, &e["phase"]) == ("copy", &json!("verify")));
             }
             let last = pr.last().unwrap();
             assert_eq!(last["bytes_copied"], last["bytes_total"], "{phase}");
         }
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn a_copy_fills_in_the_live_map_where_it_writes() {
+        let p = start_image("copymap", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 20_000_000]).unwrap();
+        assert_eq!(engine(&["format", "-y", "--type", "exfat", img]).0, 0);
+        let map = |evs: &[Value]| {
+            let e = evs.iter().find(|e| e["event"] == "map").unwrap();
+            e["cells"].as_str().unwrap().to_string()
+        };
+        let before = map(&engine(&["check", "--map", img]).1);
+        let (rc, evs) = engine(&["copy", "-y", src.to_str().unwrap(), &format!("{img}:/")]);
+        assert_eq!(rc, 0, "{evs:?}");
+        let after = map(&engine(&["check", "--map", img]).1);
+        assert_ne!(before, after);
+        let live: Vec<&str> = evs
+            .iter()
+            .filter(|e| e["event"] == "progress")
+            .map(|e| e["cells"].as_str().unwrap())
+            .collect();
+        // free until it is written, then in use, being written (5) or read
+        // back (4), as the drive is left (the journal, elsewhere, comes and
+        // goes with the run)
+        let of_the_file: Vec<usize> = (0..before.len())
+            .filter(|&i| before.as_bytes()[i] == b'0' && after.as_bytes()[i] == b'1')
+            .collect();
+        assert!(of_the_file.len() > 100);
+        let last = live.last().unwrap();
+        for i in of_the_file {
+            assert_eq!(live[0].as_bytes()[i], b'0', "cell {i}");
+            assert!(b"145".contains(&last.as_bytes()[i]), "cell {i}: {last}");
+        }
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn a_source_that_changes_while_it_is_copied_is_not_a_good_copy() {
+        // a download not finished yet: half a file would pass for a whole one
+        let p = start_image("copychange", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 20_000_000]).unwrap();
+        assert_eq!(engine(&["format", "-y", "--type", "exfat", img]).0, 0);
+        let dst = format!("{img}:/");
+        let args = ["copy", "-y", src.to_str().unwrap(), &dst].map(String::from);
+        let mut codes = Vec::new();
+        let rc = crate::run(&args, Default::default(), &mut |e: Value| {
+            if e["event"] == "progress" && e["phase"] == "copy" {
+                let mut f = std::fs::OpenOptions::new().append(true).open(&src).unwrap();
+                std::io::Write::write_all(&mut f, b"more").unwrap();
+            }
+            codes.extend(e["code"].as_str().map(String::from));
+        });
+        assert_eq!((rc, codes), (1, vec!["source_io".to_string()]));
+        let (rc, evs) = engine(&["check", img]);
+        assert_eq!(rc, 0, "{evs:?}");
+        assert_eq!(ev(&evs, "info")["files"], 0);
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn two_runs_do_not_work_on_one_image_at_once() {
+        // two windows of the app: each would undo the moves of the other
+        let p = start_image("twice", 96 << 20);
+        let img = p.to_str().unwrap();
+        let src = p.with_extension("src");
+        std::fs::write(&src, vec![1u8; 5_000_000]).unwrap();
+        assert_eq!(engine(&["format", "-y", "--type", "exfat", img]).0, 0);
+        let dst = format!("{img}:/");
+        let args = ["copy", "-y", src.to_str().unwrap(), &dst].map(String::from);
+        let mut others = Vec::new();
+        let rc = crate::run(&args, Default::default(), &mut |e: Value| {
+            if e["event"] == "progress" && others.is_empty() {
+                for cmd in [&["defrag", "-y", img], &["check", "--map", img]] {
+                    let (rc, evs) = engine(cmd);
+                    others.push((rc, ev(&evs, "error")["code"].clone()));
+                }
+            }
+        });
+        assert_eq!(rc, 0);
+        assert_eq!(others, [(1, json!("busy")), (1, json!("busy"))]);
+        assert_eq!(engine(&["defrag", "-y", img]).0, 0);
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_file(&src).unwrap();
+    }
+
+    #[test]
+    fn what_is_wrong_with_the_drive_or_this_computer_is_told_apart() {
+        let p = start_image("faults", 96 << 20);
+        let img = p.to_str().unwrap();
+        assert_eq!(engine(&["format", "-y", "--type", "exfat", img]).0, 0);
+        let src = p.with_extension("src");
+        std::fs::write(&src, b"x").unwrap();
+        // no journal here (a full disk, a folder that is a file): the drive is
+        // fine and needs no repair, unlike with the "journal" of the drive
+        let dst = format!("{img}:/");
+        let file = src.to_str().unwrap();
+        let (rc, evs) = engine(&["copy", "-y", "--journal-dir", file, file, &dst]);
+        assert_eq!(
+            (rc, &ev(&evs, "error")["code"]),
+            (1, &json!("journal_write"))
+        );
+        let (rc, evs) = engine(&["check", img]);
+        assert_eq!(rc, 0, "{evs:?}");
+        assert!(!evs.iter().any(|e| e["event"] == "warning"));
+        // MediaFailure in VolumeFlags: worth a copy of the files first
+        let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&f, &[4], 106).unwrap();
+        drop(f);
+        let (rc, evs) = engine(&["check", img]);
+        assert_eq!(
+            (rc, &ev(&evs, "warning")["code"]),
+            (0, &json!("media_failure"))
+        );
         std::fs::remove_file(&p).unwrap();
         std::fs::remove_file(&src).unwrap();
     }

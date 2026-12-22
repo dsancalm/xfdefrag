@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The copy queue: which files go, in what order, where each one fits and
 // what stops it. Plain functions, without the window or the engine.
 import type { Problem } from './api';

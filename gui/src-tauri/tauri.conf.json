@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "XFDefrag",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "identifier": "io.github.dsancalm.xfdefrag",
   "build": {
     "frontendDist": "../build",
@@ -18,7 +18,8 @@
         "height": 680,
         "minWidth": 880,
         "minHeight": 600,
-        "resizable": true
+        "resizable": true,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {

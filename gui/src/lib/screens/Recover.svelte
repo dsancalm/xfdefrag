@@ -11,7 +11,12 @@
 	// dirty, or a repair only the system's repair can finish (fsck)
 	const dirty = $derived(app.recoverKind !== 'interrupted');
 	const fsck = $derived(app.recoverKind === 'fsck');
-	const dev = $derived(app.drive?.device ?? '');
+	// as the shell takes it: an image may have spaces in its path
+	const dev = $derived.by(() => {
+		const d = app.drive?.device ?? '';
+		return /[^\w/.-]/.test(d) ? `'${d.replaceAll("'", `'\\''`)}'` : d;
+	});
+	const cut = $derived(app.problemDuringWork);
 	const exfat = $derived(app.fs === 'exFAT');
 	const step = 'grid grid-cols-[28px_1fr] gap-3 border-t py-2.5';
 	const num =
@@ -63,11 +68,17 @@
 	</section>
 
 	<Side>
-		{#if app.problem && (!dirty || fsck)}
-			<ErrorAlert title={t('recover.failed')} problem={app.problem} details={app.details} />
-		{:else}
-			<h2 class="text-title font-semibold">{dirty ? t('dirty.title') : t('recover.title')}</h2>
+		{#if app.problem}
+			<ErrorAlert
+				title={cut ? t('error.work') : fsck ? t('fsck.title') : t('recover.failed')}
+				problem={app.problem}
+				details={app.details}
+			/>
+		{/if}
+		{#if !app.problem || cut}
+			<h2 class={['text-title font-semibold', cut && 'mt-5']}>{dirty ? t('dirty.title') : t('recover.title')}</h2>
 			<p class="mt-1 text-muted-foreground">{dirty ? t('dirty.lead') : t('recover.lead')}</p>
+			{#if cut && app.kind === 'copy'}<p class="mt-3 text-muted-foreground">{t('recover.copied')}</p>{/if}
 		{/if}
 		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 		{#snippet actions()}
@@ -75,7 +86,7 @@
 				<Button size="lg" onclick={() => app.analyze()}>{t('top.reanalyze')}</Button>
 			{:else}
 				<Button size="lg" disabled={app.busy} onclick={() => app.recover()}>
-					{app.busy ? t('recover.going') : app.problem ? t('error.retry') : t('recover.go')}
+					{app.busy ? t('recover.going') : app.problem && !cut ? t('error.retry') : t('recover.go')}
 				</Button>
 			{/if}
 		{/snippet}

@@ -136,7 +136,9 @@ async fn release_drive(
     remount: bool,
 ) -> Result<&'static str, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AppState>().held.release(&device, remount)
+        let st = app.state::<AppState>();
+        let _busy = st.job.begin()?; // never mounted under the engine
+        st.held.release(&device, remount)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -167,7 +169,7 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
             std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
             std::io::ErrorKind::NotFound => "no_such_file".to_string(),
             _ if e.raw_os_error() == Some(libc::ENOTDIR) => "no_such_file".to_string(),
-            _ => e.to_string(),
+            _ => format!("source_io: {e}"),
         })?;
     if !m.is_file() {
         return Err("no_such_file".into());
@@ -225,19 +227,56 @@ fn open_repo(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Closes the app once the window has stopped the work (or there was none).
-/// What a run left needing repair stays unmounted (keep policy).
+/// Closes the app, not on the main thread: mounting a drive can take a
+/// while, and the window would freeze.
 #[tauri::command]
-fn quit(app: tauri::AppHandle) {
+async fn quit(app: tauri::AppHandle) {
+    app.state::<AppState>()
+        .quitting
+        .store(true, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let_go(&app);
+        app.exit(0);
+    });
+}
+
+/// Lets go of the drives, which mounts them again; what a run left needing
+/// repair stays unmounted (keep policy). The window has stopped the work by
+/// now; if it could not (it was loaded again and lost the run, or the system
+/// ends the app without asking), this does, and waits for it.
+fn let_go(app: &tauri::AppHandle) {
     let st = app.state::<AppState>();
     st.quitting.store(true, Ordering::SeqCst);
+    st.job.stop_and_wait();
     st.held.release_all();
-    app.exit(0);
+}
+
+/// Tauri's menu with a Quit of ours: the one of the system ends the app
+/// without asking the window (NSApplication terminate:).
+#[cfg(target_os = "macos")]
+fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(first) = menu.items()?.first().and_then(|m| m.as_submenu().cloned()) {
+        let items = first.items()?;
+        if let Some(quit) = items.last().and_then(|i| i.as_predefined_menuitem()) {
+            let text = quit.text()?;
+            first.remove(quit)?;
+            first.append(&MenuItem::with_id(app, "quit", text, true, Some("Cmd+Q"))?)?;
+        }
+    }
+    Ok(menu)
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let app = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let app = app.menu(menu).on_menu_event(|app, ev| {
+        if ev.id() == "quit" && may_close(app) {
+            app.exit(0);
+        }
+    });
+    app.plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
@@ -264,19 +303,18 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building the app")
-        .run(|app, ev| {
-            // Cmd-Q on macOS, or the last window going away.
-            if let RunEvent::ExitRequested { api, .. } = ev {
-                if !may_close(app) {
-                    api.prevent_exit();
-                }
-            }
+        .run(|app, ev| match ev {
+            RunEvent::ExitRequested { api, .. } if !may_close(app) => api.prevent_exit(),
+            // The Dock's Quit and logging out on macOS come only here, and can
+            // no longer be refused.
+            RunEvent::Exit => let_go(app),
+            _ => {}
         });
 }
 
 /// Closing the window or the app. With work going the window asks first,
-/// then stops the run, waits and calls quit: false. Otherwise lets the
-/// drives go, once (ExitRequested follows CloseRequested): true.
+/// then stops the run, waits and calls quit. Otherwise the window goes away at
+/// once and quit lets the drives go. False until that has been asked for.
 fn may_close(app: &tauri::AppHandle) -> bool {
     let st = app.state::<AppState>();
     if st.quitting.load(Ordering::SeqCst) {
@@ -286,9 +324,11 @@ fn may_close(app: &tauri::AppHandle) -> bool {
         let _ = app.emit("close-requested", ());
         return false;
     }
-    st.quitting.store(true, Ordering::SeqCst);
-    st.held.release_all();
-    true
+    for w in app.webview_windows().values() {
+        let _ = w.hide();
+    }
+    tauri::async_runtime::spawn(quit(app.clone()));
+    false
 }
 
 #[cfg(test)]

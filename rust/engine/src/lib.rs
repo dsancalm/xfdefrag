@@ -33,6 +33,16 @@
 //! writing anything, when it does not fit there. Without `--start` the file
 //! goes in the smallest free run that holds it, the first of them if several
 //! are as small.
+//!
+//! Since v1.6.6 the `cells` of a `progress` event show the work under way
+//! (ADR-021): 4 and 5 are what was read and written since the event before,
+//! what is already in its final place is 1 though its file still has pieces
+//! elsewhere, and the room a step has taken is 0 until it is written. Since
+//! v1.6.7 `copy` sends `cells` too, and phase "verify" while it reads back
+//! what it wrote (ADR-022). Also since v1.6.7, codes of their own for what
+//! was said with others: `journal_write` (the journal on this computer; until
+//! then `journal`, now only the one on the drive), `read_only` (until then
+//! `io`) and the warning `media_failure` (it had none).
 
 pub mod args;
 pub mod commands;

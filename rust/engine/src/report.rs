@@ -32,7 +32,7 @@ pub struct Live {
     pub hl: Vec<u8>,
     pub target: Option<Target>,
     pub step: Step,
-    /// seconds between `progress` events (INTERVAL; tests want them all)
+    /// seconds between `progress` events (INTERVAL; 0 in tests: all)
     pub every: f64,
     pub last: f64,
     pub t0: f64,
@@ -40,6 +40,9 @@ pub struct Live {
     pub path: String,
     pub item: u32,
     pub items: u32,
+    /// a copy: bytes written and bytes of the file (`progress` has these
+    /// instead of the fields of defrag)
+    pub copy: Option<(u64, u64)>,
 }
 
 /// The file being put in one piece, and the cluster it will start at.
@@ -49,8 +52,8 @@ pub struct Target {
     pub start: u32,
 }
 
-/// The step under way: where it copies to, clusters [start, end), taken but
-/// with no owner until it is done.
+/// The step under way: where it copies to, clusters [start, end), with no
+/// owner until it is done (a copy takes them only once all is written).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Step {
     pub start: u32,
@@ -185,16 +188,18 @@ fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> Option<u32> {
 /// room a step has taken is free until it is written.
 fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
     let (mut used, mut sys) = (false, false);
+    let step = live.map(|l| l.step);
     let mut next = c0;
     while next < c1 {
         let c = next;
         next += 1;
         if !cl_busy(v, c) {
+            used |= step.is_some_and(|s| (s.start..s.written).contains(&c));
             continue;
         }
         let o = v.owner[(c - 2) as usize];
         if o == OWNER_NONE {
-            match live.map(|l| l.step) {
+            match step {
                 Some(s) if (s.start..s.written).contains(&c) => {
                     if s.class == C_FRAG {
                         return C_FRAG;
@@ -303,6 +308,10 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
 
 /// `draw_json`: the `progress` event at time `t`.
 fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
+    let cells = json_cells(v, l.per, l.ncells, Some(l));
+    if let Some((done, total)) = l.copy {
+        return bytes_progress(l.phase, done, total, t - l.t0, stop).str("cells", &cells);
+    }
     // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
     Event::new("progress")
@@ -316,11 +325,32 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .u64("steps", u64::from(st.moves))
         .num("elapsed", t - l.t0)
         .bool("stopping", stop && !l.finished)
-        .str("cells", &json_cells(v, l.per, l.ncells, Some(l)))
+        .str("cells", &cells)
+}
+
+/// The fields of the `progress` event of `copy` and `format`: `done` bytes of
+/// `total`.
+pub fn bytes_progress(phase: &str, done: u64, total: u64, elapsed: f64, stopping: bool) -> Event {
+    Event::new("progress")
+        .str("phase", phase)
+        .u64("bytes_copied", done)
+        .u64("bytes_total", total)
+        .num("elapsed", elapsed)
+        .bool("stopping", stopping)
 }
 
 /// At most one `progress` event per this many seconds, unless forced.
 const INTERVAL: f64 = 0.25;
+
+/// INTERVAL, or 0 (all of them) with a test hook (ADR-008): tests/run_tests.py
+/// checks the map event by event.
+fn interval() -> f64 {
+    if std::env::var_os("XFDEFRAG_ALL_PROGRESS").is_some() {
+        0.0
+    } else {
+        INTERVAL
+    }
+}
 
 /// `draw`: a `progress` event, unless one went out less than INTERVAL ago
 /// (`force`: always). Each shows what was read and written since the one
@@ -335,7 +365,12 @@ fn draw(v: &Vol, force: bool) {
         }
         let ev = draw_json(l, v, t, stop);
         l.hl.fill(0);
-        l.last = now_seconds(); // on a huge drive drawing takes a while
+        // on a huge drive drawing takes a while, and nothing is copied meanwhile:
+        // at most a tenth of the time
+        l.last = now_seconds();
+        if l.every > 0.0 {
+            l.every = INTERVAL.max(9.0 * (l.last - t));
+        }
         Some(ev)
     });
     if let Some(ev) = ev {
@@ -352,7 +387,7 @@ pub fn ui_live_begin(v: &Vol) {
             per,
             ncells,
             hl: vec![0; ncells as usize],
-            every: INTERVAL,
+            every: interval(),
             t0: now_seconds(),
             active: true,
             ..Live::default()
@@ -360,6 +395,54 @@ pub fn ui_live_begin(v: &Vol) {
     });
     json_map(v);
     draw(v, true);
+}
+
+/// The live map of a copy of `size` bytes to clusters [first, first+ncl):
+/// `progress` events of phase "copy", then "verify" while it is read back.
+pub fn ui_copy_begin(v: &Vol, first: u32, ncl: u32, size: u64) {
+    let (per, ncells) = json_geometry(v);
+    out::with_run(|r| {
+        r.live = Live {
+            phase: "copy",
+            per,
+            ncells,
+            hl: vec![0; ncells as usize],
+            step: Step {
+                start: first,
+                end: first.wrapping_add(ncl),
+                written: first,
+                class: C_USED,
+            },
+            every: interval(),
+            t0: now_seconds(),
+            active: true,
+            copy: Some((0, size)),
+            ..Live::default()
+        };
+    });
+    draw(v, true);
+}
+
+/// `done` bytes of the copy are written, the last ones in the `n` clusters
+/// from `cl` on.
+pub fn ui_copy_wrote(v: &Vol, cl: u32, n: u32, done: u64) {
+    let all = out::with_run(|r| {
+        r.live.copy.as_mut().is_some_and(|c| {
+            c.0 = done;
+            c.0 == c.1
+        })
+    });
+    ui_cells(v, EV_WRITE, cl, n);
+    if all {
+        // the flush comes first, and it may take a while
+        out::with_run(|r| r.live.phase = "verify");
+        draw(v, true);
+    }
+}
+
+/// The copy is over, however it went: no event.
+pub fn ui_copy_end() {
+    out::with_run(|r| r.live = Live::default());
 }
 
 /// `ui_live_end`: the last `progress` (phase "done").
@@ -697,6 +780,24 @@ mod tests {
             // and what was read before is no longer marked
             assert_eq!(&f[3][1..5], "4112");
         }
+    }
+
+    #[test]
+    fn what_a_copy_wrote_stays_on_the_map_piece_after_piece() {
+        // its clusters are free on the volume until the copy is over: a map
+        // that only looked there would empty behind the square being written
+        out::install(Run::default());
+        let mut v = small_vol();
+        v.busy = vec![0; 1];
+        ui_copy_begin(&v, 5, 3, 1200);
+        out::with_run(|r| r.live.every = 0.0);
+        for (cl, done) in [(5, 512), (6, 1024), (7, 1200)] {
+            ui_copy_wrote(&v, cl, 1, done);
+        }
+        ui_cells(&v, EV_READ, 5, 1);
+        let run = out::uninstall().unwrap_or_default();
+        let f: Vec<_> = frames(&run).iter().map(|c| c[3..6].to_string()).collect();
+        assert_eq!(f, ["000", "500", "150", "115", "111", "411"]);
     }
 
     #[test]

@@ -195,6 +195,9 @@ export class MapView {
 				if (cells[i] === old[i]) continue;
 				this.#was[i] = old[i];
 				this.#start[i] = now + spread * this.#along(i, n, opts.cols);
+				// until it is drawn: a hidden window has no frames, and by the
+				// next one the change may be over
+				this.#moving[i] = 1;
 			}
 		} else this.#start.fill(-CHANGE);
 		const key = String(opts.targets ?? '');

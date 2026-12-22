@@ -59,7 +59,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Svelte and TypeScript
         run: pnpm check
-      - name: Tests of the plain functions
+      - name: The engine and a drive in pieces, for the tests of the window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y exfatprogs
+          cargo build --release --locked --manifest-path ../rust/Cargo.toml -p xfdefrag-json
+          python3 ../rust/eq/mkimg.py "$RUNNER_TEMP/usb.img" exfat 16 8 3 0.5
+          echo "XFD_ENGINE=$PWD/../rust/target/release/xfdefrag-json" >> "$GITHUB_ENV"
+          echo "XFD_IMAGE=$RUNNER_TEMP/usb.img" >> "$GITHUB_ENV"
+      - name: Tests of the functions and the window
         run: pnpm test
       - name: Generated-looking UI (unslop-anything)
         if: runner.os == 'Linux'

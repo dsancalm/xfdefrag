@@ -2,7 +2,7 @@
 
 Objetivo: el motor de XFDefrag (`src/`, C) en Rust (`rust/engine`), dentro de
 la app, sin CLI publicado, igual que la v1.3.0 según `rust/eq` (ADR-004).
-Decisiones: `DECISIONS.md` (ADR-001…017). Términos: `GLOSSARY.md`. Reglas:
+Decisiones: `DECISIONS.md` (ADR-001…024). Términos: `GLOSSARY.md`. Reglas:
 `RULES.md`. Estado al día para una sesión nueva: `HANDOFF.md`.
 
 ## Unidades
