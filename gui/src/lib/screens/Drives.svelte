@@ -62,7 +62,7 @@
 				<p class="mt-1 text-muted-foreground">{t('drives.lead')}</p>
 			</div>
 			<!-- in steps: a smooth turn costs three times the CPU, and this one never ends -->
-			<p class="flex h-8 shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+			<p class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
 				<RefreshCw class="size-3.5 animate-[spin_3s_steps(24)_infinite]" />{t('drives.scanning')}
 			</p>
 		</div>
