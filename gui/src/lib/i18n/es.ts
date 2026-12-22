@@ -145,6 +145,8 @@ export const es = {
 	'progress.step': 'Paso',
 	'progress.speed': 'Velocidad',
 	'progress.time': 'Tiempo',
+	'progress.elapsed': 'Tiempo transcurrido',
+	'progress.left': 'Tiempo restante',
 	'progress.ofN': '{a} de {b}',
 	'progress.perSec': '{a}/s',
 	'phase.start': 'Empezando…',

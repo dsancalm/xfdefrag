@@ -358,6 +358,61 @@ test('a file that fails half-way does not take the progress back', async () => {
 	assert.equal(seen.length, 3);
 });
 
+test('the time left counts the small moves and the marks: they take longer than their bytes', async () => {
+	let said = '';
+	await defragment(async (args, send) => {
+		if (args[0] === 'check') return check(args, send);
+		// the plan: 1000 bytes in 1 step, and 3 files to mark
+		const at = (e: object, elapsed: number) => send({ ...progress(1000, elapsed), bytes_verified: 1000, ...e });
+		send({ ...progress(0, 0), phase: 'defragment', steps: 0 });
+		at({ phase: 'defragment', steps: 1 }, 9.6);
+		said = await screen();
+		// every byte is written by now, and it is not over
+		at({ phase: 'mark_contiguous', item: 3, items: 3, steps: 1 }, 28);
+		said += await screen();
+		at({ phase: 'done', item: 0, steps: 1 }, 40);
+		said += await screen();
+		send(moved);
+		return 0;
+	});
+	assert.deepEqual(said.match(/Tiempo restante (–|\d+ \w+)/g), ['Tiempo restante 30 s', 'Tiempo restante 10 s', 'Tiempo restante –']);
+});
+
+test('the time left of a copy counts reading it back, and nobody knows it while stopping', async () => {
+	let said = '';
+	await copy({ '/a': 2e9 }, async (_, send) => {
+		send(progress(0, 0));
+		send(progress(2e9, 98)); // 49 s to read it back, at the guess
+		said = await screen();
+		send({ ...progress(2e9, 116), phase: 'verify', bytes_verified: 1e9 });
+		said += await screen();
+		app.stop();
+		said += await screen();
+		return 3;
+	});
+	assert.deepEqual(said.match(/Tiempo restante (–|\d+ \w+)/g), ['Tiempo restante 50 s', 'Tiempo restante 20 s', 'Tiempo restante –']);
+});
+
+test('a file left out half-way is not taken for speed', async () => {
+	let left = 0;
+	let n = 0;
+	await copy({ '/a': 1e9, '/b': 0.9e9, '/c': 0.8e9 }, (_, send) => {
+		if (n++ === 0) {
+			// 1 MB a second, and 999 MB that are never copied
+			send(progress(0, 0));
+			send(progress(1e6, 1));
+			send({ event: 'error', code: 'source_io', message: '' });
+			return 1;
+		}
+		send(progress(0, 0));
+		send(progress(10e6, 10));
+		left ||= app.left;
+		return 0;
+	});
+	// 1690 MB to write and 1700 MB to read back
+	assert.ok(left > 1700, `${left} s`);
+});
+
 const { XFD_ENGINE, XFD_IMAGE } = process.env;
 /** Runs `work` on a copy of the image with the real engine; `seen` gets the
  * map shown after each progress event. */

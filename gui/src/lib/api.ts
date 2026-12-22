@@ -80,6 +80,8 @@ export interface ProgressEv {
 	item?: number;
 	items?: number;
 	bytes_copied: number;
+	/** read back and found equal to what was written; all but format */
+	bytes_verified?: number;
 	/** copy */
 	bytes_total?: number;
 	/** defrag */

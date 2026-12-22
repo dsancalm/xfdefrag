@@ -10,7 +10,7 @@
 	import Figures from '$lib/components/Figures.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import { app, base, dirOf } from '$lib/app.svelte';
-	import { t, num, bytes, duration, percent, type Key } from '$lib/i18n/index.svelte';
+	import { t, num, bytes, duration, percent, roughly, type Key } from '$lib/i18n/index.svelte';
 
 	const p = $derived(app.progress);
 	const dry = $derived(app.planResult);
@@ -36,6 +36,8 @@
 		return () => clearInterval(id);
 	});
 	const speed = $derived(p && now - app.copiedAt < 3000 ? app.speed : 0);
+	// undoing the last move, or reading the drive again: nobody knows how long
+	const left = $derived(app.stopping || app.finishing || p?.phase === 'done' ? null : app.left);
 	const phaseKey = $derived(`phase.${p?.phase ?? 'start'}` as Key);
 	const path = $derived(copying ? app.copyName : (p?.path ?? ''));
 	const where = $derived(copying ? app.copyDest : dirOf(p?.path ?? ''));
@@ -53,7 +55,8 @@
 				? [{ label: t('progress.file'), value: t('progress.ofN', { a: num(app.copyAt + 1), b: num(app.copyCount) }) }]
 				: []),
 		{ label: t('progress.speed'), value: speed ? t('progress.perSec', { a: bytes(speed) }) : '–' },
-		{ label: t('progress.time'), value: duration(Math.max(0, now - app.startedAt) / 1000) }
+		{ label: t('progress.elapsed'), value: duration(Math.max(0, now - app.startedAt) / 1000) },
+		{ label: t('progress.left'), value: left ? roughly(left) : '–' }
 	]);
 </script>
 

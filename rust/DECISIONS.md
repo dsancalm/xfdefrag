@@ -351,3 +351,27 @@ Decision: Una escritura de 1 MB o más espera con `sync_file_range` a salir de l
 `fsync`. En macOS el dispositivo en crudo no tiene caché y no hace falta.
 Consequences: El porcentaje y la velocidad son los de la unidad. Los bytes escritos y su
 orden no cambian, así que `rust/eq` sigue igual.
+
+## ADR-025: El tiempo restante se calcula en la app, contando también los pasos (v1.6.8)
+Status: accepted (2026-12-22)
+Context: Dioni pidió ver el tiempo restante junto al transcurrido. Dividir los bytes que faltan
+entre la velocidad falla mucho: cada paso (un movimiento, un archivo que se marca o se abre)
+cuesta lo suyo en escrituras del diario y barreras aunque mueva un solo clúster, el motor deja
+los archivos pequeños para el final, y al copiar falta además releer lo escrito.
+Decision: `Remaining` (`gui/src/lib/remaining.ts`) lleva el trabajo hecho y el que falta en tres
+cuentas, bytes escritos, bytes releídos y pasos, y mide cuánto tarda últimamente cada una. El
+motor no sabe el total (lo da el ensayo del plan o la cola entera, ADR-019), así que el cálculo
+es de la app; el motor solo añade `bytes_verified` a los `progress`. Mientras una cuenta no se
+ha medido se supone por las otras: releer, la mitad que escribir; un paso, como 2 MiB. Lo dicho
+baja solo como una cuenta atrás y se corrige si se aparta más de un 10 %, para que no suba y
+baje sin parar. Un trozo cuenta como mucho el triple de lo que debía tardar: si no, una pausa de
+la unidad de un minuto lo subía a horas. Se enseña redondeado. Sale un guion los tres primeros
+segundos, al detener y en la comprobación final, cuya duración no se conoce.
+Consequences: Con los eventos de tres desfragmentaciones y cinco copias del motor y tiempos
+simulados de disco duro, memoria USB y SSD, el error medio es de un 8 % de la duración total (un
+11 % si los tiempos varían mucho). Solo por bytes sería de un 29 %, y de más del 80 % con miles de
+archivos pequeños. El peor caso, de un tercio, es una cola que empieza por archivos grandes y
+sigue con muchos pequeños en un disco que tarda en abrir cada uno. Al copiar un solo archivo se
+pasa hasta que empieza a releerlo si la unidad lee mucho más deprisa de lo que escribe, y si
+antes tarda en vaciar su caché se dispara unos segundos. El porcentaje sigue siendo de bytes,
+como el texto que lleva al lado. `rust/eq` no compara `progress`.

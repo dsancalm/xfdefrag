@@ -3031,6 +3031,9 @@ def case_live_map(ctx, fs, size_mb, spc, seed):
     assert ev1(ck, "map")["per"] == 1
     bad = live_map_errors(ev, ev1(ck, "map")["cells"])
     assert not bad, "%d: %s" % (len(bad), bad[:5])
+    # every byte written is read back, and said: the time left depends on it
+    end = [e for e in ev if e["event"] == "progress"][-1]
+    assert end["bytes_verified"] == end["bytes_copied"] > 0, end
     steps = ev1(ev, "result")["steps"]
     assert steps > 0, "nothing was moved: the map was not tried"
     os.remove(img.path)
