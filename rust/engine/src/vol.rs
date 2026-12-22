@@ -252,6 +252,8 @@ pub struct Vol {
 
     /// allocation: bit (c-2) set if allocated or bad
     pub busy: Vec<u64>,
+    /// how many of those are free, only held for a file (copy --start)
+    pub held: u32,
 
     // exFAT allocation bitmap
     pub bmp: Vec<u8>,

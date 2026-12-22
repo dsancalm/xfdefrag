@@ -1209,6 +1209,133 @@ def case_copy_dir_crash(ctx, layout, torn):
     return "%d crash points survived; folder at %s" % (n - 1, fsinspect.extents(d[3]))
 
 
+def case_copy_start(ctx, fs, size_mb, spc):
+    """copy --start: the file goes exactly where it was asked to, also when
+    the full root folder would grow into that place or the journal would take
+    it (the end of the last free run), and wherever the copy is cut off.  A
+    place that is not free is refused and nothing is written."""
+    label = "copystart-%s-%dM-spc%d" % (fs, size_mb, spc)
+    path, pristine, src, empty = (os.path.join(ctx.tmp, label + x)
+                                  for x in (".img", ".orig", ".src", ".empty"))
+    with open(path, "wb") as f:
+        f.truncate(size_mb << 20)
+    img = Image(path)
+    img.mkfs(fs, "START", spc)
+    open(empty, "wb").close()
+    insp = fsinspect.FS(path)
+    cs, end = insp.cs, insp.ncl + 2
+
+    def write(n):
+        with open(src, "wb") as f:
+            f.write(os.urandom(n * cs - 5))
+
+    def where(name):
+        return entry_of(path, name)[3]
+
+    def gaps():
+        runs = ev1(xjson(ctx, "check", "--gaps", path)[1], "gaps")["runs"]
+        return list(zip(runs[::2], runs[1::2]))
+
+    # free runs of 5, 20 and 9 clusters, then the rest of the volume
+    for name, n in (("A", 5), ("B", 1), ("C", 20), ("D", 1), ("E", 9), ("F", 1)):
+        write(n)
+        ctx.xfdefrag("copy", src, path + ":/" + name)
+    a, c, e = where("/A")[0], where("/C")[0], where("/E")[0]
+    for name in "ACE":
+        ctx.xfdefrag("copy", "--overwrite", empty, path + ":/" + name)
+    # empty files up to the last one the root folder has room for
+    root, k = len(insp.chain(insp.root)), 0
+    while True:
+        shutil.copyfile(path, pristine)
+        ctx.xfdefrag("copy", empty, path + ":/e%03d" % k)
+        if len(fsinspect.FS(path).chain(insp.root)) > root:
+            break
+        k += 1
+    shutil.copyfile(pristine, path)
+    free = gaps()
+    assert {(a, 5), (c, 20), (e, 9)} <= set(free) and free == sorted(free), free
+    assert free[-1][0] + free[-1][1] == end, free
+
+    write(4)
+    h = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    before = image_contents(path)
+    raw = open(path, "rb").read()
+    dst = "/n000"
+    # without --start: the smallest run, never the largest
+    rc, ev, err = xjson(ctx, "copy", "-n", src, path + ":" + dst)
+    assert rc == 0 and ev1(ev, "copy")["first_cluster"] == a, (rc, ev, err)
+    for bad in (0, 1, c + 17, c + 20, end - 3, end, 2 ** 32 - 1):
+        for dry in ((), ("-n",)):
+            rc, ev, err = xjson(ctx, "copy", *dry, "--start", str(bad), src, path + ":" + dst)
+            assert rc == 1 and codes(ev) == ["gap_taken"], (bad, rc, ev, err)
+    for bad in ("x", "-1", str(2 ** 32)):
+        rc, ev, err = xjson(ctx, "copy", "--start", bad, src, path + ":" + dst)
+        assert rc == 2 and codes(ev) == ["usage"], (bad, rc, ev, err)
+    assert open(path, "rb").read() == raw, "a refused copy changed the image"
+
+    cuts = 0
+    for start in (a, c + 3, end - 4):
+        n = 1
+        while True:
+            shutil.copyfile(pristine, path)
+            r = ctx.xfdefrag("copy", "--start", str(start), src, path + ":" + dst,
+                             check=False, XFDEFRAG_CRASH_AFTER=n)
+            if r.returncode == 0:
+                break
+            assert r.returncode == 99, "exit %d:\n%s" % (r.returncode, r.out)
+            ctx.xfdefrag("recover", path)
+            ok, out = img.fsck(fs)
+            assert ok and not is_dirty(path), "cut at %d, start %d:\n%s" % (n, start, out)
+            got = image_contents(path)
+            assert got.pop(dst, h) == h and got == before, "cut at %d, start %d" % (n, start)
+            n += 1
+        cuts += n - 1
+        assert where(dst) == list(range(start, start + 4)), (start, where(dst))
+        assert len(fsinspect.FS(path).chain(insp.root)) > root, "the root folder did not grow"
+        ok, out = img.fsck(fs)
+        assert ok and not is_dirty(path), out
+        got = image_contents(path)
+        assert got.pop(dst) == h and got == before
+    # replacing a file: its new clusters go where asked too
+    ctx.xfdefrag("copy", "--overwrite", "--start", str(e + 5), src, path + ":" + dst)
+    assert where(dst) == list(range(e + 5, e + 9)), where(dst)
+    # an empty file takes no clusters: --start has nothing to say
+    ctx.xfdefrag("copy", "--overwrite", "--start", str(a), empty, path + ":" + dst)
+    assert where(dst) == [], where(dst)
+    ok, out = img.fsck(fs)
+    assert ok and not is_dirty(path), out
+    for p in (path, pristine, src, empty):
+        os.remove(p)
+    return "3 places, %d crash points survived" % cuts
+
+
+def case_copy_start_journal(ctx):
+    """copy --start into a volume that it nearly fills: the place held for
+    the file still counts as free when deciding whether the journal fits on
+    the volume, so the copy cut off can be recovered on another computer."""
+    path = os.path.join(ctx.tmp, "startjnl.img")
+    with open(path, "wb") as f:
+        f.truncate(64 << 20)
+    img = Image(path)
+    img.mkfs("exfat", "STARTJNL", 8)
+    start, free = ev1(xjson(ctx, "check", "--gaps", path)[1], "gaps")["runs"][-2:]
+    src = os.path.join(ctx.tmp, "startjnl.src")
+    with open(src, "wb") as f:
+        f.truncate((free - 300) * fsinspect.FS(path).cs)
+    r = ctx.xfdefrag("copy", "--start", str(start), src, path + ":/BIG.BIN", check=False,
+                     XFDEFRAG_CRASH_AFTER=12)
+    assert r.returncode == 99, r.out
+    shutil.rmtree(ctx.state)
+    os.makedirs(ctx.state)
+    ev = ev1(ctx.xfdefrag("recover", path).events, "recover")
+    assert ev["found"] and not is_dirty(path), ev
+    ok, out = img.fsck("exfat")
+    assert ok, out
+    os.remove(src)
+    os.remove(path)
+    return "recovered without this computer's journal"
+
+
 def case_copy_too_big(ctx):
     """A source larger than all the free space (sparse here, and with more
     clusters than 32 bits can count) is refused before anything is written:
@@ -2998,6 +3125,9 @@ def main():
         for torn in (False, True):
             add("copy-dir", case_copy_dir_crash, (layout, torn), short=False)
     add("copy-nospace", case_copy_too_big, (), short=False)
+    add("copy-start", case_copy_start, ("exfat", 32, 8))
+    add("copy-start", case_copy_start, ("fat32", 40, 1))
+    add("copy-start", case_copy_start_journal, ())
     add("recover-wiped", case_recover_wiped, (), short=False)
     add("dir-damage", case_dir_damage, ("fat32",), short=False)
     add("dir-damage", case_dir_damage, ("exfat",), short=False)

@@ -231,3 +231,20 @@ Consequences: Es lo único del motor sin equivalente en la v1.3.0, así que
 `case_format_cut` de `tests/run_tests.py` (fsck y montaje del sistema, en Linux y
 macOS). La palabra `format` como primer argumento ya no es un archivo a
 desfragmentar.
+
+## ADR-018: el que llama elige el hueco de una copia (v1.6.3)
+Status: accepted (2026-12-21)
+Context: Dioni pidió elegir con el ratón a qué hueco va un archivo al copiarlo en una
+pieza y, si no se elige, que vaya al más pequeño donde quepa y más cerca del principio.
+El motor ya hacía lo segundo, pero la app marcaba en el mapa el hueco más grande.
+Decision: Dos opciones nuevas. `check --gaps` manda un evento `gaps` con todos los
+huecos, y `copy --start CLUSTER` pone el archivo a partir de ese clúster, o falla con
+`gap_taken` sin escribir nada. Son opciones y no un cambio de `check` ni de `copy` para
+que la equivalencia con la v1.3.0 (ADR-004) no cambie. Mientras el diario y la carpeta de
+destino buscan su sitio, el del archivo cuenta como ocupado solo en `Vol::busy` (memoria),
+así que ningún camino de asignación necesita saber de él. La app pasa siempre `--start`:
+lo que enseña el mapa es lo que se hace, también cuando el diario parte un hueco y el
+motor habría elegido otro. El archivo empieza donde empieza el hueco, para no partir en
+dos el espacio que sobra.
+Consequences: `rust/eq` no cubre `--start`; lo cubre `case_copy_start` de
+`tests/run_tests.py`, con un corte en cada escritura.

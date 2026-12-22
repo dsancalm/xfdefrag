@@ -22,7 +22,8 @@ use crate::journal::{
 };
 use crate::out::{errcode, stopped as stop_requested, Event};
 use crate::util::{
-    human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64, AlignedBuf,
+    bit_clr, bit_set, human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32,
+    wr64, AlignedBuf,
 };
 use crate::vol::{
     cl_busy, cl_off, cl_valid, dir_patch, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
@@ -1050,7 +1051,7 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
             "the root folder already has an entry named {JOURNAL_FILE_NAME}"
         ));
     }
-    if u64::from(vol_free_count(v)) < 4 * u64::from(ncl) {
+    if u64::from(vol_free_count(v) + v.held) < 4 * u64::from(ncl) {
         return host_journal_only("not enough free space on the volume");
     }
     if journal_space(v, ncl, keep) == 0 {
@@ -1153,11 +1154,41 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
 // copy
 // ------------------------------------------------------------------
 
-/// Best-fit contiguous free run for ncl clusters: its first cluster (0
-/// when ncl is 0), or None (said).
-fn pick_space(v: &Vol, ncl: u64, size: u64) -> Option<u32> {
+/// Whether the n clusters from `c` on exist and are all free.
+fn run_free(v: &Vol, c: u32, n: u64) -> bool {
+    free_runs(v)
+        .iter()
+        .any(|r| in_run(c, *r) && n <= u64::from(r.len - (c - r.start)))
+}
+
+/// Keep clusters c..c+n-1 out of every allocation (`held`), or give them
+/// back. Only in `v.busy`: nothing of it reaches the exFAT bitmap or the FAT.
+fn hold(v: &mut Vol, c: u32, n: u32, held: bool) {
+    v.held = if held { n } else { 0 };
+    for k in 0..n {
+        let i = u64::from(c + k - 2);
+        if held {
+            bit_set(&mut v.busy, i);
+        } else {
+            bit_clr(&mut v.busy, i);
+        }
+    }
+}
+
+/// Where a file of ncl clusters goes: at cluster `start` if given, else in
+/// the smallest free run that holds it. Its first cluster (0 when ncl is
+/// 0), or None (said).
+fn pick_space(v: &Vol, ncl: u64, size: u64, start: Option<u32>) -> Option<u32> {
     if ncl == 0 {
         return Some(0);
+    }
+    if let Some(c) = start {
+        if run_free(v, c, ncl) {
+            return Some(c);
+        }
+        errcode("gap_taken");
+        errmsg!("no free space for {} at cluster {}\n", human_size(size), c);
+        return None;
     }
     let nfree = vol_free_count(v);
     let first = if ncl <= u64::from(nfree) {
@@ -1225,8 +1256,8 @@ fn fit_path(s: &str) -> (String, bool) {
 }
 
 /// `copy_into`: copy the file `src` onto the volume as `dst_path` in one
-/// piece. MV_OK, MV_STOPPED (not copied; a folder may have grown by one
-/// cluster), MV_FATAL, MV_UNRECOVERABLE or MV_ERR.
+/// piece, at cluster `start` if given (see pick_space). MV_OK, MV_STOPPED
+/// (not copied; a folder may have grown by one cluster), MV_FATAL, MV_UNRECOVERABLE or MV_ERR.
 pub fn copy_into(
     v: &mut Vol,
     src: &str,
@@ -1234,6 +1265,7 @@ pub fn copy_into(
     dry_run: bool,
     overwrite: bool,
     jdir: Option<&str>,
+    start: Option<u32>,
 ) -> i32 {
     let sfd = match OpenOptions::new()
         .read(true)
@@ -1358,7 +1390,7 @@ pub fn copy_into(
 
     // 64 bits: an exFAT file can need more clusters than a u32 holds
     let ncl64 = size.div_ceil(u64::from(v.cs));
-    let Some(mut first) = pick_space(v, ncl64, size) else {
+    let Some(mut first) = pick_space(v, ncl64, size, start) else {
         return MV_ERR;
     };
     let ncl = ncl64 as u32; // pick_space checked it fits in the free space
@@ -1384,7 +1416,11 @@ pub fn copy_into(
     // a file copied to the journal's own name: keep the journal on the host
     // only, so the root never holds two entries of that name
     let own_name = dir == 0 && is_journal_file(0, Some(name), false);
-    let jr = journal_start(v, jdir, !own_name, ncl);
+    // a place that was asked for is held until the folder and the journal
+    // have theirs, so no other clusters need setting aside for the file
+    let (held, want) = if start.is_some() { (ncl, 0) } else { (0, ncl) };
+    hold(v, first, held, true);
+    let jr = journal_start(v, jdir, !own_name, want);
     if jr != MV_OK {
         return jr;
     }
@@ -1414,7 +1450,7 @@ pub fn copy_into(
                 (if lfn { u.len().div_ceil(13) as u32 } else { 0 }) + 1
             };
             // growing the folder must not take the space the file will need
-            let mut keep = file_reserve(v, ncl);
+            let mut keep = file_reserve(v, want);
             let slot = loop {
                 match find_slots(v, dir, count) {
                     Ok(Some(o)) => break o,
@@ -1429,9 +1465,10 @@ pub fn copy_into(
                 if gr != MV_OK {
                     break 'out if gr == MV_FATAL { MV_FATAL } else { MV_ERR };
                 }
-                keep = file_reserve(v, ncl);
+                keep = file_reserve(v, want);
             };
-            match pick_space(v, u64::from(ncl), size) {
+            hold(v, first, held, false);
+            match pick_space(v, u64::from(ncl), size, start) {
                 Some(f) => first = f,
                 None => break 'out MV_ERR,
             }
@@ -1452,7 +1489,8 @@ pub fn copy_into(
                 break 'out MV_ERR;
             }
         } else {
-            match pick_space(v, u64::from(ncl), size) {
+            hold(v, first, held, false);
+            match pick_space(v, u64::from(ncl), size, start) {
                 Some(f) => first = f,
                 None => break 'out MV_ERR,
             }
@@ -1613,7 +1651,6 @@ mod tests {
 
     use super::*;
     use crate::out::{install, uninstall, Out, Run};
-    use crate::util::bit_set;
     use crate::vol::FS_FAT32;
 
     fn units(s: &str) -> Vec<u16> {
@@ -2139,7 +2176,7 @@ mod tests {
             cs: 4096,
             ..Vol::default()
         };
-        let rc = copy_into(&mut v, src, dst, false, false, None);
+        let rc = copy_into(&mut v, src, dst, false, false, None, None);
         let r = uninstall().unwrap_or_default();
         (rc, errors(&r))
     }

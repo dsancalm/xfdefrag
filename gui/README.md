@@ -64,6 +64,10 @@ cargo test
   que abandona el movimiento en curso (o lo termina, si ya escribía el
   cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
   antes y espera a que el motor acabe.
+- **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
+  pantalla de copia propone el más pequeño donde cabe el archivo (`src/lib/gaps.ts`). Los demás
+  donde cabe llevan un punto en el mapa y se eligen con un clic o con los botones «anterior» y
+  «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
 - **Sin suspensión**: durante cada ejecución del motor, y solo entonces, la
   app pide al sistema que no se suspenda por inactividad
   (`src-tauri/src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide

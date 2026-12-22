@@ -17,8 +17,8 @@ use crate::journal::{
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_RECOVER, EXIT_STOPPED, EXIT_USAGE};
 use crate::plat::{list_volumes, plat_is_root, plat_list_hint};
 use crate::report::{
-    json_file, json_map, report_fragmentation, report_volume, ui_live_begin, ui_live_end,
-    JSON_MAX_FILES,
+    json_file, json_gaps, json_map, report_fragmentation, report_volume, ui_live_begin,
+    ui_live_end, JSON_MAX_FILES,
 };
 use crate::util::{human_size, now_seconds, sanitize_display};
 use crate::vol::{
@@ -47,6 +47,10 @@ pub struct Opts {
     pub map: bool,
     pub all: bool,
     pub overwrite: bool,
+    /// check (v1.6.3): the `gaps` event too
+    pub gaps: bool,
+    /// copy (v1.6.3): the file's first cluster
+    pub start: Option<u32>,
     pub partition: i32,
     pub jdir: Option<String>,
     /// format (v1.6): --type, --unit, --label
@@ -434,6 +438,9 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
     if o.map || map_only {
         json_map(&v);
     }
+    if o.gaps {
+        json_gaps(&v);
+    }
     vol_close(&mut v);
     disk_close(&mut v.d);
     EXIT_OK
@@ -730,6 +737,7 @@ fn cmd_copy(o: &Opts) -> i32 {
         o.dry_run,
         o.overwrite,
         o.jdir.as_deref(),
+        o.start,
     );
     if r == MV_OK {
         rc = EXIT_OK;
@@ -835,6 +843,8 @@ const O_PKENV: i32 = 1013;
 const O_TYPE: i32 = 1014;
 const O_UNIT: i32 = 1015;
 const O_LABEL: i32 = 1016;
+const O_GAPS: i32 = 1017;
+const O_START: i32 = 1018;
 
 struct LongOpt {
     name: &'static str,
@@ -848,7 +858,7 @@ const fn lo(name: &'static str, has_arg: bool, val: i32) -> LongOpt {
 
 /// main.c's table, in its order (abbreviations are matched against all of
 /// it, so the pkexec ones stay, to be refused).
-const LONG_OPTS: [LongOpt; 25] = [
+const LONG_OPTS: [LongOpt; 27] = [
     lo("file", true, b'f' as i32),
     lo("dry-run", false, b'n' as i32),
     lo("yes", false, b'y' as i32),
@@ -871,10 +881,12 @@ const LONG_OPTS: [LongOpt; 25] = [
     lo("fd", true, O_FD),
     lo("pkexec-cwd", true, O_PKCWD),
     lo("pkexec-env", true, O_PKENV),
-    // format (v1.6): no prefix of an option of v1.3 becomes ambiguous
+    // since v1.6: no prefix of an option of v1.3 becomes ambiguous
     lo("type", true, O_TYPE),
     lo("unit", true, O_UNIT),
     lo("label", true, O_LABEL),
+    lo("gaps", false, O_GAPS),
+    lo("start", true, O_START),
 ];
 
 /// Short options with their argument flag ("f:nycvqhV").
@@ -1038,6 +1050,7 @@ enum First {
     BadOpt,
     BadFd,
     BadPart,
+    BadStart,
 }
 
 /// `main_cmd`: parse the arguments (without the program name) and run the
@@ -1087,6 +1100,11 @@ pub fn main_cmd(argv: &[String]) -> i32 {
             O_TYPE => o.format.kind = Some(optarg),
             O_UNIT => o.format.unit = Some(optarg),
             O_LABEL => o.format.label = Some(optarg),
+            O_GAPS => o.gaps = true,
+            O_START => match strtol(&optarg).and_then(|n| u32::try_from(n).ok()) {
+                Some(c) => o.start = Some(c),
+                None => set_first(&mut first, First::BadStart),
+            },
             O_FD => match strtol(&optarg) {
                 Some(fd) if (3..=i64::from(i32::MAX)).contains(&fd) => {
                     out::with_run(|r| r.fd = fd as i32)
@@ -1102,10 +1120,12 @@ pub fn main_cmd(argv: &[String]) -> i32 {
         errmsg!("invalid option (try --help)\n");
         return EXIT_USAGE;
     }
-    if first == First::BadFd || first == First::BadPart {
+    if matches!(first, First::BadFd | First::BadPart | First::BadStart) {
         errcode("usage");
         if first == First::BadFd {
             errmsg!("--fd needs a file descriptor number (not 0, 1 or 2)\n");
+        } else if first == First::BadStart {
+            errmsg!("--start needs a cluster number\n");
         } else {
             errmsg!("--partition needs a partition number\n");
         }

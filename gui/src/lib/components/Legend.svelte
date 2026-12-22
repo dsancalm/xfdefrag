@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { drawSwatch } from '$lib/map';
+	import { drawSwatch, type Swatch } from '$lib/map';
 	import { theme } from '$lib/theme.svelte';
 	import { t, type Key } from '$lib/i18n/index.svelte';
 
-	let { items }: { items: { cls: number | 't'; key: Key }[] } = $props();
+	let { items }: { items: { cls: Swatch; key: Key }[] } = $props();
 
-	function swatch(node: HTMLCanvasElement, cls: number | 't') {
+	function swatch(node: HTMLCanvasElement, cls: Swatch) {
 		$effect(() => {
 			void theme.dark;
 			drawSwatch(node, cls);

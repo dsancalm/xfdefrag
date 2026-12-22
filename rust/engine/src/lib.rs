@@ -25,6 +25,14 @@
 //! `label`, `dry_run`) and, with `-y`, formats with `progress` events of
 //! phase "format" (`bytes_copied`, `bytes_total`, `elapsed`, `stopping`).
 //! Its own error codes: `cluster_size` and `bad_label`.
+//!
+//! Since v1.6.3 the caller can choose where a copy goes (ADR-018): `check
+//! --gaps` adds a `gaps` event with every free run (`runs`: start, length,
+//! start, length…, in clusters and disk order), and `copy --start CLUSTER`
+//! puts the file from that cluster on, or fails with `gap_taken`, before
+//! writing anything, when it does not fit there. Without `--start` the file
+//! goes in the smallest free run that holds it, the first of them if several
+//! are as small.
 
 pub mod args;
 pub mod commands;
