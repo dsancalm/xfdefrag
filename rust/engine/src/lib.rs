@@ -42,7 +42,9 @@
 //! what it wrote (ADR-022). Also since v1.6.7, codes of their own for what
 //! was said with others: `journal_write` (the journal on this computer; until
 //! then `journal`, now only the one on the drive), `read_only` (until then
-//! `io`) and the warning `media_failure` (it had none).
+//! `io`) and the warning `media_failure` (it had none). Since v1.6.8
+//! `progress` also says how much of `bytes_copied` was read back and is right
+//! (`bytes_verified`, all but `format`; ADR-025).
 
 pub mod args;
 pub mod commands;

@@ -1,6 +1,6 @@
 [package]
 name = "xfdefrag-engine"
-version = "1.6.7"
+version = "1.6.8"
 description = "XFDefrag engine: defragments exFAT and FAT32 volumes (library)"
 edition.workspace = true
 rust-version.workspace = true

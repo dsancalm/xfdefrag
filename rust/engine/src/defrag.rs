@@ -4,7 +4,8 @@ use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::out::{self, Event};
 use crate::report::{
-    ui_cells, ui_phase, ui_redraw, ui_step, ui_target, Target, EV_DONE, EV_READ, EV_WRITE,
+    ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Target, EV_DONE, EV_READ,
+    EV_WRITE,
 };
 use crate::util::{hash64, human_size, sort_keys, AlignedBuf, SortKey};
 use crate::vol::{
@@ -223,6 +224,7 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
             );
             return MV_ERR;
         }
+        ui_verified(c.len as u64);
     }
     MV_OK
 }

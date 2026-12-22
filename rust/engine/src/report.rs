@@ -43,6 +43,8 @@ pub struct Live {
     /// a copy: bytes written and bytes of the file (`progress` has these
     /// instead of the fields of defrag)
     pub copy: Option<(u64, u64)>,
+    /// bytes read back and found equal to what was written
+    pub verified: u64,
 }
 
 /// The file being put in one piece, and the cluster it will start at.
@@ -310,7 +312,10 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
 fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
     let cells = json_cells(v, l.per, l.ncells, Some(l));
     if let Some((done, total)) = l.copy {
-        return bytes_progress(l.phase, done, total, t - l.t0, stop).str("cells", &cells);
+        return bytes_progress(l.phase, done, total, t - l.t0, stop)
+            // it is read back in whole clusters
+            .u64("bytes_verified", l.verified.min(total))
+            .str("cells", &cells);
     }
     // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
@@ -320,6 +325,7 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .u64("item", if l.finished { 0 } else { u64::from(l.item) })
         .u64("items", if l.finished { 0 } else { u64::from(l.items) })
         .u64("bytes_copied", st.bytes_copied)
+        .u64("bytes_verified", l.verified)
         .u64("files_done", u64::from(st.files_fixed))
         .u64("files_packed", u64::from(st.files_packed))
         .u64("steps", u64::from(st.moves))
@@ -438,6 +444,12 @@ pub fn ui_copy_wrote(v: &Vol, cl: u32, n: u32, done: u64) {
         out::with_run(|r| r.live.phase = "verify");
         draw(v, true);
     }
+}
+
+/// `n` more bytes were read back and are what was written: the next event
+/// says so.
+pub fn ui_verified(n: u64) {
+    out::with_run(|r| r.live.verified += n);
 }
 
 /// The copy is over, however it went: no event.
@@ -737,6 +749,7 @@ mod tests {
                 "item",
                 "items",
                 "bytes_copied",
+                "bytes_verified",
                 "files_done",
                 "files_packed",
                 "steps",
@@ -813,6 +826,28 @@ mod tests {
         ui_redraw(&v);
         let f = frames(&out::uninstall().unwrap_or_default());
         assert_eq!(&f[1][5..6], "5");
+    }
+
+    #[test]
+    fn what_was_read_back_of_a_copy_is_said_and_never_more_than_the_file() {
+        // the app tells from it how long the check will still take, which on
+        // a large file is minutes
+        out::install(Run::default());
+        let v = small_vol();
+        ui_copy_begin(&v, 7, 2, 700); // two clusters of 512, the last one not full
+        out::with_run(|r| r.live.every = 0.0);
+        ui_copy_wrote(&v, 7, 2, 700);
+        ui_verified(512);
+        ui_cells(&v, EV_READ, 8, 1);
+        ui_verified(512);
+        ui_redraw(&v);
+        let r = out::uninstall().unwrap_or_default();
+        let said: Vec<u64> = r
+            .events()
+            .iter()
+            .filter_map(|e| e["bytes_verified"].as_u64())
+            .collect();
+        assert_eq!(said, [0, 0, 0, 512, 700]);
     }
 
     #[test]
