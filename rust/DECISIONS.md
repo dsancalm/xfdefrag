@@ -351,3 +351,20 @@ Decision: Una escritura de 1 MB o más espera con `sync_file_range` a salir de l
 `fsync`. En macOS el dispositivo en crudo no tiene caché y no hace falta.
 Consequences: El porcentaje y la velocidad son los de la unidad. Los bytes escritos y su
 orden no cambian, así que `rust/eq` sigue igual.
+
+## ADR-026: La lista de unidades se lee sola cada 3 segundos (v1.6.9)
+Status: accepted (2026-12-22)
+Context: Al conectar una unidad había que pulsar «Actualizar» para verla, y una ya
+desconectada seguía en la lista.
+Decision: Mientras la lista está en pantalla, la app la lee al entrar y luego 3 segundos
+después de acabar cada lectura, así que una lectura lenta no se junta con la siguiente.
+`App.watchDrives` es el único sitio que la pone en marcha, y la pantalla la para al irse:
+con una unidad elegida no se busca nada. Una lectura no toca lo que se ve hasta tener
+respuesta. El aviso de que una unidad no se pudo volver a montar se quita cuando ya está
+montada o desconectada, no en la lectura siguiente. El botón desaparece; en su sitio, el
+icono gira con «Escaneando…» (quieto si el sistema pide menos movimiento), a 8 pasos por
+segundo: con un giro continuo la lista gastaba el triple de CPU. Se descartó escuchar las
+señales de udisks2 y de DiskArbitration: serían dos mecanismos, uno por sistema, para ganar menos
+de 3 segundos, y leer la lista no toca las unidades.
+Consequences: Una unidad tarda hasta 3 segundos en aparecer o en irse. Si udisks2 deja de
+responder y vuelve, la lista se recupera sola.

@@ -755,6 +755,17 @@ def main():
         s = e.app()
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
         shot(s, args.out, "01b-unidades-vacio" + suffix, 2)
+        # plugged in, then pulled out, with nobody touching the window (the
+        # stand-in is another process each time: udisks2 restarted, too)
+        plugged = [{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}]
+        e.udisks(plugged)
+        s.wait_text("SD_CAMARA", 10)
+        # a look finds nothing new: the row is the same, not drawn again
+        s.js("window.row = document.querySelector('main ul li')")
+        time.sleep(4)
+        expect(s.js("return window.row.isConnected"), "the list is drawn again at every look")
+        e.udisks([])
+        s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 10)
         e.stop_app(s)
         print("udisks calls ok; screenshots in", args.out)
     except Exception:

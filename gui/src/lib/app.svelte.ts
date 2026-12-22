@@ -116,6 +116,9 @@ export function releasedNote(r: Released) {
 	return r === 'later' ? t('result.mountLater') : '';
 }
 
+/** How long the drive list waits before it is read again. */
+const SCAN_EVERY = 3000;
+
 export const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 export const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
 
@@ -146,11 +149,12 @@ class App {
 
 	// 1 · drives
 	drives = $state<Drive[]>([]);
-	drivesLoading = $state(false);
+	/** not read yet since the screen came in; later reads go unseen */
+	drivesLoading = $state(true);
 	drivesProblem = $state<Problem | null>(null);
 	showAll = $state(false);
 	/** the drive just let go of that could not be mounted again */
-	notMounted = $state<{ name: string; problem: Problem } | null>(null);
+	notMounted = $state<{ name: string; device: string; problem: Problem } | null>(null);
 	private listSeq = 0;
 
 	// the drive being worked on
@@ -256,7 +260,6 @@ class App {
 			if (this.working) this.closeAsked = true;
 			else this.stopAndClose();
 		});
-		await this.refresh();
 	}
 
 	get isDevice() {
@@ -372,12 +375,26 @@ class App {
 
 	// ---- 1 · drives -----------------------------------------------------
 
+	/** Reads the list now and every SCAN_EVERY after the last read ended, until
+	 * the function it returns is called: for as long as the list shows. */
+	watchDrives(): () => void {
+		let timer: ReturnType<typeof setTimeout>;
+		let watching = true;
+		const scan = async () => {
+			await this.refresh();
+			if (watching) timer = setTimeout(scan, SCAN_EVERY);
+		};
+		scan();
+		return () => {
+			watching = false;
+			clearTimeout(timer);
+		};
+	}
+
+	/** Reads the list. What shows stays until there is an answer. */
 	async refresh() {
 		// Only the latest of overlapping calls sets the list.
 		const n = ++this.listSeq;
-		this.drivesLoading = true;
-		this.drivesProblem = null;
-		this.notMounted = null;
 		let drives: Drive[] = [];
 		let problem: Problem | null = null;
 		await this.leaving;
@@ -390,6 +407,9 @@ class App {
 		this.drives = drives;
 		this.drivesProblem = problem;
 		this.drivesLoading = false;
+		// mounted by now, or unplugged: nothing left to say
+		const waits = (d: Drive) => d.device === this.notMounted?.device && !d.mounted_at;
+		if (!problem && !drives.some(waits)) this.notMounted = null;
 	}
 
 	async toggleAll(v: boolean) {
@@ -441,6 +461,9 @@ class App {
 		const { driveName: name, drive } = this;
 		this.leaving = this.release(true);
 		this.drives = [];
+		this.drivesProblem = null;
+		this.drivesLoading = true;
+		this.notMounted = null;
 		this.repaired = null;
 		this.formatted = null;
 		this.drive = null;
@@ -448,10 +471,8 @@ class App {
 		this.problem = null;
 		this.released = 'none';
 		this.screen = 'drives';
-		await this.refresh();
-		// one that is no longer connected has nothing to mount
 		const problem = await this.leaving;
-		if (problem && this.drives.some((d) => d.device === drive?.device)) this.notMounted = { name, problem };
+		if (problem) this.notMounted = { name, device: drive!.device, problem };
 	}
 
 	// ---- 2 · analysis ---------------------------------------------------
