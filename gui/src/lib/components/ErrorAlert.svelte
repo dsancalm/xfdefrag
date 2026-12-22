@@ -10,7 +10,8 @@
 	const text = $derived(problemText(problem));
 </script>
 
-<Alert.Root variant="destructive">
+<!-- the panel may be scrolled past it -->
+<Alert.Root variant="destructive" {@attach (el: HTMLElement) => el.scrollIntoView({ block: 'nearest' })}>
 	<TriangleAlert />
 	<Alert.Title>{title}</Alert.Title>
 	<Alert.Description>

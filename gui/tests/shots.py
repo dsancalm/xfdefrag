@@ -239,6 +239,13 @@ def expect(cond, what):
         raise AssertionError(what)
 
 
+def expect_seen(s, selector):
+    """That all of it shows: innerText also has what the panel cuts off."""
+    s.wait("""const e = document.querySelector(arguments[0]), r = e?.getBoundingClientRect();
+              return !!r && [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)))""",
+           5, selector)
+
+
 def copy_queue(e, s, tx, args, suffix, copied):
     """Several files at once, after `copied` (host path) was copied alone:
     the queue says what cannot go, skips a file that fails for a reason of its
@@ -311,6 +318,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     expect(queue() == [iso], queue())
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
+    expect_seen(s, "aside [role=alert]")
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
     s.click_text(tx("Reemplazar", "Replace"), "label")

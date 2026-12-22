@@ -3,12 +3,12 @@
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion, Tween } from 'svelte/motion';
 
-	let { value, from = value, format, duration = 900 }: { value: number; from?: number; format: (n: number) => string; duration?: number } = $props();
+	let { value, from, format }: { value: number; from: number; format: (n: number) => string } = $props();
 
 	// svelte-ignore state_referenced_locally (only where it starts)
 	const shown = new Tween(from, { easing: cubicOut });
 	$effect(() => {
-		shown.set(value, { duration: prefersReducedMotion.current ? 0 : duration });
+		shown.set(value, { duration: prefersReducedMotion.current ? 0 : 900 });
 	});
 </script>
 

@@ -92,6 +92,16 @@
 		<h1 class="text-title font-semibold">{t('copy.title')}</h1>
 		<p class="mt-1 text-muted-foreground">{t('copy.lead')}</p>
 
+		<!-- first: under the form it could be out of view -->
+		{#if app.copyProblem}
+			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
+		{:else if queue.length && !app.work && queue.every((f) => f.problem)}
+			<Alert.Root variant="destructive" class="mt-4"><TriangleAlert /><Alert.Title>{t('copy.none')}</Alert.Title></Alert.Root>
+		{/if}
+
+		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
+
 		<div class="mt-5 flex flex-col gap-4">
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
@@ -171,15 +181,6 @@
 				<b class="font-medium">{t('copy.replace')}</b>
 			</label>
 		</div>
-
-		{#if app.copyProblem}
-			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
-			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
-		{:else if queue.length && !app.work && queue.every((f) => f.problem)}
-			<Alert.Root variant="destructive" class="mt-4"><TriangleAlert /><Alert.Title>{t('copy.none')}</Alert.Title></Alert.Root>
-		{/if}
-
-		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 
 		{#snippet actions()}
 			{#if verdict}

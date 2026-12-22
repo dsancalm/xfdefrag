@@ -73,6 +73,11 @@
 		<h2 class="text-title font-semibold">{t('format.title')}</h2>
 		<p class="mt-1 text-muted-foreground">{ready || app.formatProblem ? t('format.lead') : t('format.reading')}</p>
 
+		{#if app.formatProblem}
+			<div class="mt-4"><ErrorAlert title={t('format.error')} problem={app.formatProblem} details={app.formatProblem.message} /></div>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
+		{/if}
+
 		{#if ready}
 			<div class="mt-5 flex flex-col gap-4">
 				<div class="flex flex-col gap-1.5">
@@ -150,11 +155,6 @@
 				<Progress value={pct * 100} max={100} aria-label={t('format.going')} />
 				<p class="text-[13px] text-muted-foreground">{t('format.progress', { a: percent(pct) })}</p>
 			</div>
-		{/if}
-
-		{#if app.formatProblem}
-			<div class="mt-4"><ErrorAlert title={t('format.error')} problem={app.formatProblem} details={app.formatProblem.message} /></div>
-			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 		{/if}
 
 		{#snippet actions()}
