@@ -343,9 +343,13 @@ def copy_queue(e, s, tx, args, suffix, copied):
     with open(os.path.join(other, "d.bin"), "wb") as f:
         f.write(os.urandom(9_000_000))
     pick(os.path.join(other, "d.bin"), "d.bin")
+    open(slower, "w").close()
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
-    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
+    # 9, 8 and 7 MB: the second goes from 37 % to 70 %. Halfway its journal is
+    # open; before, there is nothing to repair, and after, it is on the drive
+    s.wait("return document.querySelector('[role=progressbar]')?.ariaValueNow >= 45", 60)
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
+    os.remove(slower)
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 120)
     cut = tx("Copiados antes del fallo: 1 de 3 archivos", "Copied before the failure: 1 of 3 files")
     s.wait_text(cut)
