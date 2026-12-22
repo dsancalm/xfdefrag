@@ -21,9 +21,10 @@ use crate::journal::{
     JOURNAL_FILE_MIN, JOURNAL_FILE_NAME, JOURNAL_FILE_SFN,
 };
 use crate::out::{errcode, stopped as stop_requested, Event};
+use crate::report::{ui_copy_begin, ui_copy_end, ui_copy_wrote};
 use crate::util::{
-    bit_clr, bit_set, human_size, now_seconds, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32,
-    wr64, AlignedBuf,
+    bit_clr, bit_set, human_size, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64,
+    AlignedBuf,
 };
 use crate::vol::{
     cl_busy, cl_off, cl_valid, dir_patch, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
@@ -1231,17 +1232,6 @@ fn copy_event(src: &str, dst: &str, size: u64, first: u32, ncl: u32, replace: bo
         .emit();
 }
 
-/// The `progress` event of `copy` and `format`: `done` bytes of `total`.
-pub(crate) fn bytes_progress(phase: &str, done: u64, total: u64, elapsed: f64, stopping: bool) {
-    Event::new("progress")
-        .str("phase", phase)
-        .u64("bytes_copied", done)
-        .u64("bytes_total", total)
-        .num("elapsed", elapsed)
-        .bool("stopping", stopping)
-        .emit();
-}
-
 /// The C `char[2048]` that copy_into builds paths in: `s` cut to fit
 /// (at most 2047 bytes, on a character boundary), and whether it was cut.
 fn fit_path(s: &str) -> (String, bool) {
@@ -1349,7 +1339,7 @@ pub fn copy_into(
         Some(i) => (&path[..i], &path[i + 1..]),
         None => ("", path.as_str()),
     };
-    let u = utf8_to_utf16(name, 600);
+    let u = utf8_to_utf16(&crate::plat::plat_composed(name), 600);
     if !valid_name(&u) {
         errcode("invalid_name");
         errmsg!("'{}' is not a valid file name on FAT/exFAT\n", name);
@@ -1547,14 +1537,9 @@ pub fn copy_into(
             let mut buf = AlignedBuf::new(chunk);
             let mut done: u64 = 0;
             let mut vc: Vec<VChunk> = Vec::new();
-            let t0 = now_seconds();
-            let mut last = 0.0;
             let cs = u64::from(v.cs);
+            ui_copy_begin(v, first, ncl, size);
             while done < size {
-                if done == 0 || now_seconds() - last >= 0.25 {
-                    last = now_seconds();
-                    bytes_progress("copy", done, size, last - t0, stop_requested());
-                }
                 if stop_requested() {
                     msg!("\nStopped. The file was not copied.\n");
                     stopped = true;
@@ -1592,10 +1577,20 @@ pub fn copy_into(
                 if v.verify {
                     vchunk_add(&mut vc, off, &b[..wl]);
                 }
+                let cl = first + (done / cs) as u32;
                 done += got as u64;
+                ui_copy_wrote(v, cl, (wl as u64 / cs) as u32, done);
             }
             drop(buf);
-            bytes_progress("copy", done, size, now_seconds() - t0, stop_requested());
+            // still being downloaded, or saved meanwhile: a mix of versions
+            let same = |m: std::fs::Metadata| {
+                (m.len(), m.mtime(), m.mtime_nsec()) == (size, mtime, st.mtime_nsec())
+            };
+            if !sfd.metadata().is_ok_and(same) {
+                errcode("source_io");
+                errmsg!("reading {}: the file changed during the copy\n", src);
+                break 'out MV_ERR;
+            }
             for k in 0..ncl {
                 vol_alloc(v, first + k);
             }
@@ -1621,6 +1616,7 @@ pub fn copy_into(
         }
         MV_OK
     };
+    ui_copy_end();
     // on failure the newly allocated clusters (if any) are released again by
     // recovery; on success the old ones were freed above
     if rc == MV_OK {

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 <script lang="ts">
 	// The third-party notices: the licence texts of what the app carries
 	// inside (gui/third-party.ts writes them at build time) and, in the

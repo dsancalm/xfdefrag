@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 <script lang="ts">
 	// A figure that runs to its value. Screen readers get only the value.
 	import { cubicOut } from 'svelte/easing';

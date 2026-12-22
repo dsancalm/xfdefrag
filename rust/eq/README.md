@@ -29,6 +29,8 @@ Textos sin CLI: desde la v1.6.1 los mensajes que mandaban a una orden del CLI
 app. `NO_CLI_TEXTS` de `eq.py` (que también usa `eq_more.py`) cambia en los
 `message` de las dos salidas cada uno de esos trozos exactos de la v1.3 por el
 nuevo antes de comparar; `{}` es el dispositivo que el texto viejo nombraba.
+Desde la v1.6.7 el aviso de fallos anteriores de la unidad lleva el código
+`media_failure`; para comparar cuenta como el `warning` de antes.
 
 FAT12 y FAT16 (ADR-016): desde la v1.5 el binario B los rechaza. En esas
 imágenes cada paso cuenta como bueno (`old`) solo si B sale con 1, da el error

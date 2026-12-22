@@ -71,11 +71,14 @@ export interface ResultEv {
 	elapsed: number;
 }
 /** defrag progress has the fields marked "defrag"; copy progress (phase
- * "copy") has bytes_total instead */
+ * "copy", then "verify" while it is read back) has bytes_total instead */
 export interface ProgressEv {
 	phase: string;
 	/** defrag */
 	path?: string;
+	/** defrag, phase "mark_contiguous": which file of how many */
+	item?: number;
+	items?: number;
 	bytes_copied: number;
 	/** copy */
 	bytes_total?: number;
@@ -87,7 +90,8 @@ export interface ProgressEv {
 	steps?: number;
 	elapsed: number;
 	stopping: boolean;
-	/** defrag */
+	/** as in MapEv, plus 4 and 5: read and written since the last event; all
+	 * but format */
 	cells?: string;
 }
 export interface RecheckEv {
@@ -142,7 +146,8 @@ export const platform = () => invoke<Platform>('platform');
 export const listDrives = (all: boolean) => invoke<Drive[]>('list_drives', { all });
 // Each run gets an id: a stop is for the latest run only, also if it comes
 // before that run has started, and never stops a later one.
-let runId = 0;
+// not from 0: the app outlives the page, and remembers the last run stopped
+let runId = Date.now();
 export const stopEngine = () => invoke<void>('stop_engine', { id: runId });
 /** Opens a real device once, asking the system for permission; rejects with
  * "permission" if the user said no. */

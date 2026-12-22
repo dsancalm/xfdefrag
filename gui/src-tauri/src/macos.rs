@@ -11,7 +11,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -214,7 +214,8 @@ fn authorize(raw: &str) -> Result<Auth, String> {
     let st = unsafe { AuthorizationCopyRights(auth.0, &rights, &env, flags, std::ptr::null_mut()) };
     match st {
         ERR_SUCCESS => Ok(auth),
-        ERR_CANCELED | ERR_DENIED => Err("permission".into()),
+        ERR_CANCELED => Err("cancelled".into()),
+        ERR_DENIED => Err("permission".into()),
         _ => Err(format!("open_failed: AuthorizationCopyRights {st}")),
     }
 }
@@ -233,7 +234,7 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
             "-stdoutpipe",
             "-extauth",
             "-o",
-            &libc::O_RDWR.to_string(),
+            &(libc::O_RDWR | libc::O_EXLOCK).to_string(),
             raw,
         ])
         .stdin(Stdio::piped())
@@ -368,6 +369,7 @@ impl Held {
             None => std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
+                .custom_flags(libc::O_EXLOCK)
                 .open(&raw)
                 .map(OwnedFd::from)
                 .map_err(|e| match e.raw_os_error() {
@@ -501,8 +503,13 @@ mod tests {
         assert_eq!(h.acquire(&dev), Ok(fd)); // held: nothing asked again
         assert_eq!(h.fd(&dev), Ok(fd));
         assert_eq!(h.state(&dev), "none"); // it was not mounted
+                                           // nor can anything else write to it meanwhile, a mount included
+        let raw = format!("/dev/r{}", bsd_name(&dev).unwrap());
+        let auth = authorize(&raw).unwrap();
+        assert!(authopen(&raw, &auth).is_err());
         assert_eq!(h.release(&dev, true), Ok("none"));
         assert_eq!(h.fd(&dev), Err("not_open".to_string()));
+        assert!(authopen(&raw, &auth).is_ok());
     }
 
     #[test]

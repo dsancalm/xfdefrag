@@ -81,7 +81,7 @@
 
 <Frame>
 	{#snippet top()}
-		<TopBar back="top.analysis" onback={() => (app.screen = app.work ? 'result' : 'analysis')} />
+		<TopBar back={app.work ? 'top.result' : 'top.analysis'} onback={() => (app.screen = app.work ? 'result' : 'analysis')} />
 	{/snippet}
 
 	<MapPanel map={a?.map ?? null} {targets} {marks} onpick={(c) => app.pickGapAt(c)} empty={t('map.noData')}>
@@ -121,7 +121,7 @@
 								>
 									<X class="size-4" />
 								</button>
-								<small class="col-start-2 text-xs text-muted-foreground">{t('copy.in', { a: bytes(f.size), b: f.dir })}</small>
+								<small class="col-start-2 text-xs wrap-anywhere text-muted-foreground">{t('copy.in', { a: bytes(f.size), b: f.dir })}</small>
 								{#if why}<small class="col-start-2 text-xs text-destructive">{why}</small>{/if}
 							</li>
 						{/each}
@@ -190,7 +190,8 @@
 					</Note>
 				</div>
 			{/if}
-			<Button size="lg" disabled={!ready} onclick={() => app.copy()}>{t('copy.go')}</Button>
+			<!-- a double click on "Back to the queue" ends here, on the same spot -->
+			<Button size="lg" disabled={!ready} onclick={(e) => e.detail < 2 && app.copy()}>{t('copy.go')}</Button>
 		{/snippet}
 	</Side>
 </Frame>

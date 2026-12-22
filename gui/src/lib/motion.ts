@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import { cubicOut } from 'svelte/easing';
 import { prefersReducedMotion } from 'svelte/motion';
 

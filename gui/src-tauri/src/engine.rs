@@ -64,6 +64,17 @@ impl JobSlot {
     pub fn running(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
+    /// Quitting: stops the run in progress, whichever it is, and waits for
+    /// it to end.
+    pub fn stop_and_wait(&self) {
+        while self.running() {
+            // each time: a run may be just starting
+            if let Some((_, flag)) = self.flag.lock().unwrap().as_ref() {
+                flag.store(true, Ordering::SeqCst);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
     pub fn stop(&self, id: u64) {
         self.stop.store(id, Ordering::SeqCst);
         if let Some((run, flag)) = self.flag.lock().unwrap().as_ref() {
@@ -197,7 +208,6 @@ const KEEP_UNMOUNTED: &[&str] = &[
     "inconsistent",
     "io",
     "journal",
-    "left_unmounted",
 ];
 
 /// An event after which the volume must not be mounted by the app. `recover`

@@ -18,25 +18,42 @@
 	// Percentage: bytes copied over those of the dry run (defrag) or of the whole queue (copy).
 	const total = $derived(copying ? (p?.bytes_total ?? 0) : (dry?.bytes_copied ?? 0));
 	const done = $derived(p?.bytes_copied ?? 0);
+	const marking = $derived(p?.phase === 'mark_contiguous' && !!p.items);
 	const pct = $derived(
-		p?.phase === 'done' && !app.stopping ? 100 : total ? Math.min(99, Math.floor((done / total) * 100)) : 0
+		p?.phase === 'done' && !app.stopping
+			? 100
+			: total
+				? Math.min(99, Math.floor((done / total) * 100))
+				: marking // there was nothing to move
+					? Math.floor(((p!.item! - 1) / p!.items!) * 100)
+					: 0
 	);
-	const filesTotal = $derived((dry?.defragmented ?? 0) + (dry?.packed ?? 0));
-	const filesDone = $derived((p?.files_done ?? 0) + (p?.files_packed ?? 0));
+	// The clock is the window's: while the drive takes in what was written the
+	// engine says nothing, and the speed of before is no longer true.
+	let now = $state(performance.now());
+	$effect(() => {
+		const id = setInterval(() => (now = performance.now()), 500);
+		return () => clearInterval(id);
+	});
+	const speed = $derived(p && now - app.copiedAt < 3000 ? app.speed : 0);
 	const phaseKey = $derived(`phase.${p?.phase ?? 'start'}` as Key);
 	const path = $derived(copying ? app.copyName : (p?.path ?? ''));
 	const where = $derived(copying ? app.copyDest : dirOf(p?.path ?? ''));
 	const figures = $derived([
 		...(!copying
 			? [
-					{ label: t('progress.files'), value: t('progress.ofN', { a: num(filesDone), b: num(filesTotal) }) },
+					...(marking
+						? [{ label: t('progress.marked'), value: t('progress.ofN', { a: num(p!.item! - 1), b: num(p!.items!) }) }]
+						: dry?.defragmented
+							? [{ label: t('progress.files'), value: t('progress.ofN', { a: num(p?.files_done ?? 0), b: num(dry.defragmented) }) }]
+							: []),
 					{ label: t('progress.step'), value: t('progress.ofN', { a: num(p?.steps ?? 0), b: num(dry?.steps ?? 0) }) }
 				]
 			: app.copyCount > 1
 				? [{ label: t('progress.file'), value: t('progress.ofN', { a: num(app.copyAt + 1), b: num(app.copyCount) }) }]
 				: []),
-		{ label: t('progress.speed'), value: app.speed ? t('progress.perSec', { a: bytes(app.speed) }) : '–' },
-		{ label: t('progress.time'), value: duration(p?.elapsed ?? 0) }
+		{ label: t('progress.speed'), value: speed ? t('progress.perSec', { a: bytes(speed) }) : '–' },
+		{ label: t('progress.time'), value: duration(Math.max(0, now - app.startedAt) / 1000) }
 	]);
 </script>
 

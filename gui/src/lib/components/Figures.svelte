@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 <script lang="ts">
 	// A short table of figures: a label and its value, and the value before
 	// when `columns` names the two.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The third-party notices that gui/third-party.ts writes at build time,
 // as the JSON of a ThirdParty.
 declare module 'virtual:third-party' {

@@ -403,6 +403,7 @@ pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
         return -1;
     }
     if flags & 4 != 0 {
+        errcode("media_failure");
         warnmsg!("the volume reports media failures (bad sectors)\n");
     }
     let g = boot_parse(b);

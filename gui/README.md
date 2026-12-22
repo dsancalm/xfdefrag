@@ -33,9 +33,13 @@ Comprobaciones rápidas:
 
 ```sh
 pnpm check                                                 # Svelte y TypeScript
+pnpm test                                                  # mapa, cola y estado de la ventana
 cd src-tauri && cargo clippy --all-targets -- -D warnings  # Rust
 cargo test
 ```
+
+Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
+`rust/eq/mkimg.py`), `pnpm test` desfragmenta y copia además con el motor de verdad.
 
 ## Cómo funciona
 

@@ -45,7 +45,7 @@
 
 		{#if w.kind === 'copy'}
 			<h1 class="text-title font-semibold">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
-			<p class="mt-1 text-muted-foreground">
+			<p class="mt-1 wrap-anywhere text-muted-foreground">
 				{#if several}
 					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: w.dest })}
 					{#if w.undone}{t('result.copyUndone')}{/if}
@@ -102,10 +102,15 @@
 			{#if w.failed}
 				<li><Note icon={TriangleAlert}>{tn(w.failed, 'result.failed1', 'result.failed')}</Note></li>
 			{/if}
+			{#if w.unread}
+				<li><Note icon={TriangleAlert}>{t('result.unread')} {problemText(w.unread)}</Note></li>
+			{/if}
 		</ul>
 
 		{#snippet actions()}
-			{#if stopped && w.kind === 'defrag'}
+			{#if !a}
+				<Button size="lg" onclick={() => app.analyze()}>{t('top.reanalyze')}</Button>
+			{:else if stopped && w.kind === 'defrag'}
 				<Button size="lg" onclick={() => app.makePlan()}>{t('result.resume')}</Button>
 			{:else}
 				<Button variant="outline" size="lg" onclick={() => app.openCopy()}>

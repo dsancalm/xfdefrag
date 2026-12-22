@@ -335,6 +335,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     let f1 = fat_get(v, 1);
     v.was_dirty = g.marked_dirty || fat1_dirty(v.fs, f1);
     if f1 & 0x0400_0000 == 0 {
+        errcode("media_failure");
         warnmsg!("the volume reports disk I/O errors from a previous mount\n");
     }
 

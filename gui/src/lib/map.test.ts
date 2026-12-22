@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MapView } from './map.ts';
@@ -116,4 +117,15 @@ test('while the drive is read the sweep goes on, and it ends with the reading', 
 	run(5000);
 	assert.equal(frame, null);
 	assert.equal(alpha, 1);
+});
+
+test('a cell that changed while the window was hidden is drawn when it is back', () => {
+	const v = new MapView(canvas, full());
+	v.set(full(), { cols: 64, motion: true, live: true });
+	run(5000);
+	const cells = full();
+	cells[10] = 0;
+	v.set(cells, { cols: 64, motion: true, live: true });
+	now += 1000; // no frames
+	assert.ok(run(5000) > 0);
 });

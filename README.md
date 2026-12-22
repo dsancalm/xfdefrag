@@ -27,7 +27,7 @@ sola pieza.
 - **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
   relee toda la unidad para ver que es coherente.
 - **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
-- **Espacio libre en un bloque**, si lo pides.
+- **Espacio libre agrupado** en menos huecos y más grandes, si lo pides.
 - **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda
   en un solo bloque. Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios
   iguales), o al que elijas con un clic en el mapa si es uno solo. Si eliges varios forman una cola
@@ -62,6 +62,8 @@ lista para usar.
 | Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
+
+En macOS, la ventana necesita la versión de WebKit que trae Safari 16.4 o posterior.
 
 Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
 
@@ -126,7 +128,7 @@ Sobre esa operación, el planificador coloca cada archivo fragmentado en el huec
 contenga solo clústeres libres o del propio archivo. Si no existe, saca de la zona más barata
 los clústeres de otros archivos: los trozos de archivos fragmentados, uno a uno, y los archivos
 contiguos, siempre enteros, sin fragmentarlos nunca. Si pides agrupar el espacio libre, al final
-agrupa más abajo los archivos contiguos para juntarlo en un bloque (consolidación).
+agrupa más abajo los archivos contiguos para juntarlo en huecos más grandes (consolidación).
 
 ### Recuperación tras una interrupción
 

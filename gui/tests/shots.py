@@ -23,6 +23,7 @@ cannot be analysed since v1.5, and is formatted as exFAT since v1.6). They are
 copied, never changed.
 """
 import argparse
+import ctypes
 import json
 import os
 import shutil
@@ -124,8 +125,9 @@ class Env:
         s.wait("return document.fonts.status === 'loaded' && !!document.querySelector('h1')")
         return s
 
-    def stop_app(self, s):
-        s.close()
+    def stop_app(self, s, closed=False):
+        if not closed:  # the window closed itself
+            s.close()
         self.driver.terminate()
         self.driver.wait()
         self.procs.remove(self.driver)
@@ -312,7 +314,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     end.set()
     watcher.join()
     expect(not asleep.is_set(), "it could sleep in the middle of the queue")
-    s.wait_text(tx("Ya hay un archivo o una carpeta con ese nombre", "There’s already a file or folder with that name"))
+    s.wait_text(tx("Ya hay algo con ese nombre", "There’s already something with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click_text(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == [iso], queue())
@@ -372,6 +374,115 @@ def copy_queue(e, s, tx, args, suffix, copied):
     for n in ("a.bin", "d.bin"):
         on_drive["/" + n] = os.path.join(other, n)
     return on_drive, ["/b.bin", "/c.bin", "/z.img"]
+
+
+def close_window(e):
+    """As the window's close button does (WM_DELETE_WINDOW)."""
+    win = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "XFDefrag"], env=e.env,
+                         capture_output=True, text=True, check=True).stdout.split()[-1]
+    # what a window manager sends; there is none here, and xdotool cannot
+    c, long = ctypes, ctypes.c_ulong
+    x = c.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = c.c_void_p
+    x.XInternAtom.restype = long
+    x.XInternAtom.argtypes = [c.c_void_p, c.c_char_p, c.c_int]
+    x.XSendEvent.argtypes = [c.c_void_p, long, c.c_int, c.c_long, c.c_void_p]
+    x.XCloseDisplay.argtypes = [c.c_void_p]
+
+    class ClientMessage(c.Structure):
+        _fields_ = [("type", c.c_int), ("serial", long), ("send_event", c.c_int), ("display", c.c_void_p),
+                    ("window", long), ("message_type", long), ("format", c.c_int), ("l", c.c_long * 5),
+                    ("pad", c.c_long * 24)]
+    d = x.XOpenDisplay(e.env["DISPLAY"].encode())
+    ev = ClientMessage(type=33, window=int(win), message_type=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+    ev.l[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
+    x.XSendEvent(d, int(win), 0, 0, c.byref(ev))
+    x.XCloseDisplay(d)
+
+
+def cannot_be_undone(e, tx, args, suffix):
+    """Formatting: what the window says when it is closed or fails half-way,
+    and that a page loaded again in the middle of a run (WebKit's menu) does
+    not get the drive mounted under the engine."""
+    slower, failing = e.env["XFDEFRAG_SLOW_FILE"], e.env["XFDEFRAG_FAIL_FILE"]
+    sd = e.loop("sd.img")
+    e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
+    s = e.app()
+    s.wait_text("SD_CAMARA")
+
+    def text():
+        return s.js("return document.body.innerText")
+
+    def dialog():
+        s.wait("return !!document.querySelector('[role=alertdialog]')", 30)
+        return s.js("return document.querySelector('[role=alertdialog]').innerText")
+
+    def format_it():
+        s.click_text(tx("Formatear…", "Format…"))
+        s.wait("return [...document.querySelectorAll('[role=radio]')].some(b => b.getAttribute('aria-checked') === 'true')")
+        s.click_text(tx("Formatear…", "Format…"))
+        s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
+        s.click_text(tx("Borrar y formatear", "Erase and format"))
+        s.wait_text(tx("Lo que había en la unidad ya no se puede recuperar", "What was on the drive can no longer be recovered"))
+
+    s.click_text("SD_CAMARA")
+    s.wait_text(tx("Los más troceados", "Most fragmented"))
+    # WebKit's menu, which can reload the page, does not come up
+    expect(s.js("return !document.querySelector('h1').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))"),
+           "the menu with Reload can be opened")
+    # the page loaded again all the same: the run goes on, and the drive is
+    # not mounted until closing has stopped it
+    s.click_text(tx("Desfragmentar…", "Defragment…"))
+    s.wait_text(tx("Desfragmentar ahora", "Defragment now"))
+    open(slower, "w").close()
+    s.click_text(tx("Desfragmentar ahora", "Defragment now"))
+    s.wait("return /\\b[1-9]\\d?\\s?%/.test(document.body.innerText)", 120)
+    s.js("location.reload()")
+    time.sleep(2)
+    s.wait_text("SD_CAMARA")
+    s.click_text("SD_CAMARA")
+    s.wait_text(tx("Ya hay un trabajo en marcha", "A job is already running"))
+    s.click_text(tx("Unidades", "Drives"))
+    s.wait_text(tx("No se pudo volver a montar", "Couldn’t mount"))
+    expect(e.awake() and not any(c.startswith("mount") for c in e.calls()), e.calls())
+    os.remove(slower)
+    close_window(e)
+    for _ in range(300):
+        if not e.awake() and e.calls()[-1].startswith("mount"):
+            break
+        time.sleep(0.1)
+    expect(e.calls()[-1] == "mount " + sd and e.awake() == [], e.calls())
+    r = subprocess.run(["fsck.exfat", "-n", os.path.join(e.tmp, "sd.img")], capture_output=True, text=True)
+    expect(r.returncode == 0, r.stdout + r.stderr)
+    e.stop_app(s, closed=True)
+
+    s = e.app()
+    s.wait_text("SD_CAMARA")
+    s.click_text("SD_CAMARA")
+    s.wait_text(tx("Copiar archivos en una pieza", "Copy files in one piece"), 60)
+    # closing in the middle of a format promises nothing about the files
+    open(slower, "w").close()
+    format_it()
+    close_window(e)
+    said = dialog()
+    expect(tx("no se puede deshacer", "can’t be undone") in said and tx("enteros", "whole") not in said, said)
+    shot(s, args.out, "09-cerrar-formateando" + suffix)
+    s.click_text(tx("Seguir", "Keep going"))
+    os.remove(slower)
+    s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
+
+    # a format that fails: the files it erased are not shown again
+    open(slower, "w").close()
+    format_it()
+    open(failing, "w").close()
+    os.remove(slower)
+    s.wait_text(tx("puede haberse perdido", "may be lost"), 60)
+    os.remove(failing)
+    expect(tx("Análisis", "Analysis") not in text().split("\n"), text())
+    shot(s, args.out, "09b-formateo-a-medias" + suffix)
+    format_it()
+    s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
+    e.stop_app(s)
 
 
 def check_copies(img, on_drive, absent):
@@ -458,9 +569,10 @@ def main():
         s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
                120, tx("Agrupando", "Gathering"))
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
+        expect(s.js("return document.activeElement.tagName") == "H1", "the focus is not on the heading")
         shot(s, args.out, "04-progreso" + suffix, 0.25)
         # held until going back to the list: the password was asked once
-        s.wait_text(tx("La unidad se volverá a montar al volver", "The drive will be mounted again when you go back"), 600)
+        s.wait_text(tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 600)
         for _ in range(100):
             if not e.awake():
                 break
@@ -475,6 +587,11 @@ def main():
         s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
                120, tx("Copiar archivos en una pieza", "Copy files in one piece"))
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
+        # the free space cannot be gathered any more: no empty plan to start
+        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.wait_text(tx("No hay nada que hacer", "Nothing to do"), 120)
+        s.click_text(tx("Análisis", "Analysis"))
+        s.wait_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
 
         # Copy in one piece: 07 (the file is picked in the GTK dialog)
         # a home-like path, since it shows on the screen; removed in teardown
@@ -593,7 +710,7 @@ def main():
         old = e.loop("old.img")
         e.udisks([{"device": old, "removable": True}])
         s = e.app()
-        s.wait_text(tx("XFDefrag ya no admite FAT16", "XFDefrag no longer supports FAT16"))
+        s.wait_text(tx("solo se puede formatear", "can only be formatted"))
         shot(s, args.out, "01c-unidades-fat16" + suffix)
         s.js("document.querySelector('main ul button').click()")
         s.wait_text(tx("solo admite FAT32 y exFAT", "only supports FAT32 and exFAT"))
@@ -630,6 +747,8 @@ def main():
         r = subprocess.run(["blkid", "-o", "value", "-s", "TYPE", os.path.join(e.tmp, "old.img")],
                            capture_output=True, text=True)
         expect(r.stdout.strip() == "exfat", "old.img is %r, not exfat" % r.stdout.strip())
+
+        cannot_be_undone(e, tx, args, suffix)
 
         # ---- no drives -----------------------------------------------------
         e.udisks([])

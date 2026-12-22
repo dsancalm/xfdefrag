@@ -17,7 +17,9 @@
 	const a = $derived(app.analysis);
 	const p = $derived(app.plan);
 	const r = $derived(app.planResult);
-	const moved = $derived((r?.defragmented ?? 0) + (r?.packed ?? 0));
+	// also a plan without a single step: the free space cannot be gathered more,
+	// or no file in pieces fits anywhere
+	const nothing = $derived(p?.nothing_to_do || (r && !r.steps && !r.marked_contiguous));
 </script>
 
 <Frame>
@@ -34,12 +36,20 @@
 			<h1 class="text-title font-semibold">{t('plan.computing')}</h1>
 			<p class="mt-1 text-muted-foreground">{t('plan.computingLead')}</p>
 		</Side>
-	{:else if p.nothing_to_do}
+	{:else if nothing}
 		<Side>
-			<h1 class="text-title font-semibold">{t('plan.nothing')}</h1>
-			<p class="mt-1 text-muted-foreground">{p.consolidate ? t('plan.nothingFree') : t('plan.nothingLead')}</p>
+			<h1 class="text-title font-semibold">{r?.failed ? t('plan.stuck') : t('plan.nothing')}</h1>
+			<p class="mt-1 text-muted-foreground">
+				{#if r?.failed}
+					{tn(r.failed, 'plan.failed1', 'plan.failed')} {t('plan.stuckRest')}
+				{:else}
+					{app.consolidate ? t('plan.nothingFree') : t('plan.nothingLead')}
+				{/if}
+			</p>
 			{#snippet actions()}
-				<Button variant="outline" size="lg" onclick={() => app.openCopy()}>{t('analysis.copy')}</Button>
+				{#if !r?.failed}
+					<Button variant="outline" size="lg" onclick={() => app.openCopy()}>{t('analysis.copy')}</Button>
+				{/if}
 			{/snippet}
 		</Side>
 	{:else}
@@ -50,14 +60,14 @@
 			{#if r}
 				<Figures
 					rows={[
-						{ label: t('plan.files'), value: num(moved) },
+						{ label: t('plan.files'), value: num(r.defragmented) },
+						...(r.packed ? [{ label: t('plan.packed'), value: num(r.packed) }] : []),
 						{ label: t('plan.bytes'), value: bytes(r.bytes_copied) },
 						{ label: t('plan.steps'), value: num(r.steps) }
 					]}
 				/>
 				<p class="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">
-					{#if r.packed}{t('plan.split', { a: num(r.defragmented), b: num(r.packed) })}{/if}
-					{#if r.marked_contiguous}{' '}{t('plan.mark', { n: r.marked_contiguous })}{/if}
+					{#if r.marked_contiguous}{' '}{tn(r.marked_contiguous, 'plan.mark1', 'plan.mark')}{/if}
 					{#if r.failed}{' '}{tn(r.failed, 'plan.failed1', 'plan.failed')}{/if}
 				</p>
 			{/if}

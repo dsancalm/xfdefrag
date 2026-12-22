@@ -57,6 +57,8 @@ export interface Analysis {
 	map: MapEv | null;
 	/** the free runs (lib/gaps.ts) */
 	gaps: Uint32Array;
+	/** the volume says that it could not read or write some sectors */
+	badSectors: boolean;
 }
 
 /** What one engine run said. */
@@ -89,6 +91,8 @@ export interface WorkResult {
 	before: Analysis | null;
 	/** the re-check after the work; null if it failed */
 	after: Analysis | null;
+	/** why, if it failed */
+	unread: Problem | null;
 	released: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
@@ -129,7 +133,8 @@ function analysisFrom(events: Ev[]): Analysis | null {
 		files: events.filter((e) => e.event === 'file') as unknown as FileEv[],
 		folders: events.filter((e) => e.event === 'folder').map((e) => e.path as string),
 		map: first<MapEv>(events, 'map'),
-		gaps: Uint32Array.from(first<GapsEv>(events, 'gaps')?.runs ?? [])
+		gaps: Uint32Array.from(first<GapsEv>(events, 'gaps')?.runs ?? []),
+		badSectors: events.some((e) => e.event === 'warning' && e.code === 'media_failure')
 	};
 }
 
@@ -144,6 +149,8 @@ class App {
 	drivesLoading = $state(false);
 	drivesProblem = $state<Problem | null>(null);
 	showAll = $state(false);
+	/** the drive just let go of that could not be mounted again */
+	notMounted = $state<{ name: string; problem: Problem } | null>(null);
 	private listSeq = 0;
 
 	// the drive being worked on
@@ -168,6 +175,9 @@ class App {
 	stopping = $state(false);
 	finishing = $state(false);
 	speed = $state(0);
+	/** when the work began and when it last copied something (performance.now) */
+	startedAt = 0;
+	copiedAt = 0;
 	private samples: { t: number; b: number }[] = [];
 
 	// 5 · result
@@ -218,6 +228,8 @@ class App {
 	formatDone = $state(0); // bytes written so far
 	formatTotal = $state(0);
 	formatProblem = $state<Problem | null>(null);
+	/** it failed once it had begun to write */
+	formatHalf = $state(false);
 	/** what the last format made, shown on the analysis that follows it */
 	formatted = $state<FormatEv | null>(null);
 
@@ -225,6 +237,13 @@ class App {
 	closeAsked = $state(false);
 	closing = $state(false);
 	private current: Promise<unknown> | null = null;
+	/** the last drive being let go of: it may take a while to mount */
+	private leaving: Promise<Problem | null> | null = null;
+
+	/** Something is running that closing the window would cut. */
+	get working() {
+		return this.busy || this.screen === 'progress';
+	}
 
 	async init() {
 		const p = await api.platform();
@@ -233,7 +252,9 @@ class App {
 		this.ready = true;
 		await listen('close-requested', () => {
 			if (this.closing) return;
-			this.closeAsked = true;
+			// it ended while the request was on its way
+			if (this.working) this.closeAsked = true;
+			else this.stopAndClose();
 		});
 		await this.refresh();
 	}
@@ -272,7 +293,8 @@ class App {
 				args,
 				dev,
 				(e) => {
-					events.push(e);
+					// not the progress: four maps a second, for hours
+					if (e.event !== 'progress') events.push(e);
 					if (e.event === 'error') errors.push({ code: e.code, message: e.message });
 					if (e.event === 'warning') warnings.push({ code: e.code, message: e.message });
 					onEvent?.(e);
@@ -284,8 +306,11 @@ class App {
 		// and run it again as the same run, so that a Stop pressed meanwhile
 		// still stops it. Closing while the system asks: no new run, which
 		// stopAndClose could not stop (its stop went to the run that failed).
+		// Never for a format: another drive may have the name by now, and what
+		// the user agreed to erase is not that one.
+		const wipes = args[0] === 'format' && args.includes('-y');
 		const run = start().catch(async (e) => {
-			if (api.codeOf(e).code !== 'not_open' || this.closing) throw e;
+			if (api.codeOf(e).code !== 'not_open' || wipes || this.closing) throw e;
 			await api.openDrive(dev);
 			if (this.closing) throw e;
 			return start(true);
@@ -314,8 +339,9 @@ class App {
 	/** Lets go of the drive; with `remount`, mounts it again if the app
 	 * unmounted it, unless it keeps it unmounted after a run that found a
 	 * problem ('kept'). */
-	private async release(remount: boolean) {
-		if (this.isDevice) await api.releaseDrive(this.drive!.device, remount).catch(() => {});
+	private async release(remount: boolean): Promise<Problem | null> {
+		if (!this.isDevice) return null;
+		return api.releaseDrive(this.drive!.device, remount).then(() => null, api.codeOf);
 	}
 
 	/** Opens the drive for the runs that follow, once (nothing to do if it
@@ -330,7 +356,7 @@ class App {
 			return true;
 		} catch (e) {
 			const p = api.codeOf(e);
-			if (p.code === 'permission' && !this.closing) {
+			if (p.code === 'cancelled' && !this.closing) {
 				this.drive = null;
 				this.analysis = null;
 				this.problem = null;
@@ -351,8 +377,10 @@ class App {
 		const n = ++this.listSeq;
 		this.drivesLoading = true;
 		this.drivesProblem = null;
+		this.notMounted = null;
 		let drives: Drive[] = [];
 		let problem: Problem | null = null;
+		await this.leaving;
 		try {
 			drives = await api.listDrives(this.showAll);
 		} catch (e) {
@@ -369,12 +397,30 @@ class App {
 		await this.refresh();
 	}
 
+	private picking = false;
+
+	/** The system's file dialog. It does not block the window, so only one is
+	 * open at a time, and once the user has gone to another screen what they
+	 * choose in it no longer counts. */
+	private async pick(multiple: boolean): Promise<string[]> {
+		if (this.picking) return [];
+		this.picking = true;
+		const from = this.screen;
+		try {
+			const paths = await openDialog({ multiple, directory: false });
+			return paths && this.screen === from ? [paths].flat() : [];
+		} finally {
+			this.picking = false;
+		}
+	}
+
 	async openImage() {
-		const path = await openDialog({ multiple: false, directory: false });
-		if (typeof path !== 'string') return;
+		const [path] = await this.pick(false);
+		if (!path) return;
 		// a file that cannot be read: the engine says what is wrong
 		const size = await api.fileSize(path).catch(() => 0);
 		const image = !(await api.isDevice(path));
+		if (this.screen !== 'drives') return;
 		this.choose({ device: path, fs: '', label: base(path), mounted_at: '', size, removable: true, image });
 	}
 
@@ -391,7 +437,10 @@ class App {
 
 	async backToDrives() {
 		if (this.busy) return;
-		await this.release(true);
+		// The list comes at once and is read when the drive is mounted again.
+		const { driveName: name, drive } = this;
+		this.leaving = this.release(true);
+		this.drives = [];
 		this.repaired = null;
 		this.formatted = null;
 		this.drive = null;
@@ -400,6 +449,9 @@ class App {
 		this.released = 'none';
 		this.screen = 'drives';
 		await this.refresh();
+		// one that is no longer connected has nothing to mount
+		const problem = await this.leaving;
+		if (problem && this.drives.some((d) => d.device === drive?.device)) this.notMounted = { name, problem };
 	}
 
 	// ---- 2 · analysis ---------------------------------------------------
@@ -431,9 +483,11 @@ class App {
 		this.repaired = null;
 		this.formatted = null;
 		this.problem = null;
+		this.problemDuringWork = false;
 		this.released = 'none';
 		this.work = null;
 		this.busy = true;
+		await this.leaving;
 		try {
 			if (this.drive!.image) {
 				let onFat: boolean;
@@ -462,6 +516,16 @@ class App {
 				this.screen = 'recover';
 				return;
 			}
+			// a run cut off on another computer: only that one can finish the
+			// repair, or the system
+			const elsewhere = c.warnings.find((w) => w.code === 'journal' || w.code === 'inconsistent');
+			if (elsewhere) {
+				await this.release(false);
+				this.recoverKind = 'fsck';
+				this.fail(elsewhere.code === 'journal' ? elsewhere : { ...elsewhere, code: 'journal_stale' });
+				this.screen = 'recover';
+				return;
+			}
 			if (codes.includes('dirty') || c.errors.some((e) => e.code === 'dirty')) {
 				await this.toDirty();
 				return;
@@ -470,6 +534,7 @@ class App {
 			if (c.exit !== 0 || !a) {
 				this.analysis = null;
 				this.failFrom(c);
+				this.released = await this.heldState();
 				return;
 			}
 			this.analysis = a;
@@ -482,6 +547,7 @@ class App {
 
 	async makePlan() {
 		this.repaired = null;
+		this.formatted = null;
 		this.screen = 'plan';
 		this.problem = null;
 		this.released = 'none';
@@ -533,6 +599,7 @@ class App {
 		this.finishing = false;
 		this.speed = 0;
 		this.samples = [];
+		this.startedAt = this.copiedAt = performance.now();
 		this.problem = null;
 		this.released = 'none';
 		this.screen = 'progress';
@@ -544,6 +611,7 @@ class App {
 		if (p.stopping) this.stopping = true;
 		// speed over the last ~3 s; while a piece is read back nothing is copied
 		if (p.bytes_copied === this.samples.at(-1)?.b) return;
+		this.copiedAt = performance.now();
 		this.samples.push({ t: p.elapsed, b: p.bytes_copied });
 		while (this.samples.length > 2 && p.elapsed - this.samples[0].t > 3) this.samples.shift();
 		const a = this.samples[0];
@@ -595,13 +663,15 @@ class App {
 		this.finishing = true;
 		const result = first<ResultEv>(c.events, 'result');
 		const recheck = first<RecheckEv>(c.events, 'recheck');
-		const last = this.progress;
+		// the last event of a copy comes before it is flushed and read back
+		const elapsed = result?.elapsed ?? (performance.now() - this.startedAt) / 1000;
 
 		if (c.exit === 4) {
 			// A write failed half-way: recover first, still held, unmounted.
 			this.finishing = false;
 			this.recoverKind = 'interrupted';
 			this.recoverClean = false;
+			this.failFrom(c, true);
 			this.screen = 'recover';
 			return;
 		}
@@ -619,11 +689,12 @@ class App {
 			// shows the repair screen if a move was left half-done.
 			this.finishing = false;
 			await this.analyze();
-			if (this.screen === 'analysis') this.failFrom(c, true);
+			if (this.screen === 'analysis' || this.screen === 'recover') this.failFrom(c, true);
 			return;
 		}
 
 		let after: Analysis | null = null;
+		let unread: Problem | null = null;
 		// the file grew, or the gap is no longer free: what is shown is out of
 		// date (only with one file: in a queue it went elsewhere)
 		const gapTaken = c.errors.some((e) => e.code === 'gap_taken');
@@ -632,10 +703,13 @@ class App {
 			const size = await api.fileSize(f.path, this.drive!.device).catch(() => f.size);
 			this.copyQueue = [{ ...f, size }];
 		}
-		if (c.exit === 0 || c.exit === 3 || files.copied.length || gapTaken) {
+		if (c.exit === 0 || c.exit === 3 || result || files.copied.length || gapTaken) {
 			const again = await this.check();
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
-			if (after) this.analysis = after;
+			if (!after) unread = again ? problemOf(again) : this.problem;
+			this.problem = null;
+			// without it there is no map: the old one is not the drive's any more
+			this.analysis = after;
 		}
 		// Still held: mounted again when going back to the list.
 		const released = await this.heldState();
@@ -652,7 +726,7 @@ class App {
 			return;
 		}
 		if (c.exit !== 0 && c.exit !== 3) {
-			if (kind === 'copy') {
+			if (kind === 'copy' && this.analysis) {
 				// a problem of one file is said next to it, in the queue
 				this.copyProblem = onlyThatFile(c.errors) ? null : problemOf(c);
 				this.screen = 'copy';
@@ -668,9 +742,10 @@ class App {
 			result,
 			recheck,
 			failed: c.events.filter((e) => e.event === 'not_defragmented').length,
-			elapsed: result?.elapsed ?? last?.elapsed ?? 0,
+			elapsed,
 			before,
 			after,
+			unread,
 			released,
 			planChanged: mismatch,
 			...files
@@ -725,6 +800,7 @@ class App {
 
 	openCopy() {
 		this.repaired = null;
+		this.formatted = null;
 		this.copyProblem = null;
 		this.copyOverwrite = false;
 		this.copyPick = null;
@@ -735,8 +811,8 @@ class App {
 	/** Adds the files the user picks to the queue. One that cannot be read
 	 * is said and left out; the others go in. */
 	async pickCopySources() {
-		const paths = await openDialog({ multiple: true, directory: false });
-		if (!paths) return;
+		const paths = await this.pick(true);
+		if (!paths.length) return;
 		this.copyProblem = null;
 		const picked: CopySource[] = [];
 		for (const path of paths) {
@@ -749,6 +825,7 @@ class App {
 				this.copyProblem = { ...p, message: all.filter(Boolean).join('\n') };
 			}
 		}
+		if (this.screen !== 'copy') return;
 		this.copyPick = null;
 		this.copyQueue = addToQueue(this.copyQueue, picked);
 	}
@@ -793,7 +870,7 @@ class App {
 		// where the map shows them; 0, an empty file, takes no clusters
 		const starts = this.copyGap ? [this.copyGap.start] : this.copyPlaces.map((p) => p.start);
 		const before = this.analysis;
-		let total = files.reduce((n, f) => n + f.size, 0);
+		const total = files.reduce((n, f) => n + f.size, 0);
 		// the folder form (trailing '/'): the engine adds the file's name, and a
 		// folder of that name is an error ('exists'), not a folder to copy into
 		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
@@ -805,12 +882,13 @@ class App {
 		const t0 = performance.now();
 		const copied: CopySource[] = [];
 		const left: CopySource[] = [];
-		let offset = 0; // bytes of the files copied before this one
+		let offset = 0; // bytes of the files before this one, copied or not
 		let end!: Collected; // the run that says how the work ended
 		let undone = false;
 		for (const [i, f] of files.entries()) {
 			this.copyAt = i;
 			this.copyName = f.name;
+			this.samples = []; // one that failed half-way counts as a whole one
 			const waited = (performance.now() - t0) / 1000;
 			const run = (start: number) =>
 				this.collect(
@@ -839,7 +917,7 @@ class App {
 				if (files.length > 1 && c.errors.some((e) => e.code === 'gap_taken')) {
 					// the folder grew into it with an earlier file, and nothing was
 					// written: this one goes to the smallest gap there is now
-					c = this.stopping || this.closing ? { ...c, exit: 3 } : await run(0);
+					c = this.stopping || this.closing ? { ...c, exit: 3, errors: [] } : await run(0);
 				}
 			} catch (e) {
 				this.copyQueue = [...left, ...files.slice(i)];
@@ -848,13 +926,12 @@ class App {
 				this.screen = 'copy';
 				return;
 			}
+			offset += f.size;
 			if (c.exit === 0) {
 				copied.push(f);
-				offset += f.size;
 				end = c;
 			} else if (c.done && onlyThatFile(c.errors)) {
 				left.push({ ...f, problem: problemOf(c) });
-				total -= f.size;
 				if (!copied.length) end = c;
 			} else {
 				left.push(...files.slice(i));
@@ -895,6 +972,7 @@ class App {
 		this.repaired = null;
 		this.formatted = null;
 		this.formatProblem = null;
+		this.formatHalf = false;
 		this.formatAsk = false;
 		this.formatSizes = {};
 		this.screen = 'format';
@@ -938,6 +1016,7 @@ class App {
 	async format() {
 		this.formatAsk = false;
 		this.formatProblem = null;
+		this.formatHalf = false;
 		this.formatting = true;
 		this.formatDone = 0;
 		this.formatTotal = 0;
@@ -975,6 +1054,9 @@ class App {
 		const made = first<FormatEv>(c.events, 'format');
 		if (c.exit !== 0 || !made) {
 			this.formatProblem = problemOf(c);
+			// said just before writing: what was on the drive may be gone
+			this.formatHalf = !!made;
+			if (made) this.analysis = null;
 			this.released = await this.heldState();
 			return;
 		}

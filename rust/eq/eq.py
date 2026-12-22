@@ -249,6 +249,8 @@ def events(stdout, subst):
         if isinstance(e.get("message"), str):
             for pat, new in NO_CLI_RE:
                 e["message"] = pat.sub(lambda _: new, e["message"])
+        if e.get("code") == "media_failure":  # v1.6.7 tells this warning apart
+            e["code"] = "warning"
         out.append(e)
     return out
 

@@ -130,6 +130,25 @@ fn errno_of(e: &std::io::Error) -> i32 {
     e.raw_os_error().unwrap_or(libc::EIO)
 }
 
+/// Two runs at once on one image would undo each other's moves: a run that
+/// writes keeps the others out (EBUSY). A device is opened exclusively
+/// instead (plat_open, or the app). A file system without locks: no lock.
+fn lock_image(d: &Disk, f: File, mode: i32) -> std::io::Result<File> {
+    let how = if mode == DISK_RW {
+        libc::LOCK_EX
+    } else {
+        libc::LOCK_SH
+    };
+    // SAFETY: flock on a descriptor we own; it goes when f is closed.
+    if !d.is_dev && unsafe { libc::flock(f.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            return Err(std::io::Error::from_raw_os_error(libc::EBUSY));
+        }
+    }
+    Ok(f)
+}
+
 /// `--fd N`: use the descriptor the caller opened (the app gets it from
 /// udisks or authopen) instead of opening DEVICE, after checking that it is
 /// DEVICE and open as needed. A copy is used (close-on-exec, like ours).
@@ -296,7 +315,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             None => return -1,
         }
     } else {
-        match plat::plat_open(d, mode) {
+        match plat::plat_open(d, mode).and_then(|f| lock_image(d, f, mode)) {
             Ok(f) => d.fd = Some(f),
             Err(e) => {
                 let e = errno_of(&e);
@@ -304,6 +323,8 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
                     "permission"
                 } else if e == libc::EBUSY {
                     "busy"
+                } else if e == libc::EROFS {
+                    "read_only"
                 } else {
                     "io"
                 });
@@ -320,6 +341,11 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     }
 
     if d.is_dev {
+        if mode == DISK_RW && d.fd.as_ref().is_some_and(plat::plat_read_only) {
+            errcode("read_only");
+            errmsg!("{} is write-protected\n", d.path);
+            return -1;
+        }
         plat::plat_geometry(d);
         if d.size == 0 {
             // lseek(fd, 0, SEEK_END): a device whose size the ioctls did not give
@@ -457,6 +483,11 @@ pub fn disk_read(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
     }
 }
 
+/// A write from this size on returns when it has left the system's cache: the
+/// bytes said to be written are, the speed is the drive's, and Stop does not
+/// wait for hundreds of MB to be flushed (ADR-024).
+const WRITE_OUT: u64 = 1 << 20;
+
 /// As read_quiet: -2 = beyond the end of the device, -3 = opened
 /// read-only (a bug), -1 = errno.
 fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
@@ -499,7 +530,11 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
 
     let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
-        full_pwrite(f, buf, abs).map_err(|e| (-1, e))
+        full_pwrite(f, buf, abs).map_err(|e| (-1, e))?;
+        if len >= WRITE_OUT {
+            plat::plat_write_out(f, abs, len).map_err(|e| (-1, errno_of(&e)))?;
+        }
+        Ok(())
     } else {
         let a0 = abs / bs * bs;
         let a1 = (abs + len).div_ceil(bs) * bs;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Info from '@lucide/svelte/icons/info';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import * as Alert from '$lib/components/ui/alert';
 	import { Button } from '$lib/components/ui/button';
@@ -45,15 +46,15 @@
 			{#snippet actions()}
 				{#if app.problem?.code !== 'image_on_fat'}
 					<Button size="lg" onclick={() => app.analyze()}>{app.problemDuringWork ? t('top.reanalyze') : t('error.retry')}</Button>
-					<!-- a drive that cannot be read (an old FAT16, a damaged or half-formatted volume) can still be
-					     formatted; one with no FAT or exFAT boot sector cannot (the engine finds no volume there) -->
-					{#if app.problem?.code !== 'not_fat'}
+					<!-- only for what a format mends: an old FAT16, a damaged or half-formatted volume; one with no
+					     FAT or exFAT boot sector it cannot (the engine finds no volume there) -->
+					{#if ['old_fat', 'unsupported', 'inconsistent', 'io'].includes(app.problem?.code ?? '')}
 						<Button variant="outline" onclick={() => app.openFormat()}>{t('analysis.format')}</Button>
 					{/if}
 				{/if}
 			{/snippet}
 		</Side>
-	{:else if !a}
+	{:else if !a || app.busy}
 		<Side>
 			<h1 class="text-title font-semibold">{t('analysis.reading')}</h1>
 			<p class="mt-1 text-muted-foreground">{t('analysis.readingLead')}</p>
@@ -64,12 +65,10 @@
 				{nFiles === 0 ? t('analysis.title0') : tn(nFiles, 'analysis.title1', 'analysis.title')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">
-				{#if frag && frag.pieces > 0}
-					{t('analysis.lead', { a: bytes(frag.bytes), n: frag.pieces })}
-				{:else}
-					{t('analysis.lead0')}
-				{/if}
-				{#if frag?.folders}{' '}{tn(frag.folders, 'analysis.folders1', 'analysis.folders')}{/if}
+				{#if !nFiles}{t('analysis.lead0')}{/if}
+				{#if frag?.folders}{tn(frag.folders, 'analysis.folders1', 'analysis.folders')}{/if}
+				<!-- files and folders together -->
+				{#if frag?.pieces}{t('analysis.lead', { a: bytes(frag.bytes), n: frag.pieces })}{/if}
 			</p>
 
 			{#if fixed}
@@ -91,6 +90,14 @@
 				</Alert.Root>
 			{/if}
 
+			{#if a.badSectors}
+				<Alert.Root variant="warning" class="mt-4">
+					<TriangleAlert />
+					<Alert.Title>{t('analysis.badTitle')}</Alert.Title>
+					<Alert.Description>{t('analysis.badBody')}</Alert.Description>
+				</Alert.Root>
+			{/if}
+
 			{#if a.info.media === 'solid'}
 				<Alert.Root class="mt-4">
 					<Info />
@@ -109,7 +116,7 @@
 							<span class="col-start-1 truncate text-xs text-muted-foreground">{dirOf(f.path)}</span>
 							<span class="col-start-2 row-span-2 row-start-1 self-center text-right">
 								<b class="block font-semibold text-destructive">{t('analysis.pieces', { n: f.pieces })}</b>
-								<small class="text-xs text-muted-foreground">{f.movable ? bytes(f.size) : t('analysis.fixed')}</small>
+								<small class="text-xs text-muted-foreground">{bytes(f.size)}</small>
 							</span>
 						</li>
 					{/each}

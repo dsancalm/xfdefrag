@@ -25,9 +25,10 @@ use core_foundation_sys::number::{
 };
 use core_foundation_sys::propertylist::{kCFPropertyListImmutable, CFPropertyListCreateWithData};
 use core_foundation_sys::string::{
-    kCFCompareCaseInsensitive, kCFCompareNonliteral, kCFStringEncodingUTF8, CFStringCompare,
+    kCFCompareCaseInsensitive, kCFCompareNonliteral, kCFStringEncodingUTF8,
+    kCFStringNormalizationFormC, CFStringCompare, CFStringCreateMutableCopy,
     CFStringCreateWithBytes, CFStringGetCString, CFStringGetFileSystemRepresentation,
-    CFStringGetTypeID, CFStringRef,
+    CFStringGetTypeID, CFStringNormalize, CFStringRef,
 };
 use core_foundation_sys::url::{CFURLGetFileSystemRepresentation, CFURLGetTypeID};
 
@@ -460,6 +461,12 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
+/// Never here: macOS does not open a device that refuses writes for writing
+/// (EACCES, dkopen in IOMediaBSDClient.cpp).
+pub fn plat_read_only(_: &File) -> bool {
+    false
+}
+
 /// `plat_sync`: write barrier including the drive's cache.
 pub fn plat_sync(d: &Disk) -> std::io::Result<()> {
     let fd = d.fd.as_ref().map_or(-1, |f| f.as_raw_fd());
@@ -487,6 +494,11 @@ pub fn plat_sync(d: &Disk) -> std::io::Result<()> {
 /// `plat_drop_cache`: nothing: raw devices are not cached; image files are
 /// opened with F_NOCACHE.
 pub fn plat_drop_cache(_d: &Disk, _off: u64, _len: u64) {}
+
+/// `plat_write_out`: nothing to do, the raw device has no cache.
+pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> std::io::Result<()> {
+    Ok(())
+}
 
 /// `plat_fsync_file`: durable fsync (F_FULLFSYNC, else fsync).
 pub fn plat_fsync_file(fd: RawFd) -> std::io::Result<()> {
@@ -661,6 +673,30 @@ pub fn plat_names_equal(a: &str, b: &str) -> bool {
     r == CFComparisonResult::EqualTo
 }
 
+/// `name` with its accents precomposed, as FAT and exFAT keep names: macOS
+/// hands them out decomposed, and its FAT driver looks them up precomposed
+/// (msdosfs_lookup.c), so a file left decomposed could not be opened.
+pub fn plat_composed(name: &str) -> String {
+    let x = cfstring(name.as_bytes());
+    if x.0.is_null() {
+        return name.to_string();
+    }
+    // SAFETY: `x` is a live CFString; the copy is owned by Cf.
+    let m = unsafe { CFStringCreateMutableCopy(kCFAllocatorDefault, 0, x.0 as CFStringRef) };
+    let owned = Cf(m as CFTypeRef);
+    if owned.0.is_null() {
+        return name.to_string();
+    }
+    // SAFETY: `m` is the live mutable CFString of `owned`.
+    unsafe { CFStringNormalize(m, kCFStringNormalizationFormC) };
+    // composed is never longer than 3 times the bytes given
+    let (ok, b) = cf_cstring(owned.0, name.len() * 3 + 1);
+    String::from_utf8(b)
+        .ok()
+        .filter(|_| ok)
+        .unwrap_or_else(|| name.to_string())
+}
+
 /// `geteuid() == 0`
 pub fn plat_is_root() -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail.
@@ -832,6 +868,14 @@ mod tests {
         assert!(plat_names_equal("e\u{301}te\u{301}", "ÉTÉ"));
         assert!(!plat_names_equal("abc", "abcd"));
         assert!(plat_names_equal("ab", "AB\0cd"));
+    }
+
+    #[test]
+    fn a_name_is_written_as_the_mac_looks_it_up_on_fat() {
+        assert_eq!(plat_composed("cancio\u{301}n.mp4"), "canci\u{f3}n.mp4");
+        assert_eq!(plat_composed("canci\u{f3}n.mp4"), "canci\u{f3}n.mp4");
+        // no composed form: left as it is
+        assert_eq!(plat_composed("x\u{301}"), "x\u{301}");
     }
 
     #[test]

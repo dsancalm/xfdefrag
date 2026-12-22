@@ -172,7 +172,11 @@ fn code(e: zbus::Error, otherwise: &str) -> String {
     if let zbus::Error::MethodError(name, msg, _) = &e {
         let n = name.as_str();
         let m = msg.as_deref().unwrap_or("");
-        if n.contains("NotAuthorized") || n.ends_with(".Cancelled") {
+        // the user said no; without "Dismissed" it is the system that does
+        if n.ends_with(".NotAuthorizedDismissed") || n.ends_with(".Cancelled") {
+            return "cancelled".into();
+        }
+        if n.contains("NotAuthorized") {
             return "permission".into();
         }
         if n.ends_with(".DeviceBusy") || m.contains("busy") {

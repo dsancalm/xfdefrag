@@ -5,26 +5,48 @@
 //! Suspend button. Best effort: without it the run goes on all the same.
 
 /// Held during a run; the system may sleep again once it is dropped (or the
-/// app dies, however it dies).
+/// app dies, however it dies). Taken by this process, not by caffeinate: an
+/// app with an assertion of its own is not put in App Nap either, which
+/// would slow the engine down with the window hidden.
 #[cfg(target_os = "macos")]
-pub struct Awake(std::process::Child);
+pub struct Awake(u32);
+
+#[cfg(target_os = "macos")]
+#[link(name = "IOKit", kind = "framework")]
+extern "C" {
+    fn IOPMAssertionCreateWithName(
+        kind: core_foundation_sys::string::CFStringRef,
+        level: u32,
+        name: core_foundation_sys::string::CFStringRef,
+        id: *mut u32,
+    ) -> i32;
+    fn IOPMAssertionRelease(id: u32) -> i32;
+}
 
 #[cfg(target_os = "macos")]
 pub fn stay_awake() -> Option<Awake> {
-    std::process::Command::new("/usr/bin/caffeinate")
-        // -i: no idle sleep; -w: until this app ends, if it is killed
-        .args(["-i", "-w", &std::process::id().to_string()])
-        .stdin(std::process::Stdio::null())
-        .spawn()
-        .ok()
-        .map(Awake)
+    use core_foundation_sys::{base::*, string::*};
+    let cf = |s: &std::ffi::CStr| {
+        // SAFETY: `s` is a C string; the result is released below.
+        unsafe { CFStringCreateWithCString(kCFAllocatorDefault, s.as_ptr(), kCFStringEncodingUTF8) }
+    };
+    let (kind, name) = (cf(c"PreventUserIdleSystemSleep"), cf(c"XFDefrag"));
+    let mut id = 0;
+    // SAFETY: two live CFStrings and room for the id; 255 is kIOPMAssertionLevelOn.
+    let r = unsafe { IOPMAssertionCreateWithName(kind, 255, name, &mut id) };
+    // SAFETY: both were created above and are ours.
+    unsafe {
+        CFRelease(kind.cast());
+        CFRelease(name.cast());
+    }
+    (r == 0).then_some(Awake(id))
 }
 
 #[cfg(target_os = "macos")]
 impl Drop for Awake {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        // SAFETY: the id came from IOPMAssertionCreateWithName.
+        unsafe { IOPMAssertionRelease(self.0) };
     }
 }
 
@@ -116,18 +138,16 @@ mod tests {
                 .output()
                 .unwrap();
             String::from_utf8_lossy(&out.stdout).lines().any(|l| {
-                l.contains(&format!("pid {pid}(caffeinate)"))
-                    && l.contains("PreventUserIdleSystemSleep")
+                l.contains(&format!("pid {pid}(")) && l.contains("PreventUserIdleSystemSleep")
             })
         };
         let awake = stay_awake().unwrap();
-        let pid = awake.0.id();
-        // caffeinate takes a moment to start
+        let pid = std::process::id();
         let held = (0..100).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(100));
             listed(pid)
         });
-        assert!(held, "no assertion of caffeinate");
+        assert!(held, "no assertion");
         drop(awake);
         assert!(!listed(pid), "still held after the run");
     }

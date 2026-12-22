@@ -64,6 +64,11 @@
 			</Button>
 		</div>
 
+		{#if app.notMounted}
+			{@const { name, problem } = app.notMounted}
+			<div class="mb-4"><ErrorAlert title={t('drives.notMountedAgain', { a: name })} {problem} details={problem.message} /></div>
+		{/if}
+
 		{#if app.drives.length}
 			<ul class="flex flex-col gap-2">
 				{#each app.drives as d, i (d.device)}
@@ -76,11 +81,11 @@
 								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" strokeWidth={1.5} />{:else}<HardDrive class="size-6" strokeWidth={1.5} />{/if}
 							</span>
 							<b class="truncate text-base leading-6 font-semibold">{d.label || t('drives.noName')}</b>
-							<span class="col-start-3 row-span-2 row-start-1 font-mono text-[13px] text-muted-foreground">{d.device}</span>
+							<span class="col-start-3 row-span-2 row-start-1 max-w-40 truncate font-mono text-[13px] text-muted-foreground" title={d.device}>{d.device}</span>
 							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground transition-transform duration-200 ease-settle group-hover:translate-x-0.5" />
 							<span class="col-start-2 grid min-w-0 grid-cols-[44px_56px_minmax(0,1fr)] gap-x-3 text-[13px] text-muted-foreground">
 								<span>{d.fs}</span><span>{bytes(d.size)}</span>
-								{#if isOld(d)}<span class="truncate">{t('drives.oldFat', { a: d.fs })}</span>
+								{#if isOld(d)}<span class="truncate" title={t('err.old_fat')}>{t('drives.oldFat')}</span>
 								{:else}<span class="truncate" title={d.mounted_at}>{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
 							</span>
 						</button>
@@ -110,7 +115,7 @@
 				<Disc3 />{t('drives.openImage')}
 			</Button>
 			<label class="inline-flex items-center gap-2.5 text-[13px] text-muted-foreground">
-				<Switch checked={app.showAll} onCheckedChange={(v) => app.toggleAll(v)} />
+				<Switch checked={app.showAll} disabled={app.drivesLoading} onCheckedChange={(v) => app.toggleAll(v)} />
 				{t('drives.showAll')}
 			</label>
 		</div>
