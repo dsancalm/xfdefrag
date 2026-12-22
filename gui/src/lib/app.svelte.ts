@@ -623,8 +623,15 @@ class App {
 		}
 
 		let after: Analysis | null = null;
-		// also when the gap was no longer free: what is shown is out of date
-		if (c.exit === 0 || c.exit === 3 || files.copied.length || c.errors.some((e) => e.code === 'gap_taken')) {
+		// the file grew, or the gap is no longer free: what is shown is out of
+		// date (only with one file: in a queue it went elsewhere)
+		const gapTaken = c.errors.some((e) => e.code === 'gap_taken');
+		if (gapTaken) {
+			const [f] = this.copyQueue;
+			const size = await api.fileSize(f.path, this.drive!.device).catch(() => f.size);
+			this.copyQueue = [{ ...f, size }];
+		}
+		if (c.exit === 0 || c.exit === 3 || files.copied.length || gapTaken) {
 			const again = await this.check();
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
 			if (after) this.analysis = after;

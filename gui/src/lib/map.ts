@@ -162,6 +162,10 @@ export function drawMap(canvas: HTMLCanvasElement, cells: ArrayLike<number>, opt
 		g.beginPath();
 		if (r1 === r0) {
 			g.rect(x0, top0, xEnd - x0, bot - top0);
+		} else if (r1 === r0 + 1 && xEnd <= x0) {
+			// the end of one row and the start of the next: they do not touch
+			g.rect(x0, top0, R - x0, top1 - top0);
+			g.rect(L, top1, xEnd - L, bot - top1);
 		} else {
 			const mid = r1 * pitch - gap / 2;
 			g.moveTo(x0, top0);
