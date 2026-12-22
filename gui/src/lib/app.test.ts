@@ -170,6 +170,7 @@ test('a file dialog left open does not take the user out of the work begun meanw
 });
 
 test('going back shows the list at once, and reads it when the drive is mounted again', async () => {
+	await app.refresh(); // read once already, as in use
 	await choose();
 	const did: string[] = [];
 	let mounted!: () => void;
@@ -290,6 +291,49 @@ test('a drive that the system does not mount again is said, not left to be found
 	await app.backToDrives();
 	await app.refresh();
 	assert.doesNotMatch(await screen(), said);
+});
+
+test('a drive left unmounted is still said after hiding internal disks, or using another drive', async () => {
+	const inside = { ...usb, device: '/dev/sda3', label: 'DATOS', removable: false };
+	system.list_drives = () => (app.showAll ? [inside, usb] : [usb]);
+	system.release_drive = () => Promise.reject('remount_failed: no');
+	await app.toggleAll(true);
+	app.choose(inside);
+	while (app.busy) await pause(5);
+	const said = new RegExp(`No se pudo volver a montar ${app.driveName}`);
+	await app.backToDrives();
+	await app.refresh();
+	assert.match(await screen(), said);
+	await app.toggleAll(false);
+	assert.match(await screen(), said);
+	system.release_drive = () => null;
+	await choose();
+	const back = app.backToDrives();
+	// not above a list still to be read: it may be mounted by now
+	assert.doesNotMatch(await screen(), said);
+	await back;
+	await app.refresh();
+	assert.match(await screen(), said);
+	app.choose(inside);
+	while (app.busy) await pause(5);
+	await app.backToDrives();
+	await app.toggleAll(true);
+	assert.doesNotMatch(await screen(), said);
+	await app.toggleAll(false);
+});
+
+test('a look under way does not undo what the switch asked for', async () => {
+	let late!: (d: unknown) => void;
+	system.list_drives = () => new Promise((r) => (late = r));
+	const look = app.refresh();
+	await settled();
+	const first = late;
+	system.list_drives = () => [usb, { ...usb, device: '/dev/sda3', removable: false }];
+	await app.toggleAll(true);
+	first([usb]);
+	await look;
+	assert.equal(app.drives.length, 2);
+	await app.toggleAll(false);
 });
 
 test('a password not given goes back to the list; a system that refuses says why', async () => {

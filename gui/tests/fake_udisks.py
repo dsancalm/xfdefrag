@@ -10,6 +10,7 @@ changes the MountPoints property. Every call is appended to LOG, so a test
 can check the order (unmount, open, ... mount).
 It is also GNOME's session manager, which the app asks not to suspend
 (src-tauri/src/awake.rs): LOG.awake has a line while someone holds that.
+LOG.looks gets a line each time the drives are asked for.
 
     fake_udisks.py CONFIG.json LOG
 CONFIG: [{"device": "/dev/loop0", "removable": true, "mounted_at": "/media/usuario/X",
@@ -95,12 +96,14 @@ class Obj(dbus.service.Object):
 
 
 class Manager(dbus.service.Object):
-    def __init__(self, bus, objs):
+    def __init__(self, bus, objs, log):
         super().__init__(bus, ROOT)
-        self.objs = objs
+        self.objs, self.log = objs, log
 
     @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}")
     def GetManagedObjects(self):
+        with open(self.log + ".looks", "a") as f:
+            f.write("look\n")
         out = {}
         for o in self.objs:
             out[o.__dbus_object_path__] = o.ifaces()
@@ -141,7 +144,7 @@ def main():
     bus = dbus.bus.BusConnection(os.environ["DBUS_SYSTEM_BUS_ADDRESS"])
     name = dbus.service.BusName("org.freedesktop.UDisks2", bus)
     objs = [Obj(bus, "%s/block_devices/%s" % (ROOT, os.path.basename(c["device"])), c, log) for c in cfg]
-    Manager(bus, objs)
+    Manager(bus, objs, log)
     session = dbus.service.BusName("org.gnome.SessionManager", bus)
     Session(bus, log + ".awake")
     print("ready", flush=True)

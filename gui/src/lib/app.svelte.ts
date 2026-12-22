@@ -149,12 +149,12 @@ class App {
 
 	// 1 · drives
 	drives = $state<Drive[]>([]);
-	/** not read yet since the screen came in; later reads go unseen */
+	/** not read yet since the last drive was let go of; later reads go unseen */
 	drivesLoading = $state(true);
 	drivesProblem = $state<Problem | null>(null);
 	showAll = $state(false);
 	/** the drive just let go of that could not be mounted again */
-	notMounted = $state<{ name: string; device: string; problem: Problem } | null>(null);
+	notMounted = $state<{ name: string; drive: Drive; problem: Problem } | null>(null);
 	private listSeq = 0;
 
 	// the drive being worked on
@@ -407,9 +407,12 @@ class App {
 		this.drives = drives;
 		this.drivesProblem = problem;
 		this.drivesLoading = false;
-		// mounted by now, or unplugged: nothing left to say
-		const waits = (d: Drive) => d.device === this.notMounted?.device && !d.mounted_at;
-		if (!problem && !drives.some(waits)) this.notMounted = null;
+		// Mounted by now, or unplugged: nothing left to say. Off the list only
+		// because internal disks are not shown, it is still not mounted.
+		const left = this.notMounted?.drive;
+		if (!left || problem) return;
+		const now = drives.find((d) => d.device === left.device);
+		if (now ? now.mounted_at : this.showAll || left.removable) this.notMounted = null;
 	}
 
 	async toggleAll(v: boolean) {
@@ -458,12 +461,14 @@ class App {
 	async backToDrives() {
 		if (this.busy) return;
 		// The list comes at once and is read when the drive is mounted again.
-		const { driveName: name, drive } = this;
+		const name = this.driveName;
+		const drive = this.drive!;
 		this.leaving = this.release(true);
 		this.drives = [];
 		this.drivesProblem = null;
 		this.drivesLoading = true;
-		this.notMounted = null;
+		// what was said of another drive is still so
+		if (this.notMounted?.drive.device === drive.device) this.notMounted = null;
 		this.repaired = null;
 		this.formatted = null;
 		this.drive = null;
@@ -472,7 +477,7 @@ class App {
 		this.released = 'none';
 		this.screen = 'drives';
 		const problem = await this.leaving;
-		if (problem) this.notMounted = { name, device: drive!.device, problem };
+		if (problem) this.notMounted = { name, drive, problem };
 	}
 
 	// ---- 2 · analysis ---------------------------------------------------

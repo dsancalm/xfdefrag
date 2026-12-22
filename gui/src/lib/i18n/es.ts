@@ -14,7 +14,7 @@ export const es = {
 	'drives.password': 'Al elegir una unidad, el sistema te pedirá permiso una vez para usarla.',
 	'drives.empty.title': 'No hay ninguna unidad FAT o exFAT conectada',
 	'drives.empty.body':
-		'Conecta un pendrive o una tarjeta SD y aparecerá aquí sola. Si es un disco interno, activa «Mostrar también discos no extraíbles».',
+		'Conecta un pendrive o una tarjeta SD y aparecerá aquí en unos segundos. Si es un disco interno, activa «Mostrar también discos no extraíbles».',
 	'drives.noUdisks.title': 'No se pueden buscar unidades',
 	'drives.noUdisks.body': 'La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no responde. Si no lo tienes, instala el paquete udisks2; si lo tienes, reinícialo. También puedes abrir una imagen de disco.',
 	'drives.github': 'Ver el código en GitHub',

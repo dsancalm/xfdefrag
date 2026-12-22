@@ -67,6 +67,11 @@
 			</p>
 		</div>
 
+		<!-- for screen readers: the list changes without anyone asking -->
+		<p class="sr-only" aria-live="polite">
+			{#if !app.drivesLoading && !app.drivesProblem}{app.drives.map((d) => d.label || t('drives.noName')).join(', ') || t('drives.empty.title')}{/if}
+		</p>
+
 		{#if app.notMounted && !app.drivesLoading}
 			{@const { name, problem } = app.notMounted}
 			<div class="mb-4"><ErrorAlert title={t('drives.notMountedAgain', { a: name })} {problem} details={problem.message} /></div>
