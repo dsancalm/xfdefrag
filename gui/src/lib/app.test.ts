@@ -365,10 +365,10 @@ test('the time left counts the small moves and the marks: they take longer than 
 		// the plan: 1000 bytes in 1 step, and 3 files to mark
 		const at = (e: object, elapsed: number) => send({ ...progress(1000, elapsed), bytes_verified: 1000, ...e });
 		send({ ...progress(0, 0), phase: 'defragment', steps: 0 });
-		at({ phase: 'defragment', steps: 1 }, 10);
+		at({ phase: 'defragment', steps: 1 }, 9.6);
 		said = await screen();
 		// every byte is written by now, and it is not over
-		at({ phase: 'mark_contiguous', item: 3, items: 3, steps: 1 }, 30);
+		at({ phase: 'mark_contiguous', item: 3, items: 3, steps: 1 }, 28);
 		said += await screen();
 		at({ phase: 'done', item: 0, steps: 1 }, 40);
 		said += await screen();
@@ -382,9 +382,9 @@ test('the time left of a copy counts reading it back, and nobody knows it while 
 	let said = '';
 	await copy({ '/a': 2e9 }, async (_, send) => {
 		send(progress(0, 0));
-		send(progress(2e9, 100));
+		send(progress(2e9, 98)); // 49 s to read it back, at the guess
 		said = await screen();
-		send({ ...progress(2e9, 120), phase: 'verify', bytes_verified: 1e9 });
+		send({ ...progress(2e9, 116), phase: 'verify', bytes_verified: 1e9 });
 		said += await screen();
 		app.stop();
 		said += await screen();

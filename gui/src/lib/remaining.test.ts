@@ -44,6 +44,12 @@ test('large files first and then thousands of small ones: the small ones are not
 	for (const drive of [disk, stick]) assert.ok(off(run(sizes, drive)) < 0.1, String(off(run(sizes, drive))));
 });
 
+test('a drive that takes seconds to open each file: known from the first one on', () => {
+	const said = run([500, ...Array(60).fill(1)], { ...disk, steps: 4 });
+	const third = said.find((s) => s.t > 60)!;
+	assert.ok(Math.abs(third.left! - third.true) < third.true * 0.2, `${third.left} s, not ${third.true}`);
+});
+
 test('a drive that slows down: in a few minutes the time left is that of now', () => {
 	const r = new Remaining({ written: 10_000 * MB, verified: 0, steps: 0 });
 	let left: number | null = null;
@@ -73,4 +79,31 @@ test('time in which nothing is done makes it longer', () => {
 	const before = at(10, 50);
 	at(20, 50); // the drive takes in what it was given
 	assert.ok(at(21, 51) > before);
+});
+
+test('a drive that stops for a while is not a slow drive: the time left does not go to hours', () => {
+	const r = new Remaining({ written: 20_000 * MB, verified: 0, steps: 0 });
+	const before = 15_000 / 20;
+	let t = 0;
+	for (let mb = 0; mb < 20_000; mb += 5) {
+		const left = r.at(t, { written: mb * MB, verified: 0, steps: 0 });
+		if (mb > 5000) assert.ok(left! < before * 1.1, `${left} s at ${t}`);
+		t += mb === 5000 ? 60 : 0.25; // 20 MB a second, and one minute without a word
+	}
+});
+
+test('the time left counts down: it does not go up and down with every piece', () => {
+	const r = new Remaining({ written: 4000 * MB, verified: 0, steps: 0 });
+	let t = 0;
+	let last = Infinity;
+	let ups = 0;
+	for (let i = 0; i < 4000; i++) {
+		const left = r.at(t, { written: i * MB, verified: 0, steps: 0 });
+		if (left !== null) {
+			if (left > last) ups++;
+			last = left;
+		}
+		t += i % 2 ? 0.1 : 0.3; // no two pieces take the same
+	}
+	assert.ok(ups < 5, `${ups} times up`);
 });

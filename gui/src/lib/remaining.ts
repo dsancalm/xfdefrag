@@ -19,6 +19,9 @@ const GUESS: Work = { written: 1, verified: 0.5, steps: 2 * 1024 ** 2 };
 const MEMORY = 30;
 /** Nothing is said before measuring for this many seconds. */
 const ENOUGH = 3;
+/** Once measured, a piece counts at most this many times what it should have
+ * taken: the drive stopping for a while says nothing about the rest. */
+const HICCUP = 3;
 /** What was said counts down by itself until it is off by more than this
  * part of what is left: otherwise it would go up and down all the time. */
 const SLACK = 0.1;
@@ -62,6 +65,9 @@ export class Remaining {
 		const made = (k: keyof Work) => Math.max(0, done[k] - before[k]);
 		const all = sum((k) => made(k) * pace[k]);
 		if (!all) return false;
+		// the first step is no hiccup: what one takes can be far from the guess
+		const newStep = made('steps') > 0 && !this.spent.steps;
+		if (sum((k) => this.spent[k]) >= ENOUGH && !newStep) secs = Math.min(secs, HICCUP * all);
 		for (const k of KINDS) {
 			const s = (secs * made(k) * pace[k]) / all;
 			const fade = Math.exp(-s / MEMORY);
