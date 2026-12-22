@@ -272,3 +272,18 @@ cambio, la unidad se lee dos veces por archivo: con muchos archivos pequeños en
 unidad grande se nota. El cálculo previo no cuenta el clúster que puede tomar una
 carpeta al crecer: si por eso un archivo ya no cabe, falla con `no_space` y la
 cola sigue.
+
+## ADR-020: El mapa de la app se anima, y el movimiento explica algo (v1.6.5)
+Status: accepted (2026-12-21)
+Context: Dioni pidió una interfaz más premium, con más movimiento y más actual. La
+ventana puede pasar horas abierta junto al motor, y WebKitGTK dibuja sin tarjeta
+gráfica en muchos equipos: una animación continua le quita procesador al trabajo.
+Decision: Cada animación enseña un cambio: las celdas pasan de una clase a otra, el
+mapa de una pantalla empieza donde acabó el de la anterior, las cifras del resultado
+van de antes a ahora. `MapView` (`gui/src/lib/map.ts`) dibuja solo las celdas que se
+mueven, a unos 16 cuadros por segundo mientras cambian pocas, y no pide ninguno en
+reposo. Curvas y duraciones están en `gui/src/app.css`. Sin bibliotecas nuevas. Con
+«reducir movimiento» en el sistema, todo aparece de golpe.
+Consequences: Medido al desfragmentar, a doble resolución y sin tarjeta gráfica, el
+proceso web usa el 33 % de un núcleo; antes, el 14 %. `gui/src/lib/map.test.ts` falla
+si el mapa en reposo pide cuadros o si dibuja celdas que no cambian.

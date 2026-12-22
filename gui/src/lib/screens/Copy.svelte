@@ -16,8 +16,11 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
+	import Note from '$lib/components/Note.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
+	import { flip } from 'svelte/animate';
+	import { glide } from '$lib/motion';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { cellOf } from '$lib/gaps';
 	import { t, bytes } from '$lib/i18n/index.svelte';
@@ -86,23 +89,33 @@
 	</MapPanel>
 
 	<Side>
-		<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{t('copy.title')}</h1>
+		<h1 class="text-title font-semibold">{t('copy.title')}</h1>
 		<p class="mt-1 text-muted-foreground">{t('copy.lead')}</p>
+
+		<!-- first: under the form it could be out of view -->
+		{#if app.copyProblem}
+			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
+			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
+		{:else if queue.length && !app.work && queue.every((f) => f.problem)}
+			<Alert.Root variant="destructive" class="mt-4"><TriangleAlert /><Alert.Title>{t('copy.none')}</Alert.Title></Alert.Root>
+		{/if}
+
+		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 
 		<div class="mt-5 flex flex-col gap-4">
 			<div class="flex flex-col gap-1.5">
 				<span class="font-medium">{t('copy.file')}</span>
 				{#if queue.length}
-					<ul class="max-h-48 overflow-y-auto rounded-md border border-input bg-background">
+					<ul class="max-h-48 overflow-y-auto overscroll-contain rounded-md border border-input bg-background">
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
-							<li class="grid grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
+							<li animate:flip={glide()} class="grid animate-rise motion-reduce:animate-none grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
 								<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
 								<b class="font-medium break-all">{f.name}</b>
 								<button
 									type="button"
-									class="-m-1 cursor-pointer self-start rounded p-1 text-muted-foreground hover:text-foreground"
+									class="-m-1 self-start rounded p-1 text-muted-foreground hover:text-foreground"
 									aria-label={t('copy.remove', { a: f.name })}
 									onclick={(e) => remove(e, f.path)}
 								>
@@ -124,7 +137,7 @@
 			<div class="flex flex-col gap-1.5">
 				<span id="dest-label" class="font-medium">{t('copy.dest', { a: name })}</span>
 				<Select.Root type="single" bind:value={app.copyDest} onValueChange={() => app.forgetCopyProblems()}>
-					<Select.Trigger class="h-9 w-full border-input bg-background" aria-labelledby="dest-label">
+					<Select.Trigger aria-labelledby="dest-label">
 						<span class="flex min-w-0 items-center gap-2.5">
 							<Folder class="text-muted-foreground" /><span class="truncate">{label(app.copyDest)}</span>
 						</span>
@@ -163,31 +176,19 @@
 				</div>
 			{/if}
 
-			<label class="grid cursor-pointer grid-cols-[16px_1fr] items-start gap-x-2.5">
+			<label class="grid grid-cols-[16px_1fr] items-start gap-x-2.5">
 				<Checkbox bind:checked={app.copyOverwrite} onCheckedChange={() => app.forgetCopyProblems()} class="mt-0.5" />
 				<b class="font-medium">{t('copy.replace')}</b>
 			</label>
 		</div>
 
-		{#if app.copyProblem}
-			<div class="mt-4"><ErrorAlert title={t('copy.error')} problem={app.copyProblem} details={app.copyProblem.message} /></div>
-			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
-		{:else if queue.length && !app.work && queue.every((f) => f.problem)}
-			<Alert.Root variant="destructive" class="mt-4"><TriangleAlert /><Alert.Title>{t('copy.none')}</Alert.Title></Alert.Root>
-		{/if}
-
-		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
-
 		{#snippet actions()}
 			{#if verdict}
-				<p class="mb-2 grid grid-cols-[16px_1fr] gap-2.5 text-[13px] leading-[18px] text-muted-foreground">
-					{#if ready}
-						<CircleCheck class="mt-px size-4 text-primary" />
-					{:else}
-						<CircleX class="mt-px size-4 text-destructive" />
-					{/if}
-					<span><b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}</span>
-				</p>
+				<div class="mb-2">
+					<Note icon={ready ? CircleCheck : CircleX} tone={ready ? 'text-primary' : 'text-destructive'}>
+						<b class="font-medium break-all text-foreground">{verdict[0]}</b> {verdict[1]}
+					</Note>
+				</div>
 			{/if}
 			<Button size="lg" disabled={!ready} onclick={() => app.copy()}>{t('copy.go')}</Button>
 		{/snippet}

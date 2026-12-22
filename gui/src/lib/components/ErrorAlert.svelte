@@ -10,14 +10,15 @@
 	const text = $derived(problemText(problem));
 </script>
 
-<Alert.Root variant="destructive">
+<!-- the panel may be scrolled past it -->
+<Alert.Root variant="destructive" {@attach (el: HTMLElement) => el.scrollIntoView({ block: 'nearest' })}>
 	<TriangleAlert />
 	<Alert.Title>{title}</Alert.Title>
 	<Alert.Description>
 		<p>{text}</p>
 		{#if details && details !== text}
 			<details class="mt-2 text-muted-foreground">
-				<summary class="cursor-pointer">{t('error.details')}</summary>
+				<summary>{t('error.details')}</summary>
 				<pre class="selectable mt-1 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">{details}</pre>
 			</details>
 		{/if}

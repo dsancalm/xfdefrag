@@ -8,6 +8,8 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
+	import Figures from '$lib/components/Figures.svelte';
+	import Note from '$lib/components/Note.svelte';
 	import Side from '$lib/components/Side.svelte';
 	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { t, tn, num, bytes, duration } from '$lib/i18n/index.svelte';
@@ -21,9 +23,6 @@
 	const after = $derived(w.after);
 	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
 	const mountNote = $derived(releasedNote(w.released));
-	const th = 'py-2 text-left text-[13px] font-normal text-muted-foreground';
-	const td = 'py-2 pl-3 text-right font-medium whitespace-nowrap';
-	const was = 'py-2 pl-3 text-right whitespace-nowrap text-muted-foreground';
 </script>
 
 <Frame>
@@ -37,15 +36,15 @@
 
 	<Side>
 		{#if stopped}
-			<Hand class="mb-2.5 size-7 text-muted-foreground" />
+			<Hand class="draw mb-3 size-9 text-muted-foreground" strokeWidth={1.5} />
 		{:else if failed.length}
-			<TriangleAlert class="mb-2.5 size-7 text-foreground" />
+			<TriangleAlert class="draw mb-3 size-9 text-foreground" strokeWidth={1.5} />
 		{:else}
-			<CircleCheck class="mb-2.5 size-7 text-primary" />
+			<CircleCheck class="draw mb-3 size-9 text-primary" strokeWidth={1.5} />
 		{/if}
 
 		{#if w.kind === 'copy'}
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
+			<h1 class="text-title font-semibold">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
 			<p class="mt-1 text-muted-foreground">
 				{#if several}
 					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: w.dest })}
@@ -59,15 +58,15 @@
 				{mountNote}
 			</p>
 			{#if w.copied.length}
-				<table class="mt-5 w-full border-collapse">
-					<tbody>
-						<tr><th class={th}>{t('result.size')}</th><td class={td}>{bytes(w.copied.reduce((n, f) => n + f.size, 0))}</td></tr>
-						<tr class="border-t"><th class={th}>{t('progress.time')}</th><td class={td}>{duration(w.elapsed)}</td></tr>
-					</tbody>
-				</table>
+				<Figures
+					rows={[
+						{ label: t('result.size'), value: bytes(w.copied.reduce((n, f) => n + f.size, 0)) },
+						{ label: t('progress.time'), value: duration(w.elapsed) }
+					]}
+				/>
 			{/if}
 		{:else}
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">
+			<h1 class="text-title font-semibold">
 				{stopped ? t('result.stoppedTitle') : nowFrag === 0 ? t('result.done0') : tn(nowFrag, 'result.done1', 'result.doneN')}
 			</h1>
 			<p class="mt-1 text-muted-foreground">
@@ -81,32 +80,27 @@
 			</p>
 
 			{#if before && after}
-				<table class="mt-5 w-full border-collapse">
-					<thead>
-						<tr><th></th><th class="pb-1.5 text-right text-xs font-normal text-muted-foreground">{t('result.before')}</th><th class="pb-1.5 text-right text-xs font-normal text-muted-foreground">{t('result.now')}</th></tr>
-					</thead>
-					<tbody>
-						<tr><th class={th}>{t('result.fragFiles')}</th><td class={was}>{num(before.frag?.files ?? 0)}</td><td class={td}>{num(nowFrag)}</td></tr>
-						<tr class="border-t"><th class={th}>{t('result.holes')}</th><td class={was}>{num(before.info.free_pieces)}</td><td class={td}>{num(after.info.free_pieces)}</td></tr>
-						<tr class="border-t"><th class={th}>{t('result.largest')}</th><td class={was}>{bytes(before.info.largest_free)}</td><td class={td}>{bytes(after.info.largest_free)}</td></tr>
-						<tr class="border-t"><th class={th}>{t('result.copied')}</th><td class={was}></td><td class={td}>{bytes(w.result?.bytes_copied ?? 0)}</td></tr>
-					</tbody>
-				</table>
+				<Figures
+					columns={[t('result.before'), t('result.now')]}
+					rows={[
+						{ label: t('result.fragFiles'), was: before.frag?.files ?? 0, value: nowFrag, format: num },
+						{ label: t('result.holes'), was: before.info.free_pieces, value: after.info.free_pieces, format: num },
+						{ label: t('result.largest'), was: before.info.largest_free, value: after.info.largest_free, format: bytes },
+						{ label: t('result.copied'), value: bytes(w.result?.bytes_copied ?? 0) }
+					]}
+				/>
 			{/if}
 		{/if}
 
-		<ul class="mt-5 flex flex-col gap-2.5 text-[13px] leading-[18px] text-muted-foreground">
+		<ul class="mt-5 flex flex-col gap-2.5">
 			{#if w.recheck?.consistent}
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><Check class="mt-px size-4 text-primary" /><span>{t('result.consistent')}</span></li>
+				<li><Note icon={Check} tone="text-primary">{t('result.consistent')}</Note></li>
 			{/if}
 			{#each failed as f (f.path)}
-				<li class="grid grid-cols-[16px_1fr] gap-2.5">
-					<TriangleAlert class="mt-px size-4 text-foreground" />
-					<span><b class="font-medium break-all text-foreground">{f.name}</b><br />{problemText(f.problem!)}</span>
-				</li>
+				<li><Note icon={TriangleAlert}><b class="font-medium break-all text-foreground">{f.name}</b><br />{problemText(f.problem!)}</Note></li>
 			{/each}
 			{#if w.failed}
-				<li class="grid grid-cols-[16px_1fr] gap-2.5"><TriangleAlert class="mt-px size-4 text-foreground" /><span>{tn(w.failed, 'result.failed1', 'result.failed')}</span></li>
+				<li><Note icon={TriangleAlert}>{tn(w.failed, 'result.failed1', 'result.failed')}</Note></li>
 			{/if}
 		</ul>
 

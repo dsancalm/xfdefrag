@@ -21,7 +21,7 @@
 >
 	<div
 		data-slot="progress-indicator"
-		class="bg-primary size-full flex-1 rounded-full transition-transform duration-300 motion-reduce:transition-none"
+		class="bg-primary size-full flex-1 rounded-full transition-transform duration-300 ease-settle motion-reduce:transition-none"
 		style="transform: translateX(-{100 - (100 * (value ?? 0)) / (max ?? 1)}%)"
 	></div>
 </ProgressPrimitive.Root>

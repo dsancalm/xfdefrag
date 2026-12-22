@@ -23,11 +23,11 @@
 		<TopBar back="top.drives" onback={() => app.backToDrives()} backDisabled={app.busy} />
 	{/snippet}
 
-	<section class="max-w-[620px] overflow-y-auto px-12 py-10">
+	<section class="enter max-w-[620px] overflow-y-auto px-12 pt-6 pb-10">
 		<span class="inline-flex items-center gap-2 rounded-full bg-warning py-1 pr-2.5 pl-2 text-[13px] font-medium text-warning-foreground">
 			<TriangleAlert class="size-3.5" />{dirty && !fsck ? t('dirty.badge') : t('recover.badge')}
 		</span>
-		<h1 class="mt-3.5 text-2xl leading-8 font-semibold">{dirty && !fsck ? t('dirty.headline') : t('recover.headline')}</h1>
+		<h1 class="mt-3.5 text-display font-semibold">{dirty && !fsck ? t('dirty.headline') : t('recover.headline')}</h1>
 		<p class="mt-3 text-base leading-6 text-muted-foreground">
 			{fsck ? t('fsck.p1') : dirty ? t('dirty.p1') : t('recover.p1')}
 			{#if !dirty && app.recoverClean}{' '}{t('recover.clean')}{/if}
@@ -66,7 +66,7 @@
 		{#if app.problem && (!dirty || fsck)}
 			<ErrorAlert title={t('recover.failed')} problem={app.problem} details={app.details} />
 		{:else}
-			<h2 class="text-xl leading-7 font-semibold">{dirty ? t('dirty.title') : t('recover.title')}</h2>
+			<h2 class="text-title font-semibold">{dirty ? t('dirty.title') : t('recover.title')}</h2>
 			<p class="mt-1 text-muted-foreground">{dirty ? t('dirty.lead') : t('recover.lead')}</p>
 		{/if}
 		{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}

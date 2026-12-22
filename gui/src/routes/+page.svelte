@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog';
 	import Drives from '$lib/screens/Drives.svelte';
 	import Analysis from '$lib/screens/Analysis.svelte';
@@ -17,6 +17,19 @@
 		followSystem();
 		app.init();
 	});
+
+	// The button that changed the screen goes away with it and the focus is lost:
+	// it moves to the new heading, where Tab and screen readers carry on.
+	$effect(() => {
+		void app.screen;
+		void app.busy;
+		tick().then(() => {
+			const h1 = document.querySelector('h1');
+			if (!h1 || document.activeElement !== document.body) return;
+			h1.tabIndex = -1;
+			h1.focus({ preventScroll: true });
+		});
+	});
 </script>
 
 {#if app.ready}
@@ -32,12 +45,12 @@
 {/if}
 
 <AlertDialog.Root bind:open={app.closeAsked}>
-	<AlertDialog.Content class="max-w-sm! gap-3 rounded-lg p-6">
+	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title class="text-base font-semibold">{t('close.title')}</AlertDialog.Title>
-			<AlertDialog.Description class="text-[13px] leading-[18px] text-muted-foreground">{t('close.body')}</AlertDialog.Description>
+			<AlertDialog.Title>{t('close.title')}</AlertDialog.Title>
+			<AlertDialog.Description>{t('close.body')}</AlertDialog.Description>
 		</AlertDialog.Header>
-		<AlertDialog.Footer class="mx-0 mt-2 mb-0 gap-2 border-0 bg-transparent p-0">
+		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={app.closing}>{t('close.keep')}</AlertDialog.Cancel>
 			<AlertDialog.Action disabled={app.closing} onclick={() => app.stopAndClose()}>
 				{app.closing ? t('close.waiting') : t('close.stop')}

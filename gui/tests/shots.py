@@ -226,8 +226,9 @@ def pick_gap(e, s, args, tx, suffix, dev):
            120, tx("Desfragmentar…", "Defragment…"))
 
 
-def shot(s, out, name):
-    time.sleep(0.25)  # let the canvas and transitions settle
+def shot(s, out, name, settle=1):
+    """`settle`: for the map and the transitions to end; less where the app works on."""
+    time.sleep(settle)
     path = os.path.join(out, name + ".png")
     s.screenshot(path)
     print("  ", name)
@@ -236,6 +237,13 @@ def shot(s, out, name):
 def expect(cond, what):
     if not cond:
         raise AssertionError(what)
+
+
+def expect_seen(s, selector):
+    """That all of it shows: innerText also has what the panel cuts off."""
+    s.wait("""const e = document.querySelector(arguments[0]), r = e?.getBoundingClientRect();
+              return !!r && [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)))""",
+           5, selector)
 
 
 def copy_queue(e, s, tx, args, suffix, copied):
@@ -289,7 +297,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     # iso is on the drive already: skipped, and the ones after it are copied
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("1 de 4", "1 of 4"))
-    shot(s, args.out, "07f-cola-progreso" + suffix)
+    shot(s, args.out, "07f-cola-progreso" + suffix, 0.25)
     # nor does the computer get to sleep between one file and the next
     done = tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files")
     asleep, end = threading.Event(), threading.Event()
@@ -310,6 +318,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     expect(queue() == [iso], queue())
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
+    expect_seen(s, "aside [role=alert]")
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
     s.click_text(tx("Reemplazar", "Replace"), "label")
@@ -324,10 +333,10 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.click_text(tx("Copiar más archivos", "Copy more files"))
     for n in parts:
         pick(os.path.join(other, n), n)
+    slower = e.env["XFDEFRAG_SLOW_FILE"]
+    open(slower, "w").close()  # from the start: at full speed the second is over before Stop is pressed
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
-    slower = e.env["XFDEFRAG_SLOW_FILE"]
-    open(slower, "w").close()
     s.click_text(tx("Detener", "Stop"))
     s.wait_text(tx("Deteniendo", "Stopping"))
     os.remove(slower)
@@ -342,9 +351,13 @@ def copy_queue(e, s, tx, args, suffix, copied):
     with open(os.path.join(other, "d.bin"), "wb") as f:
         f.write(os.urandom(9_000_000))
     pick(os.path.join(other, "d.bin"), "d.bin")
+    open(slower, "w").close()
     s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
-    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
+    # 9, 8 and 7 MB: the second goes from 37 % to 70 %. Halfway its journal is
+    # open; before, there is nothing to repair, and after, it is on the drive
+    s.wait("return document.querySelector('[role=progressbar]')?.ariaValueNow >= 45", 60)
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
+    os.remove(slower)
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 120)
     cut = tx("Copiados antes del fallo: 1 de 3 archivos", "Copied before the failure: 1 of 3 files")
     s.wait_text(cut)
@@ -404,7 +417,7 @@ def main():
         ])
         s = e.app()
         s.wait_text("PENDRIVE")
-        shot(s, args.out, "01-unidades" + suffix)
+        shot(s, args.out, "01-unidades" + suffix, 2)
         s.js("document.querySelector('button[aria-label=\"%s\"]').click()" % tx("Ver el código en GitHub", "View the source on GitHub"))
         for _ in range(50):
             if os.path.exists(e.opened):
@@ -445,7 +458,7 @@ def main():
         s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
                120, tx("Agrupando", "Gathering"))
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
-        shot(s, args.out, "04-progreso" + suffix)
+        shot(s, args.out, "04-progreso" + suffix, 0.25)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se volverá a montar al volver", "The drive will be mounted again when you go back"), 600)
         for _ in range(100):
@@ -504,7 +517,7 @@ def main():
         open(slower, "w").close()  # the move in progress now takes a while
         s.click_text(tx("Detener", "Stop"))
         s.wait_text(tx("Deteniendo", "Stopping"))
-        shot(s, args.out, "04b-progreso-deteniendo" + suffix)
+        shot(s, args.out, "04b-progreso-deteniendo" + suffix, 0.25)
         expect(tx("Deteniendo", "Stopping") in s.js("return document.body.innerText"), "stopped before the shot")
         os.remove(slower)
         s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
@@ -622,7 +635,7 @@ def main():
         e.udisks([])
         s = e.app()
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
-        shot(s, args.out, "01b-unidades-vacio" + suffix)
+        shot(s, args.out, "01b-unidades-vacio" + suffix, 2)
         e.stop_app(s)
         print("udisks calls ok; screenshots in", args.out)
     except Exception:

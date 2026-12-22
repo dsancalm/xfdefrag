@@ -12,6 +12,6 @@
 <AlertDialogPrimitive.Title
 	bind:ref
 	data-slot="alert-dialog-title"
-	class={cn("text-base font-medium", className)}
+	class={cn("text-base font-semibold", className)}
 	{...restProps}
 />

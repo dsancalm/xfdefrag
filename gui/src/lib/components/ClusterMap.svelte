@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { cellAt, drawMap, parseCells } from '$lib/map';
+	import { untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { cellAt, MapView, parseCells } from '$lib/map';
 	import { theme } from '$lib/theme.svelte';
 
 	let {
@@ -8,6 +10,8 @@
 		targets = [],
 		marks = null,
 		onpick = undefined,
+		from = undefined,
+		scan = false,
 		dim = false,
 		label
 	}: {
@@ -17,37 +21,44 @@
 		marks?: Uint8Array | null;
 		/** a click on a marked cell */
 		onpick?: (cell: number) => void;
+		/** the cells it starts from, to show what changed */
+		from?: Uint8Array;
+		/** the drive is being read: there are no cells yet */
+		scan?: boolean;
 		dim?: boolean;
 		label: string;
 	} = $props();
 
 	let canvas: HTMLCanvasElement;
-	let width = $state(0);
+	let view: MapView;
 
 	const data = $derived(typeof cells === 'string' ? parseCells(cells) : cells);
 
 	$effect(() => {
-		// redraw on new cells, size or theme
-		void width;
+		view = new MapView(canvas, untrack(() => from));
+		const ro = new ResizeObserver(() => view.resize());
+		ro.observe(canvas);
+		return () => {
+			ro.disconnect();
+			view.destroy();
+		};
+	});
+
+	$effect(() => view.set(data, { cols, targets, marks, scan, motion: !prefersReducedMotion.current }));
+
+	$effect(() => {
 		void theme.dark;
-		drawMap(canvas, data, { cols, targets, marks });
+		view.resize();
 	});
 
 	const marked = (e: MouseEvent) => !!marks?.[cellAt(e, cols)];
-
-	$effect(() => {
-		const ro = new ResizeObserver(() => (width = canvas.clientWidth));
-		ro.observe(canvas);
-		return () => ro.disconnect();
-	});
 </script>
 
 <div role="img" aria-label={label}>
 	<!-- with the mouse only: the screen that passes onpick has buttons that do the same -->
 	<canvas
 		bind:this={canvas}
-		class="block w-full"
-		class:opacity-45={dim}
+		class="block w-full transition-opacity duration-500 {dim ? 'opacity-45' : ''}"
 		aria-hidden="true"
 		onclick={(e) => marked(e) && onpick?.(cellAt(e, cols))}
 		onmousemove={(e) => (canvas.style.cursor = marked(e) ? 'pointer' : '')}

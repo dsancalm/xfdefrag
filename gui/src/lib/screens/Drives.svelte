@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Usb from '@lucide/svelte/icons/usb';
 	import HardDrive from '@lucide/svelte/icons/hard-drive';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -12,6 +13,10 @@
 	import GithubMark from '$lib/components/GithubMark.svelte';
 	import Licenses from '$lib/components/Licenses.svelte';
 	import ErrorAlert from '$lib/components/ErrorAlert.svelte';
+	import { flip } from 'svelte/animate';
+	import Side from '$lib/components/Side.svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { glide } from '$lib/motion';
 	import { app } from '$lib/app.svelte';
 	import { t, bytes } from '$lib/i18n/index.svelte';
 	import { openRepo, type Drive } from '$lib/api';
@@ -38,13 +43,20 @@
 		return { before, after };
 	}
 	const demo = illustration();
+	// The second map starts in pieces and gathers them, once, a moment after the
+	// screen comes in.
+	let after = $state.raw(prefersReducedMotion.current ? demo.after : demo.before);
+	onMount(() => {
+		const id = setTimeout(() => (after = demo.after), 900);
+		return () => clearTimeout(id);
+	});
 </script>
 
-<div class="grid h-full grid-cols-[minmax(0,1fr)_352px]">
-	<main class="flex min-h-0 flex-col overflow-y-auto px-10 pt-8 pb-6">
+<div class="grid h-full grid-cols-[minmax(0,1fr)_364px]">
+	<main class="flex min-h-0 flex-col overflow-y-auto pt-9 pr-8 pb-6 pl-10">
 		<div class="mb-5 flex items-end justify-between gap-4">
 			<div>
-				<h1 class="text-2xl leading-8 font-semibold tracking-[-0.005em]">{t('drives.title')}</h1>
+				<h1 class="text-display font-semibold">{t('drives.title')}</h1>
 				<p class="mt-1 text-muted-foreground">{t('drives.lead')}</p>
 			</div>
 			<Button variant="outline" size="sm" disabled={app.drivesLoading} onclick={() => app.refresh()}>
@@ -53,41 +65,41 @@
 		</div>
 
 		{#if app.drives.length}
-			<ul class="border-y">
-				{#each app.drives as d (d.device)}
-					<li class="border-t first:border-t-0">
+			<ul class="flex flex-col gap-2">
+				{#each app.drives as d, i (d.device)}
+					<li animate:flip={glide()} class="animate-rise" style:animation-delay="{Math.min(i, 8) * 45}ms">
 						<button
-							class="-mx-3 grid w-[calc(100%+24px)] cursor-pointer grid-cols-[24px_minmax(0,1fr)_auto_16px] items-center gap-x-4 gap-y-1 rounded-lg px-3 py-3.5 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+							class="group grid w-full grid-cols-[44px_minmax(0,1fr)_auto_16px] items-center gap-x-4 rounded-xl bg-card py-3 pr-4 pl-3 text-left shadow-panel transition duration-200 ease-settle active:scale-[0.99] active:duration-75"
 							onclick={() => app.choose(d)}
 						>
-							<span class="row-span-2 text-muted-foreground">
-								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" />{:else}<HardDrive class="size-6" />{/if}
+							<span class="row-span-2 grid size-11 place-items-center rounded-lg bg-muted text-muted-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
+								{#if isSd(d)}<SdCard />{:else if d.removable}<Usb class="size-6" strokeWidth={1.5} />{:else}<HardDrive class="size-6" strokeWidth={1.5} />{/if}
 							</span>
 							<b class="truncate text-base leading-6 font-semibold">{d.label || t('drives.noName')}</b>
 							<span class="col-start-3 row-span-2 row-start-1 font-mono text-[13px] text-muted-foreground">{d.device}</span>
-							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground" />
-							<span class="col-start-2 flex min-w-0 gap-3.5 text-[13px] text-muted-foreground">
+							<ChevronRight class="col-start-4 row-span-2 row-start-1 size-4 text-muted-foreground transition-transform duration-200 ease-settle group-hover:translate-x-0.5" />
+							<span class="col-start-2 grid min-w-0 grid-cols-[44px_56px_minmax(0,1fr)] gap-x-3 text-[13px] text-muted-foreground">
 								<span>{d.fs}</span><span>{bytes(d.size)}</span>
 								{#if isOld(d)}<span class="truncate">{t('drives.oldFat', { a: d.fs })}</span>
-								{:else}<span class="truncate">{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
+								{:else}<span class="truncate" title={d.mounted_at}>{d.mounted_at ? t('drives.mountedAt', { a: d.mounted_at }) : t('drives.notMounted')}</span>{/if}
 							</span>
 						</button>
 					</li>
 				{/each}
 			</ul>
 		{:else if app.drivesLoading}
-			<div class="border-y py-10 text-muted-foreground">{t('drives.loading')}</div>
+			<div class="py-10 text-muted-foreground">{t('drives.loading')}</div>
 		{:else if app.drivesProblem?.code === 'no_udisks'}
-			<div class="border-y pt-10 pb-11 text-muted-foreground">
-				<HardDrive class="size-8" />
+			<div class="animate-rise pt-10 pb-11 text-muted-foreground">
+				<HardDrive class="size-8" strokeWidth={1.5} />
 				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.noUdisks.title')}</h2>
 				<p class="max-w-[460px]">{t('drives.noUdisks.body')}</p>
 			</div>
 		{:else if app.drivesProblem}
 			<ErrorAlert title={t('drives.error')} problem={app.drivesProblem} details={app.drivesProblem.message} />
 		{:else}
-			<div class="border-y pt-10 pb-11 text-muted-foreground">
-				<Usb class="size-8" />
+			<div class="animate-rise pt-10 pb-11 text-muted-foreground">
+				<Usb class="size-8" strokeWidth={1.5} />
 				<h2 class="mt-3.5 mb-1.5 text-base leading-6 font-semibold text-foreground">{t('drives.empty.title')}</h2>
 				<p class="max-w-[460px]">{t('drives.empty.body')}</p>
 			</div>
@@ -97,15 +109,15 @@
 			<Button variant="ghost" size="sm" class="-ml-3" onclick={() => app.openImage()}>
 				<Disc3 />{t('drives.openImage')}
 			</Button>
-			<label class="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-muted-foreground">
+			<label class="inline-flex items-center gap-2.5 text-[13px] text-muted-foreground">
 				<Switch checked={app.showAll} onCheckedChange={(v) => app.toggleAll(v)} />
 				{t('drives.showAll')}
 			</label>
 		</div>
 
 		<p class="mt-auto flex items-center gap-2 pt-6 text-[13px] text-muted-foreground">
-			<Info class="size-3.5" />
-			{t('drives.password')}
+			<Info class="size-3.5 shrink-0" />
+			<span class="text-balance">{t('drives.password')}</span>
 			<span class="ml-auto text-xs whitespace-nowrap">XFDefrag {app.version}</span>
 			<Licenses />
 			<Button variant="ghost" size="icon" class="-my-2 -mr-2.5 size-8" title={t('drives.github')} aria-label={t('drives.github')} onclick={() => openRepo()}>
@@ -114,16 +126,16 @@
 		</p>
 	</main>
 
-	<aside class="flex min-h-0 flex-col overflow-y-auto border-l bg-card p-6 text-[13px] leading-[19px] text-muted-foreground">
-		<h2 class="mb-2 text-sm font-semibold text-foreground">{t('about.title')}</h2>
-		<p>{t('about.p1')}</p>
-		<div class="mt-5 mb-5 text-xs leading-4">
+	<Side>
+		<h2 class="text-title font-semibold">{t('about.title')}</h2>
+		<p class="mt-2 text-muted-foreground">{t('about.p1')}</p>
+		<div class="mt-5 text-xs leading-4 text-muted-foreground">
 			<span class="mb-1.5 block">{t('about.before')}</span>
-			<div class="rounded-lg bg-map-well p-1.5"><ClusterMap cells={demo.before} cols={32} label={t('about.before')} /></div>
+			<div class="rounded-lg bg-map-well p-2"><ClusterMap cells={demo.before} from={demo.before} cols={32} label={t('about.before')} /></div>
 			<span class="mt-3 mb-1.5 block">{t('about.after')}</span>
-			<div class="rounded-lg bg-map-well p-1.5"><ClusterMap cells={demo.after} cols={32} label={t('about.after')} /></div>
+			<div class="rounded-lg bg-map-well p-2"><ClusterMap cells={after} from={demo.before} cols={32} label={t('about.after')} /></div>
 		</div>
-		<p>{t('about.p2')}</p>
-		<p class="mt-3"><b class="font-medium text-foreground">{t('about.backup')}</b> {t('about.backupRest')}</p>
-	</aside>
+		<p class="mt-5 text-muted-foreground">{t('about.p2')}</p>
+		<p class="mt-3 text-muted-foreground"><b class="font-medium text-foreground">{t('about.backup')}</b> {t('about.backupRest')}</p>
+	</Side>
 </div>
