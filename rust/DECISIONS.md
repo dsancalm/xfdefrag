@@ -302,7 +302,9 @@ anterior. La relectura de comprobación también se marca como lectura (si coinc
 una escritura en el mismo evento, gana la escritura). El motor sabe el sitio por
 `Live::target` y `Live::step` (`rust/engine/src/report.rs`), que solo usa el mapa: no
 cambian el planificador, el diario ni lo que se escribe. En la app, mientras se trabaja
-las celdas cambian a la vez, sin el barrido del ADR-020.
+las celdas cambian a la vez, sin el barrido del ADR-020. El mapa se dibuja entre copia y
+copia, así que mira cada pieza de una vez y no clúster a clúster: con un archivo de 1 TB,
+de lo contrario, dibujar tardaba más que copiar.
 Consequences: Una pieza que se queda donde está pasa a «en uso» al empezar su archivo,
 sin que se escriba en ella. Si se para a medias, el mapa final vuelve a enseñar en
 piezas el archivo sin acabar. `check --map` y el evento `map` no cambian, y `rust/eq`

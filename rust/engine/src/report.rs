@@ -8,7 +8,7 @@ use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
-    cl_busy, node_cluster_at, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS,
+    cl_busy, node_find_extent, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS,
     OWNER_NONE,
 };
 
@@ -170,11 +170,13 @@ const C_SYS: u8 = 3;
 const C_READ: u8 = 4;
 const C_WRITE: u8 = 5;
 
-/// Is cluster c of node ni already where the work under way wants it?
-fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> bool {
-    live.and_then(|l| l.target).is_some_and(|t| {
-        t.ni == ni && c >= t.start && node_cluster_at(&v.nodes[ni as usize], c - t.start) == c
-    })
+/// If cluster c of node ni is already where the work under way wants it:
+/// the end of its piece, which is too.
+fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> Option<u32> {
+    let t = live?.target.filter(|t| t.ni == ni && c >= t.start)?;
+    let n = &v.nodes[ni as usize];
+    let e = n.ext.get(node_find_extent(n, c - t.start) as usize)?;
+    (e.pstart == t.start + e.lstart).then(|| e.pstart + e.len)
 }
 
 /// `classify`: the class of clusters [c0, c1): fragmented and movable wins,
@@ -183,7 +185,10 @@ fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> bool {
 /// room a step has taken is free until it is written.
 fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
     let (mut used, mut sys) = (false, false);
-    for c in c0..c1 {
+    let mut next = c0;
+    while next < c1 {
+        let c = next;
+        next += 1;
         if !cl_busy(v, c) {
             continue;
         }
@@ -206,8 +211,15 @@ fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
             sys = true;
             continue;
         }
-        if n.ext.len() > 1 && (n.flags & NF_MOVABLE) != 0 && !in_place(v, live, o, c) {
-            return C_FRAG;
+        // whole pieces at once: a file can have millions of clusters, and the
+        // live map is drawn between copies
+        if n.ext.len() > 1 && (n.flags & NF_MOVABLE) != 0 {
+            let Some(end) = in_place(v, live, o, c) else {
+                return C_FRAG;
+            };
+            next = end;
+        } else if let [e] = n.ext[..] {
+            next = next.max(e.pstart + e.len);
         }
         used = true;
     }
@@ -321,9 +333,9 @@ fn draw(v: &Vol, force: bool) {
         if !force && t - l.last < l.every {
             return None;
         }
-        l.last = t;
         let ev = draw_json(l, v, t, stop);
         l.hl.fill(0);
+        l.last = now_seconds(); // on a huge drive drawing takes a while
         Some(ev)
     });
     if let Some(ev) = ev {

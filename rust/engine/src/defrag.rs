@@ -1130,6 +1130,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
                     rc = MV_STOPPED;
                     break;
                 }
+                ui_redraw(v);
                 rc = set_chain_mode(v, ni, true);
                 if rc == MV_OK {
                     count(v, |t| &mut t.flags_set);

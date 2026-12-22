@@ -1509,9 +1509,11 @@ mod tests {
 #[cfg(test)]
 mod u2_tests {
     use super::*;
+    use crate::defrag::{defrag_run, DfOpts};
     use crate::exfat::{exfat_name_hash, exfat_set_checksum};
     use crate::fat::{sfn_checksum, LFN_POS};
-    use crate::out::{install, uninstall, Run};
+    use crate::out::{install, uninstall, with_run, Run};
+    use crate::report::ui_live_begin;
     use crate::util::{wr16, wr64};
     use serde_json::Value;
     use std::fs::{File, OpenOptions};
@@ -2108,6 +2110,44 @@ mod u2_tests {
     // The dirty mark is what tells the next run (and fsck) that a run did
     // not end: setting it must reach the disk, a dirty volume is refused
     // without --force, and marking it clean removes the mark.
+    #[test]
+    fn the_live_map_shows_each_copy_while_it_is_made() {
+        // Café.txt (2, 5-6) moved for real, its data read back to check it
+        install(Run::default());
+        let img = temp_img("live", &fat32_image());
+        let mut v = Vol::new(disk_on(&img.0));
+        assert_eq!(vol_open(&mut v, false), 0);
+        v.verify = true;
+        ui_live_begin(&v);
+        with_run(|r| {
+            // a square per cluster, for the first 20, and every event
+            r.live.per = 1;
+            r.live.ncells = 20;
+            r.live.every = 0.0;
+        });
+        assert_eq!(defrag_run(&mut v, &DfOpts::default()), MV_OK);
+        let f: Vec<Value> = events()
+            .iter()
+            .filter(|e| e["event"] == "progress")
+            .map(|e| e["cells"].clone())
+            .collect();
+        // clusters 2 to 21: read (4), written (5) and then in use at its new
+        // place (12-14), which is free until then; read back; the old free
+        assert_eq!(
+            f[1..],
+            [
+                "21122003330000000000",
+                "41122003330000000000",
+                "21122003335000000000",
+                "21144003331000000000",
+                "21122003331550000000",
+                "21122003334110000000",
+                "21122003331440000000",
+                "01100003331110000000",
+            ]
+        );
+    }
+
     #[test]
     fn fat32_dirty_mark_is_fat1s_clean_bit() {
         install(Run::default());
