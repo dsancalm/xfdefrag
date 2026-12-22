@@ -1051,7 +1051,7 @@ pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
             "the root folder already has an entry named {JOURNAL_FILE_NAME}"
         ));
     }
-    if u64::from(vol_free_count(v)) < 4 * u64::from(ncl) {
+    if u64::from(vol_free_count(v) + v.held) < 4 * u64::from(ncl) {
         return host_journal_only("not enough free space on the volume");
     }
     if journal_space(v, ncl, keep) == 0 {
@@ -1164,6 +1164,7 @@ fn run_free(v: &Vol, c: u32, n: u64) -> bool {
 /// Keep clusters c..c+n-1 out of every allocation (`held`), or give them
 /// back. Only in `v.busy`: nothing of it reaches the exFAT bitmap or the FAT.
 fn hold(v: &mut Vol, c: u32, n: u32, held: bool) {
+    v.held = if held { n } else { 0 };
     for k in 0..n {
         let i = u64::from(c + k - 2);
         if held {
@@ -1255,8 +1256,8 @@ fn fit_path(s: &str) -> (String, bool) {
 }
 
 /// `copy_into`: copy the file `src` onto the volume as `dst_path` in one
-/// piece, at cluster `start` if given (see pick_space). MV_OK, MV_STOPPED (not copied; a folder may have grown by one
-/// cluster), MV_FATAL, MV_UNRECOVERABLE or MV_ERR.
+/// piece, at cluster `start` if given (see pick_space). MV_OK, MV_STOPPED
+/// (not copied; a folder may have grown by one cluster), MV_FATAL, MV_UNRECOVERABLE or MV_ERR.
 pub fn copy_into(
     v: &mut Vol,
     src: &str,

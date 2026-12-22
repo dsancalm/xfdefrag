@@ -151,8 +151,9 @@
 							</small>
 						</p>
 						{#if gaps.length > 1}
-							<Button variant="outline" size="icon" aria-label={t('copy.gapPrev')} disabled={nth === 0} onclick={() => app.stepGap(-1)}><ChevronLeft /></Button>
-							<Button variant="outline" size="icon" aria-label={t('copy.gapNext')} disabled={nth === gaps.length - 1} onclick={() => app.stepGap(1)}><ChevronRight /></Button>
+							<!-- aria-disabled: a disabled button would drop the focus at each end -->
+							<Button variant="outline" size="icon" class="aria-disabled:opacity-50" aria-label={t('copy.gapPrev')} aria-disabled={nth === 0} onclick={() => app.stepGap(-1)}><ChevronLeft /></Button>
+							<Button variant="outline" size="icon" class="aria-disabled:opacity-50" aria-label={t('copy.gapNext')} aria-disabled={nth === gaps.length - 1} onclick={() => app.stepGap(1)}><ChevronRight /></Button>
 						{/if}
 					</div>
 					{#if gaps.length > 1}

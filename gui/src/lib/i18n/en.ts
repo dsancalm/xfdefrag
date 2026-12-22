@@ -329,7 +329,7 @@ export const en: Record<keyof typeof es, string> = {
 	'err.fd_mismatch': 'The drive the system opened isn’t the one chosen.',
 	'err.exists': 'There’s already a file or folder with that name there. If it’s a file, tick “Replace it if it exists” to replace it.',
 	'err.no_space': 'There’s no free space that large, or the destination folder can’t hold more entries.',
-	'err.gap_taken': 'That gap is no longer free, so nothing was written. XFDefrag has read the drive again. Check the gap and copy again.',
+	'err.gap_taken': 'The file no longer fits in that gap, because it grew or the gap was taken. Nothing was written. Check the gap offered now and copy again.',
 	'err.too_large': 'FAT doesn’t allow files of 4 GiB or more.',
 	'err.invalid_name': 'The file name isn’t valid on FAT or exFAT.',
 	'err.cluster_size': 'That cluster size doesn’t fit this drive with this file system.',

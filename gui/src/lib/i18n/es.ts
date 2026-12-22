@@ -341,7 +341,7 @@ export const es = {
 	'err.fd_mismatch': 'La unidad que abrió el sistema no es la elegida.',
 	'err.exists': 'Ya hay un archivo o una carpeta con ese nombre en el destino. Si es un archivo, marca «Reemplazar si ya existe» para sustituirlo.',
 	'err.no_space': 'No hay un hueco libre tan grande, o la carpeta de destino no admite más entradas.',
-	'err.gap_taken': 'Ese hueco ya no está libre, así que no se escribió nada. XFDefrag ha vuelto a leer la unidad. Revisa el hueco y copia otra vez.',
+	'err.gap_taken': 'El archivo ya no cabe en ese hueco, porque creció o porque el hueco se ocupó. No se escribió nada. Revisa el hueco propuesto y copia otra vez.',
 	'err.too_large': 'FAT no admite archivos de 4 GiB o más.',
 	'err.invalid_name': 'El nombre del archivo no es válido en FAT o exFAT.',
 	'err.cluster_size': 'Ese tamaño de clúster no cabe en esta unidad con este sistema de archivos.',
