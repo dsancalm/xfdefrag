@@ -67,11 +67,13 @@ export class Remaining {
 		if (!all) return false;
 		// the first step is no hiccup: what one takes can be far from the guess
 		const newStep = made('steps') > 0 && !this.spent.steps;
-		if (sum((k) => this.spent[k]) >= ENOUGH && !newStep) secs = Math.min(secs, HICCUP * all);
+		const measured = sum((k) => this.spent[k]) >= ENOUGH;
+		const counted = measured && !newStep ? Math.min(secs, HICCUP * all) : secs;
 		for (const k of KINDS) {
-			const s = (secs * made(k) * pace[k]) / all;
-			const fade = Math.exp(-s / MEMORY);
-			this.spent[k] = this.spent[k] * fade + s;
+			const share = (made(k) * pace[k]) / all;
+			// by the whole time, or a drive now far slower would be taken for one that hiccups
+			const fade = Math.exp((-share * Math.min(secs, MEMORY)) / MEMORY);
+			this.spent[k] = this.spent[k] * fade + share * counted;
 			this.made[k] = this.made[k] * fade + made(k);
 		}
 		return true;

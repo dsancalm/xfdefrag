@@ -369,9 +369,9 @@ la unidad de un minuto lo subía a horas. Se enseña redondeado. Sale un guion l
 segundos, al detener y en la comprobación final, cuya duración no se conoce.
 Consequences: Con los eventos de tres desfragmentaciones y cinco copias del motor y tiempos
 simulados de disco duro, memoria USB y SSD, el error medio es de un 8 % de la duración total (un
-10 % si los tiempos varían mucho). Solo por bytes sería de un 29 %, y de más del 80 % con miles de
+11 % si los tiempos varían mucho). Solo por bytes sería de un 29 %, y de más del 80 % con miles de
 archivos pequeños. El peor caso, de un tercio, es una cola que empieza por archivos grandes y
 sigue con muchos pequeños en un disco que tarda en abrir cada uno. Al copiar un solo archivo se
 pasa hasta que empieza a releerlo si la unidad lee mucho más deprisa de lo que escribe, y si
-antes tarda en vaciar su caché sube unos segundos. El porcentaje sigue siendo de bytes, como el
-texto que lleva al lado. `rust/eq` no compara `progress`.
+antes tarda en vaciar su caché se dispara unos segundos. El porcentaje sigue siendo de bytes,
+como el texto que lleva al lado. `rust/eq` no compara `progress`.

@@ -51,14 +51,14 @@ test('a drive that takes seconds to open each file: known from the first one on'
 });
 
 test('a drive that slows down: in a few minutes the time left is that of now', () => {
-	const r = new Remaining({ written: 10_000 * MB, verified: 0, steps: 0 });
+	const r = new Remaining({ written: 20_000 * MB, verified: 0, steps: 0 });
 	let left: number | null = null;
 	let done = 0;
 	for (let t = 0; t <= 300; t++) {
 		left = r.at(t, { written: done, verified: 0, steps: 0 });
-		done += t < 100 ? 40 * MB : 5 * MB; // its fast memory is full
+		done += t < 100 ? 80 * MB : 4 * MB; // its fast memory is full
 	}
-	const now = (10_000 * MB - done) / (5 * MB);
+	const now = (20_000 * MB - done) / (4 * MB);
 	assert.ok(Math.abs(left! - now) < now * 0.15, `${left} s, not ${now}`);
 });
 
