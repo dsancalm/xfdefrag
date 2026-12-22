@@ -24,31 +24,38 @@
       sys: v('--map-sys'), read: v('--map-read'), write: v('--map-write') };
   }
 
+  // A box with softened corners, as in the app (square before Safari 16).
+  function box(g, colour, x, y, w, h, r) {
+    g.fillStyle = colour;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+    g.fill();
+  }
+
   // Every class has its own shape, not only a colour:
   // in pieces = split in two; system = hatched; reading = hollow.
   function cell(g, col, cls, x, y, s) {
-    var u = s / 8;
+    var u = s / 8, r = u * 1.4;
     switch (cls) {
-      case FREE: g.fillStyle = col.free; g.fillRect(x, y, s, s); break;
-      case USED: g.fillStyle = col.used; g.fillRect(x, y, s, s); break;
+      case FREE: box(g, col.free, x, y, s, s, r); break;
+      case USED: box(g, col.used, x, y, s, s, r); break;
       case FRAG: {
-        g.fillStyle = col.frag;
         var gap = Math.max(1, Math.round(u * 1.5)), h = (s - gap) / 2;
-        g.fillRect(x, y, h, s); g.fillRect(x + h + gap, y, h, s); break;
+        box(g, col.frag, x, y, h, s, r / 2); box(g, col.frag, x + h + gap, y, h, s, r / 2); break;
       }
       case SYS: {
-        g.fillStyle = col.sys; g.fillRect(x, y, s, s);
+        box(g, col.sys, x, y, s, s, r);
         g.save(); g.beginPath(); g.rect(x, y, s, s); g.clip();
         g.strokeStyle = col.well; g.lineWidth = Math.max(1, u * 1.2);
         for (var k = -s; k < s; k += u * 3.2) { g.beginPath(); g.moveTo(x + k, y + s); g.lineTo(x + k + s, y); g.stroke(); }
         g.restore(); break;
       }
       case READ: {
-        g.fillStyle = col.read; g.fillRect(x, y, s, s);
+        box(g, col.read, x, y, s, s, r);
         var b = Math.max(1.5, u * 2.2);
-        g.fillStyle = col.well; g.fillRect(x + b, y + b, s - 2 * b, s - 2 * b); break;
+        box(g, col.well, x + b, y + b, s - 2 * b, s - 2 * b, r / 2); break;
       }
-      case WRITE: g.fillStyle = col.write; g.fillRect(x, y, s, s); break;
+      case WRITE: box(g, col.write, x, y, s, s, r); break;
     }
   }
 
