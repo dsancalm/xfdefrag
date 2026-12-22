@@ -102,6 +102,8 @@ export interface DrawOpts {
 	marks?: Uint8Array | null;
 	/** the drive is being read and there are no cells yet: a sweep crosses the map */
 	scan?: boolean;
+	/** work under way: a cell changes when it does, never later in a sweep */
+	live?: boolean;
 	/** false: every change at once (the system asks for less motion) */
 	motion?: boolean;
 }
@@ -143,8 +145,9 @@ const easeOut = (v: number) => 1 - (1 - v) ** 3;
 
 /** A map on a canvas, filling its width; it sets the canvas height. A cell
  * that changes fades from the old class to the new one, and a change of many
- * cells crosses the map from corner to corner. While a drive is worked on only
- * the cells that move are drawn: this runs next to the engine, for hours. */
+ * cells crosses the map from corner to corner. While a drive is worked on they
+ * change at once, and only the cells that move are drawn: this runs next to the
+ * engine, for hours. */
 export class MapView {
 	#canvas: HTMLCanvasElement;
 	#g: CanvasRenderingContext2D;
@@ -186,7 +189,7 @@ export class MapView {
 		if (opts.motion) {
 			let changed = 0;
 			for (let i = 0; i < n; i++) if (cells[i] !== old[i]) changed++;
-			const spread = changed > n / 20 ? SWEEP : 0;
+			const spread = !opts.live && changed > n / 20 ? SWEEP : 0;
 			if (spread) this.#sweepEnd = now + SWEEP + CHANGE;
 			for (let i = 0; i < n; i++) {
 				if (cells[i] === old[i]) continue;

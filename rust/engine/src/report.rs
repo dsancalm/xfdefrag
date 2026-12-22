@@ -8,7 +8,8 @@ use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
-    cl_busy, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS, OWNER_NONE,
+    cl_busy, node_cluster_at, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS,
+    OWNER_NONE,
 };
 
 /// What `ui_cells` marks on the live map (not `--json` events).
@@ -27,13 +28,37 @@ pub struct Live {
     pub finished: bool,
     pub per: u32,
     pub ncells: u32,
+    /// cells read or written since the last `progress`: C_READ, C_WRITE or 0
     pub hl: Vec<u8>,
+    pub target: Option<Target>,
+    pub step: Step,
+    /// seconds between `progress` events (INTERVAL; tests want them all)
+    pub every: f64,
     pub last: f64,
     pub t0: f64,
     pub phase: &'static str,
     pub path: String,
     pub item: u32,
     pub items: u32,
+}
+
+/// The file being put in one piece, and the cluster it will start at.
+#[derive(Debug, Clone, Copy)]
+pub struct Target {
+    pub ni: u32,
+    pub start: u32,
+}
+
+/// The step under way: where it copies to, clusters [start, end), taken but
+/// with no owner until it is done.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Step {
+    pub start: u32,
+    pub end: u32,
+    /// written so far: [start, written)
+    pub written: u32,
+    /// the class of what is written
+    pub class: u8,
 }
 
 // ------------------------------------------------------------------
@@ -145,9 +170,18 @@ const C_SYS: u8 = 3;
 const C_READ: u8 = 4;
 const C_WRITE: u8 = 5;
 
+/// Is cluster c of node ni already where the work under way wants it?
+fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> bool {
+    live.and_then(|l| l.target).is_some_and(|t| {
+        t.ni == ni && c >= t.start && node_cluster_at(&v.nodes[ni as usize], c - t.start) == c
+    })
+}
+
 /// `classify`: the class of clusters [c0, c1): fragmented and movable wins,
-/// then in use, then system, then free.
-fn classify(v: &Vol, c0: u32, c1: u32) -> u8 {
+/// then in use, then system, then free. On the live map what is in its final
+/// place is in use, though its file still has pieces elsewhere, and the
+/// room a step has taken is free until it is written.
+fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
     let (mut used, mut sys) = (false, false);
     for c in c0..c1 {
         if !cl_busy(v, c) {
@@ -155,7 +189,16 @@ fn classify(v: &Vol, c0: u32, c1: u32) -> u8 {
         }
         let o = v.owner[(c - 2) as usize];
         if o == OWNER_NONE {
-            sys = true;
+            match live.map(|l| l.step) {
+                Some(s) if (s.start..s.written).contains(&c) => {
+                    if s.class == C_FRAG {
+                        return C_FRAG;
+                    }
+                    used = true;
+                }
+                Some(s) if (s.start..s.end).contains(&c) => {}
+                _ => sys = true,
+            }
             continue;
         }
         let n = &v.nodes[o as usize];
@@ -163,7 +206,7 @@ fn classify(v: &Vol, c0: u32, c1: u32) -> u8 {
             sys = true;
             continue;
         }
-        if n.ext.len() > 1 && (n.flags & NF_MOVABLE) != 0 {
+        if n.ext.len() > 1 && (n.flags & NF_MOVABLE) != 0 && !in_place(v, live, o, c) {
             return C_FRAG;
         }
         used = true;
@@ -190,18 +233,18 @@ fn json_geometry(v: &Vol) -> (u32, u32) {
     (per as u32, ncells as u32)
 }
 
-/// `json_cells`: the `cells` string, one digit per cell; a non-zero `hl`
-/// entry overrides its cell.
-fn json_cells(v: &Vol, per: u32, ncells: u32, hl: Option<&[u8]>) -> String {
+/// `json_cells`: the `cells` string, one digit per cell; on the live map a
+/// non-zero `hl` entry overrides its cell.
+fn json_cells(v: &Vol, per: u32, ncells: u32, live: Option<&Live>) -> String {
     let mut c = String::with_capacity(ncells as usize);
     for i in 0..ncells {
         let c0 = 2 + u64::from(i) * u64::from(per);
         let c1 = (c0 + u64::from(per)).min(u64::from(v.ncl) + 2);
-        let h = hl.map_or(0, |h| h[i as usize]);
+        let h = live.map_or(0, |l| l.hl[i as usize]);
         let cls = if h != 0 {
             h
         } else {
-            classify(v, c0 as u32, c1 as u32)
+            classify(v, live, c0 as u32, c1 as u32)
         };
         c.push(char::from(b'0' + cls));
     }
@@ -230,7 +273,8 @@ pub fn json_gaps(v: &Vol) {
 // Live map: `progress` events
 // ------------------------------------------------------------------
 
-/// `mark`: cells of clusters start..start+len-1 get class `what`.
+/// `mark`: cells of clusters start..start+len-1 get class `what`; written
+/// wins over read (each piece is read back once written).
 fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     if len == 0 {
         return;
@@ -239,7 +283,8 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     let b = start.wrapping_sub(2).wrapping_add(len).wrapping_sub(1) / l.per;
     let mut i = a;
     while i <= b && i < l.ncells {
-        l.hl[i as usize] = what;
+        let h = &mut l.hl[i as usize];
+        *h = what.max(*h);
         i += 1;
     }
 }
@@ -259,24 +304,27 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .u64("steps", u64::from(st.moves))
         .num("elapsed", t - l.t0)
         .bool("stopping", stop && !l.finished)
-        .str("cells", &json_cells(v, l.per, l.ncells, Some(&l.hl)))
+        .str("cells", &json_cells(v, l.per, l.ncells, Some(l)))
 }
 
 /// At most one `progress` event per this many seconds, unless forced.
 const INTERVAL: f64 = 0.25;
 
 /// `draw`: a `progress` event, unless one went out less than INTERVAL ago
-/// (`force`: always).
+/// (`force`: always). Each shows what was read and written since the one
+/// before, so nothing stays marked once the work is elsewhere.
 fn draw(v: &Vol, force: bool) {
     let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
         let l = &mut r.live;
-        if !force && t - l.last < INTERVAL {
+        if !force && t - l.last < l.every {
             return None;
         }
         l.last = t;
-        Some(draw_json(l, v, t, stop))
+        let ev = draw_json(l, v, t, stop);
+        l.hl.fill(0);
+        Some(ev)
     });
     if let Some(ev) = ev {
         ev.emit();
@@ -292,6 +340,7 @@ pub fn ui_live_begin(v: &Vol) {
             per,
             ncells,
             hl: vec![0; ncells as usize],
+            every: INTERVAL,
             t0: now_seconds(),
             active: true,
             ..Live::default()
@@ -309,6 +358,8 @@ pub fn ui_live_end(v: &Vol) {
             return false;
         }
         l.hl.fill(0);
+        l.target = None;
+        l.step = Step::default();
         l.finished = true;
         true
     });
@@ -334,14 +385,39 @@ pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
             mark(l, start, len, C_READ);
         } else if ev == EV_WRITE {
             mark(l, start, len, C_WRITE);
+            l.step.written = start.wrapping_add(len);
         } else if ev == EV_DONE {
-            l.hl.fill(0);
+            l.step = Step::default();
         }
         true
     });
     if active {
         draw(v, false);
     }
+}
+
+/// File `ni` is being put in one piece from cluster `start` on (None: that
+/// ended, whether it could be done or not).
+pub fn ui_target(target: Option<Target>) {
+    out::with_run(|r| r.live.target = target);
+}
+
+/// A step begins: logical clusters [lidx, lidx+n) of node `ni` go to
+/// dst.. (EV_DONE ends it).
+pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
+    let whole = n == v.nodes[ni as usize].nclusters;
+    out::with_run(|r| {
+        let l = &mut r.live;
+        let placed = l
+            .target
+            .is_some_and(|t| t.ni == ni && t.start.wrapping_add(lidx) == dst);
+        l.step = Step {
+            start: dst,
+            end: dst.wrapping_add(n),
+            written: dst,
+            class: if whole || placed { C_USED } else { C_FRAG },
+        };
+    });
 }
 
 /// `ui_redraw`: a `progress` event when one is due (C's ui_status, whose
@@ -432,7 +508,11 @@ mod tests {
         // the last cell may hold fewer clusters: [11, 12) only
         assert_eq!(json_cells(&v, 3, 4, None), "2210");
         // a highlight overrides its cell, 0 leaves it to the map
-        assert_eq!(json_cells(&v, 2, 5, Some(&[0, 5, 0, 4, 0])), "25241");
+        let l = Live {
+            hl: vec![0, 5, 0, 4, 0],
+            ..Live::default()
+        };
+        assert_eq!(json_cells(&v, 2, 5, Some(&l)), "25241");
     }
 
     #[test]
@@ -515,7 +595,7 @@ mod tests {
             ..DfStats::default()
         });
         ui_cells(&v, EV_WRITE, 8, 1); // due now
-        ui_cells(&v, EV_DONE, 7, 2); // highlights cleared; not due
+        ui_cells(&v, EV_DONE, 7, 2); // not due
         ui_live_end(&v);
         ui_cells(&v, EV_WRITE, 3, 1); // nothing once the map is off
         let r = out::uninstall().unwrap_or_default();
@@ -570,6 +650,56 @@ mod tests {
                 "cells"
             ]
         );
+    }
+
+    /// The cells of each `progress` sent.
+    fn frames(r: &Run) -> Vec<String> {
+        r.events()
+            .iter()
+            .filter(|e| e["event"] == "progress")
+            .map(|e| progress(e).5)
+            .collect()
+    }
+
+    #[test]
+    fn what_was_written_turns_into_what_it_is_when_the_work_moves_on() {
+        // the user follows the square being written: behind it must stay
+        // what is there now, not a trail of squares still "writing"
+        let mut v = small_vol();
+        v.nodes[1].nclusters = 2;
+        bit_set(&mut v.busy, 7 - 2); // taken by the step, no owner yet
+        for (start, done) in [(6, "1"), (20, "2")] {
+            out::install(Run::default());
+            ui_live_begin(&v);
+            out::with_run(|r| r.live.every = 0.0);
+            ui_target(Some(Target { ni: 1, start }));
+            ui_step(&v, 1, 1, 1, 7); // the second cluster of file 1, at 6 now
+            ui_cells(&v, EV_READ, 6, 1);
+            ui_cells(&v, EV_WRITE, 7, 1);
+            ui_cells(&v, EV_READ, 3, 1);
+            let f = frames(&out::uninstall().unwrap_or_default());
+            // cluster 7 is free until it is written, then in use if that is
+            // its place, or one more piece if it is only out of the way
+            let seven: Vec<&str> = f[1..].iter().map(|c| &c[5..6]).collect();
+            assert_eq!(seven, ["0", "5", done]);
+            // and what was read before is no longer marked
+            assert_eq!(&f[3][1..5], "4112");
+        }
+    }
+
+    #[test]
+    fn a_square_written_and_checked_in_one_event_shows_as_written() {
+        // small files: written and read back in less than one event; if the
+        // check won, the square being written would never be seen
+        out::install(Run::default());
+        let v = small_vol();
+        ui_live_begin(&v);
+        ui_cells(&v, EV_WRITE, 7, 1);
+        ui_cells(&v, EV_READ, 7, 1);
+        out::with_run(|r| r.live.every = 0.0);
+        ui_redraw(&v);
+        let f = frames(&out::uninstall().unwrap_or_default());
+        assert_eq!(&f[1][5..6], "5");
     }
 
     #[test]

@@ -287,3 +287,23 @@ reposo. Curvas y duraciones están en `gui/src/app.css`. Sin bibliotecas nuevas.
 Consequences: Medido al desfragmentar, a doble resolución y sin tarjeta gráfica, el
 proceso web usa el 33 % de un núcleo; antes, el 14 %. `gui/src/lib/map.test.ts` falla
 si el mapa en reposo pide cuadros o si dibuja celdas que no cambian.
+
+## ADR-021: El mapa en vivo enseña cada clúster según el trabajo en curso (v1.6.6)
+Status: accepted (2026-12-22)
+Context: Al desfragmentar, el mapa no seguía al trabajo. Lo ya escrito en su sitio
+volvía a «en piezas» hasta acabar el archivo, y entonces todo pasaba a «en uso» de
+golpe, también donde no se estaba escribiendo. Los destinos reservados y sin escribir
+salían como «del sistema», y lo leído y lo escrito quedaba marcado hasta el final del
+paso.
+Decision: En los eventos `progress`, un clúster del archivo en curso que ya está en su
+sitio cuenta como «en uso» aunque el archivo siga en piezas; el destino de un paso es
+«libre» hasta que se escribe; y solo se marca lo leído y escrito desde el evento
+anterior. La relectura de comprobación también se marca como lectura (si coincide con
+una escritura en el mismo evento, gana la escritura). El motor sabe el sitio por
+`Live::target` y `Live::step` (`rust/engine/src/report.rs`), que solo usa el mapa: no
+cambian el planificador, el diario ni lo que se escribe. En la app, mientras se trabaja
+las celdas cambian a la vez, sin el barrido del ADR-020.
+Consequences: Una pieza que se queda donde está pasa a «en uso» al empezar su archivo,
+sin que se escriba en ella. Si se para a medias, el mapa final vuelve a enseñar en
+piezas el archivo sin acabar. `check --map` y el evento `map` no cambian, y `rust/eq`
+tampoco (no compara `progress`).

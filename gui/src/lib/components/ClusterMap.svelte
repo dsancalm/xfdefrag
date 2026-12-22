@@ -12,6 +12,7 @@
 		onpick = undefined,
 		from = undefined,
 		scan = false,
+		live = false,
 		dim = false,
 		label
 	}: {
@@ -25,6 +26,8 @@
 		from?: Uint8Array;
 		/** the drive is being read: there are no cells yet */
 		scan?: boolean;
+		/** the drive is being worked on */
+		live?: boolean;
 		dim?: boolean;
 		label: string;
 	} = $props();
@@ -44,7 +47,7 @@
 		};
 	});
 
-	$effect(() => view.set(data, { cols, targets, marks, scan, motion: !prefersReducedMotion.current }));
+	$effect(() => view.set(data, { cols, targets, marks, scan, live, motion: !prefersReducedMotion.current }));
 
 	$effect(() => {
 		void theme.dark;
