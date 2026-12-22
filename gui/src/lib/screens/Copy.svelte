@@ -100,7 +100,7 @@
 						{#each queue as f, i (f.path)}
 							{@const no = places[i]?.obstacle}
 							{@const why = no ? t(`obstacle.${no}`) : f.problem ? problemText(f.problem) : ''}
-							<li animate:flip={glide()} class="grid animate-rise grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
+							<li animate:flip={glide()} class="grid animate-rise motion-reduce:animate-none grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 px-3 py-2.5 not-first:border-t">
 								<FileIcon class="mt-0.5 size-4 text-muted-foreground" />
 								<b class="font-medium break-all">{f.name}</b>
 								<button

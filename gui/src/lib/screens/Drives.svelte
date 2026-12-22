@@ -69,7 +69,7 @@
 				{#each app.drives as d, i (d.device)}
 					<li animate:flip={glide()} class="animate-rise" style:animation-delay="{Math.min(i, 8) * 45}ms">
 						<button
-							class="group grid w-full grid-cols-[44px_minmax(0,1fr)_auto_16px] items-center gap-x-4 rounded-xl bg-card py-3 pr-4 pl-3 text-left shadow-panel transition duration-200 ease-settle hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] active:duration-75"
+							class="group grid w-full grid-cols-[44px_minmax(0,1fr)_auto_16px] items-center gap-x-4 rounded-xl bg-card py-3 pr-4 pl-3 text-left shadow-panel transition duration-200 ease-settle active:scale-[0.99] active:duration-75"
 							onclick={() => app.choose(d)}
 						>
 							<span class="row-span-2 grid size-11 place-items-center rounded-lg bg-muted text-muted-foreground transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground">
