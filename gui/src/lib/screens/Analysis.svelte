@@ -40,6 +40,7 @@
 				problem={app.problem}
 				details={app.details}
 			/>
+			{#if app.copyCut}<p class="mt-3 text-muted-foreground">{t('copy.cut', { a: app.copyCut.done, b: app.copyCut.of })}</p>{/if}
 			{#if mountNote}<p class="mt-3 text-muted-foreground">{mountNote}</p>{/if}
 			{#snippet actions()}
 				{#if app.problem?.code !== 'image_on_fat'}

@@ -90,10 +90,6 @@ export interface ProgressEv {
 	/** defrag */
 	cells?: string;
 }
-export interface CopyEv {
-	dest: string;
-	size: number;
-}
 export interface RecheckEv {
 	consistent: boolean;
 	fragmented: number;

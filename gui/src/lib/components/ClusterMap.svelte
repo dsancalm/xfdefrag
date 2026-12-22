@@ -5,7 +5,7 @@
 	let {
 		cells,
 		cols = 64,
-		target = null,
+		targets = [],
 		marks = null,
 		onpick = undefined,
 		dim = false,
@@ -13,7 +13,7 @@
 	}: {
 		cells: string | Uint8Array;
 		cols?: number;
-		target?: [number, number] | null;
+		targets?: [number, number][];
 		marks?: Uint8Array | null;
 		/** a click on a marked cell */
 		onpick?: (cell: number) => void;
@@ -30,7 +30,7 @@
 		// redraw on new cells, size or theme
 		void width;
 		void theme.dark;
-		drawMap(canvas, data, { cols, target, marks });
+		drawMap(canvas, data, { cols, targets, marks });
 	});
 
 	const marked = (e: MouseEvent) => !!marks?.[cellAt(e, cols)];

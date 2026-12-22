@@ -13,7 +13,6 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { listen } from '@tauri-apps/api/event';
 import * as api from './api';
 import type {
-	CopyEv,
 	Drive,
 	Ev,
 	FileEv,
@@ -31,7 +30,8 @@ import type {
 	ResultEv
 } from './api';
 import { clustersOf, gapsFor, smallestGap, type Gap } from './gaps';
-import { setLang, t } from './i18n/index.svelte';
+import { setLang, t, type Key } from './i18n/index.svelte';
+import { addToQueue, onlyThatFile, placeQueue, type CopySource } from './queue';
 
 export type Screen = 'drives' | 'analysis' | 'plan' | 'progress' | 'result' | 'recover' | 'copy' | 'format';
 export type FormatFs = 'exFAT' | 'FAT32';
@@ -72,6 +72,13 @@ function problemOf(c: Collected): Problem {
 	return c.errors.at(-1) ?? { code: c.done ? 'error' : 'crashed', message: c.log };
 }
 
+/** The problem in words: ours for its code, else the engine's. */
+export function problemText(p: Problem): string {
+	const key = `err.${p.code}` as Key;
+	const s = t(key, { a: app.driveName });
+	return s === key ? p.message || t('err.error') : s;
+}
+
 export interface WorkResult {
 	kind: 'defrag' | 'copy';
 	exit: number;
@@ -85,7 +92,13 @@ export interface WorkResult {
 	released: Released;
 	/** the drive changed after the dry run: stopped as soon as that was seen */
 	planChanged: boolean;
-	copy?: { name: string; dir: string; size: number };
+	/** copy: the files copied, in order, and those of the queue that were not */
+	copied: CopySource[];
+	left: CopySource[];
+	/** stopped with a file half-way, which was undone */
+	undone: boolean;
+	/** the folder they went to */
+	dest: string;
 }
 
 /** How going back to the list will leave the held drive: mounted again
@@ -97,13 +110,6 @@ export type Released = 'later' | 'kept' | 'none';
 export function releasedNote(r: Released) {
 	if (r === 'kept') return t('result.kept');
 	return r === 'later' ? t('result.mountLater') : '';
-}
-
-export interface CopySource {
-	path: string;
-	name: string;
-	dir: string;
-	size: number;
 }
 
 export const base = (p: string) => p.slice(p.lastIndexOf('/') + 1);
@@ -175,11 +181,23 @@ class App {
 	// what the last repair did, shown on the analysis that follows it
 	repaired = $state<RecoverEv | null>(null);
 
-	// 7 · copy
-	copySource = $state<CopySource | null>(null);
+	// 7 · copy: the files to copy, in the order they go; one run of the
+	// engine each, so that a cut or a stop never touches more than one
+	copyQueue = $state<CopySource[]>([]);
+	/** the one being copied (its place in this work, from 0) and how many */
+	copyAt = $state(0);
+	copyCount = $state(0);
+	copyName = $state('');
+	/** a problem of the drive ended the last work with `done` of `of` copied:
+	 * they left the queue, so the screens that follow say so */
+	copyCut = $state<{ done: number; of: number } | null>(null);
 	copyDest = $state('/');
 	copyOverwrite = $state(false);
 	copyProblem = $state<Problem | null>(null);
+	/** where each file of the queue goes, or what stops it */
+	copyPlaces = $derived(
+		this.analysis ? placeQueue(this.copyQueue, this.analysis.gaps, this.analysis.info.cluster_size, this.fs !== 'exFAT') : []
+	);
 	/** the start of the gap the user chose; null: the smallest that fits */
 	private copyPick = $state<number | null>(null);
 	/** the gaps the chosen file fits in, in disk order */
@@ -235,9 +253,11 @@ class App {
 		return this.analysis?.info.fs || this.drive?.fs || '';
 	}
 
-	/** How many clusters the file to copy takes. */
+	/** How many clusters the file to copy takes; 0 with several, which go
+	 * where the engine puts them: the gap is chosen only for one. */
 	get copyClusters() {
-		return Math.ceil((this.copySource?.size ?? 0) / (this.analysis?.info.cluster_size ?? 1));
+		const [f, ...more] = this.copyQueue;
+		return f && !more.length ? Math.ceil(f.size / (this.analysis?.info.cluster_size ?? 1)) : 0;
 	}
 
 	// ---- running the engine ---------------------------------------------
@@ -364,7 +384,8 @@ class App {
 		this.plan = null;
 		this.work = null;
 		this.consolidate = false;
-		this.copySource = null;
+		this.copyQueue = [];
+		this.copyCut = null;
 		this.analyze();
 	}
 
@@ -406,6 +427,7 @@ class App {
 
 	async analyze() {
 		this.screen = 'analysis';
+		this.forgetCopyProblems();
 		this.repaired = null;
 		this.formatted = null;
 		this.problem = null;
@@ -562,7 +584,13 @@ class App {
 
 	/** After a run that may have written: read the volume again for the
 	 * "now" figures; the drive stays held (mounted again when going back). */
-	private async afterWork(kind: 'defrag' | 'copy', c: Collected, before: Analysis | null, mismatch = false) {
+	private async afterWork(
+		kind: 'defrag' | 'copy',
+		c: Collected,
+		before: Analysis | null,
+		mismatch = false,
+		files: Pick<WorkResult, 'copied' | 'left' | 'undone' | 'dest'> = { copied: [], left: [], undone: false, dest: '' }
+	) {
 		this.finishing = true;
 		const result = first<ResultEv>(c.events, 'result');
 		const recheck = first<RecheckEv>(c.events, 'recheck');
@@ -595,13 +623,15 @@ class App {
 		}
 
 		let after: Analysis | null = null;
-		// the file grew, or the gap is no longer free: what is shown is out of date
+		// the file grew, or the gap is no longer free: what is shown is out of
+		// date (only with one file: in a queue it went elsewhere)
 		const gapTaken = c.errors.some((e) => e.code === 'gap_taken');
-		if (gapTaken && this.copySource) {
-			const src = this.copySource;
-			src.size = await api.fileSize(src.path).catch(() => src.size);
+		if (gapTaken) {
+			const [f] = this.copyQueue;
+			const size = await api.fileSize(f.path, this.drive!.device).catch(() => f.size);
+			this.copyQueue = [{ ...f, size }];
 		}
-		if (c.exit === 0 || c.exit === 3 || gapTaken) {
+		if (c.exit === 0 || c.exit === 3 || files.copied.length || gapTaken) {
 			const again = await this.check();
 			after = again && again.exit === 0 ? analysisFrom(again.events) : null;
 			if (after) this.analysis = after;
@@ -622,7 +652,8 @@ class App {
 		}
 		if (c.exit !== 0 && c.exit !== 3) {
 			if (kind === 'copy') {
-				this.copyProblem = problemOf(c);
+				// a problem of one file is said next to it, in the queue
+				this.copyProblem = onlyThatFile(c.errors) ? null : problemOf(c);
 				this.screen = 'copy';
 				return;
 			}
@@ -630,7 +661,6 @@ class App {
 			this.screen = 'analysis';
 			return;
 		}
-		const copyEv = first<CopyEv>(c.events, 'copy');
 		this.work = {
 			kind,
 			exit: c.exit,
@@ -642,7 +672,7 @@ class App {
 			after,
 			released,
 			planChanged: mismatch,
-			copy: copyEv ? { name: base(copyEv.dest), dir: dirOf(copyEv.dest), size: copyEv.size } : undefined
+			...files
 		};
 		this.screen = 'result';
 	}
@@ -701,20 +731,36 @@ class App {
 		this.screen = 'copy';
 	}
 
-	async pickCopySource() {
-		const path = await openDialog({ multiple: false, directory: false });
-		if (typeof path !== 'string') return;
-		let size = 0;
-		try {
-			size = await api.fileSize(path, this.drive!.device);
-		} catch (e) {
-			this.copyProblem = api.codeOf(e);
-			this.copySource = null;
-			return;
-		}
+	/** Adds the files the user picks to the queue. One that cannot be read
+	 * is said and left out; the others go in. */
+	async pickCopySources() {
+		const paths = await openDialog({ multiple: true, directory: false });
+		if (!paths) return;
 		this.copyProblem = null;
+		const picked: CopySource[] = [];
+		for (const path of paths) {
+			try {
+				const size = await api.fileSize(path, this.drive!.device);
+				picked.push({ path, name: base(path), dir: dirOf(path), size });
+			} catch (e) {
+				const p = api.codeOf(e);
+				const all: (string | undefined)[] = [this.copyProblem?.message, path, p.message];
+				this.copyProblem = { ...p, message: all.filter(Boolean).join('\n') };
+			}
+		}
 		this.copyPick = null;
-		this.copySource = { path, name: base(path), dir: dirOf(path), size };
+		this.copyQueue = addToQueue(this.copyQueue, picked);
+	}
+
+	/** Something the last errors may have depended on is different now. */
+	forgetCopyProblems() {
+		this.copyQueue = this.copyQueue.map(({ problem: _, ...f }) => f);
+	}
+
+	removeCopySource(path: string) {
+		this.copyPick = null;
+		this.copyCut = null; // it says that the others are in the queue
+		this.copyQueue = this.copyQueue.filter((f) => f.path !== path);
 	}
 
 	/** Chooses the gap at map cell `cell`; the smallest the file fits in, if
@@ -736,38 +782,95 @@ class App {
 		this.copyPick = null;
 	}
 
+	/** Copies the queue, one file after another. A file that fails for a
+	 * reason of its own is skipped; a problem of the drive ends the work. The
+	 * files copied leave the queue; the others stay in it. */
 	async copy() {
-		const src = this.copySource;
-		const gap = this.copyGap;
-		if (!src) return;
+		this.forgetCopyProblems();
+		const files = this.copyQueue;
+		if (!files.length) return;
+		// where the map shows them; 0, an empty file, takes no clusters
+		const starts = this.copyGap ? [this.copyGap.start] : this.copyPlaces.map((p) => p.start);
 		const before = this.analysis;
+		let total = files.reduce((n, f) => n + f.size, 0);
 		// the folder form (trailing '/'): the engine adds the file's name, and a
 		// folder of that name is an error ('exists'), not a folder to copy into
 		const dest = this.copyDest === '/' ? '/' : this.copyDest + '/';
 		this.copyProblem = null;
 		this.work = null;
+		this.copyCut = null;
+		this.copyCount = files.length;
 		this.startProgress('copy');
-		let c: Collected;
-		try {
-			c = await this.collect(
-				[
-					'copy',
-					'-y',
-					...(this.copyOverwrite ? ['--overwrite'] : []),
-					...(gap ? ['--start', String(gap.start)] : []),
-					src.path,
-					`${this.drive!.device}:${dest}`
-				],
-				(e) => {
-					if (e.event === 'progress') this.onProgress(e as unknown as ProgressEv);
+		const t0 = performance.now();
+		const copied: CopySource[] = [];
+		const left: CopySource[] = [];
+		let offset = 0; // bytes of the files copied before this one
+		let end!: Collected; // the run that says how the work ended
+		let undone = false;
+		for (const [i, f] of files.entries()) {
+			this.copyAt = i;
+			this.copyName = f.name;
+			const waited = (performance.now() - t0) / 1000;
+			const run = (start: number) =>
+				this.collect(
+					[
+						'copy',
+						'-y',
+						...(this.copyOverwrite ? ['--overwrite'] : []),
+						...(start ? ['--start', String(start)] : []),
+						f.path,
+						`${this.drive!.device}:${dest}`
+					],
+					(e) => {
+						if (e.event !== 'progress') return;
+						const p = e as unknown as ProgressEv;
+						this.onProgress({
+							...p,
+							bytes_copied: offset + p.bytes_copied,
+							bytes_total: total,
+							elapsed: waited + p.elapsed
+						});
+					}
+				);
+			let c: Collected;
+			try {
+				c = await run(starts[i]);
+				if (files.length > 1 && c.errors.some((e) => e.code === 'gap_taken')) {
+					// the folder grew into it with an earlier file, and nothing was
+					// written: this one goes to the smallest gap there is now
+					c = this.stopping || this.closing ? { ...c, exit: 3 } : await run(0);
 				}
-			);
-		} catch (e) {
-			this.copyProblem = api.codeOf(e);
-			this.screen = 'copy';
-			return;
+			} catch (e) {
+				this.copyQueue = [...left, ...files.slice(i)];
+				if (copied.length) this.copyCut = { done: copied.length, of: files.length };
+				this.copyProblem = api.codeOf(e);
+				this.screen = 'copy';
+				return;
+			}
+			if (c.exit === 0) {
+				copied.push(f);
+				offset += f.size;
+				end = c;
+			} else if (c.done && onlyThatFile(c.errors)) {
+				left.push({ ...f, problem: problemOf(c) });
+				total -= f.size;
+				if (!copied.length) end = c;
+			} else {
+				left.push(...files.slice(i));
+				end = c;
+				undone = c.exit === 3;
+				if (!undone && copied.length) this.copyCut = { done: copied.length, of: files.length };
+				break;
+			}
+			if ((this.stopping || this.closing) && i + 1 < files.length) {
+				// stopped just as this file ended: the next one does not start
+				left.push(...files.slice(i + 1));
+				end = { ...c, exit: 3 };
+				break;
+			}
 		}
-		await this.afterWork('copy', c, before);
+		this.copyQueue = left;
+		await this.afterWork('copy', end, before, false, { copied, left, undone, dest: this.copyDest });
 	}
 
 	// ---- 8 · format -----------------------------------------------------
@@ -875,6 +978,7 @@ class App {
 			return;
 		}
 		this.analysis = null;
+		this.copyCut = null;
 		this.drive = { ...this.drive!, fs: made.fs, label: made.label };
 		await this.analyze();
 		if (this.screen === 'analysis' && this.analysis) this.formatted = made;

@@ -9,12 +9,14 @@
 	import MapPanel from '$lib/components/MapPanel.svelte';
 	import Facts from '$lib/components/Facts.svelte';
 	import Side from '$lib/components/Side.svelte';
-	import { app, releasedNote } from '$lib/app.svelte';
+	import { app, problemText, releasedNote } from '$lib/app.svelte';
 	import { t, tn, num, bytes, duration } from '$lib/i18n/index.svelte';
 
 	const w = $derived(app.work!);
 	const a = $derived(app.analysis);
 	const stopped = $derived(w.exit === 3);
+	const several = $derived(w.copied.length + w.left.length > 1);
+	const failed = $derived(w.left.filter((f) => f.problem));
 	const before = $derived(w.before);
 	const after = $derived(w.after);
 	const nowFrag = $derived(after?.frag?.files ?? w.recheck?.fragmented ?? 0);
@@ -36,20 +38,30 @@
 	<Side>
 		{#if stopped}
 			<Hand class="mb-2.5 size-7 text-muted-foreground" />
+		{:else if failed.length}
+			<TriangleAlert class="mb-2.5 size-7 text-foreground" />
 		{:else}
 			<CircleCheck class="mb-2.5 size-7 text-primary" />
 		{/if}
 
 		{#if w.kind === 'copy'}
-			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{stopped ? t('result.copyStopped') : t('result.copyTitle')}</h1>
+			<h1 class="text-xl leading-7 font-semibold tracking-[-0.005em]">{stopped ? t('result.copyStopped') : failed.length ? t('result.copySome') : t('result.copyTitle')}</h1>
 			<p class="mt-1 text-muted-foreground">
-				{#if stopped}{t('result.copyStoppedLead')}{:else if w.copy}{t('result.copyLead', { a: w.copy.name, b: w.copy.dir })}{/if}
+				{#if several}
+					{t('result.copyQueue', { a: w.copied.length, b: w.copied.length + w.left.length, c: w.dest })}
+					{#if w.undone}{t('result.copyUndone')}{/if}
+					{#if stopped}{t('result.copyWaiting')}{/if}
+				{:else if stopped}
+					{t('result.copyStoppedLead')}
+				{:else}
+					{t('result.copyLead', { a: w.copied[0].name, b: w.dest })}
+				{/if}
 				{mountNote}
 			</p>
-			{#if !stopped && w.copy}
+			{#if w.copied.length}
 				<table class="mt-5 w-full border-collapse">
 					<tbody>
-						<tr><th class={th}>{t('result.size')}</th><td class={td}>{bytes(w.copy.size)}</td></tr>
+						<tr><th class={th}>{t('result.size')}</th><td class={td}>{bytes(w.copied.reduce((n, f) => n + f.size, 0))}</td></tr>
 						<tr class="border-t"><th class={th}>{t('progress.time')}</th><td class={td}>{duration(w.elapsed)}</td></tr>
 					</tbody>
 				</table>
@@ -87,6 +99,12 @@
 			{#if w.recheck?.consistent}
 				<li class="grid grid-cols-[16px_1fr] gap-2.5"><Check class="mt-px size-4 text-primary" /><span>{t('result.consistent')}</span></li>
 			{/if}
+			{#each failed as f (f.path)}
+				<li class="grid grid-cols-[16px_1fr] gap-2.5">
+					<TriangleAlert class="mt-px size-4 text-foreground" />
+					<span><b class="font-medium break-all text-foreground">{f.name}</b><br />{problemText(f.problem!)}</span>
+				</li>
+			{/each}
 			{#if w.failed}
 				<li class="grid grid-cols-[16px_1fr] gap-2.5"><TriangleAlert class="mt-px size-4 text-foreground" /><span>{tn(w.failed, 'result.failed1', 'result.failed')}</span></li>
 			{/if}
@@ -97,7 +115,7 @@
 				<Button size="lg" onclick={() => app.makePlan()}>{t('result.resume')}</Button>
 			{:else}
 				<Button variant="outline" size="lg" onclick={() => app.openCopy()}>
-					{w.kind === 'copy' ? t('result.copyAnother') : t('analysis.copy')}
+					{w.kind !== 'copy' ? t('analysis.copy') : w.left.length ? t('result.copyRest') : t('result.copyAnother')}
 				</Button>
 			{/if}
 		{/snippet}

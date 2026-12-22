@@ -117,8 +117,9 @@ class Session(dbus.service.Object):
         self.note()
 
     def note(self):
-        with open(self.log, "w") as f:
+        with open(self.log + ".new", "w") as f:
             f.writelines(sorted(self.held))
+        os.replace(f.name, self.log)  # never seen half-written
 
     @dbus.service.method("org.gnome.SessionManager", in_signature="susu", out_signature="u", sender_keyword="sender")
     def Inhibit(self, app, window, reason, flags, sender):
