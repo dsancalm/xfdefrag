@@ -8,9 +8,9 @@ name: GUI
 on:
   push:
     branches: [main]
-    paths: ['gui/**', 'rust/engine/**', '.github/workflows/gui.yml']
+    paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
   pull_request:
-    paths: ['gui/**', 'rust/engine/**', '.github/workflows/gui.yml']
+    paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
 
 permissions:
   contents: read
@@ -52,6 +52,14 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets --locked -- -D warnings
+      - name: Licences of what the app is built from (gui/deny.toml)
+        if: runner.os == 'Linux'
+        run: |
+          name=cargo-deny-0.22.3-x86_64-unknown-linux-musl
+          curl -fsSLO "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$name.tar.gz"
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  $name.tar.gz" | sha256sum -c
+          tar xzf "$name.tar.gz"
+          "$name/cargo-deny" check licenses
       - name: The engine and a drive in pieces, for the tests of the window
         if: runner.os == 'Linux'
         run: |
