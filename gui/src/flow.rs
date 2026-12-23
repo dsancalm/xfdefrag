@@ -118,7 +118,7 @@ pub struct Problem {
 /// other text is code "error" with that text.
 impl From<String> for Problem {
     fn from(s: String) -> Self {
-        let code = s.split(':').next().unwrap().trim();
+        let code = s.split(':').next().unwrap_or("").trim();
         if code.is_empty() || !code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
             return Problem {
                 code: "error".into(),
@@ -621,6 +621,7 @@ impl Data {
     }
 
     fn device(&self) -> String {
+        // INFALLIBLE: only the list has no drive, and it asks for none
         self.drive.as_ref().unwrap().device.clone()
     }
 
@@ -1112,6 +1113,7 @@ impl<S: System> App<S> {
 
     /// Lets go of the drive, left unmounted, for the system's own repair.
     async fn release_for_repair(&self) {
+        // INFALLIBLE: after a run on it, while no one can go back to the list
         let drive = self.data().drive.clone().unwrap();
         self.release(&drive, false).await;
     }
@@ -1161,6 +1163,8 @@ impl<S: System> App<S> {
     }
 
     async fn read_drive(&self) {
+        // INFALLIBLE: no screen but the list is without one, and since
+        // analyze() no one can go back to it (busy)
         let drive = self.data().drive.clone().unwrap();
         if drive.image {
             match self.sys.on_fat_volume(&drive.device).await {
@@ -1243,6 +1247,11 @@ impl<S: System> App<S> {
             d.busy = true;
         });
         let c = self.collect(self.defrag_args("-n"), |_| {}).await;
+        if c.as_ref().is_ok_and(|c| c.failed_with("dirty")) {
+            // busy until it is let go of: no Back meanwhile
+            self.to_dirty().await;
+            return self.set(|d| d.busy = false);
+        }
         self.set(|d| d.busy = false);
         let c = match c {
             Ok(c) => c,
@@ -1253,9 +1262,6 @@ impl<S: System> App<S> {
                 })
             }
         };
-        if c.failed_with("dirty") {
-            return self.to_dirty().await;
-        }
         self.set(|d| {
             let plan = first::<PlanEv>(&c.events, "plan").filter(|_| c.exit == 0);
             if plan.is_none() {
@@ -1819,6 +1825,8 @@ impl<S: System> App<S> {
             }
         }
         self.set(|d| d.copy_queue = out.left.clone());
+        // INFALLIBLE: there is a file at least, and until one is copied each
+        // that ends sets it
         self.after_work(Kind::Copy, end.unwrap(), before, false, out)
             .await;
     }
@@ -1965,6 +1973,7 @@ impl<S: System> App<S> {
         self.set(|d| {
             d.analysis = None;
             d.copy_cut = None;
+            // INFALLIBLE: the one just formatted; nothing has waited since busy
             let drive = d.drive.as_mut().unwrap();
             drive.fs = made.fs.clone();
             drive.label = made.label.clone();

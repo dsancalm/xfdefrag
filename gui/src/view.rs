@@ -77,6 +77,7 @@ fn update<T: Clone + PartialEq + 'static>(
             }
         }
         // it was further on: it comes here
+        // INFALLIBLE: j is below row_count
         if let Some(from) =
             (i + 1..list.row_count()).find(|j| same(&list.row_data(*j).unwrap(), row))
         {
@@ -222,6 +223,12 @@ impl<S: System> View<S> {
         self.screen.get() == Some(screen) && self.app.data().screen == screen
     }
 
+    /// A button that is on, on a screen that is still the one there is.
+    fn offers(&self, is_on: impl Fn(&State) -> bool) -> bool {
+        let win = self.win.upgrade();
+        self.on(self.app.screen()) && win.is_some_and(|w| is_on(&w.global()))
+    }
+
     fn listen(self: &Rc<Self>, act: &Act) {
         /// `act.on_name(|v, args| …)`, with the view in it. The window shows
         /// what came of it before the next click.
@@ -251,7 +258,7 @@ impl<S: System> View<S> {
         on!(on_set_show_all, |v, all| v
             .run(move |a| async move { a.toggle_all(all).await }));
         on!(on_back, |v| v.back());
-        on!(on_reanalyze, |v| if !v.app.data().busy {
+        on!(on_reanalyze, |v| if v.offers(|s| s.get_can_reanalyze()) {
             v.run(|a| async move { a.analyze().await });
         });
         on!(on_go, |v| v.go());
@@ -305,11 +312,11 @@ impl<S: System> View<S> {
     }
 
     fn back(&self) {
+        if !self.offers(|s| s.get_back_enabled()) {
+            return;
+        }
         let to = {
             let d = self.app.data();
-            if d.busy || self.screen.get() != Some(d.screen) {
-                return;
-            }
             match d.screen {
                 Screen::Plan => Some(Screen::Analysis),
                 Screen::Copy if d.work.is_some() => Some(Screen::Result),
@@ -328,12 +335,7 @@ impl<S: System> View<S> {
     fn go(&self) {
         let now = self.app.sys.now();
         let double = now - self.pressed.replace(now) < DOUBLE_CLICK;
-        // not what the button says any more, or it was off
-        let shown = self
-            .win
-            .upgrade()
-            .map(|w| w.global::<State>().get_go_enabled());
-        if !self.on(self.app.screen()) || shown != Some(true) {
+        if !self.offers(|s| s.get_go_enabled()) {
             return;
         }
         let (screen, again) = {
@@ -921,6 +923,7 @@ impl<S: System> View<S> {
             }
         });
         update_in_place(&self.lists.fs_options, options.into());
+        // INFALLIBLE: FS has all there are
         s.set_fs_chosen(FS.iter().position(|fs| *fs == d.format_fs).unwrap() as i32);
         let options = sizes.iter().map(|x| {
             let mut text = block_size(x.unit as f64);
@@ -1005,8 +1008,6 @@ impl<S: System> View<S> {
 
 // ---- 3 · plan -----------------------------------------------------------
 
-/// A plan without a single step: nothing to do, the free space cannot be
-/// gathered more, or no file in pieces fits anywhere.
 /// The name as the web's field with maxlength leaves it: of what is typed or
 /// pasted, only what fits goes in; the letters that were there stay.
 fn fitting(old: &str, new: &str) -> String {
@@ -1024,6 +1025,8 @@ fn fitting(old: &str, new: &str) -> String {
     left.into_iter().collect()
 }
 
+/// A plan without a single step: nothing to do, the free space cannot be
+/// gathered more, or no file in pieces fits anywhere.
 fn plan_is_empty(d: &Data) -> bool {
     let still = |r: &crate::flow::ResultEv| r.steps == 0 && r.marked_contiguous == 0;
     d.plan.as_ref().is_some_and(|p| p.nothing_to_do) || d.plan_result.as_ref().is_some_and(still)
@@ -1164,7 +1167,6 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         t(&format!("phase.{phase}")).into()
     });
     s.set_stopping(d.stopping);
-    s.set_finishing(d.finishing);
 
     let of = |label, a: u64, b: u64| {
         let vars = [("a", num(a as f64)), ("b", num(b as f64))];
@@ -1226,6 +1228,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
 // ---- 5 · result ---------------------------------------------------------
 
 fn result(d: &Data, s: &State) -> Panel {
+    // INFALLIBLE: set together with this screen, and gone with it
     let w = d.work.as_ref().unwrap();
     let files = &w.files;
     let stopped = w.exit == 3;
