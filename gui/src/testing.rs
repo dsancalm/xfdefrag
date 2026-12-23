@@ -3,7 +3,7 @@
 //! they use, System. Each engine run is a list of events, and time moves when
 //! the test says so.
 
-use i_slint_backend_testing::{init_no_event_loop, ElementQuery};
+use i_slint_backend_testing::{init_no_event_loop, mock_elapsed_time, ElementQuery};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, LogicalSize};
 use std::cell::{Cell, RefCell};
@@ -12,6 +12,7 @@ use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 
 use crate::flow::{App, Drive, Released, RunEnd, System};
 use crate::map::MapPanel;
@@ -149,7 +150,6 @@ pub fn usb() -> Drive {
 pub struct Bench {
     pub app: Rc<App<Fake>>,
     pub win: AppWindow,
-    pub view: Rc<View<Fake>>,
 }
 
 impl Bench {
@@ -173,8 +173,8 @@ impl Bench {
         // all of it in view: what is scrolled out of it is not said
         win.window().set_size(LogicalSize::new(1400.0, 4000.0));
         win.show().unwrap();
-        let view = View::new(app.clone(), &win, MapPanel::new(&win));
-        let b = Rc::new(Self { app, win, view });
+        View::new(app.clone(), &win, MapPanel::new(&win));
+        let b = Rc::new(Self { app, win });
         b.settle();
         b.open_image("usb.img");
         b
@@ -234,6 +234,10 @@ impl Bench {
     /// The text of the window, as a screen reader finds it.
     pub fn screen(&self) -> String {
         self.settle();
+        // as the event loop would: the dialogs open, or fade and then go
+        for _ in 0..2 {
+            mock_elapsed_time(Duration::from_millis(500));
+        }
         let all = ElementQuery::from_root(&self.win).match_descendants();
         let mut said: Vec<String> = vec![];
         for e in all.find_all() {

@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Mutex;
 
 use crate::flow::{Drive, Released};
 use crate::testing::{check, later, never_says, now, says, usb, Bench};
@@ -702,18 +703,14 @@ fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<
         eprintln!("skipped: no XFD_IMAGE");
         return None;
     };
-    // for both tests at once: the engine reads them from the environment
-    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    let all = DIR.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("xfd-app-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::env::set_var("XFDEFRAG_STATE_DIR", &dir);
-        std::env::set_var("XFDEFRAG_ALL_PROGRESS", "1");
-        dir
-    });
-    let name = format!("{:?}", std::thread::current().id()).replace(['(', ')'], "-");
-    let dir = all.join(name);
+    // one at a time: the engine finds its journal through the environment, and
+    // both copies are the same volume for it
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("xfd-app-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    std::env::set_var("XFDEFRAG_STATE_DIR", &dir);
+    std::env::set_var("XFDEFRAG_ALL_PROGRESS", "1");
     let copy = dir.join("usb.img");
     std::fs::copy(image, &copy).unwrap();
 
@@ -859,6 +856,7 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     });
     assert_eq!(b.app.data().screen, Screen::Result);
     assert!(!b.app.data().close_asked);
+    never_says(&b.screen(), "¿Detener y cerrar?");
     // while the system asks for the password there is something to wait for
     let (answer, open) = later();
     let open = RefCell::new(Some(open));

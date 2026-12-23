@@ -7,6 +7,8 @@
 //! Authorization Services and authopen), keeps it open until the user goes
 //! back to the list, and hands it to the engine with --fd.
 
+#[cfg(test)]
+mod app_test;
 mod awake;
 mod engine;
 mod flow;
@@ -19,6 +21,8 @@ mod notices;
 mod queue;
 mod remaining;
 mod system;
+#[cfg(test)]
+mod testing;
 #[cfg(target_os = "linux")]
 mod udisks;
 mod view;

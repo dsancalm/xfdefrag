@@ -73,7 +73,7 @@ impl Remaining {
         if (t + left - self.end).abs() > left * SLACK {
             self.end = t + left;
         }
-        (left > 0.0).then(|| self.end - t)
+        (left > 0.0).then_some(self.end - t)
     }
 
     /// What is done jumps before the next `at` (a file is left out): that is
