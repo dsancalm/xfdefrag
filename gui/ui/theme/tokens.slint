@@ -1,149 +1,50 @@
-// Tokens semánticos del tema, con los mismos nombres que las variables CSS de shadcn/ui.
-// Cambia `Theme.mode`, `Theme.base-color` y `Theme.theme-color` (desde Slint o desde tu código)
-// y toda la UI se adapta.
-
-import { Palette, ColorScale } from "palette.slint";
-
-export { ColorScale }
+// SPDX-License-Identifier: MIT
+// The app's colours, with the names of shadcn/ui: the same values as the
+// website's (web/, checked against v1.6.9's tokens.css).
+import { State } from "../state.slint";
 
 export enum ThemeMode { light, dark }
 
-export enum BaseColor { neutral, zinc, slate, stone, mauve, olive, mist, taupe }
-
-// Color de tema (la opción «theme» de shadcn/ui): tiñe primary, los gráficos y sidebar-primary.
-// Con `default` todo sale de la escala de grises.
-export enum ThemeColor {
-    default, amber, blue, cyan, emerald, fuchsia, green, indigo, lime,
-    orange, pink, purple, red, rose, sky, teal, violet, yellow,
-}
-
 export global Theme {
     in-out property <ThemeMode> mode: ThemeMode.dark;
-    in-out property <BaseColor> base-color: BaseColor.neutral;
-    in-out property <ThemeColor> theme-color: ThemeColor.default;
-
     out property <bool> is-dark: mode == ThemeMode.dark;
-    out property <ColorScale> scale: base-color == BaseColor.zinc ? Palette.zinc
-        : base-color == BaseColor.slate ? Palette.slate
-        : base-color == BaseColor.stone ? Palette.stone
-        : base-color == BaseColor.mauve ? Palette.mauve
-        : base-color == BaseColor.olive ? Palette.olive
-        : base-color == BaseColor.mist ? Palette.mist
-        : base-color == BaseColor.taupe ? Palette.taupe
-        : Palette.neutral;
 
-    out property <bool> has-theme-color: theme-color != ThemeColor.default;
-    out property <ColorScale> theme-scale: theme-color == ThemeColor.amber ? Palette.amber
-        : theme-color == ThemeColor.blue ? Palette.blue
-        : theme-color == ThemeColor.cyan ? Palette.cyan
-        : theme-color == ThemeColor.emerald ? Palette.emerald
-        : theme-color == ThemeColor.fuchsia ? Palette.fuchsia
-        : theme-color == ThemeColor.green ? Palette.green
-        : theme-color == ThemeColor.indigo ? Palette.indigo
-        : theme-color == ThemeColor.lime ? Palette.lime
-        : theme-color == ThemeColor.orange ? Palette.orange
-        : theme-color == ThemeColor.pink ? Palette.pink
-        : theme-color == ThemeColor.purple ? Palette.purple
-        : theme-color == ThemeColor.red ? Palette.red
-        : theme-color == ThemeColor.rose ? Palette.rose
-        : theme-color == ThemeColor.sky ? Palette.sky
-        : theme-color == ThemeColor.teal ? Palette.teal
-        : theme-color == ThemeColor.violet ? Palette.violet
-        : theme-color == ThemeColor.yellow ? Palette.yellow
-        : scale;
-    // Lima y amarillo son claros: llevan tonos más claros y texto oscuro (como en shadcn/ui).
-    out property <bool> light-theme-color: theme-color == ThemeColor.lime || theme-color == ThemeColor.yellow;
-
-    // Superficies y texto
     out property <color> background: is-dark ? #141312 : #F2F0EB;
     out property <color> foreground: is-dark ? #ECE8E1 : #1C1B19;
     out property <color> card: is-dark ? #1C1B19 : #FBFAF8;
-    out property <color> card-foreground: foreground;
     out property <color> popover: is-dark ? #22201E : #FBFAF8;
-    out property <color> popover-foreground: foreground;
-
-    // Roles
     out property <color> primary: is-dark ? #52C48C : #1B6F44;
     out property <color> primary-foreground: is-dark ? #0B1A12 : #FFFFFF;
-    // `primary` como texto o marca sobre el fondo: enlaces, punto de RadioGroup, Slider y Progress.
-    // Cámbialo si tu `primary` es demasiado oscuro para leerse en modo oscuro.
-    out property <color> primary-text: primary;
-    out property <color> secondary: is-dark ? #2A2825 : #E5E2DB;
-    out property <color> secondary-foreground: is-dark ? scale.c50 : scale.c900;
     out property <color> muted: is-dark ? #242220 : #E9E6E0;
     out property <color> muted-foreground: is-dark ? #A59E93 : #5C574F;
     out property <color> accent: is-dark ? #2C2A27 : #E6E2DA;
-    out property <color> accent-foreground: is-dark ? #ECE8E1 : #1C1B19;
     out property <color> destructive: is-dark ? #FF6E52 : #B93A1F;
-    out property <color> destructive-foreground: #ffffff;
-    // Estados: sirven como texto sobre `background` y como fondo con su `-foreground` (4,5:1 en claro y oscuro).
-    out property <color> success: is-dark ? #4ade80 : #166534;
-    out property <color> success-foreground: is-dark ? #052e16 : #ffffff;
-    out property <color> warning: is-dark ? #F2CF8A : #5E410C;
-    out property <color> warning-foreground: is-dark ? #451a03 : #ffffff;
-    out property <color> info: is-dark ? #60a5fa : #1d4ed8;
-    out property <color> info-foreground: is-dark ? #172554 : #ffffff;
-
-    // Bordes y foco
+    out property <color> destructive-foreground: is-dark ? #1A0A06 : #FFFFFF;
+    out property <color> warning: is-dark ? #3A2E17 : #F5E6C8;
+    out property <color> warning-foreground: is-dark ? #F2CF8A : #5E410C;
     out property <color> border: is-dark ? #312E2A : #DAD6CD;
     out property <color> input: is-dark ? #756E64 : #8E877B;
-    // Fondo de los campos (bg-transparent dark:bg-input/30 en shadcn)
-    out property <color> input-background: is-dark ? input.transparentize(70%) : transparent;
     out property <color> ring: is-dark ? #52C48C : #1B6F44;
-    // Anillo que rodea al control enfocado (ring-ring/50 en shadcn). Para un contraste de 3:1, ponlo sólido.
-    out property <color> focus-ring: ring;
-    /// Anillo de un campo no válido con foco.
-    out property <color> destructive-ring: destructive.transparentize(is-dark ? 60% : 80%);
+    out property <color> map-well: is-dark ? #191816 : #E9E6E0;
+    out property <color> selection: primary.transparentize(72%);
 
-    // Capa bajo diálogos y paneles (bg-black/50 en shadcn)
-    out property <color> overlay: #00000080;
-
-    // Gráficos
-    // Con color de tema, los cinco gráficos son tonos de su escala.
-    out property <color> chart-1: has-theme-color ? theme-scale.c300 : is-dark ? #1447e6 : #f54a00;
-    out property <color> chart-2: has-theme-color ? theme-scale.c500 : is-dark ? #00bc7d : #009689;
-    out property <color> chart-3: has-theme-color ? theme-scale.c600 : is-dark ? #fe9a00 : #104e64;
-    out property <color> chart-4: has-theme-color ? theme-scale.c700 : is-dark ? #ad46ff : #ffb900;
-    out property <color> chart-5: has-theme-color ? theme-scale.c800 : is-dark ? #ff2056 : #fe9a00;
-
-    // Barra lateral
-    out property <color> sidebar: is-dark ? scale.c900 : scale.c50;
-    out property <color> sidebar-foreground: foreground;
-    out property <color> sidebar-primary: !has-theme-color ? (is-dark ? #1447e6 : scale.c900)
-        : is-dark ? theme-scale.c500 : theme-scale.c600;
-    // En oscuro, los colores de tema más claros llevan texto oscuro.
-    out property <color> sidebar-primary-foreground: !has-theme-color ? scale.c50
-        : is-dark && (theme-color == ThemeColor.amber || theme-color == ThemeColor.cyan || theme-color == ThemeColor.emerald
-            || theme-color == ThemeColor.lime || theme-color == ThemeColor.sky || theme-color == ThemeColor.teal)
-        ? theme-scale.c950 : theme-scale.c50;
-    out property <color> sidebar-accent: is-dark ? scale.c800 : scale.c100;
-    out property <color> sidebar-accent-foreground: is-dark ? scale.c50 : scale.c900;
-    out property <color> sidebar-border: border;
-    out property <color> sidebar-ring: ring;
-
-    // Radios (--radius: 0.625rem en shadcn)
-    out property <length> radius-sm: 6px;
-    out property <length> radius-md: 8px;
-    out property <length> radius-lg: 10px;
-    out property <length> radius-xl: 14px;
-
-    // Tipografía
     out property <string> font-sans: "Atkinson Hyperlegible Next";
-    out property <string> font-mono: "Atkinson Hyperlegible Mono";
-    out property <length> text-xs: 12px;
-    out property <length> text-sm: 14px;
-    out property <length> text-base: 16px;
-    out property <length> text-lg: 18px;
-    out property <length> text-xl: 20px;
-    out property <length> text-2xl: 24px;
-    out property <length> text-3xl: 30px;
-    out property <length> text-4xl: 36px;
-    out property <int> font-normal: 400;
-    out property <int> font-medium: 500;
-    out property <int> font-semibold: 600;
-    out property <int> font-bold: 700;
+    // the name inside the file, whatever its weight (400) says
+    out property <string> font-mono: "Atkinson Hyperlegible Mono ExtraLight";
+}
 
-    // Movimiento
-    out property <duration> duration-fast: 150ms;
-    out property <duration> duration-normal: 200ms;
+export global Motion {
+    out property <bool> on: !State.reduced-motion;
+    /// Things arrive fast and settle slowly.
+    out property <easing> settle: cubic-bezier(0.22, 1, 0.36, 1);
+    /// Rows that make room: 1 - (1 - t)³.
+    out property <easing> slide: cubic-bezier(0.3333, 1, 0.6667, 1);
+    /// Small changes of state: hover, press.
+    out property <easing> std: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/// The size of the window's inside, written by Content.
+export global Area {
+    in-out property <length> width;
+    in-out property <length> height;
 }

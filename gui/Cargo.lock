@@ -5427,6 +5427,7 @@ dependencies = [
  "icu_normalizer",
  "libc",
  "objc2-app-kit 0.3.2",
+ "png",
  "rfd",
  "serde",
  "serde_json",

@@ -1,5 +1,67 @@
 // SPDX-License-Identifier: MIT
-import { State } from "state.slint";
+// Everything inside the window, the same on every system.
+import { Area } from "theme/tokens.slint";
+import { Act, Fmt, Screen, State } from "state.slint";
+import { Ask } from "components/modal.slint";
+import { MapPanel, TopBar } from "parts/frame.slint";
+import { Licences } from "parts/licences.slint";
+import { Drives } from "screens/drives.slint";
+import { Analysis } from "screens/analysis.slint";
+import { Plan } from "screens/plan.slint";
+import { UnplugNotice, Working } from "screens/progress.slint";
+import { Outcome } from "screens/result.slint";
+import { Recover, RecoverSide } from "screens/recover.slint";
+import { CopyFiles } from "screens/copy.slint";
+import { Format, FormatSide } from "screens/format.slint";
+
 export component Content inherits Rectangle {
-    Text { text: State.title; }
+    property <length> inner-width: self.width;
+    property <length> inner-height: self.height;
+    changed inner-width => { Area.width = root.inner-width; }
+    changed inner-height => { Area.height = root.inner-height; }
+    init => { Area.width = root.inner-width; Area.height = root.inner-height; }
+
+    property <Screen> screen: State.screen;
+    property <length> left: root.width - 364px;
+
+    if screen == Screen.drives: Drives { licences => { licences.show(); } }
+
+    if screen != Screen.drives: TopBar { x: 0; y: 0; width: root.left; narrow: root.width <= 960px; }
+    if screen != Screen.drives && screen != Screen.recover && screen != Screen.format: MapPanel {
+        x: 0; y: 60px;
+        width: root.left;
+        height: root.height - 60px;
+        if screen == Screen.progress: UnplugNotice { }
+    }
+    if screen == Screen.recover: Recover { x: 0; y: 60px; width: root.left; height: root.height - 60px; }
+    if screen == Screen.format: Format { x: 0; y: 60px; width: root.left; height: root.height - 60px; }
+
+    if screen == Screen.analysis: Analysis { x: root.left; width: 364px; }
+    if screen == Screen.plan: Plan { x: root.left; width: 364px; }
+    if screen == Screen.progress: Working { x: root.left; width: 364px; }
+    if screen == Screen.result: Outcome { x: root.left; width: 364px; }
+    if screen == Screen.recover: RecoverSide { x: root.left; width: 364px; }
+    if screen == Screen.copy: CopyFiles { x: root.left; width: 364px; }
+    if screen == Screen.format: FormatSide { x: root.left; width: 364px; }
+
+    licences := Licences { }
+    Ask {
+        open: State.format-ask;
+        title: State.ask-title;
+        mono: State.ask-drive;
+        body: State.ask-body;
+        keep: Fmt.t("format.askKeep");
+        go: State.ask-go;
+        destructive: true;
+        answered(yes) => { Act.answer-format(yes); }
+    }
+    Ask {
+        open: State.close-ask;
+        title: State.close-title;
+        body: State.close-body;
+        keep: State.close-keep;
+        go: State.close-go;
+        busy: State.closing;
+        answered(yes) => { Act.answer-close(yes); }
+    }
 }
