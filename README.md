@@ -1,8 +1,6 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="XFDefrag desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="Logo de XFDefrag. Desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
 </p>
-
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg"><img src=".github/assets/logo.svg" width="64" height="64" alt="Logo de XFDefrag"></picture></p>
 
 <h1 align="center">XFDefrag</h1>
 
