@@ -425,7 +425,7 @@ nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuad
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
 mueve y el icono gira seguido. Sigue igual que en reposo no se pide ningún cuadro, que con «reducir
 movimiento» todo aparece de golpe y, del ADR-021, que mientras se trabaja cada celda cambia cuando
-cambia de verdad. La AppImage baja de 82 a unos 11 MB: solo lleva ocho bibliotecas del sistema, las de
+cambia de verdad. La AppImage baja de 82 a unos 12 MB: solo lleva ocho bibliotecas del sistema, las de
 X11 y el teclado que winit abre al arrancar. Deja de hacer falta Safari 16.4 en macOS. En Linux, las
 ventanas para elegir archivos ya no las pone GTK desde dentro de la app: las abre
 `xdg-desktop-portal` o, si no está, `zenity`. Las pruebas de extremo a extremo manejan la app por
