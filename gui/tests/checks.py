@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""What shots.py does not go through: the keyboard alone, the smallest window,
+the scales of the screen, odd names, a drive that goes and comes back, closing
+the window at every moment, being killed half-way, and the desktop's settings
+changed while the app runs. Same needs as shots.py, plus mtools and
+dosfstools; it makes its own drives.
+
+    checks.py APP OUT [CHECK...] [--lang es|en] [--theme light|dark]
+
+Without CHECK, all of them. `short` is the one for CI: a couple of minutes,
+the whole way from the list to a formatted drive.
+"""
+import argparse
+import hashlib
+import inspect
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "tests")]
+import a11y  # noqa: E402
+import fsinspect  # noqa: E402
+import shots  # noqa: E402
+from shots import close_window, expect, focus, percent  # noqa: E402
+
+MKIMG = os.path.join(HERE, "..", "..", "rust", "eq", "mkimg.py")
+
+
+class Run(shots.Env):
+    def __init__(self, args):
+        super().__init__(args)
+        self.es = args.lang == "es"
+        self.setup()
+
+    def tx(self, es, en):
+        return es if self.es else en
+
+    def drive(self, name, *made, **cfg):
+        """A drive on an image made with mkimg.py (FS SIZE_MB SPC SEED FILL);
+        without that, one that is there already. Returns its udisks2 entry."""
+        img = os.path.join(self.args.images, name)
+        if made and not os.path.exists(img):
+            subprocess.run([sys.executable, MKIMG, img, *map(str, made)], check=True)
+        dev = self.loop(name)
+        return {"device": dev, "removable": True, "mounted_at": "/media/usuario/TESTVOL", **cfg}
+
+    def img(self, name):
+        return os.path.join(self.tmp, name)
+
+    def shot(self, s, name, settle=1):
+        shots.shot(s, self.args.out, name, settle)
+
+    # ---- the way through the screens
+    def choose(self, s, name="TESTVOL"):
+        s.wait(lambda: s.find(name), 20, name)
+        s.click(name)
+        self.analyzed(s)
+
+    def analyzed(self, s):
+        s.wait(lambda: s.find(self.tx("Desfragmentar…", "Defragment…")), 60, "the analysis")
+
+    def defragment(self, s, gather=False):
+        if gather:
+            s.click(self.tx("Agrupar también", "Also gather"), "checkbox")
+        s.click(self.tx("Desfragmentar…", "Defragment…"))
+        go = self.tx("Desfragmentar ahora", "Defragment now")
+        s.wait(lambda: s.find(go), 60, go)
+        s.click(go)
+
+    def slow(self, on=True):
+        slower = self.env["XFDEFRAG_SLOW_FILE"]
+        if on:
+            open(slower, "w").close()
+        elif os.path.exists(slower):
+            os.remove(slower)
+
+    def mounted_again(self, dev):
+        for _ in range(300):
+            if not self.awake() and self.calls()[-1:] == ["mount " + dev]:
+                return
+            time.sleep(0.1)
+        raise AssertionError("not mounted again: %s, awake: %s" % (self.calls(), self.awake()))
+
+
+def contents(img):
+    fs = fsinspect.FS(img)
+    return {p: hashlib.sha256(fs.data(cl)[:size]).hexdigest() for p, folder, size, cl, _ in fs.files() if not folder}
+
+
+def in_pieces(img):
+    return sum(1 for f in fsinspect.FS(img).files() if not f[1] and len(fsinspect.extents(f[3])) > 1)
+
+
+def fsck(img):
+    subprocess.run(["sync"], check=True)
+    tool = "fsck.exfat" if fsinspect.FS(img).kind == "exfat" else "fsck.vfat"
+    r = subprocess.run([tool, "-n", img], capture_output=True, text=True)
+    expect(r.returncode == 0, "%s: %s%s" % (img, r.stdout, r.stderr))
+
+
+def whole(img, before):
+    """The drive is sound and every file is as it was."""
+    fsck(img)
+    now = contents(img)
+    expect(now == before, "%s changed: %s" % (img, sorted(k for k in now.keys() | before.keys() if now.get(k) != before.get(k))))
+
+
+# ---- the checks ------------------------------------------------------------
+
+def short(e):
+    """From the list to a formatted drive: analyze, defragment, stop, carry on, copy, format."""
+    tx = e.tx
+    d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
+    img, before = e.img("usb.img"), None
+    before = contents(img)
+    expect(in_pieces(img) > 5, "the drive is not in pieces")
+    e.udisks([d])
+    s = e.app()
+    e.choose(s)
+    e.shot(s, "short-1-analysis")
+    e.defragment(s)
+    s.wait(lambda: percent(s) >= 20, 120)
+    e.slow()
+    s.click(tx("Detener", "Stop"))
+    s.wait_text(tx("Deteniendo", "Stopping"))
+    e.shot(s, "short-2-stopping", 0.2)
+    e.slow(False)
+    s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"))
+    whole(img, before)
+    s.click(tx("Seguir desfragmentando", "Carry on defragmenting"))
+    go = tx("Desfragmentar ahora", "Defragment now")
+    s.wait(lambda: s.find(go))
+    s.click(go)
+    s.wait_text(tx("Ningún archivo en piezas", "No files in pieces"), 180)
+    e.shot(s, "short-3-result")
+    whole(img, before)
+    expect(in_pieces(img) == 0, "%d files are still in pieces" % in_pieces(img))
+    src = os.path.join(e.tmp, "copy me.bin")
+    with open(src, "wb") as f:
+        f.write(os.urandom(1_500_001))
+    s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    e.pick(src)
+    s.click(tx("Elegir archivos", "Choose files"))
+    copy = tx("Copiar en una pieza", "Copy in one piece")
+    s.wait(lambda: s.find(copy))
+    s.click(copy)
+    s.wait_text(tx("Copiado en una pieza", "Copied in one piece"))
+    whole(img, {**before, "/copy me.bin": hashlib.sha256(open(src, "rb").read()).hexdigest()})
+    s.click(tx("Unidades", "Drives"))
+    e.mounted_again(d["device"])
+    e.choose(s)
+    s.click(tx("Formatear…", "Format…"))
+    s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+    s.click(tx("Formatear…", "Format…"))
+    erase = tx("Borrar y formatear", "Erase and format")
+    s.wait(lambda: s.find(erase))
+    s.click(erase)
+    s.wait_text(tx("Unidad formateada", "Drive formatted"))
+    e.stop_app(s)
+    whole(img, {})
+    expect(e.calls()[-1] == "mount " + d["device"], e.calls())
+
+
+def fat32(e):
+    """FAT32, all the way, gathering the free space too."""
+    d = e.drive("fat32.img", "fat32", 64, 1, 5, 0.4)
+    img = e.img("fat32.img")
+    before = contents(img)
+    e.udisks([d])
+    s = e.app()
+    e.choose(s)
+    e.defragment(s, gather=True)
+    s.wait_text(e.tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 400)
+    e.shot(s, "fat32-result")
+    e.stop_app(s)
+    whole(img, before)
+    expect(in_pieces(img) == 0, "%d files are still in pieces" % in_pieces(img))
+
+
+def keyboard(e):
+    """From the list to the result, a copy and a format, with the keyboard only."""
+    tx = e.tx
+    d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
+    e.udisks([d])
+    s = e.app()
+    s.wait_text("TESTVOL")
+
+    def reach(name, key="Tab"):
+        """Tab until `name` has the keyboard; says what it went through."""
+        seen = []
+        for _ in range(40):
+            f = s.focused()
+            if f and f.role != "window" and f.role != "text" and name in f.name + f.desc:
+                return f
+            seen.append(f)
+            s.key(key)
+            time.sleep(0.12)
+        raise AssertionError("the keyboard does not reach %r: %s" % (name, seen))
+
+    # once around: every control that is on, and only those
+    names = [n.name for n in s.nodes() if n.role in ("button", "checkbox", "switch", "combobox", "entry") and n.has(a11y.ENABLED)]
+    seen = []
+    for _ in range(2 * len(names) + 4):
+        s.key("Tab")
+        time.sleep(0.12)
+        seen.append(focus(s))
+    expect(not set(names) - set(seen), "without the keyboard: %s; went through %s" % (set(names) - set(seen), seen))
+    reach("TESTVOL")
+    e.shot(s, "keyboard-1-list", 0.5)
+    s.key("shift+Tab")
+    time.sleep(0.2)
+    expect("TESTVOL" not in (focus(s) or ""), "Shift+Tab does not go back")
+    reach("TESTVOL")
+    s.key("Return")
+    e.analyzed(s)
+    s.wait(lambda: tx("archivos en piezas", "files in pieces") in (focus(s) or ""), 5, "the heading has the keyboard: %s" % s.focused())
+    reach(tx("Agrupar también", "Also gather"))
+    s.key("space")
+    s.wait(lambda: s.all("checkbox")[0].has(a11y.CHECKED), 5, "the space bar ticks the box")
+    s.key("space")
+    reach(tx("Desfragmentar…", "Defragment…"))
+    e.shot(s, "keyboard-2-analysis", 0.5)
+    s.key("space")
+    go = tx("Desfragmentar ahora", "Defragment now")
+    s.wait(lambda: s.find(go))
+    reach(go)
+    s.key("Return")
+    s.wait(lambda: percent(s) >= 5)
+    e.slow()
+    reach(tx("Detener", "Stop"))
+    s.key("Return")
+    s.wait_text(tx("Deteniendo", "Stopping"))
+    e.slow(False)
+    s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"))
+    reach(tx("Unidades", "Drives"))
+    s.key("Return")
+    s.wait_text("TESTVOL")
+    reach("TESTVOL")
+    s.key("Return")
+    e.analyzed(s)
+    # copy: the file, the folder with the arrows, the gap with its buttons
+    src = os.path.join(e.tmp, "k.bin")
+    with open(src, "wb") as f:
+        f.write(os.urandom(20_000))
+    e.pick(src)
+    reach(tx("Copiar archivos", "Copy files"))
+    s.key("Return")
+    s.wait_text(tx("Carpeta de destino", "Destination folder"))
+    reach(tx("Elegir archivos", "Choose files"))
+    s.key("Return")
+    s.wait_text("k.bin")
+    reach(tx("Hueco siguiente", "Next gap") if s.find(tx("Hueco siguiente", "Next gap")) else tx("Hueco anterior", "Previous gap"))
+    s.key("Return")
+    s.wait_text(tx("Volver al más pequeño", "Back to the smallest"), 5)
+    folder = s.all("combobox")[0]
+    reach(folder.name)
+    s.key("Return")
+    s.wait_text("/DEEP/a", 5)
+    s.key("Down", "Return")
+    s.wait(lambda: "/DEEP/a" not in s.text() and "/D" in str(s.under(s.all("combobox")[0])), 5, "the arrows choose a folder: %s" % s.nodes())
+    e.shot(s, "keyboard-3-copy", 0.5)
+    copy = tx("Copiar en una pieza", "Copy in one piece")
+    reach(copy)
+    s.key("Return")
+    s.wait_text(tx("Copiado en una pieza", "Copied in one piece"))
+    reach(tx("Analizar otra vez", "Analyze again"))
+    s.key("Return")
+    time.sleep(0.5)
+    e.analyzed(s)
+    # format: the file system and the size with the arrows, Escape takes the question away
+    reach(tx("Formatear…", "Format…"))
+    s.key("Return")
+    s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+    reach(s.all("combobox")[0].name)
+    s.key("Return")
+    s.wait_text("1 MB", 5)
+    s.key("Escape")
+    s.wait(lambda: "1 MB" not in s.text(), 5, "Escape closes the list")
+    s.key("Tab")
+    s.wait(lambda: s.focused() and s.focused().role == "entry", 5, "the name has the keyboard: %s" % s.focused())
+    s.key("ctrl+a", "T", "e", "c", "l", "a")
+    s.wait(lambda: s.read(s.all("entry")[0]) == "Tecla", 5, "the name can be written")
+    reach(tx("Formatear…", "Format…"))
+    s.key("Return")
+    s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
+    s.wait(lambda: focus(s) == tx("Cancelar", "Cancel"), 5, "Cancel has the keyboard: %s" % s.focused())
+    # the keyboard does not leave the question
+    seen = set()
+    for _ in range(5):
+        s.key("Tab")
+        time.sleep(0.12)
+        seen.add(focus(s))
+    expect(seen == {tx("Cancelar", "Cancel"), tx("Borrar y formatear", "Erase and format")}, "the keyboard leaves the question: %s" % seen)
+    s.key("Escape")
+    s.wait(lambda: tx("¿Borrar todo", "Erase everything") not in s.text(), 5, "Escape closes the question")
+    reach(tx("Formatear…", "Format…"))
+    s.key("Return")
+    s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
+    time.sleep(0.3)
+    reach(tx("Borrar y formatear", "Erase and format"))
+    s.key("Return")
+    s.wait_text(tx("Unidad formateada", "Drive formatted"))
+    s.wait_text("Tecla")
+    # and the licences
+    reach(tx("Unidades", "Drives"))
+    s.key("Return")
+    s.wait_text(tx("Elige una unidad", "Choose a drive"))
+    reach(tx("Licencias", "Licences"))
+    s.key("Return")
+    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    s.key("Escape")
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5, "Escape closes the licences")
+    s.wait(lambda: focus(s) == tx("Licencias", "Licences"), 5, "the keyboard goes back to the button: %s" % s.focused())
+    e.stop_app(s)
+
+
+def tour(e, s, tag, size=None):
+    """Every screen with a drive, with a picture; the controls are all inside the window."""
+    tx = e.tx
+
+    def look(name):
+        time.sleep(1)
+        e.shot(s, "%s-%s" % (tag, name), 0)
+        w, h = [int(v) for v in s.xdotool("getwindowgeometry", "--shell", s.id)[3:5] for v in [v.split("=")[1]]]
+        if size:
+            expect((w, h) == size, "the window is %dx%d, not %dx%d" % (w, h, *size))
+        for n in s.nodes():
+            if n.role in ("button", "checkbox", "combobox", "entry", "radio", "heading"):
+                x, y, bw, bh = s.box(n)
+                expect(x >= 0 and x + bw <= w and bw > 0 and bh > 0, "%s: %r is out of the window: %s in %dx%d" % (name, n, (x, y, bw, bh), w, h))
+
+    s.wait_text("TESTVOL")
+    look("1-list")
+    s.click(tx("Licencias", "Licences"))
+    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    look("2-licences")
+    s.click(tx("Cerrar", "Close"))
+    e.choose(s)
+    look("3-analysis")
+    s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    src = os.path.join(e.tmp, "un nombre bastante largo para la cola de copias.bin")
+    with open(src, "wb") as f:
+        f.write(os.urandom(200_000))
+    e.pick(src)
+    s.click(tx("Elegir archivos", "Choose files"))
+    s.wait_text("un nombre bastante")
+    look("4-copy")
+    s.act(s.all("combobox")[0])
+    look("5-copy-folders")
+    s.key("Escape")
+    s.click(tx("Análisis", "Analysis"))
+    e.analyzed(s)
+    s.click(tx("Formatear…", "Format…"))
+    s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+    look("6-format")
+    s.act(s.all("combobox")[0])
+    look("7-format-sizes")
+    s.key("Escape")
+    s.click(tx("Análisis", "Analysis"))
+    e.analyzed(s)
+    s.click(tx("Agrupar también", "Also gather"), "checkbox")
+    s.click(tx("Desfragmentar…", "Defragment…"))
+    go = tx("Desfragmentar ahora", "Defragment now")
+    s.wait(lambda: s.find(go))
+    look("8-plan")
+    s.click(go)
+    s.wait(lambda: percent(s) >= 10)
+    look("9-progress")
+    close_window(e, s)
+    s.wait_text(tx("¿Detener y cerrar?", "Stop and close?"))
+    look("A-close")
+    s.click(tx("Seguir", "Keep going"))
+    s.wait(lambda: s.find(tx("Detener", "Stop")), 5)
+    s.click(tx("Detener", "Stop"))
+    s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"))
+    look("B-stopped")
+    e.stop_app(s)
+
+
+def smallest(e):
+    """The window as small as it gets, 880 x 600: all fits."""
+    e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
+    s = e.app()
+    s.wait_text("TESTVOL")
+    # no window manager here to refuse a smaller one: what it is told
+    hints = subprocess.run(["xprop", "-id", s.id, "WM_NORMAL_HINTS"], env=e.env, capture_output=True, text=True).stdout
+    expect("minimum size: 1760 by 1200" in hints, hints)
+    s.xdotool("windowsize", s.id, "1760", "1200")
+    time.sleep(0.5)
+    tour(e, s, "smallest", (1760, 1200))
+
+
+def scale(e, factor):
+    e.env["SLINT_SCALE_FACTOR"] = factor
+    e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
+    tour(e, e.app(), "scale-" + factor, (round(1040 * float(factor)), round(680 * float(factor))))
+
+
+def scale_1(e):
+    """The window at 1x."""
+    scale(e, "1")
+
+
+def scale_1_5(e):
+    """The window at 1.5x."""
+    scale(e, "1.5")
+
+
+def odd_names(e):
+    """Long names, accents, Chinese, Arabic, emoji: on the drive, its folders and its files."""
+    tx = e.tx
+    img = os.path.join(e.args.images, "odd.img")
+    subprocess.run([sys.executable, os.path.join(HERE, "odd_names.py"), img], check=True)
+    d = e.drive("odd.img", mounted_at="/media/usuario/" + "Una carpeta con un nombre larguísimo/" * 3 + "写真🎮")
+    before = contents(e.img("odd.img"))
+    e.udisks([d])
+    s = e.app()
+    s.wait_text("Cañón 写真🎮")
+    e.shot(s, "odd-1-list")
+    e.choose(s, "Cañón 写真🎮")
+    s.click(tx("Ver los", "Show all"))
+    for name in ("写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"):
+        s.wait_text(name, 5)
+    e.shot(s, "odd-2-analysis")
+    x, y, w, h = s.box(next(n for n in s.nodes() if n.name.startswith("WWWW")))
+    s.mouse(x + w / 2, y + h / 2)
+    for i in range(3, 6):
+        s.xdotool("click", "--repeat", "6", "5")
+        e.shot(s, "odd-%d-analysis" % i)
+    s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    folder = os.path.join(e.tmp, "carpeta ñ 写真 🎮", "otra carpeta con un nombre muy largo para que no quepa")
+    os.makedirs(folder)
+    names = ["Ñandú «copia» 写真🎮 con un nombre largo que no cabe en la cola.iso", "ok 1.bin"]
+    for n in names:
+        with open(os.path.join(folder, n), "wb") as f:
+            f.write(os.urandom(90_000))
+    with open(os.path.join(folder, "malo?.bin"), "wb") as f:  # not a name for exFAT
+        f.write(b"x" * 5000)
+    e.pick(*(os.path.join(folder, n) for n in names + ["malo?.bin"]))
+    s.click(tx("Elegir archivos", "Choose files"))
+    s.wait_text(names[0])
+    e.shot(s, "odd-6-queue")
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("El nombre no vale en FAT ni exFAT", "The name isn’t valid"), 60)
+    e.shot(s, "odd-7-copied")
+    s.click(tx("Analizar otra vez", "Analyze again"))
+    time.sleep(0.5)
+    e.analyzed(s)
+    e.defragment(s)
+    s.wait_text(tx("Ningún archivo en piezas", "No files in pieces"), 120)
+    e.stop_app(s)
+    whole(e.img("odd.img"), {**before, **{"/" + n: hashlib.sha256(open(os.path.join(folder, n), "rb").read()).hexdigest() for n in names}})
+
+
+def unplugged(e):
+    """The drive goes while its analysis is on screen, and while it is being worked on; then it comes back."""
+    tx = e.tx
+    d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
+    img = e.img("usb.img")
+    before = contents(img)
+    e.udisks([d])
+    s = e.app()
+    e.choose(s)
+    # gone: nothing answers any more (the image is empty under the loop device)
+    kept = img + ".kept"
+    os.rename(img, kept)
+    shutil.copy(kept, img + ".whole")
+    os.truncate(kept, 0)
+    subprocess.run(["blockdev", "--flushbufs", d["device"]])
+    e.udisks([])
+    s.click(tx("Analizar otra vez", "Analyze again"))
+    s.wait_text(tx("No se pudo leer la unidad", "The drive could not be read"), 30)
+    e.shot(s, "unplugged-1-gone")
+    s.click(tx("Unidades", "Drives"))
+    s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 15)
+    e.shot(s, "unplugged-2-list")
+    # back
+    with open(img + ".whole", "rb") as a, open(kept, "r+b") as b:
+        shutil.copyfileobj(a, b)
+    os.rename(kept, img)
+    subprocess.run(["losetup", "-c", d["device"]], check=True)
+    subprocess.run(["blockdev", "--flushbufs", d["device"]])
+    e.udisks([d])
+    e.choose(s)
+    # half-way through the work every write fails
+    e.defragment(s)
+    s.wait(lambda: percent(s) >= 20)
+    open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
+    s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+    e.shot(s, "unplugged-3-cut")
+    s.click(tx("Unidades", "Drives"))
+    os.remove(e.env["XFDEFRAG_FAIL_FILE"])
+    expect(not any(c.startswith("mount") for c in e.calls()), "mounted with a move half-done: %s" % e.calls())
+    s.wait(lambda: s.find("TESTVOL"))
+    s.click("TESTVOL")
+    s.wait_text(tx("Hay que repararla", "It needs repairing"))
+    s.click(tx("Reparar ahora", "Repair now"))
+    s.wait_text(tx("Unidad reparada", "Drive repaired"))
+    e.stop_app(s)
+    whole(img, before)
+
+
+def closing(e):
+    """The window closed at every moment with work going, and with none."""
+    tx = e.tx
+    d = e.drive("big.img", "exfat", 128, 16, 7, 0.55)
+    img = e.img("big.img")
+    before = contents(img)
+    e.udisks([d])
+    dev = d["device"]
+    src = os.path.join(e.tmp, "c.bin")
+    with open(src, "wb") as f:
+        f.write(os.urandom(6_000_000))
+
+    def fresh():
+        open(e.log, "w").close()
+        s = e.app()
+        s.wait(lambda: s.find("TESTVOL"), 20)
+        return s
+
+    def answer(s, title, go):
+        s.wait_text(title, 10)
+        s.wait(lambda: focus(s) == tx("Seguir", "Keep going"), 5, "the harmless button has the keyboard: %s" % s.focused())
+        s.click(go)
+        expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
+        e.procs.remove(s.proc)
+
+    stop = tx("¿Detener y cerrar?", "Stop and close?"), tx("Detener y cerrar", "Stop and close")
+    finish = tx("¿Cerrar al terminar?", "Close when it finishes?"), tx("Terminar y cerrar", "Finish and close")
+
+    def copying(s):
+        s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+        e.pick(src)
+        s.click(tx("Elegir archivos", "Choose files"))
+        copy = tx("Copiar en una pieza", "Copy in one piece")
+        s.wait(lambda: s.find(copy))
+        e.slow()
+        s.click(copy)
+        s.wait(lambda: percent(s) >= 10)
+
+    def working(s):
+        e.defragment(s)
+        s.wait(lambda: percent(s) >= 10)
+        e.slow()
+
+    # nothing going: the list, the analysis, the plan, a queue, the format
+    for where in ("list", "analysis", "plan", "copy", "format"):
+        s = fresh()
+        if where != "list":
+            e.choose(s)
+        if where == "plan":
+            s.click(tx("Desfragmentar…", "Defragment…"))
+            s.wait(lambda: s.find(tx("Desfragmentar ahora", "Defragment now")))
+        elif where == "copy":
+            s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+        elif where == "format":
+            s.click(tx("Formatear…", "Format…"))
+            s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+        e.stop_app(s)
+        want = [] if where == "list" else ["unmount " + dev, "open rw flags=128 " + dev, "mount " + dev]
+        expect(e.calls() == want, "%s: %s" % (where, e.calls()))
+        whole(img, before)
+        print("   closed at the", where)
+
+    # working
+    for name, work in (("defragmenting", working), ("copying", copying)):
+        s = fresh()
+        e.choose(s)
+        work(s)
+        close_window(e, s)
+        s.wait_text(stop[0], 10)
+        # Escape is «keep going»: the work goes on
+        s.key("Escape")
+        s.wait(lambda: stop[0] not in s.text(), 5, "Escape closes the question")
+        expect(e.awake() and percent(s) >= 10, "Escape stopped the work")
+        close_window(e, s)
+        e.shot(s, "closing-" + name, 0.6)
+        s.wait_text(stop[0], 10)
+        s.click(stop[1])
+        time.sleep(0.3)
+        close_window(e, s)  # again, while it stops: nothing worse happens
+        time.sleep(0.3)
+        e.slow(False)
+        expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
+        e.procs.remove(s.proc)
+        e.mounted_again(dev)
+        whole(img, before)
+        print("   closed while", name)
+
+    # the signals of a session that ends: as «Stop and close», without asking
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        s = fresh()
+        e.choose(s)
+        working(s)
+        s.proc.send_signal(sig)
+        time.sleep(0.2)
+        e.slow(False)
+        s.proc.wait(60)
+        e.procs.remove(s.proc)
+        subprocess.run(["sync"], check=True)
+        print("   %s half-way: ended with %s, udisks %s" % (sig.name, s.proc.returncode, e.calls()[2:]))
+        if e.calls()[-1] == "mount " + dev:
+            whole(img, before)
+
+    # killed: the drive is left half-done, and the repair puts it right
+    s = fresh()
+    e.choose(s)
+    working(s)
+    s.proc.kill()
+    s.proc.wait()
+    e.procs.remove(s.proc)
+    e.slow(False)
+    s = fresh()
+    s.click("TESTVOL")
+    s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+    # closed at the repair screen: not mounted, it is not sound
+    e.stop_app(s)
+    expect(not any(c.startswith("mount") for c in e.calls()), "mounted with a move half-done: %s" % e.calls())
+    # closed while it repairs: it finishes first
+    s = fresh()
+    s.click("TESTVOL")
+    s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+    e.slow()
+    s.click(tx("Reparar ahora", "Repair now"))
+    close_window(e, s)
+    try:
+        s.wait_text(finish[0], 5)
+        e.shot(s, "closing-repairing", 0.6)
+        s.click(finish[1])
+        print("   closed while repairing")
+    except TimeoutError:
+        print("   the repair ended before the window was closed")
+    e.slow(False)
+    if s.proc.poll() is None and finish[0] not in s.text():
+        close_window(e, s)
+    s.proc.wait(60)
+    e.procs.remove(s.proc)
+    whole(img, before)
+
+    # formatting: it cannot be stopped, it finishes and closes
+    s = fresh()
+    e.choose(s)
+    s.click(tx("Formatear…", "Format…"))
+    s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+    s.click(tx("Formatear…", "Format…"))
+    erase = tx("Borrar y formatear", "Erase and format")
+    s.wait(lambda: s.find(erase))
+    e.slow()
+    s.click(erase)
+    s.wait_text(tx("ya no se puede recuperar", "can no longer be recovered"))
+    close_window(e, s)
+    s.wait_text(finish[0], 10)
+    s.click(finish[1])
+    s.wait_text(tx("Terminando…", "Finishing…"), 5)
+    e.slow(False)
+    expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
+    e.procs.remove(s.proc)
+    e.mounted_again(dev)
+    whole(img, {})
+
+
+def desktop(e):
+    """Dark, light and less motion, changed with the app open."""
+    e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
+    s = e.app()
+    s.wait_text("TESTVOL")
+
+    def corner():
+        """How bright the window's background is, 0 to 255."""
+        out = subprocess.run(["import", "-silent", "-window", s.id, "-crop", "4x4+8+8", "-resize", "1x1!", "-depth", "8", "gray:-"],
+                             env=e.env, capture_output=True, check=True).stdout
+        return out[0]
+    for value, dark in ((1, True), (2, False), (1, True), (0, False)):
+        e.desktop(*shots.APPEARANCE, value)
+        s.wait(lambda: (corner() < 100) == dark, 3, "color-scheme %d: the background is at %d" % (value, corner()))
+        e.shot(s, "desktop-%s-%d" % ("dark" if dark else "light", value), 0.5)
+    e.stop_app(s)
+
+
+CHECKS = [f for n, f in list(globals().items()) if inspect.isfunction(f) and f.__module__ == __name__
+          and list(inspect.signature(f).parameters) == ["e"]]
+
+
+def main():
+    ap = argparse.ArgumentParser(epilog="checks: " + ", ".join(f.__name__ for f in CHECKS))
+    ap.add_argument("app")
+    ap.add_argument("out")
+    ap.add_argument("check", nargs="*")
+    ap.add_argument("--lang", default="es")
+    ap.add_argument("--theme", default="light")
+    ap.add_argument("--display", default=":78")
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    args.app = os.path.abspath(args.app)
+    args.images = os.path.join(args.out, "drives")
+    os.makedirs(args.images, exist_ok=True)
+    unknown = set(args.check) - {f.__name__ for f in CHECKS}
+    if unknown:
+        ap.error("no such check: %s" % ", ".join(unknown))
+    failed = []
+    for f in CHECKS:
+        if args.check and f.__name__ not in args.check:
+            continue
+        print("%s: %s" % (f.__name__, f.__doc__), flush=True)
+        t, e = time.time(), Run(args)
+        try:
+            f(e)
+            print("   ok, %.0f s" % (time.time() - t), flush=True)
+        except Exception:
+            traceback.print_exc()
+            failed.append(f.__name__)
+            s = shots.CURRENT.get("s")
+            if s and s.proc.poll() is None:
+                s.screenshot(os.path.join(args.out, "FAILED-%s.png" % f.__name__))
+                print(*s.nodes(), sep="\n")
+        finally:
+            e.teardown()
+            shots.CURRENT.clear()
+    if failed:
+        sys.exit("failed: " + ", ".join(failed))
+
+
+if __name__ == "__main__":
+    main()
