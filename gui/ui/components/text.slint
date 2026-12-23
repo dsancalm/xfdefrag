@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+// The text styles of the app.
+import { Theme } from "../theme/tokens.slint";
+import { Fmt } from "../state.slint";
+
+/// 14 px on a line of 20.
+export component Body inherits Text {
+    in property <length> leading: 20px;
+    font-size: 14px;
+    color: Theme.foreground;
+    wrap: word-wrap;
+    // v1.6.9's WebKit rounded each letter to whole pixels, which at 14 px ran wider
+    letter-spacing: self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
+    // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
+    line-height-factor: root.leading / (root.font-size * 1.3);
+}
+export component Muted inherits Body { color: Theme.muted-foreground; }
+/// 13 px on 18: notes and helps.
+export component Small inherits Muted { font-size: 13px; leading: 18px; }
+/// 12 px on 16.
+export component Tiny inherits Muted { font-size: 12px; leading: 16px; }
+
+/// The heading of a screen. It takes the focus when what had it goes away
+/// with the screen before, so that Tab and screen readers carry on from here.
+export component Heading inherits Rectangle {
+    in property <string> text;
+    in property <bool> large; // 30 px instead of 22
+    /// Takes the focus as soon as it is there.
+    in property <bool> grab;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    forward-focus: scope;
+    init => { if root.grab { scope.focus(); } }
+
+    scope := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+    }
+    VerticalLayout {
+        Body {
+            text: root.text;
+            font-size: root.large ? 30px : 22px;
+            leading: root.large ? 36px : 28px;
+            letter-spacing: root.large ? -0.54px : -0.264px;
+            font-weight: 600;
+            accessible-role: none;
+        }
+    }
+}
+
+/// Two texts that run on in one paragraph: the first one stands out.
+export component Lead inherits Rectangle {
+    in property <string> strong;
+    in property <string> text;
+    in property <length> font-size: 14px;
+    in property <length> leading: 20px;
+    in property <int> strong-weight: 500;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
+
+    // word by word: a Text has one weight
+    box := FlexboxLayout {
+        flex-wrap: wrap;
+        // a space in this font, less what each word is rounded up
+        spacing-horizontal: root.font-size * 0.28 - 0.6px;
+        alignment: start;
+        for word in Fmt.words(root.strong): Body {
+            text: word;
+            font-size: root.font-size;
+            leading: root.leading;
+            font-weight: root.strong-weight;
+            max-width: root.width;
+            accessible-role: none;
+        }
+        for word in Fmt.words(root.text): Muted {
+            text: word;
+            font-size: root.font-size;
+            leading: root.leading;
+            max-width: root.width;
+            accessible-role: none;
+        }
+    }
+}

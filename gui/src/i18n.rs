@@ -520,6 +520,44 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("err.plan_changed", "La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo antes de empezar. Vuelve a analizarla.", "The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again."),
     ("err.crashed", "El trabajo se cortó de repente por un fallo de XFDefrag.", "The work stopped suddenly because XFDefrag failed."),
     ("err.error", "Error inesperado.", "Unexpected error."),
+    // Only in this app: the file chooser is the system's
+    ("drives.imageError", "No se pudo abrir la imagen", "Couldn’t open the image"),
+    ("err.no_dialog", "No hay con qué mostrar el selector de archivos. Instala xdg-desktop-portal o zenity y prueba otra vez.", "There is nothing to show the file chooser with. Install xdg-desktop-portal or zenity and try again."),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A line for each value: `what`, the language, the value, what Intl says.
+    #[test]
+    fn against_intl() {
+        let file = std::fs::read_to_string(std::env::var("XFD_INTL").unwrap()).unwrap();
+        let mut bad = 0;
+        for line in file.lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            set_lang(if f[1] == "es" { Lang::Es } else { Lang::En });
+            let v = || f[2].parse::<f64>().unwrap();
+            let got = match f[0] {
+                "num" => num(v()),
+                "bytes" => bytes(v()),
+                "blockSize" => block_size(v()),
+                "duration" => duration(v()),
+                "roughly" => roughly(v()),
+                "percent" => percent(v()),
+                "key" => t(f[2]).to_string(),
+                _ => panic!(),
+            };
+            if got != f[3] {
+                bad += 1;
+                if bad < 30 {
+                    println!("{line} -> {got}");
+                }
+            }
+        }
+        assert_eq!(bad, 0);
+        println!("{} lines, {} texts", file.lines().count(), TEXTS.len());
+    }
+}

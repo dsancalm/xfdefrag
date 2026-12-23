@@ -19,16 +19,19 @@ fn main() {
     } else {
         "ui/app.slint"
     };
-    slint_build::compile(ui).unwrap();
+    // the tests read what the window says through it
+    let debug = env::var("PROFILE").unwrap() == "debug";
+    let config = slint_build::CompilerConfiguration::new().with_debug_info(debug);
+    slint_build::compile_with_config(ui, config).unwrap();
 
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=third_party.rs");
     println!("cargo::rerun-if-changed=Cargo.lock");
     println!("cargo::rerun-if-changed=licenses");
-    let groups = if env::var("PROFILE").unwrap() == "release" {
-        third_party::notices(&os)
-    } else {
+    let groups = if debug {
         Vec::new()
+    } else {
+        third_party::notices(&os)
     };
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("third_party.rs");
     let groups = groups

@@ -27,9 +27,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test                                         # mapa, cola, textos y estado de la ventana
 ```
 
-El motor se compila con la app, como una dependencia más. Con `XFD_ENGINE` (la ruta de
-`xfdefrag-json`) y `XFD_IMAGE` (una imagen de `rust/eq/mkimg.py`), `cargo test` desfragmenta y copia
-además con el motor de verdad.
+El motor se compila con la app, como una dependencia más. Con `XFD_IMAGE` (la ruta de
+una imagen de `rust/eq/mkimg.py`), `cargo test` desfragmenta y copia además con el motor de verdad.
 
 Los paquetes los hace [cargo-packager](https://github.com/crabnebula-dev/cargo-packager), con lo que
 dice `Cargo.toml` (`[package.metadata.packager]`), y salen en `target/package/`:

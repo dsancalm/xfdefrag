@@ -66,8 +66,9 @@ pub trait System: 'static {
     /// image file.
     async fn is_device(&self, path: &str) -> bool;
     async fn on_fat_volume(&self, path: &str) -> Result<bool, String>;
-    /// The system's file dialog; nothing if the user closes it.
-    async fn pick_files(&self, multiple: bool) -> Vec<String>;
+    /// The system's file dialog; no file if the user closes it, and "no_dialog"
+    /// if there is nothing to show it with.
+    async fn pick_files(&self, multiple: bool) -> Result<Vec<String>, String>;
     /// Closes the app: it lets go of the drives, which mounts them again,
     /// unless they must stay unmounted (keep policy in engine.rs).
     fn quit(&self);
@@ -462,6 +463,8 @@ pub struct Data {
     pub drives_problem: Option<Problem>,
     pub show_all: bool,
     pub not_mounted: Option<NotMounted>,
+    /// why an image could not be chosen
+    pub image_problem: Option<Problem>,
 
     // the drive being worked on
     pub drive: Option<Drive>,
@@ -554,6 +557,7 @@ impl Default for Data {
             drives_problem: None,
             show_all: false,
             not_mounted: None,
+            image_problem: None,
             drive: None,
             analysis: None,
             busy: false,
@@ -1010,22 +1014,27 @@ impl<S: System> App<S> {
     /// The system's file dialog. It does not block the window, so only one is
     /// open at a time, and once the user has gone to another screen what they
     /// choose in it no longer counts.
-    async fn pick(&self, multiple: bool) -> Vec<String> {
+    async fn pick(&self, multiple: bool) -> Result<Vec<String>, Problem> {
         if self.picking.replace(true) {
-            return vec![];
+            return Ok(vec![]);
         }
         let from = self.screen();
         let paths = self.sys.pick_files(multiple).await;
         self.picking.set(false);
         if self.screen() == from {
-            paths
+            paths.map_err(Problem::from)
         } else {
-            vec![]
+            Ok(vec![])
         }
     }
 
     pub async fn open_image(&self) {
-        let Some(path) = self.pick(false).await.into_iter().next() else {
+        self.set(|d| d.image_problem = None);
+        let paths = match self.pick(false).await {
+            Ok(paths) => paths,
+            Err(p) => return self.set(|d| d.image_problem = Some(p)),
+        };
+        let Some(path) = paths.into_iter().next() else {
             return;
         };
         // a file that cannot be read: the engine says what is wrong
@@ -1049,6 +1058,7 @@ impl<S: System> App<S> {
     pub async fn choose(&self, drive: Drive) {
         self.set(|d| {
             d.drive = Some(drive);
+            d.image_problem = None;
             d.analysis = None;
             d.plan = None;
             d.work = None;
@@ -1577,7 +1587,10 @@ impl<S: System> App<S> {
     /// Adds the files the user picks to the queue. One that cannot be read
     /// is said and left out; the others go in.
     pub async fn pick_copy_sources(&self) {
-        let paths = self.pick(true).await;
+        let paths = match self.pick(true).await {
+            Ok(paths) => paths,
+            Err(p) => return self.set(|d| d.copy_problem = Some(p)),
+        };
         if paths.is_empty() {
             return;
         }
@@ -2003,5 +2016,59 @@ impl<S: System> App<S> {
         // The system side lets go of the drive and mounts it again, unless it
         // must stay unmounted (keep policy in engine.rs).
         self.sys.quit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Bench;
+    use serde_json::json;
+
+    #[test]
+    fn the_progress_is_not_kept_a_day_of_maps_would_fill_the_memory() {
+        let b = Bench::new();
+        b.engine(|_, send| {
+            send(
+                json!({ "event": "progress", "phase": "copy", "bytes_copied": 1,
+                "elapsed": 1, "stopping": false, "cells": "1111100000" }),
+            );
+            send(json!({ "event": "copy" }));
+            Ok(0)
+        });
+        let kept = Rc::new(RefCell::new(vec![]));
+        let k = kept.clone();
+        b.go(|a| async move {
+            let c = a.collect(strings(&["copy"]), |_| {}).await.ok().unwrap();
+            let names = c.events.iter().map(|e| e["event"].as_str().unwrap().into());
+            *k.borrow_mut() = names.collect::<Vec<String>>();
+        });
+        assert_eq!(*kept.borrow(), ["copy", "done"]);
+    }
+
+    #[test]
+    fn a_name_the_engine_would_refuse_is_said_to_be_wrong_before_formatting() {
+        use FormatFs::{ExFat, Fat32};
+        for good in ["", "USB 2", "ELEVENCHARS", "ELEVENCHARS  ", "a-b_c"] {
+            assert!(label_ok(Fat32, good), "{good}");
+        }
+        for bad in [
+            "TWELVE CHARS",
+            " USB",
+            "CAFÉ",
+            "A+B",
+            "A.B",
+            "[A]",
+            "A\\B",
+            "A\tB",
+        ] {
+            assert!(!label_ok(Fat32, bad), "{bad}");
+        }
+        for good in ["", "CAFÉ", "A+B.C", " x", "🙂🙂🙂🙂🙂a"] {
+            assert!(label_ok(ExFat, good), "{good}");
+        }
+        for bad in ["TWELVE CHARS", "🙂🙂🙂🙂🙂🙂", "A:B", "A?B", "A\\B", "A\nB"] {
+            assert!(!label_ok(ExFat, bad), "{bad}");
+        }
     }
 }

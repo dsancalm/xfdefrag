@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// The window of every screen after the drive list: the top bar and the map on
+// the left, the task panel on the right.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
+import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
+import { Icons } from "../components/icon.slint";
+import { Body, Muted, Tiny } from "../components/text.slint";
+import { Panel } from "../components/panel.slint";
+import { ScrollArea } from "../components/scroll.slint";
+import { NoticeBox } from "alert.slint";
+import { Rise } from "rise.slint";
+
+/// One line that a user may want to copy, cut with an ellipsis if it is too long.
+export component SelectableLine inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.muted-foreground;
+    property <bool> fits: whole.preferred-width <= self.width;
+    preferred-width: whole.preferred-width;
+    min-width: 0;
+    height: 18px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    whole := StyledText {
+        x: 0;
+        visible: root.fits;
+        text: @markdown("\{root.text}");
+        default-font-family: Theme.font-mono;
+        default-font-size: 13px;
+        default-color: root.ink;
+        selectable: true;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: root.ink;
+        accessible-role: none;
+    }
+    if !root.fits: Body {
+        width: 100%;
+        text: root.text;
+        font-family: Theme.font-mono;
+        font-size: 13px;
+        color: root.ink;
+        wrap: no-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <bool> narrow; // the device gives way first: the drive list has it too
+    height: 60px;
+    accessible-role: banner;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 20px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        Button {
+            variant: ButtonVariant.ghost;
+            size: ButtonSize.sm;
+            pad-start: 8px;
+            icon: Icons.chevron-left;
+            text: State.back-label;
+            enabled: State.back-enabled;
+            clicked => { Act.back(); }
+        }
+        Rectangle { width: 1px; height: 20px; background: Theme.border; }
+        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: 0; }
+        if State.fs != "": Muted { text: State.fs; font-size: 13px; wrap: no-wrap; }
+        if State.size != "": Muted { text: State.size; font-size: 13px; wrap: no-wrap; }
+        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; }
+        if root.narrow: Rectangle { horizontal-stretch: 1; }
+        if State.can-reanalyze: Button {
+            variant: ButtonVariant.ghost;
+            size: ButtonSize.sm;
+            icon: Icons.refresh;
+            icon-size: 14px;
+            text: Fmt.t("top.reanalyze");
+            clicked => { Act.reanalyze(); }
+        }
+    }
+}
+
+component Facts inherits Rectangle {
+    property <length> unit: (self.width - 36px) / 4.15;
+    HorizontalLayout {
+        spacing: 12px;
+        for fact[i] in State.facts: Rectangle {
+            width: root.unit * (i == 0 ? 1 : i == 1 ? 0.75 : i == 2 ? 1.1 : 1.3);
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            VerticalLayout {
+                padding-top: 13px;
+                alignment: start;
+                Tiny { text: fact.title; }
+                Rectangle { height: 4px; }
+                Body { text: fact.value; font-size: 16px; leading: 24px; font-weight: 600; }
+                Tiny { text: fact.note; }
+            }
+        }
+    }
+}
+
+export component MapPanel inherits ScrollArea {
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 8px;
+        padding-right: 20px;
+        alignment: start;
+
+        HorizontalLayout {
+            padding-bottom: 10px;
+            Body { text: Fmt.t("map.title"); font-weight: 600; horizontal-stretch: 1; }
+            Tiny { text: State.cell-note; vertical-alignment: center; wrap: no-wrap; }
+        }
+        well := Rectangle {
+            height: 24px + Map.width / Map.cols * Map.rows.length;
+            border-radius: 16.8px;
+            background: Theme.map-well;
+            border-width: 1px;
+            border-color: Theme.foreground.transparentize(95%);
+            accessible-role: image;
+            accessible-label: State.map-empty == "" ? State.map-label : State.map-empty;
+
+            property <length> inner: self.width - 24px;
+            changed inner => { Map.width = self.inner; Map.resized(); }
+            init => { Map.width = self.inner; Map.resized(); }
+
+            area := Rectangle {
+                x: 12px; y: 12px;
+                width: Map.width;
+                height: parent.height - 24px;
+                opacity: State.map-dim ? 0.45 : 1;
+                animate opacity { duration: 500ms; easing: Motion.std; enabled: Motion.on; }
+                // in physical pixels, never stretched
+                for row[i] in Map.rows: Image {
+                    x: 0;
+                    y: round(i * Map.width / Map.cols / 1phx) * 1phx;
+                    width: row.width * 1phx;
+                    height: row.height * 1phx;
+                    source: row;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                    accessible-role: none;
+                }
+                // with the mouse only: the screen that lets choose has buttons that do the same
+                TouchArea {
+                    mouse-cursor: Map.pointer ? pointer : default;
+                    moved => { Map.moved(self.mouse-x, self.mouse-y); }
+                    changed has-hover => { Map.moved(self.mouse-x, self.mouse-y); }
+                    clicked => { Map.clicked(self.mouse-x, self.mouse-y); }
+                }
+            }
+            if State.map-empty != "": Panel {
+                width: empty.preferred-width + 32px;
+                height: 32px;
+                radius: 16px;
+                empty := Muted { text: State.map-empty; wrap: no-wrap; accessible-role: none; }
+            }
+        }
+        if State.legend.length > 0: FlexboxLayout {
+            padding-top: 10px;
+            spacing-horizontal: 20px;
+            spacing-vertical: 6px;
+            flex-wrap: wrap;
+            for item in State.legend: HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Image { source: item.image; width: item.image.width * 1phx; height: item.image.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
+                }
+                Tiny { text: item.label; wrap: no-wrap; }
+            }
+        }
+        if State.facts.length > 0: VerticalLayout { padding-top: 24px; Facts { } }
+        @children
+    }
+}
+
+/// The task panel, floating over the window. What it says (SideText)
+/// scrolls; its actions (SideActions) stay at the bottom, always in view.
+export component Side inherits Rectangle {
+    accessible-role: complementary;
+    Panel {
+        x: 0; y: 12px;
+        width: parent.width - 12px;
+        height: parent.height - 24px;
+        VerticalLayout { @children }
+    }
+}
+export component SideText inherits ScrollArea {
+    vertical-stretch: 1;
+    min-height: 0;
+    preferred-height: 0;
+    focusable: true;
+    radius: 16.8px;
+    label: State.title;
+    VerticalLayout {
+        padding: 24px;
+        alignment: start;
+        @children
+    }
+}
+export component SideActions inherits Rectangle {
+    vertical-stretch: 0;
+    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    VerticalLayout {
+        padding: 24px;
+        padding-top: 17px;
+        spacing: 8px;
+        @children
+    }
+}
