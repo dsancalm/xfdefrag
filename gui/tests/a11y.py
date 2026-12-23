@@ -164,6 +164,39 @@ class Window:
         x.XCloseDisplay(d)
         return shape
 
+    def frames(self, seconds):
+        """When the window was painted in the next `seconds`, in ms, and how
+        many pixels of it (the XDamage extension): what the screen gets, not
+        what the app meant to paint."""
+        c, long = ctypes, ctypes.c_ulong
+
+        class Damage(c.Structure):  # XDamageNotifyEvent
+            _fields_ = [("type", c.c_int), ("serial", long), ("send_event", c.c_int), ("display", c.c_void_p),
+                        ("drawable", long), ("damage", long), ("level", c.c_int), ("more", c.c_int), ("time", long),
+                        ("x", c.c_short), ("y", c.c_short), ("w", c.c_ushort), ("h", c.c_ushort), ("pad", c.c_long * 24)]
+        x, ext = c.CDLL("libX11.so.6"), c.CDLL("libXdamage.so.1")
+        x.XOpenDisplay.restype = c.c_void_p
+        for f in (x.XPending, x.XFlush, x.XCloseDisplay):
+            f.argtypes = [c.c_void_p]
+        x.XNextEvent.argtypes = [c.c_void_p, c.c_void_p]
+        ext.XDamageQueryExtension.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
+        ext.XDamageCreate.argtypes = [c.c_void_p, long, c.c_int]
+        d = x.XOpenDisplay(self.env["DISPLAY"].encode())
+        ext.XDamageQueryExtension(d, c.byref(c.c_int()), c.byref(c.c_int()))
+        ext.XDamageCreate(d, int(self.id), 0)  # each rectangle as it is painted
+        x.XFlush(d)
+        out, ev, start = [], Damage(), time.monotonic()
+        while (now := time.monotonic() - start) < seconds:
+            while x.XPending(d):
+                x.XNextEvent(d, c.byref(ev))
+                if out and now * 1000 - out[-1][0] < 3:  # another piece of the same frame
+                    out[-1][1] += ev.w * ev.h
+                else:
+                    out.append([now * 1000, ev.w * ev.h])
+            time.sleep(0.0005)
+        x.XCloseDisplay(d)
+        return out
+
     def screenshot(self, path):
         subprocess.run(["import", "-silent", "-window", self.id, path], env=self.env, check=True)
 

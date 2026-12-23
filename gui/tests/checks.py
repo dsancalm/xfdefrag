@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 
@@ -593,32 +594,25 @@ def closing(e):
         whole(img, before)
         print("   closed while", name)
 
-    # the signals of a session that ends: as «Stop and close», without asking
-    for sig in (signal.SIGTERM, signal.SIGINT):
+    # ended by force (a signal is not caught, as in 1.6.9): the drive is left
+    # half-done, and the repair puts it right
+    for sig in (signal.SIGTERM, signal.SIGKILL):
         s = fresh()
         e.choose(s)
         working(s)
         s.proc.send_signal(sig)
-        time.sleep(0.2)
-        e.slow(False)
-        s.proc.wait(60)
+        s.proc.wait(10)
         e.procs.remove(s.proc)
-        subprocess.run(["sync"], check=True)
-        print("   %s half-way: ended with %s, udisks %s" % (sig.name, s.proc.returncode, e.calls()[2:]))
-        if e.calls()[-1] == "mount " + dev:
+        e.slow(False)
+        s = fresh()
+        s.click("TESTVOL")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+        if sig == signal.SIGTERM:
+            s.click(tx("Reparar ahora", "Repair now"))
+            s.wait_text(tx("Unidad reparada", "Drive repaired"))
+            e.stop_app(s)
             whole(img, before)
-
-    # killed: the drive is left half-done, and the repair puts it right
-    s = fresh()
-    e.choose(s)
-    working(s)
-    s.proc.kill()
-    s.proc.wait()
-    e.procs.remove(s.proc)
-    e.slow(False)
-    s = fresh()
-    s.click("TESTVOL")
-    s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+        print("   ended by", sig.name)
     # closed at the repair screen: not mounted, it is not sound
     e.stop_app(s)
     expect(not any(c.startswith("mount") for c in e.calls()), "mounted with a move half-done: %s" % e.calls())
@@ -681,6 +675,62 @@ def desktop(e):
         s.wait(lambda: (corner() < 100) == dark, 3, "color-scheme %d: the background is at %d" % (value, corner()))
         e.shot(s, "desktop-%s-%d" % ("dark" if dark else "light", value), 0.5)
     e.stop_app(s)
+
+
+def motion(e):
+    """The animations go at the pace of the screen, nothing is painted at rest, and with less motion nothing moves."""
+    tx = e.tx
+    e.udisks([e.drive("usb.img", "exfat", 64, 8, 3, 0.5)])
+
+    def rate(frames, ms=None):
+        """Frames a second, and the longest wait between two."""
+        t = [f[0] for f in frames if ms is None or f[0] - frames[0][0] <= ms]
+        gaps = [b - a for a, b in zip(t, t[1:])]
+        return (len(gaps) * 1000 / (t[-1] - t[0]), max(gaps)) if gaps else (0, 0)
+
+    def after(what, seconds):
+        """What is painted from just before `what` on."""
+        threading.Timer(0.1, what).start()
+        return s.frames(seconds)
+
+    say = lambda name, f: print("   %-34s %4d frames, %5.1f/s, longest wait %3.0f ms, %4.1f%% of the window" % (
+        name, len(f), *rate(f), 100 * sum(p for _, p in f) / max(len(f), 1) / (2080 * 1360)), flush=True)
+
+    for less in (False, True):
+        e.desktop("org.freedesktop.appearance", "reduced-motion", int(less))
+        print("   less motion:" if less else "   full motion:")
+        s = e.app()
+        s.wait_text("TESTVOL")
+        time.sleep(2)
+        idle = s.frames(4)
+        say("list, only «Scanning…» turns", idle)
+        s.click("TESTVOL")
+        e.analyzed(s)
+        time.sleep(2)
+        still = s.frames(3)
+        say("analysis, at rest", still)
+        come = after(lambda: s.click(tx("Copiar archivos en una pieza", "Copy files in one piece")), 2)
+        say("a screen comes in", come)
+        s.click(tx("Análisis", "Analysis"))
+        time.sleep(1.5)
+        e.defragment(s, gather=True)
+        s.wait(lambda: percent(s) >= 5)
+        work = s.frames(4)
+        say("defragmenting", work)
+        s.click(tx("Detener", "Stop"))
+        done = tx("Detenido antes de terminar", "Stopped before finishing")
+        s.wait_text(done)
+        time.sleep(2)
+        end = s.frames(2)
+        say("result, at rest", end)
+        e.stop_app(s)
+        expect(len(still) <= 1 and len(end) <= 1, "it paints at rest: %d and %d frames" % (len(still), len(end)))
+        if less:
+            expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
+            expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
+        else:
+            for name, f, ms in (("Scanning", idle, None), ("a screen", come, 400), ("the map at work", work, None)):
+                expect(rate(f, ms)[0] >= 45, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
 
 
 CHECKS = [f for n, f in list(globals().items()) if inspect.isfunction(f) and f.__module__ == __name__
