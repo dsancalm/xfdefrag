@@ -51,7 +51,7 @@ pub struct Fake {
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
-    pub quits: Cell<bool>,
+    pub quits: Cell<u32>,
 }
 
 impl System for Fake {
@@ -92,6 +92,13 @@ impl System for Fake {
         on_event: &mut dyn FnMut(Value),
     ) -> Result<RunEnd, String> {
         let run = self.engine.borrow().clone();
+        // it is never there at once: it runs on another thread
+        let mut asked = false;
+        poll_fn(|_| match std::mem::replace(&mut asked, true) {
+            true => Poll::Ready(()),
+            false => Poll::Pending,
+        })
+        .await;
         let exit = run(&args, on_event)?;
         on_event(json!({ "event": "done", "exit": exit }));
         Ok(RunEnd {
@@ -115,7 +122,7 @@ impl System for Fake {
         answer.await
     }
     fn quit(&self) {
-        self.quits.set(true);
+        self.quits.set(self.quits.get() + 1);
     }
 }
 
@@ -174,7 +181,7 @@ impl Bench {
             pick: part(|_| Ok(vec![])),
             state: Cell::new(Released::None),
             sizes: RefCell::default(),
-            quits: Cell::new(false),
+            quits: Cell::new(0),
         });
         let win = AppWindow::new().unwrap();
         // all of it in view: what is scrolled out of it is not said

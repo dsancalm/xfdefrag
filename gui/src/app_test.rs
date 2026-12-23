@@ -2,8 +2,10 @@
 //! The window's state and screens, through the seam the app uses (testing.rs);
 //! with XFD_IMAGE (a rust/eq/mkimg.py image), also with the real engine.
 
+use i_slint_backend_testing::ElementHandle;
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Model};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -863,10 +865,10 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
     b.go(|a| async move { a.choose(usb()).await });
     b.go(|a| async move { a.stop_and_close().await });
-    assert!(!b.sys().quits.get());
+    assert_eq!(b.sys().quits.get(), 0);
     answer.try_send(Ok(())).unwrap();
     b.settle();
-    assert!(b.sys().quits.get());
+    assert_eq!(b.sys().quits.get(), 1);
 }
 
 /// Their width never changes: the screen says it once, as the window is made,
@@ -884,4 +886,199 @@ fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
     b.open_image("usb.img");
     b.go(|a| async move { a.back_to_drives().await });
     assert_eq!(painted(), [288, 288]);
+}
+
+/// Does it twice with nothing in between, as a double click may, and lets it
+/// go on: what the engine was asked for.
+fn twice(b: &Bench, act: impl Fn(&Act)) -> Vec<String> {
+    let asked = Rc::new(RefCell::new(vec![]));
+    let (engine, log) = (b.sys().engine.borrow().clone(), asked.clone());
+    b.engine(move |args, send| {
+        log.borrow_mut().push(args[..2].join(" "));
+        engine(args, send)
+    });
+    act(&b.win.global::<Act>());
+    act(&b.win.global::<Act>());
+    b.settle();
+    let asked = asked.borrow().clone();
+    asked
+}
+/// The engine's part for a drive with something to move and to format.
+fn anything(args: &[String], send: Send) -> Result<i32, String> {
+    check(args, send)?;
+    send(
+        json!({ "event": "plan", "nothing_to_do": false, "consolidate": false,
+        "defragment": 1, "mark_contiguous": 0 }),
+    );
+    send(moved());
+    let sizes = json!([{ "unit": 32768, "ok": true }]);
+    send(
+        json!({ "event": "format_sizes", "fs": "exFAT", "volume_bytes": 10_000,
+        "default": 32768, "sizes": sizes }),
+    );
+    if args[1] == "-y" {
+        send(json!({ "event": "format", "fs": "exFAT", "label": "USB", "cluster_size": 32768 }));
+    }
+    Ok(0)
+}
+
+#[test]
+fn a_drive_clicked_twice_is_opened_once() {
+    let b = Bench::unopened();
+    lists(&b, vec![usb()]);
+    refresh(&b);
+    let opened = Rc::new(Cell::new(0));
+    let n = opened.clone();
+    *b.sys().open.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    let asked = twice(&b, |act| act.invoke_choose("/dev/sdb1".into()));
+    assert_eq!(asked, ["check --map"]);
+    assert_eq!(opened.get(), 1);
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+}
+
+#[test]
+fn going_back_twice_lets_the_drive_go_once() {
+    let b = Bench::new();
+    b.choose(usb());
+    let left = Rc::new(Cell::new(0));
+    let n = left.clone();
+    *b.sys().release.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    twice(&b, |act| act.invoke_back());
+    assert_eq!(left.get(), 1);
+    assert_eq!(b.app.data().screen, Screen::Drives);
+    // and with no drive there is nothing to let go of, whoever asks
+    back(&b);
+    assert_eq!(left.get(), 1);
+}
+
+#[test]
+fn the_main_button_pressed_twice_does_its_work_once_on_each_screen() {
+    let b = Bench::new();
+    b.engine(anything);
+    let asked = twice(&b, |act| act.invoke_go());
+    assert_eq!(asked, ["defrag -n"]);
+    assert_eq!(b.app.data().screen, Screen::Plan);
+
+    // a second run would be refused, and that would take the place of the first
+    b.advance(1.0);
+    let asked = twice(&b, |act| act.invoke_go());
+    assert_eq!(asked, ["defrag -y", "check --map"]);
+    assert_eq!(b.app.data().screen, Screen::Result);
+
+    b.sys().sizes.borrow_mut().insert("/a".into(), 1000);
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/a".into()])));
+    b.app.open_copy();
+    b.go(|a| async move { a.pick_copy_sources().await });
+    b.advance(1.0);
+    let asked = twice(&b, |act| act.invoke_go());
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].starts_with("copy"), "{asked:?}");
+
+    b.engine(|args, send| {
+        send(warning("interrupted_run"));
+        check(args, send)
+    });
+    b.choose(usb());
+    assert_eq!(b.app.data().screen, Screen::Recover);
+    b.advance(1.0);
+    b.engine(check);
+    let asked = twice(&b, |act| act.invoke_go());
+    assert_eq!(asked, ["recover /dev/sdb1", "check --map"]);
+}
+
+#[test]
+fn a_format_asked_for_or_agreed_to_twice_is_one_format() {
+    let b = Bench::new();
+    b.engine(anything);
+    let asked = twice(&b, |act| act.invoke_open_format());
+    assert_eq!(asked, ["format -n"]);
+    b.win.global::<Act>().invoke_go();
+    b.settle();
+    let asked = twice(&b, |act| act.invoke_answer_format(true));
+    assert_eq!(asked, ["format -y", "check --map"]);
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    assert!(b.app.data().formatted.is_some());
+}
+
+#[test]
+fn closing_agreed_to_twice_lets_the_drives_go_once() {
+    let b = Bench::new();
+    let me = b.clone();
+    defragment(&b, 1000, move |args, send| {
+        if args[0] == "check" {
+            return check(args, send);
+        }
+        me.go(|a| async move { a.close_requested().await });
+        let act = me.win.global::<Act>();
+        act.invoke_answer_close(true);
+        act.invoke_answer_close(true);
+        send(moved());
+        Ok(3)
+    });
+    assert_eq!(b.sys().quits.get(), 1);
+}
+
+/// The button to stop comes in almost where the one that starts was.
+#[test]
+fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
+    let b = Bench::new();
+    b.engine(anything);
+    b.win.window().set_size(LogicalSize::new(1040.0, 680.0));
+    b.win.global::<Act>().invoke_go();
+    b.screen();
+    let go = ElementHandle::find_by_accessible_label(&b.win, "Desfragmentar ahora").next();
+    let (at, size) = {
+        let go = go.unwrap();
+        (go.absolute_position(), go.size())
+    };
+    let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    b.advance(1.0);
+    let button = PointerEventButton::Left;
+    let window = b.win.window();
+    for _ in 0..2 {
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        assert_eq!(b.app.data().screen, Screen::Progress);
+    }
+    assert!(!b.app.data().stopping);
+}
+
+#[test]
+fn a_press_soon_after_coming_to_the_copy_starts_it() {
+    let b = Bench::new();
+    b.sys().sizes.borrow_mut().insert("/a".into(), 1000);
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/a".into()])));
+    b.win.global::<Act>().invoke_open_copy();
+    b.win.global::<Act>().invoke_pick_files();
+    b.settle();
+    b.win.global::<Act>().invoke_go();
+    assert_eq!(b.app.data().screen, Screen::Progress);
+}
+
+#[test]
+fn a_letter_too_many_in_the_middle_of_the_name_does_not_push_out_the_last() {
+    let b = Bench::new();
+    b.engine(anything);
+    let act = b.win.global::<Act>();
+    act.invoke_open_format();
+    b.settle();
+    let typed = |before: &str, after: &str| {
+        act.invoke_set_label(before.into());
+        act.invoke_set_label(after.into());
+        b.win.global::<State>().get_label().to_string()
+    };
+    assert_eq!(typed("ABCDEFGHIJK", "ABCXDEFGHIJK"), "ABCDEFGHIJK");
+    assert_eq!(typed("ABCDEFGHIJK", "ABCDEFGHIJKX"), "ABCDEFGHIJK");
+    // what is pasted goes in as far as it fits
+    assert_eq!(typed("ABCDEFGHI", "ABxyzCDEFGHI"), "ABxyCDEFGHI");
+    // and what takes two places does not go in by halves
+    assert_eq!(typed("ABCDEFGHIJ", "A😀BCDEFGHIJ"), "ABCDEFGHIJ");
+    assert_eq!(typed("AB", "AXB"), "AXB");
 }

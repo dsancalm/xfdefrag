@@ -7,6 +7,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::rc::Rc;
+use std::task::{Context, Waker};
 
 use crate::flow::{
     base, dir_of, label_ok, released_note, App, Data, Drive as FlowDrive, FormatFs, FormatSize,
@@ -143,6 +144,8 @@ pub struct View<S: System> {
     /// what is shown, and since when
     screen: Cell<Option<Screen>>,
     since: Cell<f64>,
+    /// the last press of the main button
+    pressed: Cell<f64>,
     /// a refresh is on its way
     pending: Cell<bool>,
     /// all the files in pieces, not only the first ones
@@ -162,6 +165,7 @@ impl<S: System> View<S> {
             lists: Lists::default(),
             screen: Cell::new(None),
             since: Cell::new(0.0),
+            pressed: Cell::new(f64::NEG_INFINITY),
             pending: Cell::new(false),
             see_all: Cell::new(false),
             legend: RefCell::default(),
@@ -202,17 +206,32 @@ impl<S: System> View<S> {
         s.set_units(l.units.clone().into());
     }
 
-    /// Runs `f`, an action that takes a while, on the window's thread.
+    /// Runs `f`, an action that takes a while, on the window's thread. It gets
+    /// to its first wait before this returns: the next click, right behind,
+    /// finds the state already changed.
     fn run<F: Future<Output = ()> + 'static>(&self, f: impl FnOnce(Rc<App<S>>) -> F) {
-        self.app.sys.spawn(f(self.app.clone()));
+        let mut action = Box::pin(f(self.app.clone()));
+        let mut cx = Context::from_waker(Waker::noop()); // spawn polls it again
+        if action.as_mut().poll(&mut cx).is_pending() {
+            self.app.sys.spawn(action);
+        }
+    }
+
+    /// `screen` is what the user sees, and still what there is.
+    fn on(&self, screen: Screen) -> bool {
+        self.screen.get() == Some(screen) && self.app.data().screen == screen
     }
 
     fn listen(self: &Rc<Self>, act: &Act) {
-        /// `act.on_name(|v, args| …)`, with the view in it.
+        /// `act.on_name(|v, args| …)`, with the view in it. The window shows
+        /// what came of it before the next click.
         macro_rules! on {
             ($name:ident, |$v:ident $(, $arg:ident)*| $do:expr) => {{
                 let $v = self.clone();
-                act.$name(move |$($arg),*| $do);
+                act.$name(move |$($arg),*| {
+                    $do;
+                    $v.catch_up();
+                });
             }};
         }
         on!(on_choose, |v, device| {
@@ -223,7 +242,7 @@ impl<S: System> View<S> {
                 .iter()
                 .find(|d| d.device == *device)
                 .cloned();
-            if let Some(d) = drive {
+            if let Some(d) = drive.filter(|_| v.on(Screen::Drives)) {
                 v.run(|a| async move { a.choose(d).await });
             }
         });
@@ -232,19 +251,18 @@ impl<S: System> View<S> {
         on!(on_set_show_all, |v, all| v
             .run(move |a| async move { a.toggle_all(all).await }));
         on!(on_back, |v| v.back());
-        on!(on_reanalyze, |v| v
-            .run(|a| async move { a.analyze().await }));
+        on!(on_reanalyze, |v| if !v.app.data().busy {
+            v.run(|a| async move { a.analyze().await });
+        });
         on!(on_go, |v| v.go());
-        on!(on_other, |v| v
-            .run(|a| async move { a.open_format().await }));
+        on!(on_other, |v| v.open_format());
         on!(on_set_consolidate, |v, on| v.app.set_consolidate(on));
         on!(on_toggle_files, |v| {
             v.see_all.set(!v.see_all.get());
             v.refresh();
         });
         on!(on_open_copy, |v| v.app.open_copy());
-        on!(on_open_format, |v| v
-            .run(|a| async move { a.open_format().await }));
+        on!(on_open_format, |v| v.open_format());
         on!(on_pick_files, |v| v
             .run(|a| async move { a.pick_copy_sources().await }));
         on!(on_remove_file, |v, path| v.app.remove_copy_source(&path));
@@ -265,16 +283,13 @@ impl<S: System> View<S> {
             }
         });
         on!(on_set_label, |v, label| {
-            let mut label = label.to_string();
-            while label.encode_utf16().count() > 11 {
-                label.pop();
-            }
+            let label = fitting(&v.app.data().format_label, &label);
             v.app.set_format_label(label);
         });
-        on!(on_answer_format, |v, yes| if yes {
-            v.run(|a| async move { a.format().await });
-        } else {
+        on!(on_answer_format, |v, yes| if !yes {
             v.app.ask_format(false);
+        } else if v.app.data().format_ask {
+            v.run(|a| async move { a.format().await });
         });
         on!(on_answer_close, |v, yes| if yes {
             v.run(|a| async move { a.stop_and_close().await });
@@ -283,9 +298,18 @@ impl<S: System> View<S> {
         });
     }
 
+    fn open_format(&self) {
+        if self.on(Screen::Analysis) {
+            self.run(|a| async move { a.open_format().await });
+        }
+    }
+
     fn back(&self) {
         let to = {
             let d = self.app.data();
+            if d.busy || self.screen.get() != Some(d.screen) {
+                return;
+            }
             match d.screen {
                 Screen::Plan => Some(Screen::Analysis),
                 Screen::Copy if d.work.is_some() => Some(Screen::Result),
@@ -302,6 +326,16 @@ impl<S: System> View<S> {
 
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
+        let now = self.app.sys.now();
+        let double = now - self.pressed.replace(now) < DOUBLE_CLICK;
+        // not what the button says any more, or it was off
+        let shown = self
+            .win
+            .upgrade()
+            .map(|w| w.global::<State>().get_go_enabled());
+        if !self.on(self.app.screen()) || shown != Some(true) {
+            return;
+        }
         let (screen, again) = {
             let d = self.app.data();
             let again = match d.screen {
@@ -334,7 +368,7 @@ impl<S: System> View<S> {
             }
             Screen::Recover => self.run(|a| async move { a.recover().await }),
             // a double click on "Back to the queue" ends here, on the same spot
-            Screen::Copy if self.app.sys.now() - self.since.get() < DOUBLE_CLICK => {}
+            Screen::Copy if double => {}
             Screen::Copy => self.run(|a| async move { a.copy().await }),
             Screen::Format => self.app.ask_format(true),
             Screen::Drives => {}
@@ -348,7 +382,13 @@ impl<S: System> View<S> {
             return;
         }
         let v = self.clone();
-        self.app.sys.spawn(async move { v.refresh() });
+        self.app.sys.spawn(async move { v.catch_up() });
+    }
+
+    fn catch_up(self: &Rc<Self>) {
+        if self.pending.get() {
+            self.refresh();
+        }
     }
 
     /// The colours or the scale of the legend are others now.
@@ -967,6 +1007,23 @@ impl<S: System> View<S> {
 
 /// A plan without a single step: nothing to do, the free space cannot be
 /// gathered more, or no file in pieces fits anywhere.
+/// The name as the web's field with maxlength leaves it: of what is typed or
+/// pasted, only what fits goes in; the letters that were there stay.
+fn fitting(old: &str, new: &str) -> String {
+    let same = |(a, b): &(char, char)| a == b;
+    let head = old.chars().zip(new.chars()).take_while(same).count();
+    let mut left: Vec<char> = new.chars().collect();
+    let tail = old.chars().rev().zip(new.chars().rev());
+    let tail = tail.take_while(same).count().min(left.len() - head);
+    let mut end = left.len() - tail; // of what is new
+    let long = |l: &[char]| l.iter().map(|c| c.len_utf16()).sum::<usize>() > 11;
+    while long(&left) {
+        end = end.max(1) - 1;
+        left.remove(end);
+    }
+    left.into_iter().collect()
+}
+
 fn plan_is_empty(d: &Data) -> bool {
     let still = |r: &crate::flow::ResultEv| r.steps == 0 && r.marked_contiguous == 0;
     d.plan.as_ref().is_some_and(|p| p.nothing_to_do) || d.plan_result.as_ref().is_some_and(still)

@@ -832,7 +832,7 @@ impl<S: System> App<S> {
         self.data().closing
     }
 
-    fn screen(&self) -> Screen {
+    pub fn screen(&self) -> Screen {
         self.data().screen
     }
 
@@ -1070,15 +1070,18 @@ impl<S: System> App<S> {
     }
 
     pub async fn back_to_drives(&self) {
-        if self.data().busy {
-            return;
-        }
+        let (name, drive) = {
+            let d = self.data();
+            match &d.drive {
+                Some(drive) if !d.busy => (d.drive_name().to_string(), drive.clone()),
+                _ => return,
+            }
+        };
         // The list comes at once and is read when the drive is mounted again.
         let (_over, wait) = bounded(1);
         *self.leaving.borrow_mut() = Some(wait);
-        let (name, drive) = self.set(|d| {
-            let name = d.drive_name().to_string();
-            let drive = d.drive.take().unwrap();
+        self.set(|d| {
+            d.drive = None;
             d.drives = vec![];
             d.drives_problem = None;
             d.drives_loading = true;
@@ -1093,7 +1096,6 @@ impl<S: System> App<S> {
             d.problem = None;
             d.released = Released::None;
             d.screen = Screen::Drives;
-            (name, drive)
         });
         if let Some(problem) = self.release(&drive, true).await {
             self.set(|d| {
@@ -2010,6 +2012,9 @@ impl<S: System> App<S> {
     }
 
     pub async fn stop_and_close(&self) {
+        if self.closing() {
+            return;
+        }
         self.set(|d| d.closing = true);
         self.sys.stop_engine();
         over(&self.current).await;
