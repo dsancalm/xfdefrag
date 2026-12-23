@@ -532,6 +532,11 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("edit.all", "Seleccionar todo", "Select all"),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
+    ("menu.window", "Ventana", "Window"),
+    ("menu.minimize", "Minimizar", "Minimize"),
+    ("menu.zoom", "Zoom", "Zoom"),
+    ("menu.fullscreen", "Pantalla completa", "Full Screen"),
+    ("menu.close", "Cerrar ventana", "Close Window"),
 ];
 
 /// Where what was typed takes to in a list: the next one after `at` that starts

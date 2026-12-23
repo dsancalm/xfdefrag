@@ -486,6 +486,8 @@ impl<S: System> View<S> {
         let Some(m) = m else {
             if d.screen == Screen::Drives {
                 self.map.show(None);
+            } else {
+                self.map.hide();
             }
             return;
         };

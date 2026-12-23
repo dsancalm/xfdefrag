@@ -84,6 +84,7 @@ fn queue(events: &mut Vec<Value>, v: Value) {
 
 impl System for Desktop {
     fn spawn(&self, f: impl Future<Output = ()> + 'static) {
+        // INFALLIBLE: the flow runs on the window's thread, with the backend chosen
         slint::spawn_local(f).expect("on the window's thread");
     }
 
@@ -158,6 +159,7 @@ impl System for Desktop {
         let (tx, end) = async_channel::bounded(1);
         std::thread::spawn(move || {
             let each = |v| {
+                // INFALLIBLE: nothing panics with the queue locked
                 queue(&mut q.lock().unwrap(), v);
                 let _ = wake.try_send(()); // full: it is already on its way
             };
@@ -167,6 +169,7 @@ impl System for Desktop {
         });
         loop {
             let more = woken.recv().await.is_ok();
+            // INFALLIBLE: as above
             let got = std::mem::take(&mut *events.lock().unwrap());
             got.into_iter().for_each(&mut *on_event);
             if !more {
