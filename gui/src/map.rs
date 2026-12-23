@@ -713,6 +713,8 @@ impl MapPanel {
         let Some((device, mut shown)) = shown else {
             if !self.0.home.replace(true) {
                 self.demo(motion);
+                // the first screen told its width before anyone listened
+                self.refresh();
             }
             return;
         };
