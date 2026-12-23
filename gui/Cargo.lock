@@ -5424,6 +5424,7 @@ version = "1.7.0"
 dependencies = [
  "async-channel",
  "core-foundation-sys",
+ "i-slint-backend-testing",
  "icu_normalizer",
  "libc",
  "objc2-app-kit 0.3.2",

@@ -515,8 +515,10 @@ impl<S: System> View<S> {
         update(&self.lists.drives, rows, |a, b| a.device == b.device);
         s.set_drives_loading(d.drives_loading);
         s.set_show_all(d.show_all);
-        s.set_not_mounted(match &d.not_mounted {
-            Some(n) if !d.drives_loading => {
+        // the notice above the list: first what the user has just asked for
+        s.set_not_mounted(match (&d.image_problem, &d.not_mounted) {
+            (Some(p), _) => fault(d, t("drives.imageError").into(), p, &p.message),
+            (None, Some(n)) if !d.drives_loading => {
                 let title = tv("drives.notMountedAgain", &[("a", n.name.clone())]);
                 fault(d, title, &n.problem, &n.problem.message)
             }
