@@ -2,13 +2,14 @@
 //! The window's state and screens, through the seam the app uses (testing.rs);
 //! with XFD_IMAGE (a rust/eq/mkimg.py image), also with the real engine.
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{mock_elapsed_time, ElementHandle};
 use serde_json::{json, Value};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use crate::flow::{Drive, Released};
 use crate::testing::{check, later, never_says, now, says, usb, Bench};
@@ -1004,6 +1005,46 @@ fn a_format_asked_for_or_agreed_to_twice_is_one_format() {
     assert_eq!(asked, ["format -y", "check --map"]);
     assert_eq!(b.app.data().screen, Screen::Analysis);
     assert!(b.app.data().formatted.is_some());
+}
+
+/// The question erases a drive: Return has to do what the last Tab chose, also
+/// while the dialog comes in and while the state behind it is written again.
+#[test]
+fn every_tab_in_the_question_about_formatting_counts_from_the_first_moment() {
+    use slint::platform::Key;
+    for ms in [0, 16, 100, 1000] {
+        for tabs in 0..5 {
+            let b = Bench::new();
+            b.engine(anything);
+            b.win.global::<Act>().invoke_open_format();
+            b.settle();
+            b.win.global::<Act>().invoke_go();
+            b.settle();
+            assert!(b.app.data().format_ask);
+            mock_elapsed_time(Duration::from_millis(ms));
+            let press = |key: Key| {
+                let text: slint::SharedString = key.into();
+                let window = b.win.window();
+                window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                window.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            for _ in 0..tabs {
+                press(Key::Tab);
+                b.app.ask_format(true); // writes the whole state again
+                b.advance(1.0);
+                mock_elapsed_time(Duration::from_millis(16));
+            }
+            press(Key::Return);
+            b.settle();
+            let d = b.app.data();
+            assert!(!d.format_ask, "{tabs} Tab at {ms} ms");
+            assert_eq!(
+                d.formatted.is_some(),
+                tabs % 2 == 1,
+                "{tabs} Tab at {ms} ms"
+            );
+        }
+    }
 }
 
 #[test]
