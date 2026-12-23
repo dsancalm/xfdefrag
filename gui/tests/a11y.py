@@ -158,7 +158,7 @@ class Window:
         last = None
         while True:
             time.sleep(0.25)
-            now = [(n.path, self.box(n)) for n in self.all("button")]
+            now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
             if now == last:
                 return
             last = now
@@ -193,7 +193,7 @@ class Window:
                         ("x", c.c_short), ("y", c.c_short), ("w", c.c_ushort), ("h", c.c_ushort), ("pad", c.c_long * 24)]
         x, ext = c.CDLL("libX11.so.6"), c.CDLL("libXdamage.so.1")
         x.XOpenDisplay.restype = c.c_void_p
-        for f in (x.XPending, x.XFlush, x.XCloseDisplay):
+        for f in (x.XPending, x.XCloseDisplay):
             f.argtypes = [c.c_void_p]
         x.XNextEvent.argtypes = [c.c_void_p, c.c_void_p]
         ext.XDamageQueryExtension.argtypes = [c.c_void_p, c.c_void_p, c.c_void_p]
@@ -201,7 +201,8 @@ class Window:
         d = x.XOpenDisplay(self.env["DISPLAY"].encode())
         ext.XDamageQueryExtension(d, c.byref(c.c_int()), c.byref(c.c_int()))
         ext.XDamageCreate(d, int(self.id), 0)  # each rectangle as it is painted
-        x.XFlush(d)
+        x.XSync.argtypes = [c.c_void_p, c.c_int]
+        x.XSync(d, 1)  # the first one is the whole window, painted or not
         out, ev, start = [], Damage(), time.monotonic()
         while (now := time.monotonic() - start) < seconds:
             while x.XPending(d):

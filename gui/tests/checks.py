@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import inspect
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -278,9 +279,9 @@ def keyboard(e):
     s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
     reach(s.all("combobox")[0].name)
     s.key("Return")
-    s.wait_text("1 MB", 5)
+    s.wait(lambda: any(n.name == "1 MB" for n in s.nodes()), 5)
     s.key("Escape")
-    s.wait(lambda: "1 MB" not in s.text(), 5, "Escape closes the list")
+    s.wait(lambda: not any(n.name == "1 MB" for n in s.nodes()), 5, "Escape closes the list")
     s.key("Tab")
     s.wait(lambda: s.focused() and s.focused().role == "entry", 5, "the name has the keyboard: %s" % s.focused())
     s.key("ctrl+a", "T", "e", "c", "l", "a")
@@ -423,15 +424,16 @@ def odd_names(e):
     s.wait_text("Cañón 写真🎮")
     e.shot(s, "odd-1-list")
     e.choose(s, "Cañón 写真🎮")
-    s.click(tx("Ver los", "Show all"))
-    for name in ("写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"):
-        s.wait_text(name, 5)
-    e.shot(s, "odd-2-analysis")
-    x, y, w, h = s.box(next(n for n in s.nodes() if n.name.startswith("WWWW")))
-    s.mouse(x + w / 2, y + h / 2)
-    for i in range(3, 6):
-        s.xdotool("click", "--repeat", "6", "5")
-        e.shot(s, "odd-%d-analysis" % i)
+    more = tx("Ver los", "Show all")
+    any(s.find(more) for _ in s.down(next(n for n in s.nodes() if n.name.startswith("WWWW"))))  # below what is in sight
+    s.click(more)
+    names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
+    time.sleep(0.5)
+    for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):
+        seen |= {n.name for n in s.nodes()}
+        if i % 6 == 0:
+            e.shot(s, "odd-2-analysis-%d" % (i // 6), 0)
+    expect(not names - seen, "not in the list: %s" % (names - seen))
     s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     folder = os.path.join(e.tmp, "carpeta ñ 写真 🎮", "otra carpeta con un nombre muy largo para que no quepa")
     os.makedirs(folder)
@@ -591,8 +593,7 @@ def closing(e):
         whole(img, before)
         print("   closed at the", where)
 
-    # working
-    for name, work in (("defragmenting", working), ("copying", copying)):
+    def stopped(name, work, after):
         s = fresh()
         e.choose(s)
         work(s)
@@ -613,8 +614,10 @@ def closing(e):
         expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
         e.procs.remove(s.proc)
         e.mounted_again(dev)
-        whole(img, before)
+        whole(img, after)
         print("   closed while", name)
+
+    stopped("defragmenting", working, before)
 
     # ended by force (a signal is not caught, as in 1.6.9): the drive is left
     # half-done, and the repair puts it right
@@ -644,22 +647,18 @@ def closing(e):
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
     e.slow()
     s.click(tx("Reparar ahora", "Repair now"))
+    time.sleep(0.3)
     close_window(e, s)
-    try:
-        s.wait_text(finish[0], 5)
-        e.shot(s, "closing-repairing", 0.6)
-        s.click(finish[1])
-        print("   closed while repairing")
-    except TimeoutError:
-        print("   the repair ended before the window was closed")
+    s.wait_text(finish[0], 5)
+    s.click(finish[1])  # at once: the question goes when the repair ends
     e.slow(False)
-    if s.proc.poll() is None and finish[0] not in s.text():
-        close_window(e, s)
-    s.proc.wait(60)
+    expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
     e.procs.remove(s.proc)
     whole(img, before)
+    print("   closed while repairing")
 
     # formatting: it cannot be stopped, it finishes and closes
+    e.udisks([d])  # mounted, as when it is plugged in
     s = fresh()
     e.choose(s)
     s.click(tx("Formatear…", "Format…"))
@@ -679,6 +678,8 @@ def closing(e):
     e.procs.remove(s.proc)
     e.mounted_again(dev)
     whole(img, {})
+    # on the empty drive, where it fits
+    stopped("copying", copying, {})
 
 
 def desktop(e):
@@ -746,7 +747,7 @@ def motion(e):
         end = s.frames(2)
         say("result, at rest", end)
         e.stop_app(s)
-        expect(len(still) <= 1 and len(end) <= 1, "it paints at rest: %d and %d frames" % (len(still), len(end)))
+        expect(not still and not end, "it paints at rest: %d and %d frames" % (len(still), len(end)))
         if less:
             expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
             expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
