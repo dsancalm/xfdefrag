@@ -112,9 +112,7 @@ class Window:
 
     def click(self, name, role="button"):
         """The action of the first one that is on, as a screen reader asks for it."""
-        n = self.find(name, role)
-        if not n:
-            raise AssertionError("no %s with %r" % (role, name))
+        n = self.wait(lambda: self.find(name, role), 10, "no %s with %r" % (role, name))
         self.act(n)
 
     def act(self, node):

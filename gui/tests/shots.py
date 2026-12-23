@@ -206,13 +206,16 @@ def pick_gap(e, s, args, tx, suffix, dev):
     clickable = [c for c in range(-(-fs.ncl // per)) if any(g[0] < 2 + (c + 1) * per and g[0] + g[1] > 2 + c * per for g in fits)]
     cell = clickable[-1]
     x, y, w, _ = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
-    pitch = w / 64
+    x, y, pitch = x + 24, y + 24, (w - 48) / 64  # the frame around it: 12 px at scale 2
     at = lambda c: (x + (c % 64 + .5) * pitch, y + (c // 64 + .5) * pitch)
-    s.mouse(*at(next(c for c in range(cell, -1, -1) if c not in clickable)))
-    time.sleep(0.3)
-    arrow = s.pointer()
-    s.mouse(*at(cell))
-    s.wait(lambda: s.pointer() != arrow, 5, "the pointer does not change over a gap that can be chosen")
+    other = next(c for c in range(cell, -1, -1) if c not in clickable)
+    def shape(c):  # it follows from the second movement on
+        s.mouse(*at(c))
+        time.sleep(0.2)
+        s.mouse(*at(c + .1))
+        time.sleep(0.2)
+        return s.pointer()
+    expect(shape(other) != shape(cell), "the pointer does not change over a gap that can be chosen")
     s.mouse(*at(cell), "click", "1")
     s.wait_text(tx("Volver al más pequeño", "Back to the smallest"))
     shot(s, args.out, "07c-copia-otro-hueco" + suffix)
@@ -602,7 +605,7 @@ def main():
         # analyzing again asks for nothing
         s.click(tx("Analizar otra vez", "Analyze again"))
         # the analysis screen, once the new check is over (the old one shows meanwhile)
-        s.wait(lambda: s.find(tx("Copiar archivos en una pieza", "Copy files in one piece")), 120)
+        s.wait(lambda: s.find(tx("Desfragmentar…", "Defragment…")), 120)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         # the free space cannot be gathered any more: no empty plan to start
         s.click(tx("Desfragmentar…", "Defragment…"))
