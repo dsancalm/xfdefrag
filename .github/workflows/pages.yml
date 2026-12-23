@@ -9,9 +9,9 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'gui/src/lib/tokens.css', '.github/pages/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['web/**', 'gui/src/lib/tokens.css', '.github/pages/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,9 +31,9 @@ jobs:
           node-version: 22
       - name: Validate the HTML
         run: npx --yes html-validate@11.29.0 -c .github/pages/htmlvalidate.json web/index.html web/en/index.html web/404.html
-      # The page copies the app's theme; the two files must not drift apart.
-      - name: Compare the theme tokens with the app's
-        run: cmp gui/src/lib/tokens.css web/css/tokens.css
+      # The page and the app share the colours; they must not drift apart.
+      - name: Compare the colours with the app's
+        run: python3 .github/pages/tokens.py
       - name: Install Playwright and axe-core
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.66.0 @axe-core/playwright@4.14.1
