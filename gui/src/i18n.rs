@@ -70,6 +70,7 @@ fn decimal(n: f64, min: usize, max: usize) -> String {
             }
         }
     }
+    // INFALLIBLE: made of the ASCII that format! wrote for a number
     let digits = String::from_utf8(digits).unwrap();
     let (whole, mut frac) = digits.split_at(digits.len() - max);
     while frac.len() > min && frac.ends_with('0') {
@@ -160,6 +161,7 @@ pub fn roughly(sec: f64) -> String {
 /// A part of one: 12,5 % in Spanish (its space does not break), 12.5% in English.
 pub fn percent(p: f64) -> String {
     // the point is moved, not multiplied: 0.07 * 100 is 7.000000000000001
+    // INFALLIBLE: a part of a total that is not 0, so a finite number
     let hundred: f64 = format!("{p}e2").parse().unwrap();
     let space = match LANG.get() {
         Lang::Es => "\u{a0}",
