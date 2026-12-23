@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+// A short table of figures: a label and its value, and the value before when
+// `compare` asks for two columns.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { Figure, FigureKind, Fmt } from "../state.slint";
+import { Bare, BareMuted, BareTiny, Body, Muted, Tiny } from "../components/text.slint";
+
+/// A figure that runs to its value. Screen readers get only the value.
+component Count inherits Body {
+    in property <Figure> figure;
+    property <float> to: figure.to;
+    property <float> shown: figure.from;
+    animate shown { duration: 900ms; easing: Motion.slide; enabled: Motion.on; }
+    init => { shown = to; }
+    changed to => { shown = to; }
+
+    text: figure.kind == FigureKind.text || shown == to ? figure.value
+        : figure.kind == FigureKind.num ? Fmt.num(round(shown)) : Fmt.bytes(round(shown));
+    accessible-label: figure.value;
+}
+
+export component Figures inherits VerticalLayout {
+    in property <[Figure]> rows;
+    in property <bool> compare;
+    // of the two columns of values: what is left over is shared out by width, as in an HTML table
+    property <length> was-min: max(was-head.preferred-width, was-col.preferred-width) + 12px;
+    property <length> now-min: max(now-head.preferred-width, now-col.preferred-width) + 12px;
+    property <float> share: max(1, self.width / (labels.preferred-width + was-min + now-min));
+    property <length> was: was-min * share - 12px;
+    property <length> now: now-min * share - 12px;
+
+    if root.compare: HorizontalLayout {
+        padding-bottom: 6px;
+        alignment: end;
+        spacing: 12px;
+        Tiny { width: root.was; text: Fmt.t("result.before"); horizontal-alignment: right; }
+        Tiny { width: root.now; text: Fmt.t("result.now"); horizontal-alignment: right; }
+    }
+    for row[i] in root.rows: Rectangle {
+        if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            padding-top: i > 0 ? 9px : 8px;
+            padding-bottom: 8px;
+            spacing: 12px;
+            Muted { text: row.label; font-size: 13px; leading: 18.57px; horizontal-stretch: 1; vertical-alignment: center; }
+            if root.compare: Muted { width: root.was; text: row.was; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
+            Count { width: root.compare ? root.now : self.preferred-width; figure: row; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
+        }
+    }
+    // only to measure
+    Rectangle {
+        height: 0;
+        visible: false;
+        was-head := BareTiny { x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
+        now-head := BareTiny { x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
+        labels := VerticalLayout { x: 0; for row in root.rows: BareMuted { text: row.label; font-size: 13px; wrap: no-wrap; } }
+        was-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.was; wrap: no-wrap; } }
+        now-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.value; font-weight: 500; wrap: no-wrap; } }
+    }
+}

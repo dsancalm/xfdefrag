@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// The text styles of the app.
+import { Theme } from "../theme/tokens.slint";
+import { Fmt } from "../state.slint";
+import { Landing } from "focus-ring.slint";
+
+/// 14 px on a line of 20. The Bare ones are for what a control says in its
+/// own label: screen readers do not find them.
+export component Bare inherits Text {
+    in property <length> leading: 20px;
+    font-size: 14px;
+    color: Theme.foreground;
+    wrap: word-wrap;
+    // v1.6.9's WebKit rounded each letter to whole pixels, which at 14 px ran wider
+    letter-spacing: self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
+    // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
+    line-height-factor: root.leading / (root.font-size * 1.3);
+    accessible-role: none;
+}
+export component BareMuted inherits Bare { color: Theme.muted-foreground; }
+/// 13 px on 18: notes and helps.
+export component BareSmall inherits BareMuted { font-size: 13px; leading: 18px; }
+/// 12 px on 16.
+export component BareTiny inherits BareMuted { font-size: 12px; leading: 16px; }
+
+export component Body inherits Bare { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Muted inherits BareMuted { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Small inherits BareSmall { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Tiny inherits BareTiny { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+
+/// The heading of a screen. It takes the focus when what had it goes away
+/// with the screen before, so that Tab and screen readers carry on from here.
+export component Heading inherits Rectangle {
+    in property <string> text;
+    in property <bool> large; // 30 px instead of 22
+    /// Takes the focus as soon as it is there.
+    in property <bool> grab;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+    forward-focus: scope;
+    init => { if root.grab { scope.take(); } }
+    public function take() { scope.take(); }
+
+    scope := Landing { }
+    VerticalLayout {
+        Bare {
+            text: root.text;
+            font-size: root.large ? 30px : 22px;
+            leading: root.large ? 36px : 28px;
+            letter-spacing: root.large ? -0.54px : -0.264px;
+            font-weight: 600;
+        }
+    }
+}
+
+component Word inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size;
+    in property <length> leading;
+    in property <int> font-weight: 400;
+    in property <color> ink: Theme.muted-foreground;
+    in property <length> room; // a longer one is cut
+    width: min(large.preferred-width / 16, root.room);
+    height: word.preferred-height;
+    word := Bare {
+        width: 100%;
+        text: root.text;
+        font-size: root.font-size;
+        leading: root.leading;
+        font-weight: root.font-weight;
+        color: root.ink;
+        wrap: root.width < root.room ? no-wrap : word-wrap;
+    }
+    // in a Flickable: what it holds takes no room in the layout
+    Flickable {
+        visible: false;
+        interactive: false;
+        large := Text {
+            text: root.text;
+            font-size: root.font-size * 16;
+            font-weight: root.font-weight;
+            letter-spacing: word.letter-spacing * 16;
+            accessible-role: none;
+        }
+    }
+}
+
+/// Two texts that run on in one paragraph: the first one stands out.
+export component Lead inherits Rectangle {
+    in property <string> strong;
+    in property <string> text;
+    in property <length> font-size: 14px;
+    in property <length> leading: 20px;
+    in property <int> strong-weight: 500;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
+
+    // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
+    // whole pixel, which made the spaces uneven: it is measured 16 times as large.
+    box := FlexboxLayout {
+        flex-wrap: wrap;
+        // a space in this font
+        spacing-horizontal: root.font-size * 0.28;
+        alignment: start;
+        for word in Fmt.words(root.strong): Word { text: word; font-size: root.font-size; leading: root.leading; font-weight: root.strong-weight; room: root.width; ink: Theme.foreground; }
+        for word in Fmt.words(root.text): Word { text: word; font-size: root.font-size; leading: root.leading; room: root.width; }
+    }
+}

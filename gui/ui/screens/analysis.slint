@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+import { Theme } from "../theme/tokens.slint";
+import { Act, Fmt, State } from "../state.slint";
+import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
+import { Checkbox } from "../components/checkbox.slint";
+import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
+import { FaultBox, NoticeBox } from "../parts/alert.slint";
+import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Rise } from "../parts/rise.slint";
+
+export component Analysis inherits Side {
+    // each state comes in as a screen of its own, and takes the focus
+    if State.fault.title != "": SideText {
+        Rise { FaultBox { fault: State.fault; grab: true; } }
+        for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Muted { text: remark; } }
+    }
+    if State.fault.title == "" && !State.analysis-ready: SideText {
+        Rise { Heading { text: State.title; grab: true; } }
+        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+    }
+    if State.fault.title == "" && State.analysis-ready: SideText {
+        Rise { Heading { text: State.title; grab: true; } }
+        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        for notice[i] in State.notices: Rise { order: 2 + i; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
+        if State.files.length > 0: Rise {
+            order: min(4, 2 + State.notices.length);
+            Rectangle { height: 24px; }
+            Body { text: Fmt.t("analysis.top"); font-weight: 600; }
+            Rectangle { height: 8px; }
+        }
+        if State.files.length > 0: Rise {
+            order: min(4, 3 + State.notices.length);
+            for file[i] in State.files: Rectangle {
+                height: i == 0 ? 56px : 57px;
+                accessible-role: AccessibleRole.text;
+                accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
+                if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-top: i == 0 ? 8px : 9px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: start;
+                        horizontal-stretch: 1;
+                        min-width: 0;
+                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
+                        Rectangle { height: 1.5px; }
+                        BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
+                        Rectangle { height: 3px; }
+                        BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+                    }
+                }
+            }
+        }
+        if State.more-label != "": Rise {
+            order: 4;
+            Rectangle { height: 8px; }
+            HorizontalLayout { alignment: start; Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } } }
+            if State.listed-note != "": VerticalLayout { padding-top: 4px; Tiny { text: State.listed-note; } }
+        }
+    }
+
+    if State.fault.title != "" && (State.go-label != "" || State.other-label != ""): SideActions {
+        if State.go-label != "": Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        if State.other-label != "": Button { variant: ButtonVariant.outline; text: State.other-label; clicked => { Act.other(); } }
+    }
+    if State.fault.title == "" && State.analysis-ready: SideActions {
+        Checkbox {
+            text: Fmt.t("analysis.consolidate");
+            help: Fmt.t("analysis.consolidateHelp");
+            checked: State.consolidate;
+            toggled(on) => { Act.set-consolidate(on); }
+        }
+        Rectangle { height: 0; }
+        Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        Button { variant: ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
+        Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
+    }
+}

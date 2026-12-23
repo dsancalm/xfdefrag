@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "xfdefrag-gui"
+version = "1.7.0"
+description = "xfdefrag: defragment FAT and exFAT drives (graphical app)"
+authors = ["xfdefrag"]
+license = "MIT"
+repository = "https://github.com/dsancalm/xfdefrag"
+edition = "2021"
+rust-version = "1.88"
+
+[workspace]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "unstable-winit-030", "raw-window-handle-06", "renderer-software"] }
+async-channel = "2"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sys-locale = "0.3"
+libc = "0.2"
+xfdefrag-engine = { path = "../rust/engine" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Metal: there the software renderer paints the whole window in every frame
+slint = { version = "1.19", default-features = false, features = ["renderer-skia"] }
+core-foundation-sys = "0.8"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSColor", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+
+[dev-dependencies]
+i-slint-backend-testing = "1.19.1"
+png = "0.18"
+
+[build-dependencies]
+serde_json = "1"
+slint-build = "1.19"
+
+[profile.release]
+# the engine runs here: its panics must unwind, so that the run catches them
+# and the drive is never remounted after one (ADR-006 in rust/DECISIONS.md)
+panic = "unwind"
+codegen-units = 1
+lto = true
+strip = true
+
+[package.metadata.packager]
+product-name = "XFDefrag"
+identifier = "io.github.dsancalm.xfdefrag"
+description = "Defragment FAT and exFAT drives"
+category = "Utility"
+icons = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"]
+out-dir = "target/package"
+before-packaging-command = "./appimage-licenses.sh collect"
+
+[package.metadata.packager.deb]
+desktop-template = "xfdefrag-gui.desktop"    # the AppImage uses it too
+
+# the libraries that winit opens with dlopen, which linuxdeploy does not see,
+# and the licences (appimage-licenses.sh). Not with `libs`: on arm64 it puts
+# them in usr/lib/aarch64-linux-gnu, where AppRun does not look.
+[package.metadata.packager.appimage]
+files = { "target/appimage/lib" = "usr/lib", "target/appimage/share" = "usr/share" }
+excluded-libraries = ["libpng16.so.*", "libbrotli*", "libbz2.so.*", "libXau.so.*", "libXdmcp.so.*", "libbsd.so.*", "libmd.so.*"]
+
+[package.metadata.packager.macos]
+signing-identity = "-"
+minimum-system-version = "11.0"

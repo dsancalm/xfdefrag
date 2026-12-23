@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+// The checkbox of shadcn/ui with its label; `help`: a line of small print below.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FocusRing, Keys, Input } from "focus-ring.slint";
+import { Icon, Icons } from "icon.slint";
+import { Bare, BareSmall } from "text.slint";
+
+export component Checkbox inherits Rectangle {
+    in property <bool> checked;
+    in property <string> text;
+    in property <string> help;
+    callback toggled(bool);
+
+    forward-focus: keys;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-description: help;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+
+    TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.toggled(!root.checked); } }
+
+    Rectangle {
+        x: 0; y: 2px;
+        width: 16px; height: 16px;
+        keys := Keys { activated => { root.toggled(!root.checked); } }
+        Rectangle {
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: root.checked ? Theme.primary : Theme.input;
+            background: root.checked ? Theme.primary : Theme.input.transparentize(Theme.is-dark ? 70% : 100%);
+            animate background, border-color { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+        }
+        if root.checked: Icon { source: Icons.check; size: 14px; color: Theme.primary-foreground; }
+        FocusRing { active: keys.ring; radius: 4px; }
+    }
+    VerticalLayout {
+        padding-left: 26px;
+        spacing: 4px;
+        Bare { text: root.text; font-weight: 500; }
+        if root.help != "": BareSmall { text: root.help; }
+    }
+}

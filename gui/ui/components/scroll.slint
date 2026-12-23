@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// Areas that scroll: with the wheel, the bar and, when `focusable`, the keyboard.
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing, Keys } from "focus-ring.slint";
+
+component ScrollBase inherits Rectangle {
+    in property <bool> focusable;
+    in property <string> label;
+    in property <length> radius;
+    in property <length> ring-offset: -2px;
+    in-out property <length> content-x <=> flick.content-x;
+    in-out property <length> content-y <=> flick.content-y;
+    in-out property <length> content-width <=> flick.content-width;
+    in-out property <length> content-height <=> flick.content-height;
+    out property <length> visible-width <=> flick.width;
+    out property <length> visible-height <=> flick.height;
+    property <bool> overflows: flick.content-height > flick.height + 0.5px;
+    property <length> range: flick.content-height - flick.height;
+
+    // the length of a long list is a guess until its last rows are made
+    property <bool> to-end;
+    changed range => { if to-end { flick.content-y = -max(0px, root.range); } }
+
+    public function scroll-by(by: length) {
+        root.to-end = false;
+        flick.content-y = clamp(flick.content-y - by, min(0px, -root.range), 0px);
+    }
+
+    forward-focus: keys;
+
+    keys := Keys {
+        enabled: root.focusable && root.overflows;
+        focus-on-click: true;
+        activated => { root.scroll-by(flick.height); }
+        other-key(key) => {
+            if key == Key.DownArrow { root.scroll-by(40px); return true; }
+            if key == Key.UpArrow { root.scroll-by(-40px); return true; }
+            if key == Key.PageDown { root.scroll-by(flick.height); return true; }
+            if key == Key.PageUp { root.scroll-by(-flick.height); return true; }
+            if key == Key.Home { root.scroll-by(-flick.content-height); return true; }
+            if key == Key.End { root.scroll-by(flick.content-height); root.to-end = true; return true; }
+            false
+        }
+        flick := Flickable {
+            mouse-drag-pan-enabled: false;
+            flicked => { root.to-end = false; }
+            @children
+        }
+    }
+
+    if root.overflows: Rectangle {
+        property <length> track: root.height - 14px;
+        property <length> thumb: max(24px, self.track * flick.height / flick.content-height);
+        property <length> grab;
+        x: parent.width - self.width;
+        width: 10px;
+        Rectangle {
+            x: parent.width - self.width - 3px;
+            y: 7px - flick.content-y / root.range * (parent.track - self.height);
+            width: bar.has-hover || bar.pressed ? 6px : 3px;
+            height: parent.thumb;
+            border-radius: self.width / 2;
+            background: Theme.foreground.transparentize(bar.has-hover || bar.pressed ? 60% : 78%);
+        }
+        bar := TouchArea {
+            function to(y: length) {
+                flick.content-y = -clamp((y - 7px) / (parent.track - parent.thumb), 0, 1) * root.range;
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    let top = 7px - flick.content-y / root.range * (parent.track - parent.thumb);
+                    parent.grab = self.mouse-y >= top && self.mouse-y <= top + parent.thumb ? self.mouse-y - top : parent.thumb / 2;
+                    self.to(self.mouse-y - parent.grab);
+                }
+            }
+            moved => { self.to(self.mouse-y - parent.grab); }
+        }
+    }
+    FocusRing { active: keys.ring; radius: root.radius; offset: root.ring-offset; }
+}
+
+/// What it holds is a column, at least as tall as the area.
+export component ScrollArea inherits ScrollBase {
+    accessible-role: region;
+    accessible-label: self.label;
+    content-width: self.width;
+    content-height: max(self.height, column.preferred-height);
+    column := VerticalLayout {
+        width: root.width;
+        height: root.content-height;
+        @children
+    }
+}
+
+/// Slint makes only the rows in view when a component of this name holds one `for`.
+/// Silent: whoever uses it says what it is.
+export component ListView inherits ScrollBase { @children }

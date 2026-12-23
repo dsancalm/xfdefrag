@@ -3,18 +3,19 @@
 """A stand-in for udisks2 on a private D-Bus, to run the app on Linux
 without real drives (tests and screenshots in a container or CI).
 
-It serves the few udisks2 calls the app makes (src-tauri/src/udisks.rs):
+It serves the few udisks2 calls the app makes (src/udisks.rs):
 ObjectManager.GetManagedObjects, Filesystem.Unmount/Mount and
 Block.OpenDevice, for loop devices set up on real images. Mounting only
 changes the MountPoints property. Every call is appended to LOG, so a test
 can check the order (unmount, open, ... mount).
 It is also GNOME's session manager, which the app asks not to suspend
-(src-tauri/src/awake.rs): LOG.awake has a line while someone holds that.
+(src/awake.rs): LOG.awake has a line while someone holds that.
 LOG.looks gets a line each time the drives are asked for.
 
     fake_udisks.py CONFIG.json LOG
 CONFIG: [{"device": "/dev/loop0", "removable": true, "mounted_at": "/media/usuario/X",
-          "deny": false}, ...]  (type, version, label and size are read with blkid)
+          "deny": false, "stuck": false}, ...]  (type, version, label and size are read with blkid;
+          deny: the password is not given; stuck: it cannot be mounted again)
 
 Needs python3-dbus and python3-gi (/usr/bin/python3.12 on Ubuntu 24.04).
 """
@@ -77,6 +78,8 @@ class Obj(dbus.service.Object):
     @dbus.service.method(FS, in_signature="a{sv}", out_signature="s")
     def Mount(self, options):
         self.note("mount")
+        if self.cfg.get("stuck"):
+            raise dbus.exceptions.DBusException("wrong fs type, bad option, bad superblock", name="org.freedesktop.UDisks2.Error.Failed")
         if self.mounts:
             raise dbus.exceptions.DBusException("mounted", name="org.freedesktop.UDisks2.Error.AlreadyMounted")
         self.mounts = [self.cfg.get("mounted_at") or "/media/usuario/" + (self.block["IdLabel"] or "disk")]

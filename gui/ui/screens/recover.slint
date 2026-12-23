@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+import { Theme } from "../theme/tokens.slint";
+import { Act, State } from "../state.slint";
+import { Button, ButtonSize } from "../components/button.slint";
+import { Icon, Icons } from "../components/icon.slint";
+import { Body, Heading, Lead, Muted, Small } from "../components/text.slint";
+import { ScrollArea } from "../components/scroll.slint";
+import { FaultBox } from "../parts/alert.slint";
+import { SelectableLine, Side, SideActions, SideText } from "../parts/frame.slint";
+import { Rise } from "../parts/rise.slint";
+
+/// The yellow label above the heading of a page of text.
+export component Badge inherits HorizontalLayout {
+    in property <string> text;
+    alignment: start;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: Theme.warning;
+        HorizontalLayout {
+            padding: 4px;
+            padding-left: 8px;
+            padding-right: 10px;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Icon { source: Icons.warning; size: 14px; color: Theme.warning-foreground; } }
+            Body { text: root.text; font-size: 13px; leading: 18.57px; font-weight: 500; color: Theme.warning-foreground; wrap: no-wrap; }
+        }
+    }
+}
+
+/// A page of text where the map goes on other screens.
+export component Page inherits ScrollArea {
+    in property <string> text; // of the badge
+    in property <string> headline;
+    public function focus-title() { title.take(); }
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: min(620px, root.width);
+                padding: 48px;
+                padding-top: 24px;
+                padding-bottom: 40px;
+                Rise { Badge { text: root.text; } }
+                Rise { order: 1; Rectangle { height: 14px; } title := Heading { text: root.headline; large: true; grab: true; } }
+                @children
+            }
+        }
+    }
+}
+
+export component Recover inherits Page {
+    text: State.badge;
+    headline: State.headline;
+    // the button that repairs goes off meanwhile
+    property <bool> busy: State.busy;
+    changed busy => { self.focus-title(); }
+
+    Rise { order: 2; Rectangle { height: 12px; } Muted { text: State.p1; font-size: 16px; leading: 24px; } }
+    Rise { order: 3; Rectangle { height: 12px; } Lead { strong: State.p2-strong; text: State.p2; font-size: 16px; leading: 24px; strong-weight: 600; } }
+    Rise { order: 4; Rectangle { height: 28px; } Body { text: State.steps-title; font-weight: 600; } }
+    Rise {
+        order: 4;
+        Rectangle { height: 12px; }
+        for step[i] in State.steps: Rectangle {
+            min-height: State.steps-numbered ? 45px : 0px;
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            if State.steps-numbered: Rectangle {
+                x: 0; y: 11px;
+                width: 24px; height: 24px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.input;
+                Muted { text: i + 1; font-size: 12px; font-weight: 600; }
+            }
+            VerticalLayout {
+                padding-top: 11px;
+                padding-bottom: 10px;
+                padding-left: State.steps-numbered ? 40px : 0;
+                Body { text: step.title; font-weight: 500; }
+                if step.command == "" && step.text != "": Small { text: step.text; leading: 20px; }
+                if step.command != "": FlexboxLayout {
+                    flex-wrap: wrap;
+                    spacing-horizontal: 4px;
+                    Small { text: step.text; leading: 20px; }
+                    SelectableLine { text: step.command; max-width: root.width - 96px; }
+                    if step.tail != "": Small { text: step.tail; leading: 20px; }
+                }
+            }
+        }
+    }
+}
+
+export component RecoverSide inherits Side {
+    SideText {
+        if State.fault.title != "": Rise { FaultBox { fault: State.fault; } }
+        if State.title != "": Rise { order: 1; Rectangle { height: State.fault.title != "" ? 20px : 0; } Heading { text: State.title; } }
+        if State.title != "": Rise { order: 2; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        for remark[i] in State.remarks: Rise { order: 3 + i; Rectangle { height: 12px; } Muted { text: remark; } }
+    }
+    SideActions {
+        Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+    }
+}

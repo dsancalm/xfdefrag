@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// The progress bar of shadcn/ui.
+import { Theme, Motion } from "../theme/tokens.slint";
+
+export component Progress inherits Rectangle {
+    in property <float> value; // 0 to 1
+    in property <string> label;
+
+    height: 8px;
+    border-radius: 4px;
+    background: Theme.primary.transparentize(80%);
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-label: label;
+    accessible-value: round(value * 100); // only a number gets to the screen reader
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+
+    Rectangle {
+        x: (root.value - 1) * parent.width;
+        border-radius: 4px;
+        background: Theme.primary;
+        animate x { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
+    }
+}

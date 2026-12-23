@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// The app's colours, with the names of shadcn/ui: the same values as the
+// website's (web/, checked against v1.6.9's tokens.css).
+import { State } from "../state.slint";
+
+export enum ThemeMode { light, dark }
+
+export global Theme {
+    in-out property <ThemeMode> mode: ThemeMode.dark;
+    out property <bool> is-dark: mode == ThemeMode.dark;
+
+    out property <color> background: is-dark ? #141312 : #F2F0EB;
+    out property <color> foreground: is-dark ? #ECE8E1 : #1C1B19;
+    out property <color> card: is-dark ? #1C1B19 : #FBFAF8;
+    out property <color> popover: is-dark ? #22201E : #FBFAF8;
+    out property <color> primary: is-dark ? #52C48C : #1B6F44;
+    out property <color> primary-foreground: is-dark ? #0B1A12 : #FFFFFF;
+    out property <color> muted: is-dark ? #242220 : #E9E6E0;
+    out property <color> muted-foreground: is-dark ? #A59E93 : #5C574F;
+    out property <color> accent: is-dark ? #2C2A27 : #E6E2DA;
+    out property <color> destructive: is-dark ? #FF6E52 : #B93A1F;
+    out property <color> destructive-foreground: is-dark ? #1A0A06 : #FFFFFF;
+    out property <color> warning: is-dark ? #3A2E17 : #F5E6C8;
+    out property <color> warning-foreground: is-dark ? #F2CF8A : #5E410C;
+    out property <color> border: is-dark ? #312E2A : #DAD6CD;
+    out property <color> input: is-dark ? #756E64 : #8E877B;
+    out property <color> ring: is-dark ? #52C48C : #1B6F44;
+    out property <color> map-well: is-dark ? #191816 : #E9E6E0;
+    out property <color> selection: primary.transparentize(72%);
+
+    out property <string> font-sans: "Atkinson Hyperlegible Next";
+    // the name inside the file, whatever its weight (400) says
+    out property <string> font-mono: "Atkinson Hyperlegible Mono ExtraLight";
+}
+
+export global Motion {
+    out property <bool> on: !State.reduced-motion;
+    /// Things arrive fast and settle slowly.
+    out property <easing> settle: cubic-bezier(0.22, 1, 0.36, 1);
+    /// Rows that make room: 1 - (1 - t)³.
+    out property <easing> slide: cubic-bezier(0.3333, 1, 0.6667, 1);
+    /// Small changes of state: hover, press.
+    out property <easing> std: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/// The size of the window's inside, written by Content.
+export global Area {
+    in-out property <length> width;
+    in-out property <length> height;
+}

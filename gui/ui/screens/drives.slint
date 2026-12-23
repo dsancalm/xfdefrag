@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: MIT
+// The first screen: which drive, and what the app does.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { Act, Drive, DriveKind, Fmt, Map, State } from "../state.slint";
+import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
+import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
+import { GithubMark, Icon, Icons, TurningIcon } from "../components/icon.slint";
+import { Bare, BareMuted, Body, Heading, Lead, Muted, Tiny } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
+import { Panel } from "../components/panel.slint";
+import { ScrollArea } from "../components/scroll.slint";
+import { Switch } from "../components/switch.slint";
+import { FaultBox } from "../parts/alert.slint";
+import { Side, SideText } from "../parts/frame.slint";
+import { Rise } from "../parts/rise.slint";
+
+component DriveRow inherits Rectangle {
+    in property <Drive> drive;
+    in-out property <string> focused;
+    property <float> scale: touch.pressed && touch.has-hover ? 0.99 : 1;
+    property <bool> hover: touch.has-hover;
+    animate scale { duration: touch.pressed ? 75ms : 200ms; easing: Motion.settle; enabled: Motion.on; }
+
+    height: 68px;
+    accessible-role: button;
+    accessible-label: "\{drive.name}, \{drive.device}, \{drive.fs}, \{drive.size}, \{drive.place}";
+    accessible-action-default => { Act.choose(root.drive.device); }
+
+    keys := Keys {
+        activated => { Act.choose(root.drive.device); }
+        changed has-focus => {
+            if self.has-focus { root.focused = root.drive.device; }
+            else if root.focused == root.drive.device { root.focused = ""; }
+        }
+    }
+    touch := TouchArea { clicked => { Input.keyboard = false; Act.choose(root.drive.device); } }
+
+    Panel {
+        width: parent.width * root.scale;
+        height: parent.height * root.scale;
+        chip := Rectangle {
+            x: 12px; y: 12px;
+            width: 44px; height: 44px;
+            border-radius: 12px;
+            background: root.hover ? Theme.primary : Theme.muted;
+            animate background { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+            Icon {
+                source: root.drive.kind == DriveKind.sd ? Icons.sd-card : root.drive.kind == DriveKind.usb ? Icons.usb : Icons.hard-drive;
+                size: 24px;
+                weight: 1.5;
+                color: root.hover ? Theme.primary-foreground : Theme.muted-foreground;
+                animate color { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+            }
+        }
+        device := BareMuted {
+            x: parent.width - 48px - self.width;
+            width: min(160px, self.preferred-width);
+            text: root.drive.device;
+            font-family: Theme.font-mono;
+            font-size: 13px;
+            wrap: no-wrap;
+            overflow: elide;
+            Tooltip { Tip { text: root.drive.device; } }
+        }
+        Bare {
+            x: 72px; y: 12.7px;
+            width: device.x - 16px - self.x;
+            text: root.drive.name;
+            font-size: 16px;
+            leading: 24px;
+            font-weight: 600;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: 72px; y: 37.4px;
+            width: device.x - 16px - self.x;
+            height: 18.57px;
+            spacing: 12px;
+            BareMuted { width: 44px; text: root.drive.fs; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
+            BareMuted { width: 56px; text: root.drive.size; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
+            BareMuted {
+                text: root.drive.place;
+                font-size: 13px;
+                leading: 18.57px;
+                wrap: no-wrap;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0;
+                if root.drive.place-full != "": Tooltip { Tip { text: root.drive.place-full; } }
+            }
+        }
+        Icon {
+            x: parent.width - 32px + (root.hover ? 2px : 0px);
+            source: Icons.chevron-right;
+            color: Theme.muted-foreground;
+            animate x { duration: 200ms; easing: Motion.settle; enabled: Motion.on; }
+        }
+    }
+    FocusRing { active: keys.ring; radius: 16.8px; }
+}
+
+/// No drives, or no way to look for them.
+component Empty inherits Rise {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    vertical-stretch: 0;
+    VerticalLayout {
+        alignment: start;
+        padding-top: 40px;
+        padding-bottom: 44px;
+        HorizontalLayout { alignment: start; Icon { source: root.icon; size: 32px; weight: 1.5; color: Theme.muted-foreground; } }
+        Rectangle { height: 14px; }
+        Body { text: root.title; font-size: 16px; leading: 24px; font-weight: 600; }
+        Rectangle { height: 6px; }
+        HorizontalLayout { alignment: start; Muted { width: 460px; text: root.text; } }
+    }
+}
+
+component Demo inherits Rectangle {
+    in property <image> cells;
+    in property <string> label;
+    border-radius: 12px;
+    background: Theme.map-well;
+    height: 16px + Map.demo-width / 8;
+    accessible-role: image;
+    accessible-label: label;
+    Image { x: 8px; y: 8px; source: root.cells; width: root.cells.width * 1phx; height: root.cells.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
+}
+
+export component Drives inherits Rectangle {
+    callback licences();
+
+    // a row that goes with its drive leaves the focus nowhere: it moves to the heading
+    property <string> focused; // the drive of the row that has it
+    property <bool> gone: focused != "" && there.preferred-height == 0;
+    changed gone => { if gone { root.focused = ""; title.take(); } }
+    Rectangle {
+        visible: false; width: 0; height: 0;
+        there := VerticalLayout { x: 0; for d in State.drives: Rectangle { height: d.device == root.focused ? 1px : 0; } }
+    }
+
+    ScrollArea {
+        x: 0;
+        width: parent.width - 364px;
+        accessible-role: main;
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 36px;
+            padding-left: 40px;
+            padding-right: 32px;
+
+            HorizontalLayout {
+                padding-bottom: 20px;
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    title := Heading { text: Fmt.t("drives.title"); large: true; grab: true; }
+                    Muted { text: Fmt.t("drives.lead"); }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: end;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout { alignment: center; TurningIcon { } }
+                        Muted { text: Fmt.t("drives.scanning"); font-size: 13px; leading: 18.57px; wrap: no-wrap; }
+                    }
+                }
+            }
+
+            // for screen readers: the list changes without anyone asking
+            Rectangle {
+                height: 0;
+                accessible-role: AccessibleRole.text;
+                accessible-label: State.drives-spoken;
+                accessible-live-region: polite;
+            }
+
+            if State.not-mounted.title != "": VerticalLayout { padding-bottom: 16px; FaultBox { fault: State.not-mounted; } }
+
+            if State.drives.length > 0: VerticalLayout {
+                spacing: 8px;
+                for drive[i] in State.drives: slot := Rectangle {
+                    // it slides to its new place when the rows above come or go
+                    property <length> at: self.y;
+                    animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                    height: 68px;
+                    Rise {
+                        y: slot.at - slot.y;
+                        order: min(i, 8);
+                        step: 45ms;
+                        DriveRow { drive: drive; focused <=> root.focused; }
+                    }
+                }
+            }
+            if State.drives.length == 0 && State.drives-loading: VerticalLayout { padding-top: 40px; padding-bottom: 40px; Muted { text: Fmt.t("drives.loading"); } }
+            if State.drives.length == 0 && !State.drives-loading && State.no-udisks: Empty { icon: Icons.hard-drive; title: Fmt.t("drives.noUdisks.title"); text: Fmt.t("drives.noUdisks.body"); }
+            if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title != "": FaultBox { fault: State.drives-fault; }
+            if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title == "": Empty { icon: Icons.usb; title: Fmt.t("drives.empty.title"); text: Fmt.t("drives.empty.body"); }
+
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-left: -12px;
+                Button { variant: ButtonVariant.ghost; size: ButtonSize.sm; icon: Icons.disc; text: Fmt.t("drives.openImage"); clicked => { Act.open-image(); } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Switch { text: Fmt.t("drives.showAll"); checked: State.show-all; enabled: !State.drives-loading; toggled(on) => { Act.set-show-all(on); } }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; min-height: 24px; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                cross-axis-alignment: center;
+                Icon { source: Icons.info; size: 14px; color: Theme.muted-foreground; }
+                about := Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    whole := BareMuted { visible: false; x: 0; height: 0; text: Fmt.t("drives.password"); font-size: 13px; wrap: no-wrap; }
+                    VerticalLayout {
+                        x: 0;
+                        // two lines of about the same length, rather than a long one and a word
+                        width: whole.preferred-width <= about.width ? about.width : min(about.width, whole.preferred-width / 2 + 24px);
+                        Muted { text: Fmt.t("drives.password"); font-size: 13px; leading: 18.57px; }
+                    }
+                    height: whole.preferred-width <= self.width ? 18.57px : 37.14px;
+                }
+                Tiny { text: "XFDefrag " + State.version; wrap: no-wrap; }
+                Button {
+                    variant: ButtonVariant.ghost; size: ButtonSize.sm;
+                    text: Fmt.t("licenses.open"); font-size: 12px; font-weight: 400; fg: Theme.muted-foreground;
+                    pad-start: 9px;
+                    clicked => { root.licences(); }
+                }
+                HorizontalLayout {
+                    padding-right: -10px;
+                    Rectangle {
+                        width: 32px; height: 32px;
+                        Button {
+                            variant: ButtonVariant.ghost; size: ButtonSize.icon;
+                            width: 32px; height: 32px;
+                            label: Fmt.t("drives.github");
+                            clicked => { Act.open-repo(); }
+                            GithubMark { }
+                        }
+                        Tooltip { Tip { text: Fmt.t("drives.github"); } }
+                    }
+                }
+            }
+        }
+    }
+
+    Side {
+        x: parent.width - 364px;
+        width: 364px;
+        SideText {
+            label: Fmt.t("about.title");
+            Rise { Heading { text: Fmt.t("about.title"); } }
+            Rise { order: 1; Rectangle { height: 8px; } Muted { text: Fmt.t("about.p1"); } }
+            Rise {
+                order: 2;
+                property <length> inner: self.width - 16px;
+                changed inner => { Map.demo-width = self.inner; Map.resized(); }
+                init => { Map.demo-width = self.inner; Map.resized(); }
+                Rectangle { height: 20px; }
+                Tiny { text: Fmt.t("about.before"); }
+                Rectangle { height: 6px; }
+                Demo { cells: Map.demo-before; label: Fmt.t("about.before"); }
+                Rectangle { height: 12px; }
+                Tiny { text: Fmt.t("about.after"); }
+                Rectangle { height: 6px; }
+                Demo { cells: Map.demo-after; label: Fmt.t("about.after"); }
+            }
+            Rise { order: 3; Rectangle { height: 20px; } Muted { text: Fmt.t("about.p2"); } }
+            Rise { order: 4; Rectangle { height: 12px; } Lead { strong: Fmt.t("about.backup"); text: Fmt.t("about.backupRest"); } }
+        }
+    }
+}

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+import { Act, Fmt, Glyph, State } from "../state.slint";
+import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
+import { Icons } from "../components/icon.slint";
+import { Progress } from "../components/progress.slint";
+import { Bare, BareSmall, Body, Heading, Muted, Small } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
+import { NoticeBox } from "../parts/alert.slint";
+import { Figures } from "../parts/figures.slint";
+import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Rise } from "../parts/rise.slint";
+
+export component UnplugNotice inherits VerticalLayout {
+    padding-top: 24px;
+    NoticeBox { notice: { icon: Glyph.warning, warning: true, title: Fmt.t("progress.unplugTitle"), text: Fmt.t("progress.unplugBody") }; }
+}
+
+export component Working inherits Side {
+    // the button that stops goes off once pressed
+    property <bool> stopping: State.stopping;
+    changed stopping => { title.take(); }
+
+    SideText {
+        Rise { title := Heading { text: State.title; grab: true; } }
+        Rise {
+            order: 1;
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                spacing: 12px;
+                Body { text: State.percent-text; font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1; }
+                // on the same baseline
+                VerticalLayout { padding-top: 26.5px; Muted { text: State.of-text; font-size: 13px; leading: 18.57px; wrap: no-wrap; } }
+            }
+            Rectangle { height: 8px; }
+        }
+        Rise { order: 2; Progress { value: State.percent; label: State.title; } }
+        Rise {
+            order: 3;
+            Rectangle { height: 20px; }
+            VerticalLayout {
+                accessible-role: AccessibleRole.text;
+                accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
+                accessible-live-region: polite;
+                BareSmall { text: State.phase; }
+                if State.file != "": Bare { text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { Tip { text: State.file-full; } } }
+                if State.file-dir != "": BareSmall { text: State.file-dir; }
+            }
+        }
+        Rise { order: 4; Rectangle { height: 20px; } Figures { rows: State.figures; } }
+    }
+    SideActions {
+        Button {
+            variant: ButtonVariant.outline; size: ButtonSize.lg;
+            icon: State.stopping ? "" : Icons.square; icon-size: 14px;
+            text: State.go-label;
+            enabled: State.go-enabled;
+            clicked => { Act.go(); }
+        }
+        Small { text: Fmt.t(State.stopping ? "progress.stoppingHelp" : "progress.stopHelp"); }
+    }
+}

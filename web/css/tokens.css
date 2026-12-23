@@ -1,5 +1,5 @@
 /* xfdefrag 1.1 · colores y radio del tema, solo :root y .dark.
- * La web lo copia tal cual desde la GUI; el CI comprueba que no difieren.
+ * Son los de la app (gui/ui/theme/tokens.slint); el CI comprueba que no difieren.
  * El comentario de cada línea es el mismo color en hexadecimal. */
 
 :root {

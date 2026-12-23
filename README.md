@@ -1,22 +1,103 @@
-# XFDefrag
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="Logo de XFDefrag. Desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
+</p>
 
-[![CI](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml/badge.svg)](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml)
+<h1 align="center">XFDefrag</h1>
 
-App para desfragmentar unidades **exFAT** y **FAT32** en **macOS** y **Linux**.
+<p align="center">App para desfragmentar unidades <b>exFAT</b> y <b>FAT32</b> en <b>macOS</b> y <b>Linux</b>.</p>
 
-Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
-cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
-sola pieza.
+<p align="center">
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="Estado de CI"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/gui.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/gui.yml?branch=main&amp;label=GUI" alt="Estado de GUI"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/release.yml?branch=main&amp;label=Release" alt="Estado de Release"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/pages.yml?branch=main&amp;label=Pages" alt="Estado de Pages"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/v/release/dsancalm/xfdefrag?label=versi%C3%B3n" alt="Última versión"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/total?label=descargas" alt="Descargas de todas las versiones"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/blob/main/LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=licencia" alt="Licencia MIT"></a>
+</p>
+
+<p align="center"><a href="https://dsancalm.github.io/xfdefrag/"><b>dsancalm.github.io/xfdefrag</b></a></p>
+
+## Instalación
+
+Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae la app
+lista para usar.
+
+| Sistema                                      | Archivo                              |
+|----------------------------------------------|--------------------------------------|
+| Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
+| Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
+| macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
+
+Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
+
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/made-with-slint-dark.svg"><img src=".github/assets/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
+
+**macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
+certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
+**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre XFDefrag y pulsa
+**Abrir igualmente**. Desde macOS 15 (Sequoia) ya no basta con Control-clic › Abrir. También
+puedes quitarle la marca de cuarentena desde la terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/XFDefrag.app
+```
+
+**Linux.** Hace falta una distribución con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12,
+Fedora 36 o más nuevas), udisks2 y un escritorio que pida contraseñas (agente de polkit), que
+traen casi todos los escritorios. Dale permiso de ejecución y ábrela:
+
+```sh
+chmod +x xfdefrag-gui-linux-x86_64.AppImage
+./xfdefrag-gui-linux-x86_64.AppImage
+```
+
+La AppImage necesita FUSE, en concreto el programa `fusermount3` o `fusermount`, que viene con
+casi todos los escritorios (no hace falta `libfuse2`). Si no arranca y dice `No suitable
+fusermount binary found`, instala el paquete `fuse3` (`sudo apt install fuse3` o
+`sudo dnf install fuse3`), o ábrela sin FUSE con
+`./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
+agente de polkit la app no puede abrir las unidades, pero sí imágenes de disco. Las ventanas para
+elegir archivos son las del escritorio: las abre `xdg-desktop-portal`, que traen casi todos, o, si
+no está, el programa `zenity`.
+
+Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
+
+```sh
+curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS         # Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
 
 > **El programa de terminal (CLI) está obsoleto.** La v1.3.0 es la última versión que lo trae.
 > Sigue disponible en la [release v1.3.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0),
 > con su documentación en el [README de la v1.3.0](https://github.com/dsancalm/xfdefrag/blob/v1.3.0/README.md),
 > pero ya no se actualiza. Desde la v1.4 solo se publica la app.
 
+## Uso
+
 > **Haz una copia de seguridad antes de usarla.** XFDefrag nunca deja un archivo a medio
 > mover, pero los discos fallan.
 
+1. Conecta la unidad y elígela en la lista. El sistema pide permiso una vez para usarla. También puedes
+   abrir una imagen de disco con **Abrir una imagen de disco…**.
+2. La app la analiza sin escribir nada y te enseña el mapa y los archivos en piezas.
+3. Pulsa **Desfragmentar…**, revisa el plan y pulsa **Desfragmentar ahora**. Si quieres juntar también los
+   huecos, marca antes **Agrupar también el espacio libre**.
+4. Espera al resultado, que compara el antes y el después. Con **Detener** el trabajo para limpiamente y
+   puedes seguir cuando quieras.
+
+Desde el análisis también puedes copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
+borrarla y dejarla vacía (**Formatear…**).
+
 ## Características
+
+Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
+cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
+sola pieza.
 
 - **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
   no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
@@ -52,58 +133,9 @@ sola pieza.
   va por USB se puede distinguir de un disco duro, y ahí no avisa.
 - En castellano o en inglés, según el idioma del sistema, con tema claro u oscuro.
 
-## Instalación
-
-Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae la app
-lista para usar.
-
-| Sistema                                      | Archivo                              |
-|----------------------------------------------|--------------------------------------|
-| Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
-| Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
-| macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
-
-En macOS, la ventana necesita la versión de WebKit que trae Safari 16.4 o posterior.
-
-Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
-
-**macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
-certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
-**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre XFDefrag y pulsa
-**Abrir igualmente**. Desde macOS 15 (Sequoia) ya no basta con Control-clic › Abrir. También
-puedes quitarle la marca de cuarentena desde la terminal:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/XFDefrag.app
-```
-
-**Linux.** Hace falta una distribución con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12,
-Fedora 36 o más nuevas), udisks2 y un escritorio que pida contraseñas (agente de polkit), que
-traen casi todos los escritorios. Dale permiso de ejecución y ábrela:
-
-```sh
-chmod +x xfdefrag-gui-linux-x86_64.AppImage
-./xfdefrag-gui-linux-x86_64.AppImage
-```
-
-La AppImage necesita FUSE, en concreto el programa `fusermount3` o `fusermount`, que viene con
-casi todos los escritorios (no hace falta `libfuse2`). Si no arranca y dice `No suitable
-fusermount binary found`, instala el paquete `fuse3` (`sudo apt install fuse3` o
-`sudo dnf install fuse3`), o ábrela sin FUSE con
-`./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
-agente de polkit la app no puede abrir las unidades, pero sí imágenes de disco.
-
-Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
-
-```sh
-curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
-sha256sum -c --ignore-missing SHA256SUMS         # Linux
-shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
-```
-
 ## Compilar
 
-La app se compila con Rust y Node; los pasos están en [gui/README.md](gui/README.md). El motor
+La app se compila con Rust; los pasos están en [gui/README.md](gui/README.md). El motor
 que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la app lleva dentro.
 
 ## Cómo funciona
@@ -171,7 +203,7 @@ El diario se guarda en dos sitios, con el mismo formato que la v1.3:
 ## Estructura del proyecto
 
 ```
-gui/                  la app (Tauri 2 y Svelte 5); ver gui/README.md
+gui/                  la app (Rust y Slint); ver gui/README.md
 rust/
   engine/             el motor: lee y escribe FAT/exFAT, planifica, diario, copia
   xfdefrag-json/      binario solo para pruebas, no se publica
@@ -209,7 +241,7 @@ código de salida y la misma imagen byte a byte ([rust/eq/README.md](rust/eq/REA
 Cada *pull request* que toca `rust/` o `tests/` pasa por GitHub Actions: `cargo fmt`, `clippy`
 (también para macOS), las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en
 macOS. Al fusionar en `main` un cambio de versión de la app, GitHub Actions compila la app y la
-publica en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
+publica en *Releases* como *pre-release* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 ## Contribuir
 
@@ -225,6 +257,13 @@ Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licenc
 vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
 salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
-iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro. En la AppImage
-también salen los de las bibliotecas del sistema que la acompañan (WebKitGTK, GTK y otras de
-Ubuntu, muchas con licencia LGPL), con la dirección del código fuente de cada una.
+iconos, las fuentes y las bibliotecas de Rust que lleva dentro. En la AppImage también salen los de
+las pocas bibliotecas del sistema que la acompañan (las de X11 y del teclado, de Ubuntu), con la
+dirección del código fuente de cada una, y en macOS, los de Skia, que dibuja la ventana. La lista completa, con las de Linux y las de macOS, está en
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia
+*Royalty-free Desktop, Mobile, and Web Applications 2.0*. No es una licencia libre: permite repartir Slint dentro de una
+app de escritorio como esta, pero no suelto ni en sistemas embebidos. Slint también se ofrece con la
+GPL-3.0 y con una licencia comercial. El código de XFDefrag es MIT; qué pide la de Slint y dónde se
+cumple está en [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#slint-qué-licencia-se-usa).

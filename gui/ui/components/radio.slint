@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+// Two or more choices as cards in a row; the mark of the chosen one slides
+// from one to the other.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FsOption } from "../state.slint";
+import { FocusRing, Keys, Input } from "focus-ring.slint";
+import { Bare, BareTiny } from "text.slint";
+
+export component RadioCards inherits Rectangle {
+    in property <[FsOption]> options;
+    in property <int> chosen;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback picked(int);
+    property <length> card: (self.width - 8px) / 2;
+
+    forward-focus: keys;
+    accessible-role: radio-group;
+    accessible-label: label;
+    accessible-orientation: horizontal;
+
+    function pick(i: int) {
+        if root.enabled && i >= 0 && i < root.options.length && root.options[i].enabled && i != root.chosen { root.picked(i); }
+    }
+    // the group is one stop of Tab; the arrows move the choice
+    keys := Keys {
+        enabled: root.enabled;
+        other-key(key) => {
+            if key == Key.LeftArrow || key == Key.UpArrow { root.pick(root.chosen == 0 ? root.options.length - 1 : root.chosen - 1); return true; }
+            if key == Key.RightArrow || key == Key.DownArrow { root.pick(root.chosen == root.options.length - 1 ? 0 : root.chosen + 1); return true; }
+            false
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        for option[i] in root.options: Rectangle {
+            property <bool> on: root.enabled && option.enabled;
+            width: root.card;
+            accessible-role: radio-button;
+            accessible-label: option.name + ". " + option.note;
+            accessible-checkable: true;
+            accessible-checked: i == root.chosen;
+            accessible-enabled: self.on;
+            accessible-action-default => { root.pick(i); }
+            touch := TouchArea {
+                enabled: parent.on;
+                clicked => { Input.keyboard = false; keys.focus(); root.pick(i); }
+            }
+            Rectangle {
+                width: parent.width * (touch.pressed ? 0.98 : 1);
+                height: parent.height * (touch.pressed ? 0.98 : 1);
+                border-radius: 9.6px;
+                border-width: 1px;
+                border-color: Theme.input;
+                background: touch.has-hover ? Theme.accent : Theme.background;
+                opacity: parent.on ? 1 : 0.5;
+                animate background, width, height { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+                VerticalLayout {
+                    padding: 8px;
+                    padding-left: 13px;
+                    padding-right: 13px;
+                    spacing: 2px;
+                    alignment: start;
+                    Bare { text: option.name; font-weight: 600; }
+                    BareTiny { text: option.note; }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: root.chosen * (root.card + 8px);
+        width: root.card;
+        border-radius: 9.6px;
+        border-width: 2px;
+        border-color: Theme.primary;
+        animate x { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
+        FocusRing { active: keys.ring; }
+    }
+}
