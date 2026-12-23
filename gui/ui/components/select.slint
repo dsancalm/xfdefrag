@@ -9,6 +9,17 @@ import { Bare, BareTiny } from "text.slint";
 import { Panel } from "panel.slint";
 import { ListView } from "scroll.slint";
 
+component Row inherits Rectangle {
+    in property <SelectOption> option;
+    VerticalLayout {
+        padding: 4px;
+        padding-left: 8px;
+        padding-right: 32px;
+        Bare { text: root.option.text; wrap: no-wrap; overflow: elide; }
+        if root.option.why != "": BareTiny { text: root.option.why; }
+    }
+}
+
 export component Select inherits Rectangle {
     in property <[SelectOption]> options;
     in property <int> chosen;
@@ -84,7 +95,7 @@ export component Select inherits Rectangle {
     // only to measure
     Rectangle {
         height: 0; width: 0; visible: false;
-        rows := VerticalLayout { x: 0; for o in root.options: Rectangle { height: o.why == "" ? 28px : 44px; } }
+        rows := VerticalLayout { x: 0; for o in root.options: Row { option: o; width: root.width - 8px; } }
     }
 
     popup := PopupWindow {
@@ -105,7 +116,10 @@ export component Select inherits Rectangle {
             focus-on-tab-navigation: false;
 
             function go(to: int) {
-                root.at = clamp(to, 0, root.options.length - 1);
+                let next = clamp(to, 0, root.options.length - 1);
+                // those that cannot be chosen are at the ends
+                if !root.options[next].enabled { return; }
+                root.at = next;
                 let top = root.at * list.content-height / max(1, root.options.length);
                 if top + list.content-y < 0 { list.content-y = -top; }
                 if top + 28px + list.content-y > list.height { list.content-y = list.height - top - 28px; }
@@ -136,8 +150,8 @@ export component Select inherits Rectangle {
                     x: 4px; y: 4px;
                     width: parent.width - 8px;
                     height: parent.height - 8px;
-                    for o[i] in root.options: Rectangle {
-                        height: o.why == "" ? 28px : 44px;
+                    for o[i] in root.options: Row {
+                        option: o;
                         width: list.width;
                         border-radius: 7.2px;
                         background: i == root.at && o.enabled ? Theme.accent : transparent;
@@ -153,13 +167,6 @@ export component Select inherits Rectangle {
                         TouchArea {
                             changed has-hover => { if self.has-hover { root.at = i; } }
                             clicked => { root.pick(i); }
-                        }
-                        VerticalLayout {
-                            padding: 4px;
-                            padding-left: 8px;
-                            padding-right: 32px;
-                            Bare { text: o.text; wrap: no-wrap; overflow: elide; }
-                            if o.why != "": BareTiny { text: o.why; wrap: no-wrap; overflow: elide; }
                         }
                         if i == root.chosen: Icon { x: parent.width - 24px; source: Icons.check; }
                     }

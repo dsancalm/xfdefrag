@@ -5,6 +5,7 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fmt, Licence, State } from "../state.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
 import { Body, Small, Tiny } from "../components/text.slint";
+import { Input } from "../components/focus-ring.slint";
 import { Panel } from "../components/panel.slint";
 import { ListView } from "../components/scroll.slint";
 
@@ -14,10 +15,11 @@ export component Licences inherits Rectangle {
         Act.load-licences();
         close.stop();
         root.open = true;
+        Input.modal = true;
         popup.show();
     }
     function hide() { if root.open { root.open = false; close.start(); } }
-    close := Timer { interval: Motion.on ? 150ms : 1ms; running: false; triggered => { self.stop(); popup.close(); } }
+    close := Timer { interval: Motion.on ? 150ms : 1ms; running: false; triggered => { self.stop(); popup.close(); Input.modal = false; } }
 
     popup := PopupWindow {
         width: root.width;
@@ -36,6 +38,7 @@ export component Licences inherits Rectangle {
             focus-on-tab-navigation: false;
             focus-on-click: false;
             key-pressed(event) => {
+                if event.text == Key.Tab || event.text == Key.Backtab { return reject; }
                 if event.text == Key.Escape { root.hide(); }
                 accept
             }
@@ -72,6 +75,7 @@ export component Licences inherits Rectangle {
                             height: parent.height - 2px;
                             focusable: true;
                             radius: 8.6px;
+                            ring-offset: 3px;
                             label: Fmt.t("licenses.title");
                             // one list for both: only the rows in view exist
                             for i in State.licences-loading ? 0 : list.own + State.system-licences.length: VerticalLayout {

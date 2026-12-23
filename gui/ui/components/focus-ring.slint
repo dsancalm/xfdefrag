@@ -5,7 +5,22 @@ import { Theme } from "../theme/tokens.slint";
 
 /// What the user touched last: a focus set by the app shows its ring only
 /// after the keyboard.
-export global Input { in-out property <bool> keyboard; }
+export global Input {
+    in-out property <bool> keyboard;
+    /// A dialog is open: the focus stays in it.
+    in-out property <bool> modal;
+}
+
+/// Where the focus lands when what had it goes away: a heading, not a stop of
+/// Tab. With a dialog open it waits until the dialog has given the focus back.
+export component Landing inherits FocusScope {
+    property <bool> wanted;
+    property <bool> modal: Input.modal;
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+    public function take() { if modal { wanted = true; } else { self.focus(); } }
+    changed modal => { if !modal && wanted { wanted = false; self.focus(); } }
+}
 
 export component FocusRing {
     in property <bool> active;

@@ -51,7 +51,7 @@ export component CopyFiles inherits Side {
     property <bool> removing;
     // the button that picked the files goes once there are some, and is back when there are none
     changed empty => {
-        if !root.empty { title.focus(); root.removing = false; }
+        if !root.empty { title.take(); root.removing = false; }
     }
 
     text := SideText {
@@ -150,7 +150,7 @@ export component CopyFiles inherits Side {
                     if State.gap-several && State.gap-auto: Tiny { text: Fmt.t("copy.gapAuto"); }
                     if State.gap-several && !State.gap-auto: HorizontalLayout {
                         alignment: start;
-                        Button { variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.focus(); Act.reset-gap(); } }
+                        Button { variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
                     }
                 }
 

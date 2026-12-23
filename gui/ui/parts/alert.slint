@@ -3,7 +3,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Fault, Fmt, Glyph, Notice, Note, Tone } from "../state.slint";
 import { Icon, Icons } from "../components/icon.slint";
-import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
+import { FocusRing, Keys, Input, Landing } from "../components/focus-ring.slint";
 import { BareSmall, Body, Lead, Small } from "../components/text.slint";
 import { ScrollArea } from "../components/scroll.slint";
 
@@ -59,10 +59,10 @@ export component FaultBox inherits Box {
     accessible-description: fault.text;
     accessible-live-region: assertive;
     forward-focus: scope;
-    init => { if grab { scope.focus(); } }
+    init => { if grab { scope.take(); } }
 
     Rectangle {
-        scope := FocusScope { focus-on-tab-navigation: false; focus-on-click: false; }
+        scope := Landing { }
         VerticalLayout { Body { text: root.fault.title; font-weight: 600; color: Theme.destructive; } }
     }
     Small { text: root.fault.text; color: Theme.foreground; }
