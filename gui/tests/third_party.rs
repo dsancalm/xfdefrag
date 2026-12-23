@@ -25,19 +25,19 @@ const APPIMAGE: [[&str; 4]; 15] = [
         "appimage/AppRun",
     ],
     [
-        "type2-runtime",
+        "type2-runtime fedfad5",
         "MIT",
         "https://github.com/AppImage/type2-runtime",
         "appimage/type2-runtime",
     ],
     [
-        "libfuse (in type2-runtime)",
+        "libfuse 3.15.0 (in type2-runtime)",
         "LGPL-2.1-only",
         "https://github.com/libfuse/libfuse",
         "appimage/libfuse",
     ],
     [
-        "squashfuse (in type2-runtime)",
+        "squashfuse 0.5.2 (in type2-runtime)",
         "BSD-2-Clause",
         "https://github.com/vasi/squashfuse",
         "appimage/squashfuse",
@@ -110,6 +110,68 @@ const APPIMAGE: [[&str; 4]; 15] = [
     ],
 ];
 
+/// On the website (web/), besides what it shares with the app.
+const WEB: [[&str; 4]; 4] = [
+    [
+        "Manrope 4.505",
+        "OFL-1.1",
+        "https://github.com/googlefonts/manrope",
+        "../web/fonts/OFL-manrope.txt",
+    ],
+    [
+        "Atkinson Hyperlegible Next y Mono 2.001",
+        "OFL-1.1",
+        "https://github.com/googlefonts/atkinson-hyperlegible-next",
+        "../web/fonts/OFL-atkinson-next.txt",
+    ],
+    [
+        "Lucide",
+        "ISC AND MIT",
+        "https://github.com/lucide-icons/lucide",
+        "../web/img/LICENSE-lucide.txt",
+    ],
+    [
+        "Octicons",
+        "MIT",
+        "https://github.com/primer/octicons",
+        "../web/img/LICENSE-octicons.txt",
+    ],
+];
+
+const SLINT: &str = "
+## Slint: qué licencia se usa
+
+Slint se ofrece con tres licencias a elegir. XFDefrag usa la **Slint Royalty-free Desktop, Mobile, and
+Web Applications License, versión 2.0** (`LicenseRef-Slint-Royalty-free-2.0`, con su texto más abajo), no la
+GPL-3.0 ni la comercial.
+
+- **Qué permite** (apartado 1): repartir Slint sin pagar como parte de una aplicación de escritorio.
+  XFDefrag lo es. La licencia no pide nada sobre la del resto de la aplicación, así que el código de
+  XFDefrag sigue siendo MIT; Slint, dentro de la descarga, no lo es.
+- **Atribución** (apartado 2, opción b): la insignia #MadeWithSlint en una página pública, junto a las
+  descargas. Está en la [web](https://dsancalm.github.io/xfdefrag/) y en el [README](README.md#instalación).
+- **Límites** (apartado 3): no se puede repartir Slint suelto, usarlo en sistemas embebidos ni repartir
+  una aplicación que exponga sus API, y hay que conservar sus avisos. Quien reutilice el código de
+  XFDefrag con Slint tiene que cumplirlos también.
+";
+
+const LGPL: &str = "
+### libfuse, con licencia LGPL-2.1
+
+Es la única pieza con *copyleft*. No está enlazada con XFDefrag: va dentro de type2-runtime, el programa
+que abre la AppImage, que es un ejecutable aparte. Lo que pide la LGPL y dónde se cumple:
+
+- **Aviso y licencia**: el copyright está en la tabla y el texto completo, más abajo y en **Licencias**.
+- **Código fuente**: [libfuse 3.15.0](https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0) con
+  [un parche](https://github.com/AppImage/type2-runtime/blob/fedfad5/patches/libfuse/mount.c.diff) de type2-runtime.
+- **Poder cambiarla**: type2-runtime es libre (MIT) y su código trae [los pasos para
+  compilarlo](https://github.com/AppImage/type2-runtime/tree/fedfad5) con otra libfuse. La AppImage se abre
+  con `--appimage-extract` y se vuelve a montar con `appimagetool --runtime-file`.
+
+`./xfdefrag-gui-linux-x86_64.AppImage --appimage-version` dice de qué versión de type2-runtime es la que
+tienes.
+";
+
 /// A line that says whose the work is, not one of the licence's own.
 fn is_copyright(line: &str) -> bool {
     let l = line
@@ -176,17 +238,10 @@ fn id(c: &Crate) -> String {
 }
 
 fn document() -> String {
-    let on = |edges, targets: &[&str]| -> BTreeSet<String> {
-        crates(edges, targets).iter().map(id).collect()
-    };
-    let (linux, macos) = (on("normal", &LINUX), on("normal", &MACOS));
+    let on = |targets: &[&str]| -> BTreeSet<String> { crates(targets).iter().map(id).collect() };
+    let (linux, macos) = (on(&LINUX), on(&MACOS));
     let every = [LINUX, MACOS].concat();
-    let linked = crates("normal", &every);
-    let building: Vec<String> = crates("normal,build", &every)
-        .iter()
-        .filter(|c| !linux.contains(&id(c)) && !macos.contains(&id(c)))
-        .map(|c| format!("{} ({})", id(c), c.license.replace('/', " OR ")))
-        .collect();
+    let linked = crates(&every);
 
     let mut texts = Texts::default();
     let mut out = String::from(
@@ -198,7 +253,7 @@ mismos avisos, con el texto exacto de cada uno, en **Licencias**.
 
 Este fichero lo escribe `gui/tests/third_party.rs` a partir de `gui/Cargo.lock`: no lo cambies a mano.
 Donde una licencia da a elegir (`OR`), XFDefrag usa una de las permisivas; la de Slint, la *Royalty-free
-2.0* (ver [README](README.md#licencia)). Los textos iguales salen una sola vez, sin las líneas de copyright,
+2.0* ([abajo](#slint-qué-licencia-se-usa)). Los textos iguales salen una sola vez, sin las líneas de copyright,
 que están en las tablas.
 
 ## Dentro de la app
@@ -260,12 +315,27 @@ que están en las tablas.
         );
     }
 
-    let list = building.join(", ");
-    writeln!(
-        out,
-        "\n## Solo para compilar\n\nNo van dentro de la app: {list}.\n\n## Textos"
-    )
-    .unwrap();
+    out += LGPL;
+
+    out += "
+## Solo en la web
+
+| Componente | Licencia (SPDX) | Copyright | Texto |
+| --- | --- | --- | --- |
+";
+    for [name, license, url, file] in WEB {
+        let first = format!("[{name}]({url})");
+        let authors = format!("Autores de {name}");
+        out += &texts.row(&first, license, &[read(file)], &authors);
+    }
+    out += "| [Insignia #MadeWithSlint](https://github.com/slint-ui/slint/tree/v1.19.1/logo), también en el README, sin \
+            cambios | CC-BY-ND-4.0 | Copyright © SixtyFPS GmbH &lt;info@slint.dev> | \
+            [En creativecommons.org](https://creativecommons.org/licenses/by-nd/4.0/legalcode) |
+";
+    out += SLINT;
+    out += "
+## Textos
+";
     for (i, text) in texts.texts.iter().enumerate() {
         writeln!(out, "\n### Texto {}\n\n````text\n{text}\n````", i + 1).unwrap();
     }
@@ -303,7 +373,7 @@ fn every_library_of_the_appimage_is_listed() {
 // (llvm-ar t) and at the revisions in its DEPS, and update SKIA.
 #[test]
 fn the_notices_of_skia_are_those_of_the_version_in_use() {
-    let used = crates("normal", &MACOS);
+    let used = crates(&MACOS);
     let skia = used.iter().find(|c| c.name == "skia-bindings").unwrap();
     assert_eq!(skia.version, "0.157.0");
 }
