@@ -674,6 +674,11 @@ struct Panel {
     demo: RefCell<[MapView; 2]>,
     /// the drive list, with the two small maps, is on the screen
     home: Cell<bool>,
+    /// the screen has no map
+    away: Cell<bool>,
+    /// The window has not yet drawn what was last painted: until it does, a
+    /// frame more is work for nothing. None: it does not tell (tests).
+    undrawn: Cell<Option<bool>>,
     gather: Timer,
     pick: RefCell<Box<dyn Fn(usize)>>,
 }
@@ -693,13 +698,19 @@ impl MapPanel {
             rows: Rc::default(),
             demo: RefCell::new([small(), small()]),
             home: Cell::new(false),
+            away: Cell::new(false),
+            undrawn: Cell::new(None),
             gather: Timer::default(),
             pick: RefCell::new(Box::new(|_| {})),
         }));
         let g = app.global::<Map>();
         g.set_rows(ModelRc::from(panel.0.rows.clone()));
         let p = panel.clone();
-        g.on_frame(move || p.paint());
+        g.on_frame(move || {
+            if p.0.undrawn.get() != Some(true) {
+                p.paint();
+            }
+        });
         let p = panel.clone();
         g.on_resized(move || p.refresh());
         let p = panel.clone();
@@ -722,9 +733,23 @@ impl MapPanel {
         *self.0.pick.borrow_mut() = Box::new(f);
     }
 
+    /// The window is about to draw.
+    pub fn drawn(&self) {
+        self.0.undrawn.set(Some(false));
+    }
+
+    /// A screen without a map.
+    pub fn hide(&self) {
+        self.0.home.set(false);
+        self.0.away.set(true);
+        self.0.gather.stop();
+        self.app().global::<Map>().set_moving(false);
+    }
+
     /// The map of `device`; None: the drive list, with its two small maps.
     pub fn show(&self, shown: Option<(&str, Shown)>) {
         let motion = self.motion();
+        let back = self.0.away.replace(false);
         let Some((device, mut shown)) = shown else {
             if !self.0.home.replace(true) {
                 self.demo(motion);
@@ -744,12 +769,17 @@ impl MapPanel {
             map.shown.cells.fill(0);
             map.start.fill(-CHANGE);
             map.rows.clear();
-        } else if map.shown == shown && map.motion == motion {
+        } else if map.shown == shown && map.motion == motion && !back {
             return self.app().global::<Map>().set_moving(map.moves());
         }
+        let live = shown.live;
         map.set(self.now(), shown, motion);
         drop(map);
-        self.paint();
+        // the engine tells more often than the window draws
+        let coming = live && self.app().global::<Map>().get_moving();
+        if !coming || self.0.undrawn.get() != Some(true) {
+            self.paint();
+        }
     }
 
     /// The second map starts in pieces and gathers them, once, a moment after
@@ -814,6 +844,12 @@ impl MapPanel {
     }
 
     fn paint(&self) {
+        if self.0.away.get() {
+            return;
+        }
+        if self.0.undrawn.get().is_some() {
+            self.0.undrawn.set(Some(true));
+        }
         let app = self.app();
         let g = app.global::<Map>();
         let now = self.now();
@@ -856,6 +892,7 @@ impl MapPanel {
     }
 
     fn app(&self) -> AppWindow {
+        // INFALLIBLE: only the window's callbacks and timers, on its thread, come here
         self.0.app.unwrap()
     }
     fn now(&self) -> f64 {

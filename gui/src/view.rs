@@ -76,6 +76,7 @@ fn update<T: Clone + PartialEq + 'static>(
             }
         }
         // it was further on: it comes here
+        // INFALLIBLE: j is a row of the list
         if let Some(from) =
             (i + 1..list.row_count()).find(|j| same(&list.row_data(*j).unwrap(), row))
         {
@@ -440,6 +441,8 @@ impl<S: System> View<S> {
         let Some(m) = m else {
             if d.screen == Screen::Drives {
                 self.map.show(None);
+            } else {
+                self.map.hide();
             }
             return;
         };
@@ -881,6 +884,7 @@ impl<S: System> View<S> {
             }
         });
         update_in_place(&self.lists.fs_options, options.into());
+        // INFALLIBLE: FS has every FormatFs
         s.set_fs_chosen(FS.iter().position(|fs| *fs == d.format_fs).unwrap() as i32);
         let options = sizes.iter().map(|x| {
             let mut text = block_size(x.unit as f64);
@@ -1169,6 +1173,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
 // ---- 5 · result ---------------------------------------------------------
 
 fn result(d: &Data, s: &State) -> Panel {
+    // INFALLIBLE: this screen comes after a job, and work goes when it does
     let w = d.work.as_ref().unwrap();
     let files = &w.files;
     let stopped = w.exit == 3;

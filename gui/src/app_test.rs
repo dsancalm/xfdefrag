@@ -885,3 +885,23 @@ fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
     b.go(|a| async move { a.back_to_drives().await });
     assert_eq!(painted(), [288, 288]);
 }
+
+/// The map moved on for ever behind the repair screen, with nothing painted.
+#[test]
+fn a_screen_without_a_map_asks_for_no_frames_an_open_window_must_not_use_the_processor() {
+    let b = Bench::new();
+    let moving = || b.win.global::<crate::Map>().get_moving();
+    assert!(moving(), "the map comes in");
+    b.engine(|args, send| {
+        send(warning("journal"));
+        check(args, send)
+    });
+    b.choose(usb());
+    assert_eq!(b.app.data().screen, Screen::Recover);
+    b.screen();
+    assert!(!moving());
+    b.engine(check);
+    b.choose(usb());
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    assert!(moving());
+}
