@@ -41,6 +41,9 @@ pub fn spanish() -> bool {
         .starts_with("es")
 }
 
+#[cfg(target_os = "linux")]
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+
 pub struct Desktop {
     pub st: Arc<AppState>,
     window: Weak<AppWindow>,
@@ -197,7 +200,9 @@ impl System for Desktop {
         off(move || on_fat(&path)).await
     }
 
-    async fn pick_files(&self, multiple: bool) -> Vec<String> {
+    async fn pick_files(&self, multiple: bool) -> Result<Vec<String>, String> {
+        #[cfg(target_os = "linux")]
+        off(|| file_dialog().then_some(()).ok_or("no_dialog".into())).await?;
         let mut dialog = rfd::AsyncFileDialog::new();
         if let Some(w) = self.window.upgrade() {
             dialog = dialog.set_parent(&w.window().window_handle());
@@ -208,7 +213,7 @@ impl System for Desktop {
             dialog.pick_file().await.map(|f| vec![f])
         };
         let path = |f: &rfd::FileHandle| f.path().to_string_lossy().into();
-        files.iter().flatten().map(path).collect()
+        Ok(files.iter().flatten().map(path).collect())
     }
 
     /// Not on the window's thread: mounting a drive can take a while, and the
@@ -273,6 +278,20 @@ fn on_fat(path: &str) -> Result<bool, String> {
     Ok(xfdefrag_engine::plat::plat_volume_of(path).is_some())
 }
 
+/// Whether there is anything to show a file dialog with: the desktop's portal,
+/// or else zenity. Without both rfd says the same as if the user closed it.
+#[cfg(target_os = "linux")]
+fn file_dialog() -> bool {
+    let portal = || {
+        let c = zbus::blocking::Connection::session()?;
+        let at = "/org/freedesktop/portal/desktop";
+        let chooser = "org.freedesktop.portal.FileChooser";
+        zbus::blocking::Proxy::new(&c, PORTAL, at, chooser)?.get_property::<u32>("version")
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|d| d.join("zenity").is_file()) || portal().is_ok()
+}
+
 /// Opens the project's page in the browser. The address is fixed here: the
 /// window cannot ask for any other.
 pub fn open_repo() {
@@ -294,7 +313,6 @@ pub fn open_repo() {
 pub fn watch_motion(tell: impl Fn(bool) + Send + 'static) {
     use zbus::blocking::{connection::Builder, Proxy};
     use zbus::zvariant::{OwnedValue, Value};
-    const PORTAL: &str = "org.freedesktop.portal.Desktop";
     /// What it is called for all desktops, and in GNOME, whose portal may be
     /// older than that; how each says less motion.
     const ALL: (&str, &str) = ("org.freedesktop.appearance", "reduced-motion");
