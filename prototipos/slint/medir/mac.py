@@ -60,7 +60,7 @@ else:
     x0, y0 = int(pos[0]), int(pos[1]) + int(size[1]) - 680
     click = lambda x, y: print(sh("cliclick", f"c:{x0 + x},{y0 + y}"), flush=True)
     osa(ev + "set frontmost to true\nend tell")
-    click(*map(int, os.environ.get("ABRIR", "140,215").split(","))); time.sleep(2)
+    click(*map(int, os.environ.get("ABRIR", "140,383").split(","))); time.sleep(2)
     sh("screencapture", "-x", f"{out}/dialogo.png")
     osa(ev + 'keystroke "g" using {command down, shift down}\ndelay 1\nkeystroke "' + img + '"\ndelay 1\nkey code 36\ndelay 1\nkey code 36\nend tell')
     time.sleep(5); measure(p.pid, "analisis", 5)
