@@ -20,33 +20,48 @@ component QueueRow inherits Rectangle {
     callback removed();
     changed grab => { if grab { keys.focus(); } }
 
-    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.border; }
-    Icon { x: 12px; y: 12px; source: Icons.file; color: Theme.muted-foreground; }
-    VerticalLayout {
-        padding: 10px;
-        padding-left: 38px;
-        padding-right: 38px;
-        spacing: 2px;
-        Body { text: root.file.name; font-weight: 500; }
-        Tiny { text: root.file.place; }
-        if root.file.why != "": Tiny { text: root.file.why; color: Theme.destructive; }
-    }
-    remove := Rectangle {
+    // it slides to its new place when the rows above go; the focus is there
+    // at once, or the list would scroll to where the row passes by
+    property <length> at: self.y;
+    animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+    height: shown.preferred-height;
+
+    keys := Keys {
         x: parent.width - 32px; y: 6px;
         width: 24px; height: 24px;
         accessible-role: button;
         accessible-label: root.file.remove-label;
         accessible-action-default => { root.removed(); }
-        keys := Keys { activated => { root.removed(); } }
-        touch := TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.removed(); } }
-        Icon { source: Icons.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
-        FocusRing { active: keys.ring; radius: 3px; }
+        activated => { root.removed(); }
+    }
+    shown := Rise {
+        y: root.at - root.y;
+        Rectangle {
+            if !root.first: Rectangle { y: 0; height: 1px; background: Theme.border; }
+            Icon { x: 12px; y: 12px; source: Icons.file; color: Theme.muted-foreground; }
+            VerticalLayout {
+                padding: 10px;
+                padding-left: 38px;
+                padding-right: 38px;
+                spacing: 2px;
+                Body { text: root.file.name; font-weight: 500; }
+                Tiny { text: root.file.place; }
+                if root.file.why != "": Tiny { text: root.file.why; color: Theme.destructive; }
+            }
+            Rectangle {
+                x: parent.width - 32px; y: 6px;
+                width: 24px; height: 24px;
+                touch := TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.removed(); } }
+                Icon { source: Icons.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
+                FocusRing { active: keys.ring; radius: 3px; }
+            }
+        }
     }
 }
 
 export component CopyFiles inherits Side {
-    /// The row that takes the focus of the one removed.
-    property <int> next-focus: -1;
+    /// The file whose row takes the focus of the one removed.
+    property <string> next-focus;
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
     // the button that picked the files goes once there are some, and is back when there are none
@@ -86,24 +101,15 @@ export component CopyFiles inherits Side {
                             width: parent.width - 2px;
                             height: parent.height - 2px;
                             rows := VerticalLayout {
-                                for file[i] in State.queue: slot := Rectangle {
-                                    property <length> at: self.y;
-                                    animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
-                                    height: content.preferred-height;
-                                    content := Rise {
-                                        y: slot.at - slot.y;
-                                        QueueRow {
-                                            file: file;
-                                            first: i == 0;
-                                            grab: i == root.next-focus;
-                                            removed => {
-                                                // the focus goes on to its neighbour, not to nowhere
-                                                root.removing = true;
-                                                root.next-focus = -1;
-                                                root.next-focus = i + 1 < State.queue.length ? i + 1 : i - 1;
-                                                Act.remove-file(file.path);
-                                            }
-                                        }
+                                for file[i] in State.queue: QueueRow {
+                                    file: file;
+                                    first: i == 0;
+                                    grab: file.path == root.next-focus;
+                                    removed => {
+                                        // the focus goes on to its neighbour, not to nowhere
+                                        root.removing = true;
+                                        root.next-focus = State.queue.length > 1 ? State.queue[i + 1 < State.queue.length ? i + 1 : i - 1].path : "";
+                                        Act.remove-file(file.path);
                                     }
                                 }
                             }
