@@ -81,7 +81,11 @@ class Portal(dbus.service.Object):
 
     @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v")
     def Get(self, iface, prop):
-        return dbus.UInt32(4)  # version
+        return self.GetAll(iface)[prop]
+
+    @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="s", out_signature="a{sv}")
+    def GetAll(self, iface):
+        return {"version": dbus.UInt32(4)}
 
 
 def main():
