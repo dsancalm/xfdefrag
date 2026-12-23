@@ -191,6 +191,12 @@ def keyboard(e):
     s = e.app()
     s.wait_text("TESTVOL")
 
+    def tab(key="Tab"):
+        """The app may be busy drawing: a fixed wait would read the focus before the key gets there."""
+        was = s.focused()
+        s.key(key)
+        s.wait(lambda: s.focused() and s.focused().path != (was and was.path), 5, "%s does not leave %r" % (key, was))
+
     def reach(name, key="Tab"):
         """Tab until `name` has the keyboard; says what it went through."""
         seen = []
@@ -199,16 +205,14 @@ def keyboard(e):
             if f and f.role != "window" and f.role != "text" and name in f.name + f.desc:
                 return f
             seen.append(f)
-            s.key(key)
-            time.sleep(0.12)
+            tab(key)
         raise AssertionError("the keyboard does not reach %r: %s" % (name, seen))
 
     # once around: every control that is on, and only those
     names = [n.name for n in s.nodes() if n.role in ("button", "checkbox", "switch", "combobox", "entry") and n.has(a11y.ENABLED)]
     seen = []
     for _ in range(2 * len(names) + 4):
-        s.key("Tab")
-        time.sleep(0.12)
+        tab()
         seen.append(focus(s))
     expect(not set(names) - set(seen), "without the keyboard: %s; went through %s" % (set(names) - set(seen), seen))
     reach("TESTVOL")
@@ -299,12 +303,12 @@ def keyboard(e):
     s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
     s.wait(lambda: focus(s) == tx("Cancelar", "Cancel"), 5, "Cancel has the keyboard: %s" % s.focused())
     # the keyboard does not leave the question
-    seen = set()
+    seen = []
     for _ in range(5):
-        s.key("Tab")
-        time.sleep(0.12)
-        seen.add(focus(s))
-    expect(seen == {tx("Cancelar", "Cancel"), tx("Borrar y formatear", "Erase and format")}, "the keyboard leaves the question: %s" % seen)
+        tab()
+        seen.append(focus(s))
+    keep, erase = tx("Cancelar", "Cancel"), tx("Borrar y formatear", "Erase and format")
+    expect(seen == [erase, keep, erase, keep, erase], "the keyboard leaves the question: %s" % seen)
     s.key("Escape")
     s.wait(lambda: tx("¿Borrar todo", "Erase everything") not in s.text(), 5, "Escape closes the question")
     reach(tx("Formatear…", "Format…"))
@@ -438,7 +442,7 @@ def odd_names(e):
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
     for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):
-        seen |= {n.name for n in s.nodes()}
+        seen |= {name for name in names if any("/" + name + ", " in n.name for n in s.nodes())}  # a row: path, pieces, size
         if i % 6 == 0:
             e.shot(s, "odd-2-analysis-%d" % (i // 6), 0)
     expect(not names - seen, "not in the list: %s" % (names - seen))
