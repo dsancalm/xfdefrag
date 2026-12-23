@@ -3865,6 +3865,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]
@@ -5423,7 +5424,9 @@ version = "1.7.0"
 dependencies = [
  "async-channel",
  "core-foundation-sys",
+ "icu_normalizer",
  "libc",
+ "objc2-app-kit 0.3.2",
  "rfd",
  "serde",
  "serde_json",
