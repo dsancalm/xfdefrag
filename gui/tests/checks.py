@@ -421,6 +421,11 @@ def mouse(e):
     s.press("TESTVOL", dx=10)
     e.analyzed(s)
     toggles(tx("Agrupar también", "Also gather"), "checkbox")
+    row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
+    x, y, w, h = was = row()
+    s.mouse(x + w / 2, y + h / 2, "click", "1")
+    s.key("Down")
+    s.wait(lambda: row() != was, 3, "after a click on the list the arrows scroll it")
     s.press(tx("Formatear…", "Format…"))
     s.wait(lambda: s.all("radio"), 5)
     for fs in ("FAT32", "exFAT"):
