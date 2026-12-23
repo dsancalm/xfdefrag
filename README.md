@@ -250,8 +250,7 @@ un *pull request*.
 
 ## Licencia
 
-Licencia MIT. El texto completo está en [LICENSE](LICENSE), y cada archivo de código lo indica con
-`SPDX-License-Identifier: MIT`.
+Licencia MIT. El texto completo está en [LICENSE](LICENSE) y vale para todo el código de XFDefrag.
 
 Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licencia ISC (algunos
 vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
