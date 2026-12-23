@@ -48,7 +48,8 @@ hablamos antes de que le dediques tiempo.
 La app debe compilar y funcionar en **Linux y macOS**. Si solo tienes uno de los dos, indícalo
 en el PR para que alguien lo pruebe en el otro.
 
-Necesitas Rust (stable) y, para la app, Node con pnpm 10. Para las pruebas, en Linux:
+Necesitas Rust (stable); en Linux, la app pide además las cabeceras de fontconfig
+([gui/README.md](gui/README.md)). Para las pruebas, en Linux:
 
 ```sh
 # Debian / Ubuntu
@@ -139,7 +140,7 @@ Sigue el estilo del código existente y las reglas de [rust/RULES.md](rust/RULES
 - Mensajes con `msg!`, `vmsg!` (solo en modo detallado), `warnmsg!` y `errmsg!`. Los mensajes del
   motor están en inglés, y así se quedan.
 - Antes de `errmsg!`/`warnmsg!`, fija el código con `errcode("...")`, que es el `code` que
-  traduce la app. Un código nuevo va en los archivos de idioma de la app (`gui/src/lib/i18n`).
+  traduce la app. Un código nuevo va en los textos de la app (`gui/src/i18n.rs`).
 - Comenta el **porqué**, no el qué.
 - Lo específico de un sistema operativo va en `rust/engine/src/plat/` (`linux.rs`, `macos.rs`),
   detrás de una función `plat_*`.
@@ -173,7 +174,7 @@ plan): en ese modo no se escribe nada.
 4. Comprueba que compila sin avisos y que pasan las pruebas (ver arriba).
 5. Si cambias el comportamiento visible, actualiza el [README](README.md) y los textos de la
    app. Si cambian los eventos del motor, actualiza su documentación (`rust/engine/src/lib.rs`)
-   y `gui/src/lib/api.ts`.
+   y `gui/src/engine.rs`.
 6. Abre el PR explicando:
    - qué problema resuelve y cómo (enlaza el *issue* si existe),
    - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,
@@ -187,11 +188,10 @@ que escribe en disco.
 Las versiones las publica el workflow `.github/workflows/release.yml`, que también crea las
 etiquetas:
 
-1. Cambia la versión en `gui/src-tauri/tauri.conf.json` y, con el mismo valor, en
-   `gui/package.json`, `gui/src-tauri/Cargo.toml` (y su `Cargo.lock`, entradas `xfdefrag-gui` y
-   `xfdefrag-engine`), `rust/engine/Cargo.toml`, `rust/xfdefrag-json/Cargo.toml` y
+1. Cambia la versión en `gui/Cargo.toml` y, con el mismo valor, en `gui/Cargo.lock` (entradas
+   `xfdefrag-gui` y `xfdefrag-engine`), `rust/engine/Cargo.toml`, `rust/xfdefrag-json/Cargo.toml` y
    `rust/Cargo.lock`.
-2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `tauri.conf.json` cuya versión aún
+2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `gui/Cargo.toml` cuya versión aún
    no tiene etiqueta, el workflow publica la *release* y crea la etiqueta `v` + la versión en ese
    *commit*. Si la etiqueta ya existe (el archivo cambió por otra cosa), solo compila.
 
@@ -199,8 +199,8 @@ También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run
 `main` (falla sin publicar nada si la etiqueta ya existe).
 
 Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
-compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete
-y pasa las pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release*
+compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete, la
+abre y pasa las pruebas del CI. Si algo falla, no publica nada. Si todo va bien, crea la *release*
 con las dos AppImage, el `.dmg`, `SHA256SUMS` y notas generadas a partir de los PR fusionados.
 Una versión con guion (`1.4.0-rc.1`) se publica como *pre-release*. Los PR que cambian `gui/`,
 `rust/engine/` o ese workflow lo ejecutan también, pero sin publicar nada.

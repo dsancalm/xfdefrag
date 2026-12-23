@@ -2823,7 +2823,7 @@ def case_json(ctx, fs, size_mb, spc, seed):
 
     # recover on a corrupt volume (FATs zeroed) must fail ("inconsistent"),
     # so that the app does not mount it again (keep_after in
-    # gui/src-tauri/src/engine.rs)
+    # gui/src/engine.rs)
     if fs != "exfat":
         c = copy_of("corrupt")
         insp = fsinspect.FS(c.path)

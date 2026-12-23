@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// What is compiled into the app: build.rs. Empty in debug builds.
-pub static THIRD_PARTY: &[(&[&str], &str)] = &[];
+pub static THIRD_PARTY: &[(&[&str], &str)] = include!(concat!(env!("OUT_DIR"), "/third_party.rs"));
 
 #[derive(Debug, PartialEq)]
 pub struct Group {
