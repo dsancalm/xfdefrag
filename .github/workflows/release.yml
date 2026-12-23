@@ -9,10 +9,9 @@
 # browser: Actions > Release > Run workflow on main, which creates the tag
 # the same way.
 #
-# The version is the one in gui/src-tauri/tauri.conf.json; gui/package.json,
-# gui/src-tauri/Cargo.toml and Cargo.lock, rust/engine/Cargo.toml and
-# rust/Cargo.lock must carry the same one.  A version with a "-"
-# (1.4.0-rc.1) is published as a pre-release.
+# The version is the one in gui/Cargo.toml; gui/Cargo.lock, the Cargo.toml of
+# rust/engine and rust/xfdefrag-json and rust/Cargo.lock must carry the same
+# one.  A version with a "-" (1.4.0-rc.1) is published as a pre-release.
 # Pull requests that change the app, the engine or this file build the
 # packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
@@ -20,7 +19,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ['gui/src-tauri/tauri.conf.json']    # where the version is
+    paths: ['gui/Cargo.toml']    # where the version is
   pull_request:
     paths: ['gui/**', 'rust/engine/**', '.github/workflows/release.yml']
   workflow_dispatch:
@@ -47,21 +46,21 @@ jobs:
       - name: Read the version, check the other places and look for its tag
         id: v
         run: |
-          version=$(jq -r .version gui/src-tauri/tauri.conf.json)
-          # Also keeps the value safe to use in shell commands below.
-          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' <<< "$version"
           # the first version = line of a Cargo.toml, the version of a
           # package in a Cargo.lock
           toml() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
+          version=$(toml gui/Cargo.toml)
+          # Also keeps the value safe to use in shell commands below.
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' <<< "$version"
           lock() { awk -v n="name = \"$2\"" '$0 == n {getline; print}' "$1" | sed 's/^version = "\(.*\)"$/\1/'; }
-          for v in "gui/package.json:$(jq -r .version gui/package.json)" \
-                   "gui/src-tauri/Cargo.toml:$(toml gui/src-tauri/Cargo.toml)" \
-                   "gui/src-tauri/Cargo.lock (xfdefrag-gui):$(lock gui/src-tauri/Cargo.lock xfdefrag-gui)" \
-                   "gui/src-tauri/Cargo.lock (xfdefrag-engine):$(lock gui/src-tauri/Cargo.lock xfdefrag-engine)" \
+          for v in "gui/Cargo.lock (xfdefrag-gui):$(lock gui/Cargo.lock xfdefrag-gui)" \
+                   "gui/Cargo.lock (xfdefrag-engine):$(lock gui/Cargo.lock xfdefrag-engine)" \
                    "rust/engine/Cargo.toml:$(toml rust/engine/Cargo.toml)" \
-                   "rust/Cargo.lock (xfdefrag-engine):$(lock rust/Cargo.lock xfdefrag-engine)"; do
+                   "rust/xfdefrag-json/Cargo.toml:$(toml rust/xfdefrag-json/Cargo.toml)" \
+                   "rust/Cargo.lock (xfdefrag-engine):$(lock rust/Cargo.lock xfdefrag-engine)" \
+                   "rust/Cargo.lock (xfdefrag-json):$(lock rust/Cargo.lock xfdefrag-json)"; do
             if [ "${v##*:}" != "$version" ]; then
-              echo "::error::${v%:*} has version ${v##*:}, gui/src-tauri/tauri.conf.json has $version"
+              echo "::error::${v%:*} has version ${v##*:}, gui/Cargo.toml has $version"
               exit 1
             fi
           done
@@ -77,7 +76,7 @@ jobs:
             rc=0
             git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || rc=$?
             if [ "$rc" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ]; then
-              # tauri.conf.json changed but not the version: nothing to publish.
+              # gui/Cargo.toml changed but not the version: nothing to publish.
               echo "::notice::v$version is already published; this push only builds"
               publish=false
             elif [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
@@ -107,36 +106,35 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Linux libraries for Tauri
+      - name: Linux libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115    # v6.1.1
-        with:
-          version: 10
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
+          sudo apt-get install -y build-essential file libfontconfig1-dev libxkbcommon-x11-0 libxcursor1 libxi6 xvfb xdotool
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
           toolchain: stable
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - name: Install
-        working-directory: gui
-        run: pnpm install --frozen-lockfile
+      - name: Packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build the AppImage
         if: runner.os == 'Linux'
         working-directory: gui
         run: |
-          pnpm tauri build --bundles appimage
-          mv src-tauri/target/release/bundle/appimage/XFDefrag_*.AppImage "$GITHUB_WORKSPACE/$FILE"
+          cargo build --release --locked
+          cargo packager --release --formats appimage
+          mv target/package/xfdefrag-gui_*.AppImage "$GITHUB_WORKSPACE/$FILE"
       - name: Build the disk image (arm64 + x86_64, ad hoc signature)
         if: runner.os == 'macOS'
         working-directory: gui
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: |
-          pnpm tauri build --target universal-apple-darwin --bundles app,dmg
-          mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/XFDefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          mkdir -p target/release    # where cargo-packager takes the program from
+          lipo -create -output target/release/xfdefrag-gui target/*-apple-darwin/release/xfdefrag-gui
+          cargo packager --release --formats app,dmg
+          mv target/package/XFDefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
       - name: Check the AppImage
         if: runner.os == 'Linux'
         run: |
@@ -147,10 +145,16 @@ jobs:
           cd squashfs-root
           file usr/bin/xfdefrag-gui | grep -q '${{ matrix.elf }}'
           test ! -e usr/bin/xfdefrag    # no CLI next to the app any more
-          cat XFDefrag.desktop
-          grep -qx 'Exec=xfdefrag-gui' XFDefrag.desktop
+          cat xfdefrag-gui.desktop
+          grep -qx 'Exec=xfdefrag-gui' xfdefrag-gui.desktop
           test -s "$(readlink -f .DirIcon)"
           "$GITHUB_WORKSPACE/gui/appimage-licenses.sh" check .    # its system libraries
+      # Without libraries that it must carry.
+      - name: Start the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          sudo dpkg --remove --force-depends libxkbcommon-x11-0 libxcursor1
+          xvfb-run -a sh -c '"./$FILE" & timeout 30 xdotool search --sync --onlyvisible --name "^XFDefrag$" && kill $!'
       - name: Check the disk image
         if: runner.os == 'macOS'
         run: |
@@ -159,7 +163,25 @@ jobs:
           codesign --verify --deep --strict "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
           lipo "$app/Contents/MacOS/xfdefrag-gui" -verify_arch arm64 x86_64
+          test "$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist")" = 11.0
+          for arch in arm64 x86_64; do
+            vtool -arch $arch -show-build "$app/Contents/MacOS/xfdefrag-gui" | grep -Eq '(minos|version) 11\.0'
+          done
           test ! -e "$app/Contents/MacOS/xfdefrag"    # no CLI next to the app any more
+          # it starts: its window comes up
+          "$app/Contents/MacOS/xfdefrag-gui" &
+          pid=$!
+          swift -e "
+            import CoreGraphics
+            import Foundation
+            for _ in 1...30 {
+              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
+              if windows.contains(where: { \$0[\"kCGWindowOwnerPID\"] as? Int == $pid }) { exit(0) }
+              sleep(1)
+            }
+            print(\"no window\"); exit(1)"
+          kill $pid
+          wait $pid || true
           hdiutil detach dmg
       - uses: actions/upload-artifact@v4
         with:
