@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MIT
+// What the window shows and what it asks for: the only thing the screens and
+// the Rust side share. src/view.rs writes State from the flow's state; the
+// screens only read it and call Act. Texts come ready to show.
+
+export enum Screen { drives, analysis, plan, progress, result, recover, copy, format }
+export enum Tone { plain, primary, destructive, muted }
+export enum Glyph { none, info, warning, check, circle-check, circle-x, hand, disk }
+
+/// A problem. `title` empty: there is none. `details` empty, or the same as `text`: nothing to unfold.
+export struct Fault { title: string, text: string, details: string }
+/// A boxed notice (Alert). `warning`: the yellow one; `destructive`: the red one.
+export struct Notice { icon: Glyph, warning: bool, destructive: bool, title: string, text: string }
+/// A line of small print with its icon; `strong` goes first, in bold.
+export struct Note { icon: Glyph, tone: Tone, strong: string, text: string }
+export enum DriveKind { usb, sd, disk }
+export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-full: string, kind: DriveKind }
+export enum FigureKind { text, num, bytes }
+/// A row of figures. With `kind` num or bytes the value runs from `from` to `to` (Fmt.num, Fmt.bytes) and ends as `value`.
+export struct Figure { label: string, was: string, value: string, kind: FigureKind, from: float, to: float }
+export struct Fact { title: string, value: string, note: string }
+export struct FileRow { path: string, name: string, dir: string, pieces: string, size: string }
+export struct Swatch { image: image, label: string }
+export struct RecoverStep { title: string, text: string, command: string, tail: string }
+export struct CopyRow { path: string, name: string, place: string, why: string, remove-label: string }
+export struct FsOption { name: string, note: string, enabled: bool }
+export struct UnitOption { text: string, why: string, enabled: bool }
+export struct Licence { names: string, text: string }
+
+/// Texts and numbers in the window's language (src/i18n.rs), fixed for the whole run.
+export global Fmt {
+    /// A text without variables, by its key in src/i18n.rs: Fmt.t("drives.title").
+    pure callback t(string) -> string;
+    pure callback num(float) -> string;
+    pure callback bytes(float) -> string;
+}
+
+/// The map: src/map.rs paints it.
+export global Map {
+    /// One image per row of cells, top to bottom: only the rows that change are drawn again.
+    in property <[image]> rows;
+    /// Columns of the map: its height is width / 64 * rows.length.
+    out property <int> cols: 64;
+    /// The width of the map on the screen; the window writes it, map.rs fits the images to it.
+    in-out property <length> width;
+    /// The pointer is over a cell that can be chosen.
+    in property <bool> pointer;
+    callback resized();
+    callback moved(length, length);
+    callback clicked(length, length);
+    // the two small maps of the drive list (32 columns, 4 rows)
+    in property <image> demo-before;
+    in property <image> demo-after;
+    in-out property <length> demo-width;
+}
+
+export global State {
+    in property <Screen> screen;
+    in property <string> version;
+    /// The system asks for less motion: everything at once, nothing turns.
+    in property <bool> reduced-motion;
+
+    // ---- drives
+    in property <[Drive]> drives;
+    in property <bool> drives-loading: true;
+    in property <Fault> not-mounted;
+    in property <Fault> drives-fault;
+    /// udisks2 is not there: an explanation of its own, not drives-fault
+    in property <bool> no-udisks;
+    in property <bool> show-all;
+    /// what screen readers hear when the list changes
+    in property <string> drives-spoken;
+
+    // ---- the header and the map panel, on every other screen
+    in property <string> back-label;
+    in property <bool> back-enabled;
+    in property <bool> can-reanalyze;
+    in property <string> name;
+    in property <string> fs;
+    in property <string> size;
+    in property <string> device;
+    in property <string> cell-note;
+    in property <string> map-label; // for screen readers
+    in property <string> map-empty; // over a map without cells; empty: there are cells
+    in property <bool> map-dim;
+    in property <[Swatch]> legend;
+    in property <[Fact]> facts;
+
+    // ---- the side panel, common to the screens
+    in property <string> title;
+    in property <string> lead;
+    in property <Fault> fault;
+    /// short lines below the fault: how the drive is left, what was copied
+    in property <[string]> remarks;
+    in property <[Figure]> figures;
+    in property <bool> figures-compare; // two columns: before and now
+    in property <[Note]> notes;
+    /// the main button; empty: there is none
+    in property <string> go-label;
+    in property <bool> go-enabled;
+    in property <bool> go-outline;
+    /// a second button (outline); empty: there is none
+    in property <string> other-label;
+
+    // ---- analysis
+    /// there is a volume to work on: the options and the three buttons show
+    in property <bool> analysis-ready;
+    in property <bool> busy;
+    in property <[Notice]> notices;
+    in property <[FileRow]> files;
+    in property <string> more-label; // see all, see fewer; empty: no button
+    in property <string> listed-note;
+    in property <bool> consolidate;
+
+    // ---- plan
+    in property <string> plan-note; // below the figures
+
+    // ---- progress
+    in property <float> percent; // 0 to 1
+    in property <string> percent-text;
+    in property <string> of-text;
+    in property <string> phase;
+    in property <string> file;
+    in property <string> file-full;
+    in property <string> file-dir;
+    in property <bool> stopping;
+    in property <bool> finishing;
+
+    // ---- result
+    in property <Glyph> result-icon;
+    in property <Tone> result-tone;
+
+    // ---- recover (repair); also `busy`
+    in property <string> badge;
+    in property <string> headline;
+    in property <string> p1;
+    in property <string> p2-strong;
+    in property <string> p2;
+    in property <string> steps-title;
+    in property <[RecoverStep]> steps;
+    in property <bool> steps-numbered;
+
+    // ---- copy
+    in property <[CopyRow]> queue;
+    in property <string> dest-label;
+    in property <[string]> folders;
+    in property <int> dest;
+    in property <string> gap-text; // empty: no gap to choose
+    in property <string> gap-nth;
+    in property <bool> gap-several;
+    in property <bool> gap-first;
+    in property <bool> gap-last;
+    in property <bool> gap-auto;
+    in property <bool> overwrite;
+    in property <Note> verdict; // `text` and `strong` empty: none
+
+    // ---- format; also headline, busy
+    in property <bool> format-ready;
+    in property <bool> formatting;
+    in property <[FsOption]> fs-options;
+    in property <int> fs-chosen;
+    in property <[UnitOption]> units;
+    in property <int> unit-chosen;
+    in property <string> label;
+    in property <bool> label-ok;
+    in property <string> label-help;
+    in property <string> format-progress;
+    in property <bool> format-ask; // the question is open
+    in property <string> ask-title;
+    in property <string> ask-drive;
+    in property <string> ask-body;
+    in property <string> ask-go;
+
+    // ---- closing with work going
+    in property <bool> close-ask;
+    in property <string> close-title;
+    in property <string> close-body;
+    in property <string> close-keep;
+    in property <string> close-go;
+    in property <bool> closing; // both buttons off
+
+    // ---- licences
+    in property <bool> licences-loading;
+    in property <[Licence]> licences;
+    in property <[Licence]> system-licences;
+}
+
+export global Act {
+    callback choose(string); // by device: the list may change under the click
+    callback open-image();
+    callback set-show-all(bool);
+    callback open-repo();
+    callback load-licences();
+
+    callback back();
+    callback reanalyze();
+    /// the main button (go-label) and the second one (other-label), whatever they say
+    callback go();
+    callback other();
+
+    callback set-consolidate(bool);
+    callback toggle-files();
+    callback open-copy();
+    callback open-format();
+
+    callback pick-files();
+    callback remove-file(string);
+    callback set-dest(int);
+    callback step-gap(int);
+    callback reset-gap();
+    callback set-overwrite(bool);
+
+    callback set-fs(int);
+    callback set-unit(int);
+    callback set-label(string);
+    callback answer-format(bool); // true: format; false: keep it
+
+    callback answer-close(bool); // true: stop and close
+    callback quit(); // the macOS menu
+}
