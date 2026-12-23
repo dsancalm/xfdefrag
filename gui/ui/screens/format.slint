@@ -42,33 +42,46 @@ export component Format inherits Page {
 }
 
 component NameField inherits Rectangle {
+    // later: when the menu closes it gives the focus back to what had it
+    property <int> used;
+    changed used => { input.focus(); }
+    property <bool> selected: input.anchor-position-byte-offset != input.cursor-position-byte-offset;
     height: 36px;
     border-radius: 9.6px;
     border-width: 1px;
     border-color: State.label-ok ? Theme.input : Theme.destructive;
     background: Theme.background;
-    opacity: State.formatting ? 0.5 : 1;
-    TouchArea { enabled: !State.formatting; mouse-cursor: text; clicked => { input.focus(); } }
-    input := TextInput {
-        x: 13px;
-        width: parent.width - 26px;
-        height: 20px;
-        text: State.label;
+    ContextMenuArea {
         enabled: !State.formatting;
-        font-size: 14px;
-        color: Theme.foreground;
-        vertical-alignment: center;
-        selection-background-color: Theme.selection;
-        selection-foreground-color: Theme.foreground;
-        property <string> asked: State.label;
-        changed asked => { if self.text != asked { self.text = asked; } }
-        edited => { root.take(self.text); }
-        accessible-role: text-input;
-        accessible-label: Fmt.t("format.label");
-        accessible-description: State.label-help;
-        accessible-value: self.text;
-        accessible-enabled: self.enabled;
-        accessible-action-set-value(v) => { self.text = v; root.take(v); }
+        Menu {
+            MenuItem { title: Fmt.t("edit.cut"); enabled: root.selected; activated => { input.cut(); root.used += 1; } }
+            MenuItem { title: Fmt.t("edit.copy"); enabled: root.selected; activated => { input.copy(); root.used += 1; } }
+            MenuItem { title: Fmt.t("edit.paste"); activated => { input.paste(); root.used += 1; } }
+            MenuSeparator { }
+            MenuItem { title: Fmt.t("edit.all"); enabled: input.text != ""; activated => { input.select-all(); root.used += 1; } }
+        }
+        TouchArea { enabled: !State.formatting; mouse-cursor: text; clicked => { input.focus(); } }
+        input := TextInput {
+            x: 13px;
+            width: parent.width - 26px;
+            height: 20px;
+            text: State.label;
+            enabled: !State.formatting;
+            font-size: 14px;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            selection-background-color: Theme.selection;
+            selection-foreground-color: Theme.foreground;
+            property <string> asked: State.label;
+            changed asked => { if self.text != asked { self.text = asked; } }
+            edited => { root.take(self.text); }
+            accessible-role: text-input;
+            accessible-label: Fmt.t("format.label");
+            accessible-description: State.label-help;
+            accessible-value: self.text;
+            accessible-enabled: self.enabled;
+            accessible-action-set-value(v) => { self.text = v; root.take(v); }
+        }
     }
     // 11 at most, as the web's field: what goes over is dropped as it is typed
     function take(text: string) {

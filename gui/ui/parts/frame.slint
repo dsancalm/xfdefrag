@@ -6,6 +6,7 @@ import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Icons } from "../components/icon.slint";
 import { Bare, BareMuted, Body, Muted, Tiny } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
 import { Panel } from "../components/panel.slint";
 import { ScrollArea } from "../components/scroll.slint";
 import { NoticeBox } from "alert.slint";
@@ -66,10 +67,10 @@ export component TopBar inherits Rectangle {
         }
         Rectangle { width: 1px; height: 20px; background: Theme.border; }
         // the last one takes what is left
-        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: 0; horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; }
+        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: 0; horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { Tip { text: State.name; } } }
         if State.fs != "": Muted { text: State.fs; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
         if State.size != "": Muted { text: State.size; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
-        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; }
+        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; Tooltip { Tip { text: State.device; } } }
         if State.can-reanalyze: Button {
             variant: ButtonVariant.ghost;
             size: ButtonSize.sm;
