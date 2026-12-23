@@ -333,7 +333,7 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     if name == "analysis-long" {
                         st.set_notices(list(vec![
                             notice(Glyph::CircleCheck, "repaired.title", "repaired.kept"),
-                            notice(Glyph::CircleCheck, "formatted.title", "formatted.body"),
+                            Notice { text: s(tv("formatted.body", &[("a", "exFAT".into()), ("b", bytes(65536.))])), ..notice(Glyph::CircleCheck, "formatted.title", "formatted.body") },
                             notice(Glyph::Warning, "analysis.badTitle", "analysis.badBody"),
                             notice(Glyph::Info, "analysis.solidTitle", "analysis.solidBody"),
                         ]));

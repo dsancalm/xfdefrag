@@ -17,7 +17,7 @@ export component UnplugNotice inherits VerticalLayout {
 export component Working inherits Side {
     // the button that stops goes off once pressed
     property <bool> stopping: State.stopping;
-    changed stopping => { title.focus(); }
+    changed stopping => { title.take(); }
 
     SideText {
         Rise { title := Heading { text: State.title; grab: true; } }
