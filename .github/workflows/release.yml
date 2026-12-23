@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: MIT
 #
-# Builds the app (gui/, with the engine rust/engine inside it) and leaves its
-# packages in a draft GitHub Release: the AppImages for Linux x86_64 and arm64
+# Builds the app (gui/, with the engine rust/engine inside it) and publishes its
+# packages as a GitHub pre-release: the AppImages for Linux x86_64 and arm64
 # and the disk image for macOS, with their SHA256SUMS (ADR-012 in
 # rust/DECISIONS.md: no CLI since v1.4).  It does so on its own when a
 # change of the app's version reaches main and there is no tag v<version>
 # yet.  Also by hand, from the browser: Actions > Release > Run workflow on
-# main.  Publishing the draft, by hand, is what creates the tag, on the
-# commit that was built; until then, another run updates the same draft.
+# main.  Turning the pre-release into the final release is done by hand.
 #
 # The version is the one in gui/Cargo.toml; gui/Cargo.lock, the Cargo.toml of
 # rust/engine and rust/xfdefrag-json and rust/Cargo.lock must carry the same
-# one.  A version with a "-" (1.4.0-rc.1) is published as a pre-release.
+# one.
 # Pull requests that change the app, the engine or this file build the
 # packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
@@ -214,7 +213,7 @@ jobs:
     uses: ./.github/workflows/gui.yml
 
   publish:
-    name: Draft release
+    name: Publish the pre-release
     if: needs.version.outputs.publish == 'true'
     needs: [version, gui, tests, gui-tests]
     runs-on: ubuntu-latest
@@ -229,7 +228,7 @@ jobs:
         with:
           pattern: xfdefrag-gui-*
           merge-multiple: true
-      - name: Create the draft, or update the one there is
+      - name: Create the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
@@ -240,21 +239,13 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           export GH_REPO=$GITHUB_REPOSITORY
-          tag=v$VERSION; how=(--target "$GITHUB_SHA")    # where publishing puts the tag
-          # a draft has no tag yet, but gh finds it by the one it will have
-          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>error); then
-            if [ "$draft" = false ]; then
-              echo "::notice::$tag was published meanwhile; nothing to do"
-              exit 0
-            fi
-            # its notes stay: they may have been edited
-            gh release edit "$tag" "${how[@]}"
-            gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS
+          if [ "$GITHUB_EVENT_NAME" = push ] && gh release view "v$VERSION" >/dev/null 2>&1; then
+            # published meanwhile by Run workflow or another push
+            echo "::notice::v$VERSION was published by another run; nothing to do"
             exit 0
           fi
-          grep -qx 'release not found' error || { cat error; exit 1; }
-          case "$VERSION" in *-*) how+=(--prerelease) ;; esac
           awk -v h="## $VERSION" '/^## /{on = $0 == h; next} on' CHANGELOG.md > notes.md
-          gh release create "$tag" --draft "${how[@]}" \
+          # creates the tag; making it the final release is done by hand
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease \
             --title "XFDefrag $VERSION" --notes-file notes.md --generate-notes \
             "${files[@]}" SHA256SUMS

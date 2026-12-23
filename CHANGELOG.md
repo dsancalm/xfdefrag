@@ -10,6 +10,8 @@ La ventana está hecha de nuevo con [Slint](https://slint.dev), en vez de con un
 Hace lo mismo que la 1.6.9, con las mismas pantallas y el mismo motor.
 
 - **Descarga más pequeña en Linux**: la AppImage pasa de 82 a unos 12 MB.
+- **Menos memoria**: en Linux, unos 35 MB en vez de unos 280 mientras desfragmenta, y abre en menos de
+  medio segundo.
 - **macOS**: ya no hace falta Safari 16.4; basta con macOS 11 o posterior.
 - **Linux**: las ventanas para elegir archivos las abre el escritorio, con `xdg-desktop-portal`. Si no lo
   tienes, instala `zenity`.

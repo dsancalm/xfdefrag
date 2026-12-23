@@ -46,11 +46,17 @@ def click(x, y): sh("cliclick", f"c:{x0 + x},{y0 + y}")
 shot = lambda n: sh("screencapture", "-x", f"{out}/{n}.png")
 key = lambda k: osa(ev + f"set frontmost to true\ndelay 0.3\n{k}\nend tell")
 if kind == "slint":
+    osa(ev + "get entire contents of window 1\nend tell"); time.sleep(2)
     print("árbol:", osa(ev + "get entire contents of window 1\nend tell")[:3000], flush=True)
+    print("nombres:", osa(ev + "set r to {}\nrepeat with e in (entire contents of window 1)\ntry\nset end of r to (role of e & \":\" & (description of e as text) & \":\" & (name of e as text))\nend try\nend repeat\nreturn r\nend tell")[:3000], flush=True)
 click(*map(int, ("140,406" if kind == "slint" else "140,383").split(","))); time.sleep(2); shot("dialogo")
 key('keystroke "g" using {command down, shift down}\ndelay 1\nkeystroke "' + img + '"\ndelay 1\nkey code 36\ndelay 1\nkey code 36')
 time.sleep(5); measure(p.pid, "analisis", 5)
-click(708, 446); time.sleep(.5); click(852, 534); time.sleep(4); shot("plan"); click(852, 622)
+if kind == "slint":
+    click(836, 626); time.sleep(2); click(837, 342); time.sleep(.5)
+    for k in "axvv": key(f'keystroke "{k}" using command down')
+    time.sleep(1); shot("nombre"); click(55, 30); time.sleep(2)
+click(691, 446); time.sleep(.5); shot("casilla"); click(852, 534); time.sleep(4); shot("plan"); click(852, 622)
 time.sleep(3); measure(p.pid, "trabajo", 12)
 if kind == "slint":
     key('keystroke "q" using command down'); time.sleep(1.5)
@@ -66,7 +72,7 @@ if kind == "slint":
     r = subprocess.run([os.environ["MOTOR"], "check", img], input="", capture_output=True, text=True); print("imagen después:", r.returncode, r.stdout[-700:], r.stderr[-300:], flush=True)
     # sin trabajo: el aspa cierra y la app acaba
     osa('tell application "System Events" to tell appearance preferences to set dark mode to false')
-    p = start(); time.sleep(8); shot("segunda"); print(osa('tell application "System Events" to get {name, unix id} of every process whose background only is false'), p.pid, p.poll()); print(sh("sample", str(p.pid), "1").stdout[:3500]); key('keystroke "q" using command down'); 
+    p = start(); time.sleep(8); shot("segunda"); ev = f'tell application "System Events" to tell (first process whose unix id is {p.pid})\n'; key('keystroke "q" using command down'); 
     try: print("Cmd+Q sin trabajo: código", p.wait(10), flush=True)
     except subprocess.TimeoutExpired: print("Cmd+Q sin trabajo: sigue abierta", flush=True)
 p.poll() is None and p.kill()

@@ -34,7 +34,6 @@ jobs:
           (cd rust/xfdefrag-json && cargo build --release --quiet); export MOTOR=$(find rust -name xfdefrag-json -type f -perm +111 | head -1)
           M=.github/prueba-mac/mac.py; V="DYLD_INSERT_LIBRARIES=/tmp/lento.dylib XFDEFRAG_SLOW_US=1500"
           python3 $M slint gui/target/aarch64-apple-darwin/release/xfdefrag-gui usb.img salida/nueva $V || true
-          python3 $M slint gui/target/aarch64-apple-darwin/release/xfdefrag-gui usb.img salida/software SLINT_BACKEND=winit-software $V || true
           curl -fsSLo app.dmg https://github.com/dsancalm/xfdefrag/releases/download/v1.6.9/xfdefrag-gui-macos-universal.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg app.dmg >/dev/null; cp -R /tmp/dmg/XFDefrag.app /tmp/; hdiutil detach /tmp/dmg
           python3 $M tauri /tmp/XFDefrag.app/Contents/MacOS/xfdefrag-gui usb.img salida/v169 $V || true
