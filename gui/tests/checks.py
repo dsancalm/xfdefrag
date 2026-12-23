@@ -28,7 +28,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "tests")]
 import a11y  # noqa: E402
 import fsinspect  # noqa: E402
 import shots  # noqa: E402
-from shots import close_window, expect, focus, percent  # noqa: E402
+from shots import close_window, copy_now, expect, focus, percent  # noqa: E402
 
 MKIMG = os.path.join(HERE, "..", "..", "rust", "eq", "mkimg.py")
 
@@ -148,9 +148,7 @@ def short(e):
     s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     e.pick(src)
     s.click(tx("Elegir archivos", "Choose files"))
-    copy = tx("Copiar en una pieza", "Copy in one piece")
-    s.wait(lambda: s.find(copy))
-    s.click(copy)
+    copy_now(s, tx)
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"))
     whole(img, {**before, "/copy me.bin": hashlib.sha256(open(src, "rb").read()).hexdigest()})
     s.click(tx("Unidades", "Drives"))
@@ -447,7 +445,7 @@ def odd_names(e):
     s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(names[0])
     e.shot(s, "odd-6-queue")
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("El nombre no vale en FAT ni exFAT", "The name isn’t valid"), 60)
     e.shot(s, "odd-7-copied")
     s.click(tx("Analizar otra vez", "Analyze again"))
@@ -564,10 +562,9 @@ def closing(e):
         s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
         e.pick(src)
         s.click(tx("Elegir archivos", "Choose files"))
-        copy = tx("Copiar en una pieza", "Copy in one piece")
-        s.wait(lambda: s.find(copy))
+        s.wait_text("c.bin")
         e.slow()
-        s.click(copy)
+        copy_now(s, tx)
         s.wait(lambda: percent(s) >= 10)
 
     def working(s):

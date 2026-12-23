@@ -219,7 +219,7 @@ def pick_gap(e, s, args, tx, suffix, dev):
     s.mouse(*at(cell), "click", "1")
     s.wait_text(tx("Volver al más pequeño", "Back to the smallest"))
     shot(s, args.out, "07c-copia-otro-hueco" + suffix)
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
     subprocess.run(["sync", dev], check=True)
     got = next(f[3] for f in fsinspect.FS(img).files() if f[0] == "/small.bin")
@@ -331,7 +331,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07e-cola" + suffix)
 
     # iso is on the drive already: skipped, and the ones after it are copied
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("1 de 4", "1 of 4"))
     shot(s, args.out, "07f-cola-progreso" + suffix, 0.25)
     # nor does the computer get to sleep between one file and the next
@@ -352,13 +352,13 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
     expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
     s.click(tx("Reemplazar", "Replace"), "checkbox")
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
 
     # stopped in the second of three: the first stays, the others wait
@@ -371,7 +371,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
         pick(os.path.join(other, n), n)
     slower = e.env["XFDEFRAG_SLOW_FILE"]
     open(slower, "w").close()  # from the start: at full speed the second is over before Stop is pressed
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("2 de 3", "2 of 3"))
     s.click(tx("Detener", "Stop"))
     s.wait_text(tx("Deteniendo", "Stopping"))
@@ -388,7 +388,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
         f.write(os.urandom(9_000_000))
     pick(os.path.join(other, "d.bin"), "d.bin")
     open(slower, "w").close()
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     # 9, 8 and 7 MB: the second goes from 37 % to 70 %. Halfway its journal is
     # open; before, there is nothing to repair, and after, it is on the drive
     s.wait(lambda: percent(s) >= 45)
@@ -408,6 +408,12 @@ def copy_queue(e, s, tx, args, suffix, copied):
     for n in ("a.bin", "d.bin"):
         on_drive["/" + n] = os.path.join(other, n)
     return on_drive, ["/b.bin", "/c.bin", "/z.img"]
+
+
+def copy_now(s, tx):
+    # its first half second takes no click: a double click on the button before ends on this one
+    time.sleep(0.6)
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
 
 
 def percent(s):
@@ -648,7 +654,7 @@ def main():
         s.wait_text(src.rsplit("/", 1)[1], 30)
         s.wait_text(tx("Cabe en una pieza", "It fits in one piece"))
         shot(s, args.out, "07-copia" + suffix)
-        s.click(tx("Copiar en una pieza", "Copy in one piece"))
+        copy_now(s, tx)
         s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         shot(s, args.out, "07b-copia-hecha" + suffix)
