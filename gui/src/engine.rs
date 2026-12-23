@@ -8,7 +8,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::ipc::Channel;
 use xfdefrag_engine::RunOpts;
 
 use crate::AppState;
@@ -100,7 +99,7 @@ pub fn run(
     id: u64,
     mut args: Vec<String>,
     device: Option<String>,
-    on_event: Channel<Value>,
+    on_event: impl Fn(Value),
 ) -> Result<RunEnd, String> {
     // Only one at a time.
     let _busy = st.job.begin()?;
@@ -125,7 +124,7 @@ pub fn run(
     if st.job.stop.load(Ordering::SeqCst) == id {
         // Stopped before the engine was started: nothing was started.
         // "done" as the engine would send it, so the window need not wait.
-        let _ = on_event.send(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
+        on_event(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd {
             exit: 3,
             log: String::new(),
@@ -136,7 +135,7 @@ pub fn run(
     let awake = crate::awake::stay_awake();
     // A closed window: the run goes on (closing asks to stop first).
     let end = run_engine(xfdefrag_engine::run, &args, stop, &mut |v| {
-        let _ = on_event.send(v);
+        on_event(v);
     });
     // The next file of a copy queue follows at once with a hold of its own: no
     // gap in between, in which a computer long idle would go to sleep.
