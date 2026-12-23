@@ -416,6 +416,10 @@ Linux dibuja con el procesador (`renderer-software`): con OpenGL, sin tarjeta gr
 ventana gastaba 151 MB y dos núcleos y medio. macOS dibuja con Metal, por Skia: allí el pintor por
 software repinta la ventana entera en cada cuadro, porque softbuffer dice siempre que el búfer es nuevo
 (softbuffer 0.4.8, `src/backends/cg.rs`, `age()` devuelve 0).
+Medida en Linux, sin tarjeta gráfica y con otras compilaciones en marcha, la app terminada gasta
+desfragmentando, con el mapa a 60 cuadros por segundo, un 20-24 % de un núcleo y 35 MB a escala 2, y un
+12 % y 28 MB a escala 1 (el motor, un 4-5 %). Con el análisis en pantalla y nada en marcha, un 0 %. No se
+han medido la CPU ni la memoria en macOS.
 Consequences: Sustituye la forma de empaquetar del ADR-012 (se mantienen los tres ficheros, sus
 nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuadros por segundo) y
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
