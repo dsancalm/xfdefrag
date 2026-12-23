@@ -185,30 +185,27 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las prepara el workflow `.github/workflows/release.yml`:
+Las versiones las publica el workflow `.github/workflows/release.yml`:
 
 1. Cambia la versión en `gui/Cargo.toml` y, con el mismo valor, en `gui/Cargo.lock` (entradas
    `xfdefrag-gui` y `xfdefrag-engine`), `rust/engine/Cargo.toml`, `rust/xfdefrag-json/Cargo.toml` y
    `rust/Cargo.lock`. Cuenta los cambios en una sección nueva de [CHANGELOG.md](CHANGELOG.md), con la
    versión de título (`## 1.7.0`).
 2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `gui/Cargo.toml` cuya versión aún
-   no tiene etiqueta, el workflow deja la *release* en borrador. Si la etiqueta ya existe (el archivo
-   cambió por otra cosa), solo compila.
-3. En *Releases*, abre el borrador, prueba los paquetes, repasa las notas y pulsa *Publish release*. Eso
-   crea la etiqueta `v` + la versión en el *commit* que se compiló.
-
-Mientras sea un borrador, otra ejecución cambia sus paquetes y su *commit*, pero no sus notas ni crea
-otro.
+   no tiene etiqueta, el workflow crea la etiqueta `v` + la versión y publica una *pre-release*. Si la
+   etiqueta ya existe (el archivo cambió por otra cosa), solo compila.
+3. En *Releases*, prueba los paquetes de la *pre-release*. Para hacerla final: *Edit*, desmarca
+   *Set as a pre-release* y marca *Set as the latest release*.
 
 También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
 `main` (falla sin crear nada si la etiqueta ya existe).
 
-Antes de crear el borrador, el workflow comprueba que la versión es la misma en todos esos sitios,
+Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
 compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete, la
-abre y pasa las pruebas del motor y de la app. Si algo falla, no crea nada. Si todo va bien, crea el
-borrador con las dos AppImage, el `.dmg`, `SHA256SUMS` y las notas: la sección de `CHANGELOG.md` y la
-lista de los PR fusionados. Una versión con guion (`1.4.0-rc.1`) queda como *pre-release*. Los PR que cambian `gui/`,
-`rust/engine/` o ese workflow lo ejecutan también, pero sin publicar nada.
+abre y pasa las pruebas del motor y de la app. Si algo falla, no publica nada. Si todo va bien, crea la
+*pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las notas: la sección de `CHANGELOG.md` y la
+lista de los PR fusionados. Los PR que cambian `gui/`, `rust/engine/` o ese workflow lo ejecutan
+también, pero sin publicar nada.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución. Así sale del mismo *commit*, con los
