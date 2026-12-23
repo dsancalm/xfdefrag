@@ -27,8 +27,6 @@ component ScrollBase inherits Rectangle {
     }
 
     forward-focus: keys;
-    accessible-role: region;
-    accessible-label: label;
 
     keys := Keys {
         enabled: root.focusable && root.overflows;
@@ -82,6 +80,8 @@ component ScrollBase inherits Rectangle {
 
 /// What it holds is a column, at least as tall as the area.
 export component ScrollArea inherits ScrollBase {
+    accessible-role: region;
+    accessible-label: self.label;
     content-width: self.width;
     content-height: max(self.height, column.preferred-height);
     column := VerticalLayout {
@@ -92,4 +92,5 @@ export component ScrollArea inherits ScrollBase {
 }
 
 /// Slint makes only the rows in view when a component of this name holds one `for`.
+/// Silent: whoever uses it says what it is.
 export component ListView inherits ScrollBase { @children }

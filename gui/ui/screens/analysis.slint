@@ -4,6 +4,7 @@ import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
 import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
 import { FaultBox, NoticeBox } from "../parts/alert.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -43,7 +44,7 @@ export component Analysis inherits Side {
                         alignment: start;
                         horizontal-stretch: 1;
                         min-width: 0;
-                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; }
+                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
                         Rectangle { height: 1.5px; }
                         BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
                     }

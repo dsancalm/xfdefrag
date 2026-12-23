@@ -11,6 +11,7 @@ on:
     paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
   pull_request:
     paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
+  workflow_call:    # the Release workflow runs the tests before publishing
 
 permissions:
   contents: read
@@ -21,8 +22,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  image:
+    name: A drive in pieces, for the tests of the window
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y exfatprogs
+          python3 rust/eq/mkimg.py usb.img exfat 16 8 3 0.5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drive-in-pieces
+          path: usb.img
+          if-no-files-found: error
+
   gui:
     name: GUI (${{ matrix.os }})
+    needs: image
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -45,6 +64,7 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
+          targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
         with:
           workspaces: gui
@@ -52,6 +72,9 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --all-targets --locked -- -D warnings
+      - name: Lints of the other Mac architecture
+        if: runner.os == 'macOS'
+        run: cargo clippy --all-targets --locked --target x86_64-apple-darwin -- -D warnings
       - name: Licences of what the app is built from (gui/deny.toml)
         if: runner.os == 'Linux'
         run: |
@@ -60,20 +83,19 @@ jobs:
           echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  $name.tar.gz" | sha256sum -c
           tar xzf "$name.tar.gz"
           "$name/cargo-deny" check licenses
-      - name: A drive in pieces, for the tests of the window
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y exfatprogs
-          python3 ../rust/eq/mkimg.py "$RUNNER_TEMP/usb.img" exfat 16 8 3 0.5
-          echo "XFD_IMAGE=$RUNNER_TEMP/usb.img" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          name: drive-in-pieces
+          path: ${{ runner.temp }}
+      # without XFD_IMAGE, the tests with the real engine do nothing
       - name: Tests
-        run: cargo test --locked
+        run: XFD_IMAGE="$RUNNER_TEMP/usb.img" cargo test --locked
       # The app on a virtual screen, driven through the screen reader's
       # interface. As root (losetup), with Ubuntu's Python (dbus and gi).
       - name: The window, from the list of drives to a finished job
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xvfb xdotool imagemagick x11-utils at-spi2-core dbus python3-dbus python3-gi libxkbcommon-x11-0
+          sudo apt-get install -y exfatprogs xvfb xdotool imagemagick x11-utils at-spi2-core dbus python3-dbus python3-gi libxkbcommon-x11-0
           cargo build --locked
           sudo /usr/bin/python3 tests/checks.py target/debug/xfdefrag-gui "$RUNNER_TEMP/window" short
       - uses: actions/upload-artifact@v4
@@ -93,6 +115,8 @@ jobs:
           # Each device gets its right written once, so the refusal is tried
           # on a second image (both stay attached, so that it gets a new
           # number). A refusal is written as a definition on stdin.
+          # cargo test also ends well when no test has that name
+          ran() { tee /dev/stderr | grep 'test result: ok\. 1 passed'; }
           devs=
           for name in ok deny; do
             dd if=/dev/zero of=$RUNNER_TEMP/$name.img bs=1m count=16
@@ -104,11 +128,11 @@ jobs:
             sudo chmod 600 $dev $raw
             if [ $name = ok ]; then
               sudo security authorizationdb write sys.openfile.readwrite.$raw allow
-              XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
+              XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored | ran
             else
               echo '<plist version="1.0"><dict><key>class</key><string>deny</string></dict></plist>' |
                 sudo security authorizationdb write sys.openfile.readwrite.$raw
-              XFDEFRAG_TEST_DENIED=1 XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored
+              XFDEFRAG_TEST_DENIED=1 XFDEFRAG_TEST_DEVICE=$dev cargo test opens_a_root_only_device -- --ignored | ran
             fi
             sudo security authorizationdb remove sys.openfile.readwrite.$raw || true
           done

@@ -36,6 +36,8 @@ export global Fmt {
     pure callback bytes(float) -> string;
     /// The text cut at its spaces: for a paragraph with two weights.
     pure callback words(string) -> [string];
+    /// The next option that what was typed takes to, from `at`; -1: none.
+    pure callback seek([SelectOption], string, int) -> int;
 }
 
 /// The map: src/map.rs paints it.
@@ -130,7 +132,6 @@ export global State {
     in property <string> file-full;
     in property <string> file-dir;
     in property <bool> stopping;
-    in property <bool> finishing;
 
     // ---- result
     in property <Glyph> result-icon;

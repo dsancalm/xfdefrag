@@ -168,20 +168,26 @@ jobs:
             vtool -arch $arch -show-build "$app/Contents/MacOS/xfdefrag-gui" | grep -Eq '(minos|version) 11\.0'
           done
           test ! -e "$app/Contents/MacOS/xfdefrag"    # no CLI next to the app any more
-          # it starts: its window comes up
-          "$app/Contents/MacOS/xfdefrag-gui" &
-          pid=$!
-          swift -e "
-            import CoreGraphics
-            import Foundation
-            for _ in 1...30 {
-              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
-              if windows.contains(where: { \$0[\"kCGWindowOwnerPID\"] as? Int == $pid }) { exit(0) }
-              sleep(1)
-            }
-            print(\"no window\"); exit(1)"
-          kill $pid
-          wait $pid || true
+          # it starts, on both processors: its window comes up
+          for arch in arm64 x86_64; do
+            if ! arch -$arch /usr/bin/true; then    # x86_64 needs Rosetta
+              echo "::warning::The $arch app was not started: this Mac cannot run it"
+              continue
+            fi
+            arch -$arch "$app/Contents/MacOS/xfdefrag-gui" &
+            pid=$!
+            swift -e "
+              import CoreGraphics
+              import Foundation
+              for _ in 1...30 {
+                let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
+                if windows.contains(where: { \$0[\"kCGWindowOwnerPID\"] as? Int == $pid }) { exit(0) }
+                sleep(1)
+              }
+              print(\"no window of the $arch app\"); exit(1)"
+            kill $pid
+            wait $pid || true
+          done
           hdiutil detach dmg
       - uses: actions/upload-artifact@v4
         with:
@@ -197,10 +203,16 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/ci.yml
 
+  gui-tests:
+    name: App tests
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    uses: ./.github/workflows/gui.yml
+
   publish:
     name: Publish
     if: needs.version.outputs.publish == 'true'
-    needs: [version, gui, tests]
+    needs: [version, gui, tests, gui-tests]
     runs-on: ubuntu-latest
     concurrency: release    # one publish at a time
     permissions:
