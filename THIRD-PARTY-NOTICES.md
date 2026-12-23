@@ -57,6 +57,8 @@ que están en las tablas.
 | [atspi-common 0.13.0](https://github.com/odilia-app/atspi) | Linux | Apache-2.0 OR MIT | Copyright (c) 2022 Tait Hoyem &lt;tait@tait.tech> | [10](#texto-10), [11](#texto-11) |
 | [atspi-proxies 0.13.0](https://github.com/odilia-app/atspi) | Linux | Apache-2.0 OR MIT | Copyright (c) 2022 Tait Hoyem &lt;tait@tait.tech> | [10](#texto-10), [11](#texto-11) |
 | [base64 0.23.1](https://github.com/marshallpierce/rust-base64) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2025 Alice Maz, Marshall Pierce | [11](#texto-11), [15](#texto-15) |
+| [bit-set 0.10.0](https://github.com/contain-rs/bit-set) | macOS | Apache-2.0 OR MIT | Copyright (c) 2026 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [bit-vec 0.9.1](https://github.com/contain-rs/bit-vec) | macOS | Apache-2.0 OR MIT | Copyright (c) 2023 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [bitflags 1.3.2](https://github.com/bitflags/bitflags) | macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [bitflags 2.13.2](https://github.com/bitflags/bitflags) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [block2 0.5.1](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
@@ -71,16 +73,18 @@ que están en las tablas.
 | [calloop-wayland-source 0.3.0](https://github.com/smithay/calloop-wayland-source) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
 | [calloop-wayland-source 0.4.2](https://github.com/smithay/calloop-wayland-source) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
 | [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton | [10](#texto-10), [11](#texto-11) |
-| [chrono 0.4.46](https://github.com/chronotope/chrono) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. | [20](#texto-20) |
+| [cgl 0.3.2](https://github.com/servo/cgl-rs) | macOS | MIT  OR  Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
+| [chrono 0.4.46](https://github.com/chronotope/chrono) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. | [21](#texto-21) |
 | [clru 0.6.3](https://github.com/marmeladema/clru-rs) | Linux, macOS | MIT | Copyright (c) 2020 Élie ROUDNINSKI (marmeladema) &lt;xademax@gmail.com> | [10](#texto-10) |
+| [codespan-reporting 0.13.1](https://github.com/brendanzab/codespan) | macOS | Apache-2.0 | Brendan Zabarauskas &lt;bjzaba@yahoo.com.au> | [11](#texto-11) |
 | [color_quant 1.1.0](https://github.com/image-rs/color_quant.git) | Linux, macOS | MIT | Copyright (c) 2016 PistonDevelopers | [15](#texto-15) |
 | [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue) | Linux, macOS | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>Taiki Endo &lt;te316e89@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
-| [const-field-offset 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
-| [const-field-offset-macro 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
+| [const-field-offset 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
+| [const-field-offset-macro 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
 | [convert_case 0.10.0](https://github.com/rutrum/convert-case) | Linux, macOS | MIT | Copyright (c) 2025 rutrum | [4](#texto-4) |
 | [core-foundation 0.9.4](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
 | [core-foundation-sys 0.8.7](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
-| [core-graphics 0.23.2](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
+| [core-graphics 0.23.2](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
 | [core-graphics-types 0.1.3](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
 | [countme 3.0.1](https://github.com/matklad/countme) | Linux, macOS | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [crc32fast 1.5.6](https://github.com/srijs/rust-crc32fast) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors | [4](#texto-4), [11](#texto-11) |
@@ -98,6 +102,7 @@ que están en las tablas.
 | [dispatch2 0.3.1](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [displaydoc 0.2.7](https://github.com/yaahc/displaydoc) | Linux, macOS | MIT OR Apache-2.0 | Jane Lusby &lt;jlusby@yaah.dev> | [10](#texto-10), [11](#texto-11) |
 | [dlib 0.5.3](https://github.com/elinorbgr/dlib) | Linux, macOS | MIT | Copyright (c) 2015 Victor Berger | [10](#texto-10) |
+| [document-features 0.2.12](https://github.com/slint-ui/document-features) | macOS | MIT OR Apache-2.0 | Copyright (c) 2020 Olivier Goffart &lt;ogoffart@sixtyfps.io> | [10](#texto-10), [11](#texto-11) |
 | [downcast-rs 1.2.1](https://github.com/marcianx/downcast-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2020 Ashish Myles and contributors | [10](#texto-10), [11](#texto-11) |
 | [dpi 0.1.2](https://github.com/rust-windowing/winit) | Linux, macOS | Apache-2.0 AND MIT | Copyright (c) 2018 Jorge Aparicio<br>Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited | [11](#texto-11), [25](#texto-25) |
 | [either 1.19.0](https://github.com/rayon-rs/either) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 | [10](#texto-10), [11](#texto-11) |
@@ -106,7 +111,7 @@ que están en las tablas.
 | [enumflags2_derive 0.7.12](https://github.com/meithecatte/enumflags2) | Linux | MIT OR Apache-2.0 | Copyright [2017] [Maik Klein]<br>Copyright (c) 2017 Maik Klein | [10](#texto-10), [26](#texto-26) |
 | [equivalent 1.0.3](https://github.com/indexmap-rs/equivalent) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2016--2023 | [10](#texto-10), [11](#texto-11) |
 | [errno 0.3.15](https://github.com/lambda-fairy/rust-errno) | Linux | MIT OR Apache-2.0 | Copyright (c) 2014 Chris Wong | [10](#texto-10), [11](#texto-11) |
-| [euclid 0.22.14](https://github.com/servo/euclid) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
+| [euclid 0.22.14](https://github.com/servo/euclid) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
 | [event-listener 5.4.2](https://github.com/smol-rs/event-listener) | Linux, macOS | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy) | Linux, macOS | Apache-2.0 OR MIT | John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [fastrand 2.5.0](https://github.com/smol-rs/fastrand) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
@@ -136,6 +141,9 @@ que están en las tablas.
 | [gethostname 1.1.0](https://codeberg.org/swsnr/gethostname.rs.git) | Linux | Apache-2.0 | Sebastian Wiesner &lt;sebastian@swsnr.de> | [11](#texto-11) |
 | [getrandom 0.4.4](https://github.com/rust-random/getrandom) | Linux | MIT OR Apache-2.0 | Copyright (c) 2018-2026 The rust-random Project Developers<br>Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [28](#texto-28) |
 | [gif 0.14.2](https://github.com/image-rs/image-gif) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [11](#texto-11), [15](#texto-15) |
+| [glow 0.18.0](https://github.com/grovesNL/glow) | macOS | MIT OR Apache-2.0 OR Zlib | Joshua Groves &lt;josh@joshgroves.com><br>Dzmitry Malyshau &lt;kvarkus@gmail.com> | [10](#texto-10), [11](#texto-11), [18](#texto-18) |
+| [glutin 0.32.3](https://github.com/rust-windowing/glutin) | macOS | Apache-2.0 | Copyright 2022 Kirill Chibisov | [24](#texto-24) |
+| [half 2.7.1](https://github.com/VoidStarKat/half-rs) | macOS | MIT OR Apache-2.0 | Kathryn Long &lt;squeeself@gmail.com> | [4](#texto-4), [6](#texto-6) |
 | [harfrust 0.12.0](https://github.com/harfbuzz/harfrust) | Linux, macOS | MIT | Copyright (c) HarfBuzz developers<br>Copyright (c) 2020 Yevhenii Reizner | [15](#texto-15) |
 | [hashbrown 0.14.5](https://github.com/rust-lang/hashbrown) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
 | [hashbrown 0.16.1](https://github.com/rust-lang/hashbrown) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
@@ -146,9 +154,10 @@ que están en las tablas.
 | [i-slint-backend-selector 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
 | [i-slint-backend-winit 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
 | [i-slint-common 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
-| [i-slint-compiler 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21), [29](#texto-29), [30](#texto-30) |
+| [i-slint-compiler 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22), [29](#texto-29), [30](#texto-30) |
 | [i-slint-core 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
 | [i-slint-core-macros 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-renderer-skia 1.19.1](https://github.com/slint-ui/slint) | macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
 | [i-slint-renderer-software 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
 | [iana-time-zone 0.1.65](https://github.com/strawlab/iana-time-zone) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2020 Andrew Straw<br>Copyright (c) 2020 Andrew D. Straw | [10](#texto-10), [24](#texto-24) |
 | [icu_collections 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
@@ -183,7 +192,8 @@ que están en las tablas.
 | [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [34](#texto-34), [35](#texto-35) |
 | [linux-raw-sys 0.4.15](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [34](#texto-34), [35](#texto-35) |
 | [litemap 0.8.3](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
-| [lock_api 0.4.14](https://github.com/Amanieu/parking_lot) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [litrs 1.1.0](https://github.com/LukasKalbertodt/litrs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2020 Project Developers | [6](#texto-6), [10](#texto-10) |
+| [lock_api 0.4.14](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [log 0.4.35](https://github.com/rust-lang/log) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [lyon_algorithms 1.0.22](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [15](#texto-15) |
 | [lyon_extra 1.1.0](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [15](#texto-15) |
@@ -196,6 +206,8 @@ que están en las tablas.
 | [miniz_oxide 0.9.1](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | Linux, macOS | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software<br>Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC<br>Copyright (c) 2017 Frommi<br>Copyright (c) 2017-2024 oyvindln<br>Copyright (c) 2020 Frommi | [4](#texto-4), [6](#texto-6), [18](#texto-18) |
 | [moxcms 0.8.2](https://github.com/awxkee/moxcms.git) | Linux, macOS | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [24](#texto-24), [37](#texto-37) |
 | [muda 0.21.2](https://github.com/tauri-apps/muda) | macOS | Apache-2.0 OR MIT | Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy | [4](#texto-4), [11](#texto-11), [38](#texto-38) |
+| [naga 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [naga-types 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [natord 1.0.9](https://github.com/lifthrasiir/rust-natord) | Linux, macOS | MIT | Copyright (c) 2014, Kang Seonghoon. | [15](#texto-15) |
 | [num-traits 0.2.19](https://github.com/rust-num/num-traits) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [num_enum 0.7.6](https://github.com/illicitonion/num_enum) | Linux, macOS | BSD-3-Clause OR MIT OR Apache-2.0 | Copyright (c) 2018, Daniel Wagner-Hall | [6](#texto-6), [10](#texto-10), [39](#texto-39) |
@@ -211,13 +223,14 @@ que están en las tablas.
 | [objc2-encode 4.1.0](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-foundation 0.2.2](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-foundation 0.3.2](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
+| [objc2-metal 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [once_cell 1.21.4](https://github.com/matklad/once_cell) | Linux, macOS | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [ordered-stream 0.2.1](https://github.com/z-galaxy/ordered-stream) | Linux | MIT OR Apache-2.0 | Daniel De Graaf &lt;code@danieldg.net><br>Zeeshan Ali Khan &lt;zeenix@z-gala.xyz> | [10](#texto-10), [11](#texto-11) |
 | [owned_ttf_parser 0.25.3](https://github.com/alexheretic/owned-ttf-parser) | Linux | Apache-2.0 | Alex Butler &lt;alexheretic@gmail.com> | [6](#texto-6) |
-| [parking 2.2.1](https://github.com/smol-rs/parking) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2014-2020 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
-| [parking_lot 0.12.5](https://github.com/Amanieu/parking_lot) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [parking_lot_core 0.9.12](https://github.com/Amanieu/parking_lot) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [parking 2.2.1](https://github.com/smol-rs/parking) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2014-2020 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
+| [parking_lot 0.12.5](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [parking_lot_core 0.9.12](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [parlance 0.1.2](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
 | [parley 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
 | [parley_data 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
@@ -243,12 +256,14 @@ que están en las tablas.
 | [potential_utf 0.1.6](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [proc-macro-crate 3.5.0](https://github.com/bkchr/proc-macro-crate) | Linux, macOS | MIT OR Apache-2.0 | Bastian Köcher &lt;git@kchr.de> | [9](#texto-9), [10](#texto-10) |
 | [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2) | Linux, macOS | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com><br>Alex Crichton &lt;alex@alexcrichton.com> | [6](#texto-6), [10](#texto-10) |
+| [profiling 1.0.18](https://github.com/aclysma/profiling) | macOS | MIT OR Apache-2.0 | Copyright (c) 2020 Philip Degarmo and other contributors | [4](#texto-4) |
 | [pulldown-cmark 0.13.6](https://github.com/raphlinus/pulldown-cmark) | Linux, macOS | MIT | Copyright 2015 Google Inc. All rights reserved. | [41](#texto-41) |
 | [pxfm 0.2.3](https://github.com/awxkee/pxfm) | Linux, macOS | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [24](#texto-24), [37](#texto-37) |
 | [quick-error 2.0.1](http://github.com/tailhook/quick-error) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The quick-error Developers | [10](#texto-10), [11](#texto-11) |
 | [quick-xml 0.41.0](https://github.com/tafia/quick-xml) | Linux | MIT | Copyright (c) 2016 Johann Tuffe | [15](#texto-15) |
 | [quote 1.0.47](https://github.com/dtolnay/quote) | Linux, macOS | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
 | [raw-window-handle 0.6.2](https://github.com/rust-windowing/raw-window-handle) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) 2019 Osspial<br>Copyright (c) 2020 Osspial | [4](#texto-4), [6](#texto-6), [18](#texto-18) |
+| [raw-window-metal 1.1.0](https://github.com/rust-windowing/raw-window-metal) | macOS | MIT OR Apache-2.0 | Autores de raw-window-metal | [10](#texto-10), [11](#texto-11) |
 | [rayon 1.12.0](https://github.com/rayon-rs/rayon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2010 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [rayon-core 1.13.0](https://github.com/rayon-rs/rayon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2010 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [read-fonts 0.41.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
@@ -276,6 +291,8 @@ que están en las tablas.
 | [simd-adler32 0.3.10](https://github.com/mcountryman/simd-adler32) | Linux, macOS | MIT | Copyright (c) [2021] [Marvin Countryman] | [4](#texto-4) |
 | [simplecss 0.2.2](https://github.com/linebender/simplecss) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [15](#texto-15) |
 | [siphasher 1.0.5](https://github.com/jedisct1/rust-siphash) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2012-2016 The Rust Project Developers.<br>Copyright 2016-2026 Frank Denis. | [10](#texto-10), [11](#texto-11), [43](#texto-43) |
+| [skia-bindings 0.157.0](https://github.com/rust-skia/rust-skia) | macOS | MIT | Copyright (c) 2019 LongYinan &amp; Armin Sander<br>Copyright (c) 2019 rust-skia Contributors | [4](#texto-4) |
+| [skia-safe 0.157.0](https://github.com/rust-skia/rust-skia) | macOS | MIT | Copyright (c) 2019 LongYinan &amp; Armin Sander<br>Copyright (c) 2019 rust-skia Contributors | [4](#texto-4) |
 | [skrifa 0.44.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
 | [skrifa 0.50.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
 | [slab 0.4.12](https://github.com/tokio-rs/slab) | Linux, macOS | MIT | Copyright (c) 2019 Carl Lerche | [10](#texto-10) |
@@ -293,7 +310,7 @@ que están en las tablas.
 | [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2022 Kirill Chibisov | [10](#texto-10), [24](#texto-24) |
 | [spin_on 0.1.1]() | Linux, macOS | Apache-2.0 OR MIT | paulkernfeld &lt;me@paulkernfeld.com> | [10](#texto-10), [11](#texto-11) |
 | [stable_deref_trait 1.2.1](https://github.com/storyyeller/stable_deref_trait) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2017 Robert Grosse | [10](#texto-10), [11](#texto-11) |
-| [static_assertions 1.1.0](https://github.com/nvzqz/static-assertions-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2017 Nikolai Vazquez | [4](#texto-4), [11](#texto-11) |
+| [static_assertions 1.1.0](https://github.com/nvzqz/static-assertions-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2017 Nikolai Vazquez | [4](#texto-4), [11](#texto-11) |
 | [strict-num 0.1.1](https://github.com/RazrFalcon/strict-num) | Linux, macOS | MIT | Copyright (c) 2022 Yevhenii Reizner | [10](#texto-10) |
 | [strum 0.28.0](https://github.com/Peternator7/strum) | Linux, macOS | MIT | Copyright (c) 2019 Peter Glotfelty | [4](#texto-4) |
 | [strum_macros 0.28.0](https://github.com/Peternator7/strum) | Linux, macOS | MIT | Copyright (c) 2019 Peter Glotfelty | [4](#texto-4) |
@@ -330,17 +347,17 @@ que están en las tablas.
 | [unicode-ident 1.0.27](https://github.com/dtolnay/unicode-ident) | Linux, macOS | (MIT OR Apache-2.0) AND Unicode-3.0 | Copyright © 1991-2023 Unicode, Inc. | [6](#texto-6), [10](#texto-10), [46](#texto-46) |
 | [unicode-linebreak 0.1.5](https://github.com/axelf4/unicode-linebreak) | Linux, macOS | Apache-2.0 | Axel Forsman &lt;axelsfor@gmail.com> | [11](#texto-11) |
 | [unicode-script 0.5.9](https://github.com/unicode-rs/unicode-script) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2021 The Unicode-rs Developers<br>Copyright (c) 2019 Manish Goregaokar | [4](#texto-4), [24](#texto-24) |
-| [unicode-segmentation 1.14.0](https://github.com/unicode-rs/unicode-segmentation) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
+| [unicode-segmentation 1.14.0](https://github.com/unicode-rs/unicode-segmentation) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
 | [unicode-vo 0.1.0](https://github.com/RazrFalcon/unicode-vo) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [15](#texto-15) |
-| [unicode-width 0.2.3](https://github.com/unicode-rs/unicode-width) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
-| [unicode-xid 0.2.6](https://github.com/unicode-rs/unicode-xid) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [22](#texto-22) |
+| [unicode-width 0.2.3](https://github.com/unicode-rs/unicode-width) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
+| [unicode-xid 0.2.6](https://github.com/unicode-rs/unicode-xid) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [20](#texto-20) |
 | [url 2.5.9](https://github.com/servo/rust-url) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
 | [usvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
 | [utf8_iter 1.1.0](https://github.com/hsivonen/utf8_iter) | Linux, macOS | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [47](#texto-47), [48](#texto-48) |
 | [utf_types 1.0.0](https://github.com/hsivonen/utf_types) | Linux, macOS | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [48](#texto-48), [49](#texto-49) |
 | [uuid 1.30.0](https://github.com/uuid-rs/uuid) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2014 The Rust Project Developers<br>Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon | [10](#texto-10), [11](#texto-11) |
-| [vtable 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
-| [vtable-macro 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
+| [vtable 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
+| [vtable-macro 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
 | [wayland-backend 0.3.17](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-client 0.31.15](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-csd-frame 0.3.0](https://github.com/rust-windowing/wayland-csd-frame) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
@@ -354,8 +371,15 @@ que están en las tablas.
 | [wayland-sys 0.31.11](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [webbrowser 1.2.8](https://github.com/amodm/webbrowser-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015-2022 Amod Malviya | [14](#texto-14), [15](#texto-15) |
 | [weezl 0.1.12](https://github.com/image-rs/weezl) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) HeroicKatora 2020 | [11](#texto-11), [15](#texto-15) |
+| [wgpu 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [wgpu-hal 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [wgpu-naga-bridge 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
+| [wgpu-types 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [winit 0.30.13](https://github.com/rust-windowing/winit) | Linux, macOS | Apache-2.0 | The winit contributors<br>Pierre Krieger &lt;pierre.krieger1708@gmail.com> | [11](#texto-11) |
 | [winnow 1.0.5](https://github.com/winnow-rs/winnow) | Linux, macOS | MIT | Autores de winnow | [10](#texto-10) |
+| [write-fonts 0.50.0](https://github.com/googlefonts/fontations) | macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
 | [writeable 0.6.4](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [x11-dl 2.21.0](https://github.com/AltF02/x11-rs.git) | Linux | MIT | daggerbot &lt;daggerbot@gmail.com><br>Erle Pereira &lt;erle@erlepereira.com><br>AltF02 &lt;contact@altf2.dev> | [10](#texto-10) |
 | [x11rb 0.13.2](https://github.com/psychon/x11rb) | Linux | MIT OR Apache-2.0 | Copyright 2019 x11rb Contributers | [10](#texto-10), [11](#texto-11) |
@@ -376,7 +400,8 @@ que están en las tablas.
 | [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zcheapstr 1.4.0](https://github.com/z-galaxy/zcheapstr/) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zcheapstr contributors | [10](#texto-10) |
 | [zeno 0.3.3](https://github.com/dfrg/zeno) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
-| [zerocopy 0.8.66](https://github.com/google/zerocopy) | Linux | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>Copyright 2019 The Fuchsia Authors. | [10](#texto-10), [24](#texto-24), [50](#texto-50) |
+| [zerocopy 0.8.66](https://github.com/google/zerocopy) | Linux, macOS | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>Copyright 2019 The Fuchsia Authors. | [10](#texto-10), [24](#texto-24), [50](#texto-50) |
+| [zerocopy-derive 0.8.66](https://github.com/google/zerocopy) | macOS | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>Copyright 2019 The Fuchsia Authors. | [10](#texto-10), [24](#texto-24), [50](#texto-50) |
 | [zerofrom 0.1.8](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [zerofrom-derive 0.1.8](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [zerotrie 0.2.5](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
@@ -389,31 +414,45 @@ que están en las tablas.
 | [zvariant_derive 5.15.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Zeeshan Ali Khan &lt;zeeshanak@gnome.org><br>turbocooler &lt;turbocooler@cocaine.ninja> | [10](#texto-10) |
 
+## Solo en la app de macOS
+
+Skia dibuja la ventana.
+
+| Componente | Licencia (SPDX) | Copyright | Texto |
+| --- | --- | --- | --- |
+| [Skia m157](https://github.com/rust-skia/skia) | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved. | [44](#texto-44) |
+| [skcms (in Skia)](https://skia.googlesource.com/skcms) | BSD-3-Clause | Copyright (c) 2018 Google Inc. All rights reserved. | [52](#texto-52) |
+| [Expat (in Skia)](https://github.com/libexpat/libexpat) | MIT | Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper<br>Copyright (c) 2001-2025 Expat maintainers | [10](#texto-10) |
+| [libjpeg-turbo (in Skia)](https://github.com/libjpeg-turbo/libjpeg-turbo) | IJG AND BSD-3-Clause AND Zlib | Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.<br>Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved. | [53](#texto-53) |
+| [libpng (in Skia)](https://github.com/pnggroup/libpng) | libpng-2.0 | Copyright (c) 1995-2026 The PNG Reference Library Authors.<br>Copyright (c) 2018-2026 Cosmin Truta.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.<br>Copyright (c) 1996-1997 Andreas Dilger.<br>Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are<br>Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from<br>Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88, | [54](#texto-54) |
+| [Wuffs (in Skia)](https://github.com/google/wuffs) | Apache-2.0 OR MIT | Copyright 2023 The Wuffs Authors | [10](#texto-10) |
+| [zlib (in Skia)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [55](#texto-55) |
+
 ## Solo en la AppImage de Linux
 
 Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la dirección de su código fuente en la app.
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [52](#texto-52) |
-| [type2-runtime](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [53](#texto-53) |
-| [libfuse (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [54](#texto-54) |
-| [squashfuse (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [55](#texto-55) |
+| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [56](#texto-56) |
+| [type2-runtime](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [57](#texto-57) |
+| [libfuse (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [58](#texto-58) |
+| [squashfuse (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [59](#texto-59) |
 | [mimalloc (in type2-runtime)](https://github.com/microsoft/mimalloc) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | [4](#texto-4) |
-| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [56](#texto-56) |
-| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [57](#texto-57) |
-| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [58](#texto-58) |
-| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [59](#texto-59) |
-| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [60](#texto-60) |
-| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [61](#texto-61) |
-| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [62](#texto-62) |
-| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [63](#texto-63) |
-| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [64](#texto-64) |
-| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [65](#texto-65) |
+| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [60](#texto-60) |
+| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [55](#texto-55) |
+| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [61](#texto-61) |
+| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [62](#texto-62) |
+| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [63](#texto-63) |
+| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [64](#texto-64) |
+| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [65](#texto-65) |
+| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [66](#texto-66) |
+| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [67](#texto-67) |
+| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [68](#texto-68) |
 
 ## Solo para compilar
 
-No van dentro de la app: autocfg 1.5.2 (Apache-2.0 OR MIT), cc 1.15.0 (MIT OR Apache-2.0), cfg_aliases 0.2.2 (MIT), find-msvc-tools 0.1.18 (MIT OR Apache-2.0), pkg-config 0.3.34 (MIT OR Apache-2.0), rustc_version 0.4.1 (MIT OR Apache-2.0), semver 1.0.28 (MIT OR Apache-2.0), shlex 2.0.1 (MIT OR Apache-2.0), slint-build 1.19.1 (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0), version_check 0.9.5 (MIT OR Apache-2.0).
+No van dentro de la app: aho-corasick 1.1.5 (Unlicense OR MIT), autocfg 1.5.2 (Apache-2.0 OR MIT), bindgen 0.73.2 (BSD-3-Clause), cc 1.15.0 (MIT OR Apache-2.0), cexpr 0.6.0 (Apache-2.0 OR MIT), cfg_aliases 0.2.2 (MIT), clang-sys 1.9.1 (Apache-2.0), filetime 0.2.30 (MIT OR Apache-2.0), find-msvc-tools 0.1.18 (MIT OR Apache-2.0), glob 0.3.4 (MIT OR Apache-2.0), minimal-lexical 0.2.1 (MIT OR Apache-2.0), nom 7.1.3 (MIT), pkg-config 0.3.34 (MIT OR Apache-2.0), prettyplease 0.3.0 (MIT OR Apache-2.0), regex 1.13.2 (MIT OR Apache-2.0), regex-automata 0.4.19 (MIT OR Apache-2.0), regex-syntax 0.8.12 (MIT OR Apache-2.0), rustc-hash 2.1.5 (Apache-2.0 OR MIT), rustc_version 0.4.1 (MIT OR Apache-2.0), semver 1.0.28 (MIT OR Apache-2.0), serde_spanned 1.1.3 (MIT OR Apache-2.0), shlex 2.0.1 (MIT OR Apache-2.0), slint-build 1.19.1 (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0), tar 0.4.47 (MIT OR Apache-2.0), toml 1.2.3+spec-1.1.0 (MIT OR Apache-2.0), version_check 0.9.5 (MIT OR Apache-2.0), xattr 1.7.0 (MIT OR Apache-2.0).
 
 ## Textos
 
@@ -2142,6 +2181,16 @@ For more information, please refer to <http://unlicense.org/>
 ### Texto 20
 
 ````text
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
+option. All files in the project carrying such notice may not be
+copied, modified, or distributed except according to those terms.
+````
+
+### Texto 21
+
+````text
 Rust-chrono is dual-licensed under The MIT License [1] and
 Apache 2.0 License [2]. Copyright (c) 2014--2026, Kang Seonghoon and
 contributors.
@@ -2382,7 +2431,7 @@ limitations under the License.
 ~~~~
 ````
 
-### Texto 21
+### Texto 22
 
 ````text
 MIT License
@@ -2394,16 +2443,6 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-````
-
-### Texto 22
-
-````text
-Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
-option. All files in the project carrying such notice may not be
-copied, modified, or distributed except according to those terms.
 ````
 
 ### Texto 23
@@ -4878,6 +4917,600 @@ freely, subject to the following restrictions:
 ### Texto 52
 
 ````text
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google Inc. nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+````
+
+### Texto 53
+
+````text
+This software is based in part on the work of the Independent JPEG Group.
+
+libjpeg-turbo Licenses
+======================
+
+libjpeg-turbo is covered by two compatible BSD-style open source licenses:
+
+- The IJG (Independent JPEG Group) License, which is listed in
+  [README.ijg](README.ijg)
+
+  This license applies to the libjpeg API library and associated programs,
+  including any code inherited from libjpeg and any modifications to that
+  code.  Note that the libjpeg-turbo SIMD source code bears the
+  [zlib License](https://opensource.org/licenses/Zlib), but in the context of
+  the overall libjpeg API library, the terms of the zlib License are subsumed
+  by the terms of the IJG License.
+
+- The Modified (3-clause) BSD License, which is listed below
+
+  This license applies to the TurboJPEG API library and associated programs, as
+  well as the build system.  Note that the TurboJPEG API library wraps the
+  libjpeg API library, so in the context of the overall TurboJPEG API library,
+  both the terms of the IJG License and the terms of the Modified (3-clause)
+  BSD License apply.
+
+
+Complying with the libjpeg-turbo Licenses
+=========================================
+
+This section provides a roll-up of the libjpeg-turbo licensing terms, to the
+best of our understanding.  This is not a license in and of itself.  It is
+intended solely for clarification.
+
+1.  If you are distributing a modified version of the libjpeg-turbo source,
+    then:
+
+    1.  You cannot alter or remove any existing copyright or license notices
+        from the source.
+
+        **Origin**
+        - Clause 1 of the IJG License
+        - Clause 1 of the Modified BSD License
+        - Clauses 1 and 3 of the zlib License
+
+    2.  You must add your own copyright notice to the header of each source
+        file you modified, so others can tell that you modified that file.  (If
+        there is not an existing copyright header in that file, then you can
+        simply add a notice stating that you modified the file.)
+
+        **Origin**
+        - Clause 1 of the IJG License
+        - Clause 2 of the zlib License
+
+    3.  You must include the IJG README file, and you must not alter any of the
+        copyright or license text in that file.
+
+        **Origin**
+        - Clause 1 of the IJG License
+
+2.  If you are distributing only libjpeg-turbo binaries without the source, or
+    if you are distributing an application that statically links with
+    libjpeg-turbo, then:
+
+    1.  Your product documentation must include a message stating:
+
+        This software is based in part on the work of the Independent JPEG
+        Group.
+
+        **Origin**
+        - Clause 2 of the IJG license
+
+    2.  If your binary distribution includes or uses the TurboJPEG API, then
+        your product documentation must include the text of the Modified BSD
+        License (see below.)
+
+        **Origin**
+        - Clause 2 of the Modified BSD License
+
+3.  You cannot use the name of the IJG or The libjpeg-turbo Project or the
+    contributors thereof in advertising, publicity, etc.
+
+    **Origin**
+    - IJG License
+    - Clause 3 of the Modified BSD License
+
+4.  The IJG and The libjpeg-turbo Project do not warrant libjpeg-turbo to be
+    free of defects, nor do we accept any liability for undesirable
+    consequences resulting from your use of the software.
+
+    **Origin**
+    - IJG License
+    - Modified BSD License
+    - zlib License
+
+
+The Modified (3-clause) BSD License
+===================================
+
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+- Neither the name of the libjpeg-turbo Project nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS",
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+
+Why Two Licenses?
+=================
+
+The zlib License could have been used instead of the Modified (3-clause) BSD
+License, and since the IJG License effectively subsumes the distribution
+conditions of the zlib License, this would have effectively placed
+libjpeg-turbo binary distributions under the IJG License.  However, the IJG
+License specifically refers to the Independent JPEG Group and does not extend
+attribution and endorsement protections to other entities.  Thus, it was
+desirable to choose a license that granted us the same protections for new code
+that were granted to the IJG for code derived from their software.
+
+
+README.ijg
+==========
+
+libjpeg-turbo note:  This file has been modified by The libjpeg-turbo Project
+to include only information relevant to libjpeg-turbo, to wordsmith certain
+sections, and to remove impolitic language that existed in the libjpeg v8
+README.  It is included only for reference.  Please see README.md for
+information specific to libjpeg-turbo.
+
+
+The Independent JPEG Group's JPEG software
+==========================================
+
+This distribution contains a release of the Independent JPEG Group's free JPEG
+software.  You are welcome to redistribute this software and to use it for any
+purpose, subject to the conditions under LEGAL ISSUES, below.
+
+This software is the work of Tom Lane, Guido Vollbeding, Philip Gladstone,
+Bill Allombert, Jim Boucher, Lee Crocker, Bob Friesenhahn, Ben Jackson,
+Julian Minguillon, Luis Ortiz, George Phillips, Davide Rossi, Ge' Weijers,
+and other members of the Independent JPEG Group.
+
+IJG is not affiliated with the ISO/IEC JTC1/SC29/WG1 standards committee
+(also known as JPEG, together with ITU-T SG16).
+
+
+DOCUMENTATION ROADMAP
+=====================
+
+This file contains the following sections:
+
+OVERVIEW            General description of JPEG and the IJG software.
+LEGAL ISSUES        Copyright, lack of warranty, terms of distribution.
+REFERENCES          Where to learn more about JPEG.
+ARCHIVE LOCATIONS   Where to find newer versions of this software.
+FILE FORMAT WARS    Software *not* to get.
+TO DO               Plans for future IJG releases.
+
+Other documentation files in the distribution are:
+
+User documentation:
+  doc/usage.txt         Usage instructions for cjpeg, djpeg, jpegtran,
+                        rdjpgcom, and wrjpgcom.
+  doc/*.1               Unix-style man pages for programs (same info as
+                        usage.txt).
+  doc/wizard.txt        Advanced usage instructions for JPEG wizards only.
+  doc/change.log        Version-to-version change highlights.
+Programmer and internal documentation:
+  doc/libjpeg.txt       How to use the JPEG library in your own programs.
+  src/example.c         Sample code for calling the JPEG library.
+  doc/structure.txt     Overview of the JPEG library's internal structure.
+  doc/coderules.txt     Coding style rules --- please read if you contribute
+                        code.
+
+Please read at least usage.txt.  Some information can also be found in the JPEG
+FAQ (Frequently Asked Questions) article.  See ARCHIVE LOCATIONS below to find
+out where to obtain the FAQ article.
+
+If you want to understand how the JPEG code works, we suggest reading one or
+more of the REFERENCES, then looking at the documentation files (in roughly
+the order listed) before diving into the code.
+
+
+OVERVIEW
+========
+
+This package contains C software to implement JPEG image encoding, decoding,
+and transcoding.  JPEG (pronounced "jay-peg") is a standardized compression
+method for full-color and grayscale images.  JPEG's strong suit is compressing
+photographic images or other types of images that have smooth color and
+brightness transitions between neighboring pixels.  Images with sharp lines or
+other abrupt features may not compress well with JPEG, and a higher JPEG
+quality may have to be used to avoid visible compression artifacts with such
+images.
+
+JPEG is normally lossy, meaning that the output pixels are not necessarily
+identical to the input pixels.  However, on photographic content and other
+"smooth" images, very good compression ratios can be obtained with no visible
+compression artifacts, and extremely high compression ratios are possible if
+you are willing to sacrifice image quality (by reducing the "quality" setting
+in the compressor.)
+
+This software implements JPEG baseline, extended-sequential, progressive, and
+lossless compression processes.  Provision is made for supporting all variants
+of these processes, although some uncommon parameter settings aren't
+implemented yet.  We have made no provision for supporting the hierarchical
+processes defined in the standard.
+
+We provide a set of library routines for reading and writing JPEG image files,
+plus two sample applications "cjpeg" and "djpeg", which use the library to
+perform conversion between JPEG and some other popular image file formats.
+The library is intended to be reused in other applications.
+
+In order to support file conversion and viewing software, we have included
+considerable functionality beyond the bare JPEG coding/decoding capability;
+for example, the color quantization modules are not strictly part of JPEG
+decoding, but they are essential for output to colormapped file formats.  These
+extra functions can be compiled out of the library if not required for a
+particular application.
+
+We have also included "jpegtran", a utility for lossless transcoding between
+different JPEG processes, and "rdjpgcom" and "wrjpgcom", two simple
+applications for inserting and extracting textual comments in JFIF files.
+
+The emphasis in designing this software has been on achieving portability and
+flexibility, while also making it fast enough to be useful.  In particular,
+the software is not intended to be read as a tutorial on JPEG.  (See the
+REFERENCES section for introductory material.)  Rather, it is intended to
+be reliable, portable, industrial-strength code.  We do not claim to have
+achieved that goal in every aspect of the software, but we strive for it.
+
+We welcome the use of this software as a component of commercial products.
+No royalty is required, but we do ask for an acknowledgement in product
+documentation, as described under LEGAL ISSUES.
+
+
+LEGAL ISSUES
+============
+
+In plain English:
+
+1. We don't promise that this software works.  (But if you find any bugs,
+   please let us know!)
+2. You can use this software for whatever you want.  You don't have to pay us.
+3. You may not pretend that you wrote this software.  If you use it in a
+   program, you must acknowledge somewhere in your documentation that
+   you've used the IJG code.
+
+In legalese:
+
+The authors make NO WARRANTY or representation, either express or implied,
+with respect to this software, its quality, accuracy, merchantability, or
+fitness for a particular purpose.  This software is provided "AS IS", and you,
+its user, assume the entire risk as to its quality and accuracy.
+
+This software is copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding.
+All Rights Reserved except as specified below.
+
+Permission is hereby granted to use, copy, modify, and distribute this
+software (or portions thereof) for any purpose, without fee, subject to these
+conditions:
+(1) If any part of the source code for this software is distributed, then this
+README file must be included, with this copyright and no-warranty notice
+unaltered; and any additions, deletions, or changes to the original files
+must be clearly indicated in accompanying documentation.
+(2) If only executable code is distributed, then the accompanying
+documentation must state that "this software is based in part on the work of
+the Independent JPEG Group".
+(3) Permission for use of this software is granted only if the user accepts
+full responsibility for any undesirable consequences; the authors accept
+NO LIABILITY for damages of any kind.
+
+These conditions apply to any software derived from or based on the IJG code,
+not just to the unmodified library.  If you use our work, you ought to
+acknowledge us.
+
+Permission is NOT granted for the use of any IJG author's name or company name
+in advertising or publicity relating to this software or products derived from
+it.  This software may be referred to only as "the Independent JPEG Group's
+software".
+
+We specifically permit and encourage the use of this software as the basis of
+commercial products, provided that all warranty or liability claims are
+assumed by the product vendor.
+
+
+REFERENCES
+==========
+
+We recommend reading one or more of these references before trying to
+understand the innards of the JPEG software.
+
+The best short technical introduction to the JPEG compression algorithm is
+        Wallace, Gregory K.  "The JPEG Still Picture Compression Standard",
+        Communications of the ACM, April 1991 (vol. 34 no. 4), pp. 30-44.
+(Adjacent articles in that issue discuss MPEG motion picture compression,
+applications of JPEG, and related topics.)  If you don't have the CACM issue
+handy, a PDF file containing a revised version of Wallace's article is
+available at http://www.ijg.org/files/Wallace.JPEG.pdf.  The file (actually
+a preprint for an article that appeared in IEEE Trans. Consumer Electronics)
+omits the sample images that appeared in CACM, but it includes corrections
+and some added material.  Note: the Wallace article is copyright ACM and IEEE,
+and it may not be used for commercial purposes.
+
+A somewhat less technical, more leisurely introduction to JPEG can be found in
+"The Data Compression Book" by Mark Nelson and Jean-loup Gailly, published by
+M&T Books (New York), 2nd ed. 1996, ISBN 1-55851-434-1.  This book provides
+good explanations and example C code for a multitude of compression methods
+including JPEG.  It is an excellent source if you are comfortable reading C
+code but don't know much about data compression in general.  The book's JPEG
+sample code is far from industrial-strength, but when you are ready to look
+at a full implementation, you've got one here...
+
+The best currently available description of JPEG is the textbook "JPEG Still
+Image Data Compression Standard" by William B. Pennebaker and Joan L.
+Mitchell, published by Van Nostrand Reinhold, 1993, ISBN 0-442-01272-1.
+Price US$59.95, 638 pp.  The book includes the complete text of the ISO JPEG
+standards (DIS 10918-1 and draft DIS 10918-2).
+
+The original JPEG standard is divided into two parts, Part 1 being the actual
+specification, while Part 2 covers compliance testing methods.  Part 1 is
+titled "Digital Compression and Coding of Continuous-tone Still Images,
+Part 1: Requirements and guidelines" and has document numbers ISO/IEC IS
+10918-1, ITU-T T.81.  Part 2 is titled "Digital Compression and Coding of
+Continuous-tone Still Images, Part 2: Compliance testing" and has document
+numbers ISO/IEC IS 10918-2, ITU-T T.83.
+
+The JPEG standard does not specify all details of an interchangeable file
+format.  For the omitted details, we follow the "JFIF" conventions, revision
+1.02.  JFIF version 1 has been adopted as ISO/IEC 10918-5 (05/2013) and
+Recommendation ITU-T T.871 (05/2011): Information technology - Digital
+compression and coding of continuous-tone still images: JPEG File Interchange
+Format (JFIF).  It is available as a free download in PDF file format from
+https://www.iso.org/standard/54989.html and http://www.itu.int/rec/T-REC-T.871.
+A PDF file of the older JFIF 1.02 specification is available at
+http://www.w3.org/Graphics/JPEG/jfif3.pdf.
+
+The TIFF 6.0 file format specification can be obtained from
+http://mirrors.ctan.org/graphics/tiff/TIFF6.ps.gz.  The JPEG incorporation
+scheme found in the TIFF 6.0 spec of 3-June-92 has a number of serious
+problems.  IJG does not recommend use of the TIFF 6.0 design (TIFF Compression
+tag 6).  Instead, we recommend the JPEG design proposed by TIFF Technical Note
+#2 (Compression tag 7).  Copies of this Note can be obtained from
+http://www.ijg.org/files/.  It is expected that the next revision
+of the TIFF spec will replace the 6.0 JPEG design with the Note's design.
+Although IJG's own code does not support TIFF/JPEG, the free libtiff library
+uses our library to implement TIFF/JPEG per the Note.
+
+
+ARCHIVE LOCATIONS
+=================
+
+The "official" archive site for this software is www.ijg.org.
+The most recent released version can always be found there in
+directory "files".
+
+The JPEG FAQ (Frequently Asked Questions) article is a source of some
+general information about JPEG.  It is available at
+http://www.faqs.org/faqs/jpeg-faq.
+
+
+FILE FORMAT COMPATIBILITY
+=========================
+
+This software implements ITU T.81 | ISO/IEC 10918 with some extensions from
+ITU T.871 | ISO/IEC 10918-5 (JPEG File Interchange Format-- see REFERENCES).
+Informally, the term "JPEG image" or "JPEG file" most often refers to JFIF or
+a subset thereof, but there are other formats containing the name "JPEG" that
+are incompatible with the original JPEG standard or with JFIF (for instance,
+JPEG 2000 and JPEG XR).  This software therefore does not support these
+formats.  Indeed, one of the original reasons for developing this free software
+was to help force convergence on a common, interoperable format standard for
+JPEG files.
+
+JFIF is a minimal or "low end" representation.  TIFF/JPEG (TIFF revision 6.0 as
+modified by TIFF Technical Note #2) can be used for "high end" applications
+that need to record a lot of additional data about an image.
+
+
+TO DO
+=====
+
+Please send bug reports, offers of help, etc. to jpeg-info@jpegclub.org.
+````
+
+### Texto 54
+
+````text
+COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
+=========================================
+
+PNG Reference Library License version 2
+---------------------------------------
+
+
+The software is supplied "as is", without warranty of any kind,
+express or implied, including, without limitation, the warranties
+of merchantability, fitness for a particular purpose, title, and
+non-infringement.  In no event shall the Copyright owners, or
+anyone distributing the software, be liable for any damages or
+other liability, whether in contract, tort or otherwise, arising
+from, out of, or in connection with the software, or the use or
+other dealings in the software, even if advised of the possibility
+of such damage.
+
+Permission is hereby granted to use, copy, modify, and distribute
+this software, or portions hereof, for any purpose, without fee,
+subject to the following restrictions:
+
+ 1. The origin of this software must not be misrepresented; you
+    must not claim that you wrote the original software.  If you
+    use this software in a product, an acknowledgment in the product
+    documentation would be appreciated, but is not required.
+
+ 2. Altered source versions must be plainly marked as such, and must
+    not be misrepresented as being the original software.
+
+ 3. This Copyright notice may not be removed or altered from any
+    source or altered source distribution.
+
+
+PNG Reference Library License version 1 (for libpng 0.5 through 1.6.35)
+-----------------------------------------------------------------------
+
+libpng versions 1.0.7, July 1, 2000, through 1.6.35, July 15, 2018 are
+derived from libpng-1.0.6, and are distributed according to the same
+disclaimer and license as libpng-1.0.6 with the following individuals
+added to the list of Contributing Authors:
+
+    Simon-Pierre Cadieux
+    Eric S. Raymond
+    Mans Rullgard
+    Cosmin Truta
+    Gilles Vollant
+    James Yu
+    Mandar Sahastrabuddhe
+    Google Inc.
+    Vadim Barkov
+
+and with the following additions to the disclaimer:
+
+    There is no warranty against interference with your enjoyment of
+    the library or against infringement.  There is no warranty that our
+    efforts or the library will fulfill any of your particular purposes
+    or needs.  This library is provided with all faults, and the entire
+    risk of satisfactory quality, performance, accuracy, and effort is
+    with the user.
+
+Some files in the "contrib" directory and some configure-generated
+files that are distributed with libpng have other copyright owners, and
+are released under other open source licenses.
+
+libpng versions 0.97, January 1998, through 1.0.6, March 20, 2000, are
+libpng-0.96, and are distributed according to the same disclaimer and
+license as libpng-0.96, with the following individuals added to the
+list of Contributing Authors:
+
+    Tom Lane
+    Glenn Randers-Pehrson
+    Willem van Schaik
+
+libpng versions 0.89, June 1996, through 0.96, May 1997, are
+and are distributed according to the same disclaimer and license as
+libpng-0.88, with the following individuals added to the list of
+Contributing Authors:
+
+    John Bowler
+    Kevin Bracey
+    Sam Bushell
+    Magnus Holmgren
+    Greg Roelofs
+    Tom Tanner
+
+Some files in the "scripts" directory have other copyright owners,
+but are released under this license.
+
+libpng versions 0.5, May 1995, through 0.88, January 1996, are
+
+For the purposes of this copyright and license, "Contributing Authors"
+is defined as the following set of individuals:
+
+    Andreas Dilger
+    Dave Martindale
+    Guy Eric Schalnat
+    Paul Schmidt
+    Tim Wegner
+
+The PNG Reference Library is supplied "AS IS".  The Contributing
+Authors and Group 42, Inc. disclaim all warranties, expressed or
+implied, including, without limitation, the warranties of
+merchantability and of fitness for any purpose.  The Contributing
+Authors and Group 42, Inc. assume no liability for direct, indirect,
+incidental, special, exemplary, or consequential damages, which may
+result from the use of the PNG Reference Library, even if advised of
+the possibility of such damage.
+
+Permission is hereby granted to use, copy, modify, and distribute this
+source code, or portions hereof, for any purpose, without fee, subject
+to the following restrictions:
+
+ 1. The origin of this source code must not be misrepresented.
+
+ 2. Altered versions must be plainly marked as such and must not
+    be misrepresented as being the original source.
+
+ 3. This Copyright notice may not be removed or altered from any
+    source or altered source distribution.
+
+The Contributing Authors and Group 42, Inc. specifically permit,
+without fee, and encourage the use of this source code as a component
+to supporting the PNG file format in commercial products.  If you use
+this source code in a product, acknowledgment is not required but would
+be appreciated.
+````
+
+### Texto 55
+
+````text
+Copyright notice:
+
+
+  This software is provided 'as-is', without any express or implied
+  warranty.  In no event will the authors be held liable for any damages
+  arising from the use of this software.
+
+  Permission is granted to anyone to use this software for any purpose,
+  including commercial applications, and to alter it and redistribute it
+  freely, subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software
+     in a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+  3. This notice may not be removed or altered from any source distribution.
+
+  Jean-loup Gailly        Mark Adler
+  jloup@gzip.org          madler@alumni.caltech.edu
+````
+
+### Texto 56
+
+````text
 MIT License
 
 If not stated otherwise within the individual file or subdirectory, the
@@ -4907,7 +5540,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Texto 53
+### Texto 57
 
 ````text
 MIT License
@@ -4947,7 +5580,7 @@ the following terms:
   https://zlib.net/zlib_license.html
 ````
 
-### Texto 54
+### Texto 58
 
 ````text
 The following files may be used under the terms of the GNU Lesser
@@ -5472,7 +6105,7 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ````
 
-### Texto 55
+### Texto 59
 
 ````text
 The squashfuse distribution as a whole is copyright Dave
@@ -5507,7 +6140,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 56
+### Texto 60
 
 ````text
 musl as a whole is licensed under the following standard MIT license:
@@ -5696,33 +6329,7 @@ permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ````
 
-### Texto 57
-
-````text
-Copyright notice:
-
-
-  This software is provided 'as-is', without any express or implied
-  warranty.  In no event will the authors be held liable for any damages
-  arising from the use of this software.
-
-  Permission is granted to anyone to use this software for any purpose,
-  including commercial applications, and to alter it and redistribute it
-  freely, subject to the following restrictions:
-
-  1. The origin of this software must not be misrepresented; you must not
-     claim that you wrote the original software. If you use this software
-     in a product, an acknowledgment in the product documentation would be
-     appreciated but is not required.
-  2. Altered source versions must be plainly marked as such, and must not be
-     misrepresented as being the original software.
-  3. This notice may not be removed or altered from any source distribution.
-
-  Jean-loup Gailly        Mark Adler
-  jloup@gzip.org          madler@alumni.caltech.edu
-````
-
-### Texto 58
+### Texto 61
 
 ````text
 BSD License
@@ -5756,7 +6363,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 59
+### Texto 62
 
 ````text
 Source: http://xkbcommon.org/
@@ -5826,7 +6433,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
 SOFTWARE.
 ````
 
-### Texto 60
+### Texto 63
 
 ````text
 This package was debianized by ISHIKAWA Mutsumi <ishikawa@debian.org> on
@@ -5885,7 +6492,7 @@ Debian license:
   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Texto 61
+### Texto 64
 
 ````text
 This package was downloaded from
@@ -5973,7 +6580,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 62
+### Texto 65
 
 ````text
 This package was debianized by Jamey Sharp <sharpone@debian.org> on
@@ -6019,7 +6626,7 @@ Software without prior written authorization from the
 authors.
 ````
 
-### Texto 63
+### Texto 66
 
 ````text
 This package was downloaded from
@@ -6210,7 +6817,7 @@ information in this document.  This documentation is provided ``as is''
 without express or implied warranty.
 ````
 
-### Texto 64
+### Texto 67
 
 ````text
 This package was downloaded from
@@ -6257,7 +6864,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 65
+### Texto 68
 
 ````text
 This package was downloaded from

@@ -11,7 +11,7 @@ use std::fmt::Write;
 #[allow(dead_code)] // build.rs uses the rest
 #[path = "../third_party.rs"]
 mod third_party;
-use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS};
+use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, SKIA};
 
 const FILE: &str = "../THIRD-PARTY-NOTICES.md";
 
@@ -154,6 +154,7 @@ impl Texts {
         let mut owners: Vec<String> = Vec::new();
         for line in texts.iter().flat_map(|t| t.lines()) {
             let line = line.trim_matches(|c: char| c.is_whitespace() || "*#/;".contains(c));
+            let line = line.trim_end_matches("<br>");
             if is_copyright(line) && !owners.iter().any(|o| o == line) {
                 owners.push(line.into());
             }
@@ -238,6 +239,14 @@ que están en las tablas.
         out += &texts.row(&first, &license, &c.texts, &authors);
     }
 
+    out += "\n## Solo en la app de macOS\n\nSkia dibuja la ventana.\n\n\
+            | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n";
+    for [name, license, url, file] in SKIA {
+        let first = format!("[{name}]({url})");
+        let authors = format!("Autores de {name}");
+        out += &texts.row(&first, license, &[read(file)], &authors);
+    }
+
     out += "\n## Solo en la AppImage de Linux\n\nLas bibliotecas del sistema son las de Ubuntu 22.04, con la \
             versión exacta y la dirección de su código fuente en la app.\n\n\
             | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n";
@@ -288,4 +297,13 @@ fn every_library_of_the_appimage_is_listed() {
             .any(|[name, ..]| name.split(", ").any(|n| n == lib));
         assert!(listed, "{lib} is not in APPIMAGE");
     }
+}
+
+// Another version downloads another Skia: look at what its libskia.a carries
+// (llvm-ar t) and at the revisions in its DEPS, and update SKIA.
+#[test]
+fn the_notices_of_skia_are_those_of_the_version_in_use() {
+    let used = crates("normal", &MACOS);
+    let skia = used.iter().find(|c| c.name == "skia-bindings").unwrap();
+    assert_eq!(skia.version, "0.157.0");
 }
