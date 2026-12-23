@@ -2,17 +2,19 @@
 //! The licences of the system libraries inside the AppImage, for the
 //! licences window: usr/share/doc and usr/share/common-licenses of the
 //! AppImage (gui/appimage-licenses.sh). What is compiled into the app itself
-//! is in the frontend (gui/third-party.ts).
+//! is in THIRD_PARTY (build.rs).
 
-use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Debug, PartialEq)]
+/// What is compiled into the app: build.rs. Empty in debug builds.
+pub static THIRD_PARTY: &[(&[&str], &str)] = include!(concat!(env!("OUT_DIR"), "/third_party.rs"));
+
+#[derive(Debug, PartialEq)]
 pub struct Group {
-    names: Vec<String>,
-    text: String,
+    pub names: Vec<String>,
+    pub text: String,
 }
 
 /// usr/share of the AppImage this app runs from; None outside one. APPDIR
