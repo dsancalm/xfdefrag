@@ -21,6 +21,7 @@ mod remaining;
 mod system;
 #[cfg(target_os = "linux")]
 mod udisks;
+mod view;
 #[cfg(target_os = "macos")]
 use macos as drives;
 #[cfg(target_os = "linux")]
@@ -143,9 +144,11 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
 
     let map = map::MapPanel::new(&win);
     let app = flow::App::new(Desktop::new(st, win.as_weak()));
+    let view = view::View::new(app.clone(), &win, map.clone());
 
     win.on_look_changed(move || {
         map.refresh();
+        view.repaint_legend();
     });
 
     let act = win.global::<Act>();

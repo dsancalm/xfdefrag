@@ -12,7 +12,7 @@ rust-version = "1.88"
 [workspace]
 
 [dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "unstable-winit-030", "renderer-software"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "unstable-winit-030", "raw-window-handle-06", "renderer-software"] }
 async-channel = "2"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 rfd = "0.17"

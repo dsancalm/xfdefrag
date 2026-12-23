@@ -422,7 +422,7 @@ mod tests {
         let args = vec!["check".into(), "/nonexistent/x.img".into()];
         let end = block_on(sys.run_engine(args, "/nonexistent/x.img", false, &mut |v| got.push(v)));
         let end = end.unwrap();
-        assert_eq!((end.exit, end.done), (1, true));
+        assert_eq!((end.exit, end.done), (2, true), "{got:?}");
         assert_eq!(got.last().unwrap()["event"], "done");
         assert!(got.iter().any(|e| e["event"] == "error"));
     }
@@ -437,10 +437,10 @@ mod tests {
             let end = block_on(sys.run_engine(args, "/nonexistent/x.img", again, &mut |_| ()));
             end.unwrap().exit
         };
-        assert_eq!(run(false), 1);
+        assert_eq!(run(false), 2);
         sys.stop_engine();
         assert_eq!(run(true), 3, "stopped before it began");
-        assert_eq!(run(false), 1);
+        assert_eq!(run(false), 2);
     }
 
     // Closing: once the app lets go of the drives, nothing may open one again
@@ -451,7 +451,8 @@ mod tests {
         sys.st.let_go();
         let open = block_on(sys.open_drive("/dev/nonexistent"));
         assert_eq!(open, Err("closing".to_string()));
-        let run = sys.run_engine(vec!["check".into()], "x.img", false, &mut |_| ());
-        assert_eq!(block_on(run).unwrap_err(), "closing");
+        let args = vec!["check".into()];
+        let run = block_on(sys.run_engine(args, "x.img", false, &mut |_| ()));
+        assert_eq!(run.unwrap_err(), "closing");
     }
 }
