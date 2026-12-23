@@ -15,7 +15,7 @@ import dbus
 ROLES = {2: "alert", 7: "checkbox", 11: "combobox", 16: "dialog", 23: "window", 27: "image", 29: "text",
          31: "list", 32: "item", 42: "progress", 43: "button", 44: "radio", 61: "entry", 62: "switch", 79: "entry",
          83: "heading", 98: "group", 99: "group"}
-CHECKED, ENABLED, EXPANDED, FOCUSED, SELECTED = 4, 8, 10, 12, 23
+CHECKED, ENABLED, EXPANDED, FOCUSED, PRESSED, SELECTED = 4, 8, 10, 12, 20, 23
 
 
 class Node:
@@ -149,6 +149,14 @@ class Window:
 
     def mouse(self, x, y, *then):
         self.xdotool("mousemove", "--window", self.id, str(round(x)), str(round(y)), *then)
+
+    def press(self, name, role="button", dx=None):
+        """Like click(), with the mouse, `dx` pixels into the control, or in the middle."""
+        n = self.wait(lambda: self.find(name, role), 10, "no %s with %r" % (role, name))
+        x, y, w, h = self.box(n)
+        self.mouse(x + (w / 2 if dx is None else dx), y + h / 2)
+        time.sleep(0.1)
+        self.xdotool("click", "1")
 
     def down(self, node):
         """Turns the wheel over `node` from the top to the end, a notch each

@@ -395,6 +395,67 @@ def tour(e, s, tag, size=None):
     e.stop_app(s)
 
 
+def mouse(e):
+    """Every kind of control answers the first click of the mouse, on its mark and on its text."""
+    tx = e.tx
+    e.udisks([e.drive("big.img", "exfat", 128, 16, 7, 0.55)])
+    s = e.app()
+    s.wait_text("TESTVOL")
+
+    def toggles(name, role):
+        def on():
+            n = s.find(name, role)
+            return n.has(a11y.CHECKED) or n.has(a11y.PRESSED)  # a switch is «pressed»
+        for dx in (10, None):  # the mark, the text
+            was = on()
+            s.press(name, role, dx)
+            s.wait(lambda: on() != was, 3, "%s: the first click at %s does nothing" % (name, dx or "the middle"))
+            s.key("Tab")  # the next one finds it without the keyboard, like the first
+            time.sleep(0.3)
+
+    toggles(tx("discos no extraíbles", "non-removable disks"), "switch")
+    s.press(tx("Licencias", "Licences"))
+    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 5)
+    s.press(tx("Cerrar", "Close"))
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5)
+    s.press("TESTVOL", dx=10)
+    e.analyzed(s)
+    toggles(tx("Agrupar también", "Also gather"), "checkbox")
+    row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
+    x, y, w, h = was = row()
+    s.mouse(x + w / 2, y + h / 2, "click", "1")
+    s.key("Down")
+    s.wait(lambda: row() != was, 3, "after a click on the list the arrows scroll it")
+    s.press(tx("Formatear…", "Format…"))
+    s.wait(lambda: s.all("radio"), 5)
+    for fs in ("FAT32", "exFAT"):
+        s.press(fs, "radio", 10)
+        s.wait(lambda: s.find(fs, "radio").has(a11y.CHECKED), 3, "%s: the first click does nothing" % fs)
+    s.press("", "combobox")
+    s.wait(lambda: s.find("8 KB", "item"), 3)
+    s.press("8 KB", "item")
+    s.wait(lambda: s.all("combobox", ": 8 KB"), 3)
+    s.press("", "entry")
+    s.key("ctrl+a", "h", "o", "l", "a")
+    s.wait(lambda: s.read(s.all("entry")[0]).lower() == "hola", 3)
+    s.press(tx("Análisis", "Analysis"))
+    e.analyzed(s)
+    s.press(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    src = os.path.join(e.tmp, "s.bin")
+    open(src, "wb").write(os.urandom(5000))
+    e.pick(src)
+    s.press(tx("Elegir archivos", "Choose files"))
+    s.wait_text("s.bin")
+    toggles(tx("Reemplazar", "Replace"), "checkbox")
+    s.press(tx("Hueco siguiente", "Next gap"))
+    s.wait_text(tx("Volver al más pequeño", "Back to the smallest"), 3)
+    s.press(tx("Volver al más pequeño", "Back to the smallest"))
+    s.wait(lambda: not s.find(tx("Volver al más pequeño", "Back to the smallest")), 3)
+    s.press(tx("Quitar", "Remove"))
+    s.wait(lambda: "s.bin" not in s.text(), 3)
+    e.stop_app(s)
+
+
 def smallest(e):
     """The window as small as it gets, 880 x 600: all fits."""
     e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
@@ -531,7 +592,7 @@ def without_udisks(e):
     e.shot(s, "udisks-1-not-mounted")
     said = lambda: [s.read(n) for n in s.all("entry")]
     expect(not said(), "the details show without asking for them: %s" % said())
-    s.click(tx("Detalles", "Details"))
+    s.press(tx("Detalles", "Details"))
     s.wait(lambda: "bad superblock" in " ".join(said()), 5, "what the system said: %s" % said())
     e.shot(s, "udisks-2-details")
     e.fake.terminate()
