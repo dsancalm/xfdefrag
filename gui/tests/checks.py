@@ -680,7 +680,7 @@ def desktop(e):
 def motion(e):
     """The animations go at the pace of the screen, nothing is painted at rest, and with less motion nothing moves."""
     tx = e.tx
-    e.udisks([e.drive("usb.img", "exfat", 64, 8, 3, 0.5)])
+    e.udisks([e.drive("moving.img", "exfat", 64, 8, 3, 0.5)])
 
     def rate(frames, ms=None):
         """Frames a second, and the longest wait between two."""
@@ -731,6 +731,40 @@ def motion(e):
         else:
             for name, f, ms in (("Scanning", idle, None), ("a screen", come, 400), ("the map at work", work, None)):
                 expect(rate(f, ms)[0] >= 45, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
+
+
+def memory(e):
+    """As many progress events as in two hours of work, one after another: the memory does not grow."""
+    tx = e.tx
+    e.env["XFDEFRAG_ALL_PROGRESS"] = "1"  # the engine's test hook: all of them, not four a second
+    e.env["XFDEFRAG_SLOW_US"] = "3000"
+    e.udisks([e.drive("long.img", "exfat", 512, 8, 9, 0.6)])
+    s = e.app()
+    e.choose(s)
+
+    def used():
+        """What is only of the app, in MB."""
+        lines = open("/proc/%d/smaps_rollup" % s.proc.pid).read().splitlines()[1:]
+        return sum(int(v.split()[1]) for v in lines if v.startswith("Private")) / 1024
+    e.defragment(s, gather=True)
+    s.wait(lambda: percent(s) >= 1)
+    time.sleep(10)
+    shown, was, seen, took = 0, None, [], time.time()
+    end = tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back")
+    while shown < 4 * 7200:
+        now = s.text()
+        if end in now:
+            break
+        shown += len(s.frames(10))  # more events come than frames: each one takes a new one in
+        seen.append(used())
+        if len(seen) % 6 == 1:
+            print("   %4.0f s, %6d updates, %5.1f MB, %2d %%" % (time.time() - took, shown, seen[-1], percent(s)), flush=True)
+    s.click(tx("Detener", "Stop")) if s.find(tx("Detener", "Stop")) else None
+    s.wait_text(end, 60)
+    e.stop_app(s)
+    expect(shown >= 4 * 7200, "the work ended after %d updates: a larger drive is needed" % shown)
+    first, last = seen[len(seen) // 10], max(seen[-len(seen) // 10:])
+    expect(last < first + 5, "from %.1f MB to %.1f MB" % (first, last))
 
 
 CHECKS = [f for n, f in list(globals().items()) if inspect.isfunction(f) and f.__module__ == __name__
