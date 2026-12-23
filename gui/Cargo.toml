@@ -29,7 +29,7 @@ zbus = "5"
 # Metal: there the software renderer paints the whole window in every frame
 slint = { version = "1.19", default-features = false, features = ["renderer-skia"] }
 core-foundation-sys = "0.8"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSColor", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
 
 [dev-dependencies]
 i-slint-backend-testing = "1.19.1"

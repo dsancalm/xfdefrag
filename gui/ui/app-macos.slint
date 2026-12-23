@@ -32,6 +32,17 @@ export component AppWindow inherits Window {
     changed scale => { root.look-changed(); }
     property <bool> still: State.reduced-motion;
     changed still => { root.look-changed(); }
-    MenuBar { Menu { title: "XFDefrag"; MenuItem { title: Fmt.t("menu.quit"); role: quit; activated => { Act.quit(); } } } }
+    MenuBar {
+        Menu { title: "XFDefrag"; MenuItem { title: Fmt.t("menu.quit"); role: quit; activated => { Act.quit(); } } }
+        // Control is the Command key on macOS, and Meta is Control.
+        Menu {
+            title: Fmt.t("menu.window");
+            MenuItem { title: Fmt.t("menu.minimize"); shortcut: @keys(Control + M); activated => { root.minimized = true; } }
+            MenuItem { title: Fmt.t("menu.zoom"); activated => { root.maximized = !root.maximized; } }
+            MenuItem { title: Fmt.t("menu.fullscreen"); shortcut: @keys(Control + Meta + F); activated => { root.full-screen = !root.full-screen; } }
+            MenuSeparator { }
+            MenuItem { title: Fmt.t("menu.close"); shortcut: @keys(Control + W); activated => { Act.quit(); } }
+        }
+    }
     Content { width: 100%; height: 100%; }
 }

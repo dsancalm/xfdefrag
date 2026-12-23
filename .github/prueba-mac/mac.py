@@ -56,6 +56,8 @@ if kind == "slint":
     key('keystroke "q" using command down'); time.sleep(1.5)
     print("Cmd+Q a mitad de trabajo:", "sigue abierta" if p.poll() is None else f"se cerró, código {p.returncode}", flush=True); shot("cmd-q")
     key("key code 53"); time.sleep(1); shot("seguir")
+    key('keystroke "w" using command down'); time.sleep(1.5); print("Cmd+W a mitad de trabajo:", "sigue abierta" if p.poll() is None else f"se cerró, código {p.returncode}", flush=True); shot("cmd-w"); key("key code 53"); time.sleep(1)
+    print("menús:", osa(ev + "get name of every menu item of menu 1 of every menu bar item of menu bar 1\nend tell"), flush=True)
     osa('tell application "System Events" to tell appearance preferences to set dark mode to true'); time.sleep(2); shot("oscuro")
     t0 = time.time()
     r = sh("swift", "-e", f"import AppKit; print(NSRunningApplication(processIdentifier: {p.pid})?.terminate() ?? false)")

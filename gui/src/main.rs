@@ -31,8 +31,11 @@ use macos as drives;
 #[cfg(target_os = "linux")]
 use udisks as drives;
 
+#[cfg(target_os = "macos")]
+use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::{winit, CustomApplicationHandler, EventResult};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -45,20 +48,28 @@ slint::include_modules!();
 /// What only winit tells.
 struct Events {
     st: Arc<AppState>,
+    /// set once the window is made, which comes after the backend
+    map: Rc<OnceCell<map::MapPanel>>,
     /// the system's settings may have changed while another app was in front
     #[cfg(target_os = "macos")]
-    win: Rc<std::cell::OnceCell<slint::Weak<AppWindow>>>,
+    win: Rc<OnceCell<slint::Weak<AppWindow>>>,
 }
 
 impl CustomApplicationHandler for Events {
     /// The Dock's Quit and logging out on macOS come only here, and can no
     /// longer be refused.
-    fn exiting(&mut self, _: &winit::event_loop::ActiveEventLoop) -> EventResult {
+    fn exiting(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) -> EventResult {
         self.st.let_go();
+        // Not asked for by us: AppKit calls exit() next, and the end of main,
+        // which says why not to let it, is never reached.
+        #[cfg(target_os = "macos")]
+        if !_event_loop.exiting() {
+            // SAFETY: ends the process, with the run over and the drives let go of.
+            unsafe { libc::_exit(0) }
+        }
         EventResult::Propagate
     }
 
-    #[cfg(target_os = "macos")]
     fn window_event(
         &mut self,
         _: &winit::event_loop::ActiveEventLoop,
@@ -67,7 +78,12 @@ impl CustomApplicationHandler for Events {
         _: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {
+        if let (winit::event::WindowEvent::RedrawRequested, Some(map)) = (event, self.map.get()) {
+            map.drawn();
+        }
+        #[cfg(target_os = "macos")]
         let win = self.win.get().and_then(|w| w.upgrade());
+        #[cfg(target_os = "macos")]
         if let (winit::event::WindowEvent::Focused(true), Some(win)) = (event, win) {
             let state = win.global::<State>();
             state.set_reduced_motion(system::less_motion());
@@ -90,6 +106,26 @@ fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
     if !quitting {
         app.sys.quit();
     }
+}
+
+/// The title bar has the colour of the window, as if it were part of it.
+#[cfg(target_os = "macos")]
+fn paint_title_bar(win: &AppWindow) {
+    use objc2_app_kit::{NSColor, NSView};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let c = win.global::<Theme>().get_background().to_argb_f32();
+    win.window().with_winit_window(|w| {
+        let Ok(RawWindowHandle::AppKit(handle)) = w.window_handle().map(|h| h.as_raw()) else {
+            return;
+        };
+        // SAFETY: the view of a window that is alive, on the main thread.
+        let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+        if let Some(window) = view.window() {
+            let [r, g, b] = [c.red, c.green, c.blue].map(f64::from);
+            let color = NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.);
+            window.setBackgroundColor(Some(&color));
+        }
+    });
 }
 
 fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> {
@@ -131,16 +167,22 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     } else {
         i18n::Lang::En
     });
+    let panel = Rc::<OnceCell<_>>::default();
     #[cfg(target_os = "macos")]
-    let shown = Rc::<std::cell::OnceCell<_>>::default();
+    let shown = Rc::<OnceCell<_>>::default();
     let events = Events {
         st: st.clone(),
+        map: panel.clone(),
         #[cfg(target_os = "macos")]
         win: shown.clone(),
     };
-    slint::BackendSelector::new()
-        .with_winit_custom_application_handler(events)
-        .select()?;
+    let backend = slint::BackendSelector::new().with_winit_custom_application_handler(events);
+    #[cfg(target_os = "macos")]
+    let backend = backend.with_winit_window_attributes_hook(|a| {
+        use winit::platform::macos::WindowAttributesExtMacOS;
+        a.with_titlebar_transparent(true)
+    });
+    backend.select()?;
     // the name of the .desktop file: the icon and the name in the dock
     let _ = slint::set_xdg_app_id("xfdefrag-gui");
     let win = AppWindow::new()?;
@@ -151,17 +193,31 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
         let _ = shown.set(win.as_weak());
         let state = win.global::<State>();
         state.set_reduced_motion(system::less_motion());
+        // the window is not made until the event loop runs
+        let w = win.as_weak();
+        let _ = slint::spawn_local(async move {
+            if let Some(win) = w.upgrade() {
+                let _ = win.window().winit_window().await;
+                paint_title_bar(&win);
+            }
+        });
     }
 
     let map = map::MapPanel::new(&win);
+    let _ = panel.set(map.clone());
     let app = flow::App::new(Desktop::new(st, win.as_weak()));
     let view = view::View::new(app.clone(), &win, map.clone());
 
+    #[cfg(target_os = "macos")]
+    let w = win.as_weak();
     win.on_look_changed(move || {
+        #[cfg(target_os = "macos")]
+        w.upgrade().iter().for_each(paint_title_bar);
         map.refresh();
         view.repaint_legend();
     });
 
+    // INFALLIBLE, in these three: the window lives until run ends
     let act = win.global::<Act>();
     act.on_open_repo(system::open_repo);
     let w = win.as_weak();
