@@ -11,41 +11,41 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-/// Inside the app, besides the crates and Rust's standard library: name,
-/// licence, address and file with its text.
+/// Inside the app, besides the crates and Rust's standard library: name with
+/// its version, licence, address and file with its text.
 pub const COMPONENTS: [[&str; 4]; 6] = [
     [
-        "Atkinson Hyperlegible Next, with tabular figures",
+        "Atkinson Hyperlegible Next 2.001, with tabular figures",
         "OFL-1.1",
         "https://github.com/googlefonts/atkinson-hyperlegible-next",
         "fonts/OFL-atkinson-next.txt",
     ],
     [
-        "Atkinson Hyperlegible Mono",
+        "Atkinson Hyperlegible Mono 2.001",
         "OFL-1.1",
         "https://github.com/googlefonts/atkinson-hyperlegible-next-mono",
         "fonts/OFL-atkinson-mono.txt",
     ],
     [
-        "Inter (Slint's fallback font)",
+        "Inter 4.001 (Slint's fallback font)",
         "OFL-1.1",
         "https://github.com/rsms/inter",
         "licenses/inter.txt",
     ],
     [
-        "Lucide",
+        "Lucide 1.91.0",
         "ISC AND MIT",
         "https://github.com/lucide-icons/lucide",
         "licenses/lucide.txt",
     ],
     [
-        "Octicons (mark-github)",
+        "Octicons 19.33.0 (mark-github)",
         "MIT",
         "https://github.com/primer/octicons",
         "licenses/octicons.txt",
     ],
     [
-        "shadcn-slint (ui/components)",
+        "shadcn-slint 3df2fed (ui/components)",
         "MIT-0",
         "https://github.com/dsancalm/shadcn-slint",
         "ui/LICENSE-shadcn-slint",
@@ -110,7 +110,7 @@ pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
         _ => panic!("notices: no targets for {os}"),
     };
     let named = |c: Crate| (format!("{} {}", c.name, c.version), c.texts);
-    let mut packages: Vec<Package> = crates("normal", &targets).into_iter().map(named).collect();
+    let mut packages: Vec<Package> = crates(&targets).into_iter().map(named).collect();
     packages.extend(rust_std());
     let skia = if os == "macos" { &SKIA[..] } else { &[] };
     for [name, _, _, file] in COMPONENTS.iter().chain(skia) {
@@ -166,14 +166,13 @@ pub struct Crate {
     pub texts: Vec<String>,
 }
 
-/// The crates of other people that cargo builds for the app through `edges`
-/// ("normal": what it links; "normal,build": also what only builds it). From
-/// `cargo tree`: the resolve of cargo metadata also lists optional
-/// dependencies that no enabled feature turns on.
-pub fn crates(edges: &str, targets: &[&str]) -> Vec<Crate> {
+/// The crates of other people that the app links. From `cargo tree`: the
+/// resolve of cargo metadata also lists optional dependencies that no enabled
+/// feature turns on.
+pub fn crates(targets: &[&str]) -> Vec<Crate> {
     // no colours even with CARGO_TERM_COLOR=always (CI): the output is parsed
     let common = ["--locked", "--color", "never"];
-    let tree = ["tree", "-e", edges, "--prefix", "none", "-f", "{p}"];
+    let tree = ["tree", "-e", "normal", "--prefix", "none", "-f", "{p}"];
     // one at a time: together, each target gets the features of the others too
     let trees = targets
         .iter()

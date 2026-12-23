@@ -1,8 +1,10 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.png"><img src=".github/banner.png" width="1280" alt="XFDefrag, desfragmentador de exFAT y FAT32 para macOS y Linux"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="XFDefrag desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
 </p>
 
-<p align="center"><img src="gui/icons/icon.svg" width="64" height="64" alt="Logo de XFDefrag"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg"><img src=".github/assets/logo.svg" width="64" height="64" alt="Logo de XFDefrag"></picture></p>
+
+<h1 align="center">XFDefrag</h1>
 
 <p align="center">App para desfragmentar unidades <b>exFAT</b> y <b>FAT32</b> en <b>macOS</b> y <b>Linux</b>.</p>
 
@@ -11,92 +13,15 @@
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/gui.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/gui.yml?branch=main&amp;label=GUI" alt="Estado de GUI"></a>
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/release.yml?branch=main&amp;label=Release" alt="Estado de Release"></a>
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/pages.yml?branch=main&amp;label=Pages" alt="Estado de Pages"></a>
-  <a href="https://dsancalm.github.io/xfdefrag/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fdsancalm.github.io%2Fxfdefrag%2F&amp;label=web" alt="Estado de la web"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/v/release/dsancalm/xfdefrag?label=versi%C3%B3n" alt="Última versión"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/release-date/dsancalm/xfdefrag?label=publicada" alt="Fecha de la última versión"></a>
   <a href="https://github.com/dsancalm/xfdefrag/releases"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/total?label=descargas" alt="Descargas de todas las versiones"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/latest/total?label=descargas%20de%20la%20%C3%BAltima" alt="Descargas de la última versión"></a>
-</p>
-
-<p align="center">
-  <a href="#instalación"><img src="https://img.shields.io/badge/sistemas-Linux%20%7C%20macOS-3A3733" alt="Sistemas: Linux y macOS"></a>
-  <a href="#instalación"><img src="https://img.shields.io/badge/procesadores-x86__64%20%7C%20arm64-3A3733" alt="Procesadores: x86_64 y arm64"></a>
-  <a href="#características"><img src="https://img.shields.io/badge/unidades-FAT32%20%7C%20exFAT-1B6F44" alt="Unidades: FAT32 y exFAT"></a>
-</p>
-
-<p align="center">
-  <a href="gui/README.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdsancalm%2Fxfdefrag%2Fmain%2Frust%2FCargo.toml&amp;query=%24.workspace.package.rust-version&amp;label=Rust&amp;suffix=%2B" alt="Versión mínima de Rust para compilar"></a>
-  <a href="https://slint.dev"><img src="https://img.shields.io/badge/hecho%20con-Slint-2379F4" alt="Hecho con Slint"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=licencia" alt="Licencia MIT"></a>
-  <a href="THIRD-PARTY-NOTICES.md"><img src="https://img.shields.io/badge/terceros-avisos%20y%20licencias-3A3733" alt="Avisos y licencias de terceros"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/last-commit/dsancalm/xfdefrag?label=%C3%BAltimo%20commit" alt="Fecha del último commit"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/commit-activity/m/dsancalm/xfdefrag?label=commits" alt="Commits al mes"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/commits-since/dsancalm/xfdefrag/latest" alt="Commits desde la última versión"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/issues"><img src="https://img.shields.io/github/issues/dsancalm/xfdefrag?label=issues" alt="Issues abiertos"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/pulls"><img src="https://img.shields.io/github/issues-pr/dsancalm/xfdefrag?label=pull%20requests" alt="Pull requests abiertos"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/graphs/contributors"><img src="https://img.shields.io/github/contributors/dsancalm/xfdefrag?label=colaboradores" alt="Colaboradores"></a>
-  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/languages/top/dsancalm/xfdefrag" alt="Lenguaje principal"></a>
-  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/repo-size/dsancalm/xfdefrag?label=repo" alt="Tamaño del repositorio"></a>
-  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/languages/code-size/dsancalm/xfdefrag?label=c%C3%B3digo" alt="Tamaño del código"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/stargazers"><img src="https://img.shields.io/github/stars/dsancalm/xfdefrag?label=estrellas" alt="Estrellas en GitHub"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/forks"><img src="https://img.shields.io/github/forks/dsancalm/xfdefrag?label=forks" alt="Forks"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/blob/main/LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=licencia" alt="Licencia MIT"></a>
 </p>
 
 <p align="center"><a href="https://dsancalm.github.io/xfdefrag/"><b>dsancalm.github.io/xfdefrag</b></a></p>
-
-Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
-cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
-sola pieza.
-
-> **El programa de terminal (CLI) está obsoleto.** La v1.3.0 es la última versión que lo trae.
-> Sigue disponible en la [release v1.3.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0),
-> con su documentación en el [README de la v1.3.0](https://github.com/dsancalm/xfdefrag/blob/v1.3.0/README.md),
-> pero ya no se actualiza. Desde la v1.4 solo se publica la app.
-
-> **Haz una copia de seguridad antes de usarla.** XFDefrag nunca deja un archivo a medio
-> mover, pero los discos fallan.
-
-## Características
-
-- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
-  no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
-- **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
-  hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
-  corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
-  conectas a otro ordenador. Recupera también los cortes de la v1.3.
-- **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
-  relee toda la unidad para ver que es coherente.
-- **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
-- **Espacio libre agrupado** en menos huecos y más grandes, si lo pides.
-- **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda
-  en un solo bloque. Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios
-  iguales), o al que elijas con un clic en el mapa si es uno solo. Si eliges varios forman una cola
-  (desde la v1.6.4): van uno detrás de otro, del más grande al más pequeño, y la app te dice antes de
-  empezar cuáles no caben en una pieza.
-- **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
-  tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
-  necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
-  también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
-  tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
-  apareciendo en la lista y puedes volver a formatearla.
-- **El ordenador no se duerme a mitad**: mientras trabaja, la app evita que el equipo se suspenda
-  por inactividad. La pantalla puede apagarse (en Xfce se queda encendida) y cerrar la tapa sigue
-  suspendiendo. En algunos escritorios de Linux, Suspender pide confirmación o no actúa hasta que
-  termina.
-- **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
-  obligaría a reescribir las entradas `..` de sus subcarpetas).
-- **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
-- **Aviso en SSD y tarjetas**: si sabe con seguridad que la unidad no tiene piezas móviles (SSD,
-  NVMe, tarjeta SD en un lector interno), te recuerda que la fragmentación no la hace más lenta y
-  que desfragmentarla solo sirve si necesitas archivos en una pieza. En Linux, casi nada de lo que
-  va por USB se puede distinguir de un disco duro, y ahí no avisa.
-- En castellano o en inglés, según el idioma del sistema, con tema claro u oscuro.
 
 ## Instalación
 
@@ -111,7 +36,7 @@ lista para usar.
 
 Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
 
-<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="web/img/made-with-slint-dark.svg"><img src="web/img/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/made-with-slint-dark.svg"><img src=".github/assets/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
 
 **macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
 certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
@@ -149,9 +74,70 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
+> **El programa de terminal (CLI) está obsoleto.** La v1.3.0 es la última versión que lo trae.
+> Sigue disponible en la [release v1.3.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0),
+> con su documentación en el [README de la v1.3.0](https://github.com/dsancalm/xfdefrag/blob/v1.3.0/README.md),
+> pero ya no se actualiza. Desde la v1.4 solo se publica la app.
+
+## Uso
+
+> **Haz una copia de seguridad antes de usarla.** XFDefrag nunca deja un archivo a medio
+> mover, pero los discos fallan.
+
+1. Conecta la unidad y elígela en la lista. El sistema pide permiso una vez para usarla. También puedes
+   abrir una imagen de disco con **Abrir una imagen de disco…**.
+2. La app la analiza sin escribir nada y te enseña el mapa y los archivos en piezas.
+3. Pulsa **Desfragmentar…**, revisa el plan y pulsa **Desfragmentar ahora**. Si quieres juntar también los
+   huecos, marca antes **Agrupar también el espacio libre**.
+4. Espera al resultado, que compara el antes y el después. Con **Detener** el trabajo para limpiamente y
+   puedes seguir cuando quieras.
+
+Desde el análisis también puedes copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
+borrarla y dejarla vacía (**Formatear…**).
+
+## Características
+
+Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
+cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
+sola pieza.
+
+- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
+  no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
+- **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
+  hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
+  corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
+  conectas a otro ordenador. Recupera también los cortes de la v1.3.
+- **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
+  relee toda la unidad para ver que es coherente.
+- **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
+- **Espacio libre agrupado** en menos huecos y más grandes, si lo pides.
+- **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda
+  en un solo bloque. Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios
+  iguales), o al que elijas con un clic en el mapa si es uno solo. Si eliges varios forman una cola
+  (desde la v1.6.4): van uno detrás de otro, del más grande al más pequeño, y la app te dice antes de
+  empezar cuáles no caben en una pieza.
+- **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
+  tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
+  necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
+  también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
+  tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
+  apareciendo en la lista y puedes volver a formatearla.
+- **El ordenador no se duerme a mitad**: mientras trabaja, la app evita que el equipo se suspenda
+  por inactividad. La pantalla puede apagarse (en Xfce se queda encendida) y cerrar la tapa sigue
+  suspendiendo. En algunos escritorios de Linux, Suspender pide confirmación o no actúa hasta que
+  termina.
+- **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
+  obligaría a reescribir las entradas `..` de sus subcarpetas).
+- **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
+- **Aviso en SSD y tarjetas**: si sabe con seguridad que la unidad no tiene piezas móviles (SSD,
+  NVMe, tarjeta SD en un lector interno), te recuerda que la fragmentación no la hace más lenta y
+  que desfragmentarla solo sirve si necesitas archivos en una pieza. En Linux, casi nada de lo que
+  va por USB se puede distinguir de un disco duro, y ahí no avisa.
+- En castellano o en inglés, según el idioma del sistema, con tema claro u oscuro.
+
 ## Compilar
 
-La app se compila con Rust y Node; los pasos están en [gui/README.md](gui/README.md). El motor
+La app se compila con Rust; los pasos están en [gui/README.md](gui/README.md). El motor
 que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la app lleva dentro.
 
 ## Cómo funciona
@@ -257,7 +243,7 @@ código de salida y la misma imagen byte a byte ([rust/eq/README.md](rust/eq/REA
 Cada *pull request* que toca `rust/` o `tests/` pasa por GitHub Actions: `cargo fmt`, `clippy`
 (también para macOS), las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en
 macOS. Al fusionar en `main` un cambio de versión de la app, GitHub Actions compila la app y la
-publica en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
+deja en *Releases* como borrador (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 ## Contribuir
 
@@ -281,4 +267,5 @@ dirección del código fuente de cada una, y en macOS, los de Skia, que dibuja l
 La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia
 *Royalty-free Desktop, Mobile, and Web Applications 2.0*. No es una licencia libre: permite repartir Slint dentro de una
 app de escritorio como esta, pero no suelto ni en sistemas embebidos. Slint también se ofrece con la
-GPL-3.0 y con una licencia comercial.
+GPL-3.0 y con una licencia comercial. El código de XFDefrag es MIT; qué pide la de Slint y dónde se
+cumple está en [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#slint-qué-licencia-se-usa).

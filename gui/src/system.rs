@@ -298,15 +298,20 @@ fn file_dialog() -> bool {
 /// Opens the project's page in the browser. The address is fixed here: the
 /// window cannot ask for any other.
 pub fn open_repo() {
-    let open = if cfg!(target_os = "macos") {
-        "/usr/bin/open"
+    let with: &[&[&str]] = if cfg!(target_os = "macos") {
+        &[&["/usr/bin/open"]]
     } else {
-        "xdg-open"
+        &[&["xdg-open"], &["gio", "open"]]
     };
     std::thread::spawn(move || {
-        std::process::Command::new(open)
-            .arg("https://github.com/dsancalm/xfdefrag")
-            .status()
+        // the next one only if this one is not installed
+        with.iter().any(|open| {
+            std::process::Command::new(open[0])
+                .args(&open[1..])
+                .arg("https://github.com/dsancalm/xfdefrag")
+                .status()
+                .is_ok()
+        })
     });
 }
 

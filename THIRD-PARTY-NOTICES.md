@@ -6,19 +6,19 @@ mismos avisos, con el texto exacto de cada uno, en **Licencias**.
 
 Este fichero lo escribe `gui/tests/third_party.rs` a partir de `gui/Cargo.lock`: no lo cambies a mano.
 Donde una licencia da a elegir (`OR`), XFDefrag usa una de las permisivas; la de Slint, la *Royalty-free
-2.0* (ver [README](README.md#licencia)). Los textos iguales salen una sola vez, sin las líneas de copyright,
+2.0* ([abajo](#slint-qué-licencia-se-usa)). Los textos iguales salen una sola vez, sin las líneas de copyright,
 que están en las tablas.
 
 ## Dentro de la app
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [Atkinson Hyperlegible Next, with tabular figures](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) AtkinsonHyperlegibleNext-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) | [1](#texto-1) |
-| [Atkinson Hyperlegible Mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono) | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono) AtkinsonHyperlegibleMono-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono) | [1](#texto-1) |
-| [Inter (Slint's fallback font)](https://github.com/rsms/inter) | OFL-1.1 | Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) | [2](#texto-2) |
-| [Lucide](https://github.com/lucide-icons/lucide) | ISC AND MIT | Copyright (c) 2026 Lucide Icons and Contributors<br>Copyright (c) 2013-present Cole Bemis | [3](#texto-3) |
-| [Octicons (mark-github)](https://github.com/primer/octicons) | MIT | Copyright (c) 2026 GitHub Inc. | [4](#texto-4) |
-| [shadcn-slint (ui/components)](https://github.com/dsancalm/shadcn-slint) | MIT-0 | Autores de shadcn-slint (ui/components) | [5](#texto-5) |
+| [Atkinson Hyperlegible Next 2.001, with tabular figures](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) AtkinsonHyperlegibleNext-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) | [1](#texto-1) |
+| [Atkinson Hyperlegible Mono 2.001](https://github.com/googlefonts/atkinson-hyperlegible-next-mono) | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono) AtkinsonHyperlegibleMono-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono) | [1](#texto-1) |
+| [Inter 4.001 (Slint's fallback font)](https://github.com/rsms/inter) | OFL-1.1 | Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) | [2](#texto-2) |
+| [Lucide 1.91.0](https://github.com/lucide-icons/lucide) | ISC AND MIT | Copyright (c) 2026 Lucide Icons and Contributors<br>Copyright (c) 2013-present Cole Bemis | [3](#texto-3) |
+| [Octicons 19.33.0 (mark-github)](https://github.com/primer/octicons) | MIT | Copyright (c) 2026 GitHub Inc. | [4](#texto-4) |
+| [shadcn-slint 3df2fed (ui/components)](https://github.com/dsancalm/shadcn-slint) | MIT-0 | Autores de shadcn-slint 3df2fed (ui/components) | [5](#texto-5) |
 | [Biblioteca estándar de Rust](https://github.com/rust-lang/rust) | MIT OR Apache-2.0 | The Rust Project Developers | La de la versión con la que se compila, con los avisos de lo que lleva dentro, está en la app y en `share/doc/rust/COPYRIGHT-library.html` de esa versión |
 
 ### Bibliotecas de Rust
@@ -435,9 +435,9 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
 | [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [56](#texto-56) |
-| [type2-runtime](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [57](#texto-57) |
-| [libfuse (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [58](#texto-58) |
-| [squashfuse (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [59](#texto-59) |
+| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [57](#texto-57) |
+| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [58](#texto-58) |
+| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [59](#texto-59) |
 | [mimalloc (in type2-runtime)](https://github.com/microsoft/mimalloc) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | [4](#texto-4) |
 | [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [60](#texto-60) |
 | [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [55](#texto-55) |
@@ -450,9 +450,45 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 | [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [67](#texto-67) |
 | [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [68](#texto-68) |
 
-## Solo para compilar
+### libfuse, con licencia LGPL-2.1
 
-No van dentro de la app: aho-corasick 1.1.5 (Unlicense OR MIT), autocfg 1.5.2 (Apache-2.0 OR MIT), bindgen 0.73.2 (BSD-3-Clause), cc 1.15.0 (MIT OR Apache-2.0), cexpr 0.6.0 (Apache-2.0 OR MIT), cfg_aliases 0.2.2 (MIT), clang-sys 1.9.1 (Apache-2.0), filetime 0.2.30 (MIT OR Apache-2.0), find-msvc-tools 0.1.18 (MIT OR Apache-2.0), glob 0.3.4 (MIT OR Apache-2.0), minimal-lexical 0.2.1 (MIT OR Apache-2.0), nom 7.1.3 (MIT), pkg-config 0.3.34 (MIT OR Apache-2.0), prettyplease 0.3.0 (MIT OR Apache-2.0), regex 1.13.2 (MIT OR Apache-2.0), regex-automata 0.4.19 (MIT OR Apache-2.0), regex-syntax 0.8.12 (MIT OR Apache-2.0), rustc-hash 2.1.5 (Apache-2.0 OR MIT), rustc_version 0.4.1 (MIT OR Apache-2.0), semver 1.0.28 (MIT OR Apache-2.0), serde_spanned 1.1.3 (MIT OR Apache-2.0), shlex 2.0.1 (MIT OR Apache-2.0), slint-build 1.19.1 (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0), tar 0.4.47 (MIT OR Apache-2.0), toml 1.2.3+spec-1.1.0 (MIT OR Apache-2.0), version_check 0.9.5 (MIT OR Apache-2.0), xattr 1.7.0 (MIT OR Apache-2.0).
+Es la única pieza con *copyleft*. No está enlazada con XFDefrag: va dentro de type2-runtime, el programa
+que abre la AppImage, que es un ejecutable aparte. Lo que pide la LGPL y dónde se cumple:
+
+- **Aviso y licencia**: el copyright está en la tabla y el texto completo, más abajo y en **Licencias**.
+- **Código fuente**: [libfuse 3.15.0](https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0) con
+  [un parche](https://github.com/AppImage/type2-runtime/blob/fedfad5/patches/libfuse/mount.c.diff) de type2-runtime.
+- **Poder cambiarla**: type2-runtime es libre (MIT) y su código trae [los pasos para
+  compilarlo](https://github.com/AppImage/type2-runtime/tree/fedfad5) con otra libfuse. La AppImage se abre
+  con `--appimage-extract` y se vuelve a montar con `appimagetool --runtime-file`.
+
+`./xfdefrag-gui-linux-x86_64.AppImage --appimage-version` dice de qué versión de type2-runtime es la que
+tienes.
+
+## Solo en la web
+
+| Componente | Licencia (SPDX) | Copyright | Texto |
+| --- | --- | --- | --- |
+| [Manrope 4.505](https://github.com/googlefonts/manrope) | OFL-1.1 | Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope) | [1](#texto-1) |
+| [Atkinson Hyperlegible Next y Mono 2.001](https://github.com/googlefonts/atkinson-hyperlegible-next) | OFL-1.1 | Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) AtkinsonHyperlegibleNext-Italic[wght].ttf: Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next) | [1](#texto-1) |
+| [Lucide](https://github.com/lucide-icons/lucide) | ISC AND MIT | Copyright (c) 2026 Lucide Icons and Contributors<br>Copyright (c) 2013-present Cole Bemis | [3](#texto-3) |
+| [Octicons](https://github.com/primer/octicons) | MIT | Copyright (c) 2026 GitHub Inc. | [4](#texto-4) |
+| [Insignia #MadeWithSlint](https://github.com/slint-ui/slint/tree/v1.19.1/logo), también en el README, sin cambios | CC-BY-ND-4.0 | Copyright © SixtyFPS GmbH &lt;info@slint.dev> | [En creativecommons.org](https://creativecommons.org/licenses/by-nd/4.0/legalcode) |
+
+## Slint: qué licencia se usa
+
+Slint se ofrece con tres licencias a elegir. XFDefrag usa la **Slint Royalty-free Desktop, Mobile, and
+Web Applications License, versión 2.0** (`LicenseRef-Slint-Royalty-free-2.0`, con su texto más abajo), no la
+GPL-3.0 ni la comercial.
+
+- **Qué permite** (apartado 1): repartir Slint sin pagar como parte de una aplicación de escritorio.
+  XFDefrag lo es. La licencia no pide nada sobre la del resto de la aplicación, así que el código de
+  XFDefrag sigue siendo MIT; Slint, dentro de la descarga, no lo es.
+- **Atribución** (apartado 2, opción b): la insignia #MadeWithSlint en una página pública, junto a las
+  descargas. Está en la [web](https://dsancalm.github.io/xfdefrag/) y en el [README](README.md#instalación).
+- **Límites** (apartado 3): no se puede repartir Slint suelto, usarlo en sistemas embebidos ni repartir
+  una aplicación que exponga sus API, y hay que conservar sus avisos. Quien reutilice el código de
+  XFDefrag con Slint tiene que cumplirlos también.
 
 ## Textos
 

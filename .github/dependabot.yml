@@ -11,3 +11,13 @@ updates:
       actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # The app and the engine, one pull request a month each. One that changes
+  # gui/Cargo.lock needs THIRD-PARTY-NOTICES.md written again (its test says how).
+  - package-ecosystem: "cargo"
+    directories: ["/gui", "/rust"]
+    schedule:
+      interval: "monthly"
+    groups:
+      crates:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

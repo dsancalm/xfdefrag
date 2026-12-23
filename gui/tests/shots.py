@@ -357,7 +357,9 @@ def copy_queue(e, s, tx, args, suffix, copied):
     expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
-    s.click(tx("Reemplazar", "Replace"), "checkbox")
+    replace = tx("Reemplazar", "Replace")
+    any(s.find(replace, "checkbox") for _ in s.down(s.all("combobox")[0]))  # the panel is longer than the window
+    s.click(replace, "checkbox")
     copy_now(s, tx)
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
 
@@ -422,6 +424,9 @@ def percent(s):
     return s.value(bars[0]) if bars else -1
 
 
+IGNORE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)
+
+
 def close_window(e, s):
     """As the window's close button does (WM_DELETE_WINDOW)."""
     # what a window manager sends; there is none here, and xdotool cannot
@@ -432,6 +437,7 @@ def close_window(e, s):
     x.XInternAtom.argtypes = [c.c_void_p, c.c_char_p, c.c_int]
     x.XSendEvent.argtypes = [c.c_void_p, long, c.c_int, c.c_long, c.c_void_p]
     x.XCloseDisplay.argtypes = [c.c_void_p]
+    x.XSetErrorHandler(IGNORE)  # the window may be gone already; without this Xlib ends this process
 
     class ClientMessage(c.Structure):
         _fields_ = [("type", c.c_int), ("serial", long), ("send_event", c.c_int), ("display", c.c_void_p),
@@ -764,17 +770,17 @@ def main():
         s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("Sistema de archivos", "File system"))
         s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
-        expect([n.name.split()[0] for n in s.all("radio") if n.has(a11y.CHECKED)] == ["exFAT"],
+        expect([n.name.split(".")[0] for n in s.all("radio") if n.has(a11y.CHECKED)] == ["exFAT"],
                "exFAT is not the file system offered for a FAT16 drive")
         expect(any("64 KB" in n.name + n.desc for n in s.under(s.all("combobox")[0])), "64 KB is not the size offered")
         s.fill(s.all("entry")[0], "Nueva")
         shot(s, args.out, "08-formatear" + suffix)
         # the cluster sizes: FAT32 has none above 64 KB
         s.act(s.all("combobox")[0])
-        s.wait_text("1 MB")
+        s.wait(lambda: any(n.name == "1 MB" for n in s.nodes()), 5)
         shot(s, args.out, "08b-formatear-clusteres" + suffix)
         s.key("Escape")
-        s.wait(lambda: "1 MB" not in s.text(), 5)
+        s.wait(lambda: not any(n.name == "1 MB" for n in s.nodes()), 5)
         s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
         # the destructive button does not have the focus

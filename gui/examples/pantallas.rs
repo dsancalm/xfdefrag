@@ -446,7 +446,6 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                 &[("a", bytes(187e6)), ("b", bytes(322e6))],
             )));
             st.set_stopping(name == "progress-stopping");
-            st.set_finishing(name == "progress-finishing");
             st.set_go_label(s(t(if name == "progress-stopping" {
                 "progress.stopping"
             } else {
