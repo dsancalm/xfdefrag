@@ -2,7 +2,6 @@
 //! Running the engine (`xfdefrag_engine`, linked into the app) and passing
 //! its JSON events to the window.
 
-use serde::Serialize;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,7 +11,7 @@ use xfdefrag_engine::RunOpts;
 
 use crate::AppState;
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct Drive {
     pub device: String,
     /// FAT12, FAT16, FAT32, FAT (exact type not known yet) or exFAT
@@ -24,17 +23,15 @@ pub struct Drive {
 }
 
 /// How a run ended, as the window and the app need it.
-#[derive(Serialize)]
 pub struct RunEnd {
     /// The engine's exit code (the one in its "done"); 1 if it crashed.
-    exit: i32,
+    pub exit: i32,
     /// The last LOG_TAIL lines of text for people (for "Details").
-    log: String,
+    pub log: String,
     /// It sent an event after which the app must not mount the volume.
-    #[serde(skip)]
     unsafe_to_mount: bool,
     /// It sent "done" (always its last event): false if it crashed.
-    done: bool,
+    pub done: bool,
 }
 
 /// The one engine run (or opening of a drive) the window may have going.

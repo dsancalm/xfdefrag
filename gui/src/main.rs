@@ -1,7 +1,208 @@
 // SPDX-License-Identifier: MIT
+//! xfdefrag's graphical app. The window only shows things: all the work is
+//! done by the engine (`xfdefrag_engine`, rust/engine), linked into the app
+//! and run in this process with the arguments and JSON events the CLI had
+//! with --json. When the user chooses a drive the app opens it once, asking
+//! the system for permission (Linux: udisks2 and polkit; macOS:
+//! Authorization Services and authopen), keeps it open until the user goes
+//! back to the list, and hands it to the engine with --fd.
+
+mod awake;
+mod engine;
+mod flow;
+mod gaps;
+mod i18n;
+#[cfg(target_os = "macos")]
+mod macos;
 mod map;
+mod notices;
+mod queue;
+mod remaining;
+mod system;
+#[cfg(target_os = "linux")]
+mod udisks;
+#[cfg(target_os = "macos")]
+use macos as drives;
+#[cfg(target_os = "linux")]
+use udisks as drives;
+
+use slint::winit_030::{winit, CustomApplicationHandler, EventResult};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use flow::System;
+use system::{spanish, AppState, Desktop};
+
 slint::include_modules!();
 
+/// What only winit tells.
+struct Events {
+    st: Arc<AppState>,
+    /// the system's settings may have changed while another app was in front
+    #[cfg(target_os = "macos")]
+    win: Rc<std::cell::OnceCell<slint::Weak<AppWindow>>>,
+}
+
+impl CustomApplicationHandler for Events {
+    /// The Dock's Quit and logging out on macOS come only here, and can no
+    /// longer be refused.
+    fn exiting(&mut self, _: &winit::event_loop::ActiveEventLoop) -> EventResult {
+        self.st.let_go();
+        EventResult::Propagate
+    }
+
+    #[cfg(target_os = "macos")]
+    fn window_event(
+        &mut self,
+        _: &winit::event_loop::ActiveEventLoop,
+        _: winit::window::WindowId,
+        _: Option<&winit::window::Window>,
+        _: Option<&slint::Window>,
+        event: &winit::event::WindowEvent,
+    ) -> EventResult {
+        let win = self.win.get().and_then(|w| w.upgrade());
+        if let (winit::event::WindowEvent::Focused(true), Some(win)) = (event, win) {
+            let state = win.global::<State>();
+            state.set_reduced_motion(system::less_motion());
+        }
+        EventResult::Propagate
+    }
+}
+
+/// Closing the window or the app. With work going the window asks first, then
+/// stops the run, waits and calls quit. Otherwise the window goes away at once
+/// and quit lets the drives go.
+fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
+    let st = &app.sys.st;
+    let quitting = st.quitting.load(Ordering::SeqCst);
+    if st.job.running() && !quitting {
+        let a = app.clone();
+        return app.sys.spawn(async move { a.close_requested().await });
+    }
+    let _ = win.hide();
+    if !quitting {
+        app.sys.quit();
+    }
+}
+
+fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> {
+    let all = groups.map(|(names, text)| Licence {
+        names: names.into(),
+        text: text.into(),
+    });
+    ModelRc::new(VecModel::from_iter(all))
+}
+
 fn main() {
-    AppWindow::new().unwrap().run().unwrap();
+    // The AppImage's libraries are for this program (loaded by now, or found
+    // there anyway), not for the ones it starts: zenity, the browser.
+    if std::env::var_os("APPDIR").is_some() {
+        std::env::remove_var("LD_LIBRARY_PATH");
+    }
+    let st = Arc::new(AppState::default());
+    if let Err(e) = run(st) {
+        let what = if spanish() {
+            "XFDefrag no puede abrir su ventana: hace falta una sesión gráfica (X11 o Wayland)"
+        } else {
+            "XFDefrag cannot open its window: it needs a graphical session (X11 or Wayland)"
+        };
+        eprintln!("{what}\n{e}");
+        std::process::exit(1);
+    }
+}
+
+fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
+    i18n::set_lang(if spanish() {
+        i18n::Lang::Es
+    } else {
+        i18n::Lang::En
+    });
+    #[cfg(target_os = "macos")]
+    let shown = Rc::<std::cell::OnceCell<_>>::default();
+    let events = Events {
+        st: st.clone(),
+        #[cfg(target_os = "macos")]
+        win: shown.clone(),
+    };
+    slint::BackendSelector::new()
+        .with_winit_custom_application_handler(events)
+        .select()?;
+    // the name of the .desktop file: the icon and the name in the dock
+    let _ = slint::set_xdg_app_id("xfdefrag-gui");
+    let win = AppWindow::new()?;
+    #[cfg(target_os = "linux")]
+    follow_motion(&win);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = shown.set(win.as_weak());
+        let state = win.global::<State>();
+        state.set_reduced_motion(system::less_motion());
+    }
+
+    let map = map::MapPanel::new(&win);
+    let app = flow::App::new(Desktop::new(st, win.as_weak()));
+
+    win.on_look_changed(move || {
+        map.refresh();
+    });
+
+    let act = win.global::<Act>();
+    act.on_open_repo(system::open_repo);
+    let w = win.as_weak();
+    act.on_load_licences(move || load_licences(&w.unwrap()));
+    let (a, w) = (app.clone(), win.as_weak());
+    act.on_quit(move || close(&a, &w.unwrap()));
+    let w = win.as_weak();
+    win.window().on_close_requested(move || {
+        close(&app, &w.unwrap());
+        CloseRequestResponse::KeepWindowShown // close hides it if it goes
+    });
+
+    win.show()?;
+    // not until the window closes: the drives are let go of after that
+    slint::run_event_loop_until_quit()
+}
+
+/// The licence texts of what the app carries inside (build.rs) and, in the
+/// AppImage, of the system libraries next to it.
+fn load_licences(win: &AppWindow) {
+    let s = win.global::<State>();
+    if s.get_licences_loading() {
+        return;
+    }
+    s.set_licences_loading(true);
+    let w = win.as_weak();
+    std::thread::spawn(move || {
+        let system = notices::system();
+        w.upgrade_in_event_loop(move |win| {
+            let s = win.global::<State>();
+            let ours = notices::THIRD_PARTY.iter();
+            s.set_licences(licences(
+                ours.map(|(names, text)| (names.join(", "), text.to_string())),
+            ));
+            s.set_system_licences(licences(
+                system.into_iter().map(|g| (g.names.join(", "), g.text)),
+            ));
+            s.set_licences_loading(false);
+        })
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn follow_motion(win: &AppWindow) {
+    let w = win.as_weak();
+    let (first, wait) = std::sync::mpsc::channel();
+    system::watch_motion(move |less| {
+        let _ = first.send(less);
+        let _ = w.upgrade_in_event_loop(move |win| {
+            win.global::<State>().set_reduced_motion(less);
+        });
+    });
+    // Before the window shows, or it would come in moving. A portal that has
+    // to start first takes longer: then it does.
+    if let Ok(less) = wait.recv_timeout(std::time::Duration::from_millis(200)) {
+        win.global::<State>().set_reduced_motion(less);
+    }
 }
