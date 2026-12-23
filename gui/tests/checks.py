@@ -542,7 +542,7 @@ def closing(e):
     dev = d["device"]
     src = os.path.join(e.tmp, "c.bin")
     with open(src, "wb") as f:
-        f.write(os.urandom(6_000_000))
+        f.write(os.urandom(110_000_000))  # some 4 MB a write: it takes its time
 
     def fresh():
         open(e.log, "w").close()
@@ -746,8 +746,23 @@ def motion(e):
         time.sleep(2)
         end = s.frames(2)
         say("result, at rest", end)
+        # ended by force, to look at the repair screen
+        s.click(tx("Seguir desfragmentando", "Carry on defragmenting"))
+        s.click(tx("Desfragmentar ahora", "Defragment now"))
+        s.wait(lambda: percent(s) >= 5)
+        s.proc.kill()
+        s.proc.wait(10)
+        e.procs.remove(s.proc)
+        s = e.app()
+        s.click("TESTVOL")
+        s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
+        time.sleep(2)
+        half = s.frames(3)
+        say("to repair, at rest", half)
+        s.click(tx("Reparar ahora", "Repair now"))
+        s.wait_text(tx("Unidad reparada", "Drive repaired"))
         e.stop_app(s)
-        expect(not still and not end, "it paints at rest: %d and %d frames" % (len(still), len(end)))
+        expect(not still and not end and not half, "it paints at rest: %d, %d and %d frames" % (len(still), len(end), len(half)))
         if less:
             expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
             expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
@@ -784,8 +799,8 @@ def memory(e):
             print("   %4.0f s, %6d updates, %5.1f MB, %2d %%" % (time.time() - took, shown, seen[-1], percent(s)), flush=True)
     s.click(tx("Detener", "Stop")) if s.find(tx("Detener", "Stop")) else None
     s.wait_text(end, 60)
-    e.stop_app(s)
     expect(shown >= 4 * 7200, "the work ended after %d updates: a larger drive is needed" % shown)
+    e.stop_app(s)
     first, last = seen[len(seen) // 10], max(seen[-len(seen) // 10:])
     expect(last < first + 5, "from %.1f MB to %.1f MB" % (first, last))
 
