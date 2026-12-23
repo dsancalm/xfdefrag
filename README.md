@@ -275,7 +275,7 @@ salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
 iconos, las fuentes y las bibliotecas de Rust que lleva dentro. En la AppImage también salen los de
 las pocas bibliotecas del sistema que la acompañan (las de X11 y del teclado, de Ubuntu), con la
-dirección del código fuente de cada una. La lista completa, con las de Linux y las de macOS, está en
+dirección del código fuente de cada una, y en macOS, los de Skia, que dibuja la ventana. La lista completa, con las de Linux y las de macOS, está en
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia

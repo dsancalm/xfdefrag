@@ -17,7 +17,8 @@ prueba en un solo sitio.
 
 Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los avisos de licencia
 que la app enseña). En Linux, además, las cabeceras de fontconfig (`libfontconfig1-dev` en Debian y
-Ubuntu, `fontconfig-devel` en Fedora); en macOS, las herramientas de Xcode.
+Ubuntu, `fontconfig-devel` en Fedora); en macOS, las herramientas de Xcode, y red la
+primera vez: el crate `skia-bindings` se descarga Skia ya compilada.
 
 ```sh
 cd gui
