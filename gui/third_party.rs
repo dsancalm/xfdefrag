@@ -48,7 +48,54 @@ pub const COMPONENTS: [[&str; 4]; 6] = [
         "shadcn-slint (ui/components)",
         "MIT-0",
         "https://github.com/dsancalm/shadcn-slint",
-        "licenses/shadcn-slint.txt",
+        "ui/LICENSE-shadcn-slint",
+    ],
+];
+
+/// Inside the macOS app: Skia, which skia-bindings downloads already compiled,
+/// and what its libskia.a carries, at the revisions of its DEPS file.
+pub const SKIA: [[&str; 4]; 7] = [
+    [
+        "Skia m157",
+        "BSD-3-Clause",
+        "https://github.com/rust-skia/skia",
+        "licenses/skia/skia.txt",
+    ],
+    [
+        "skcms (in Skia)",
+        "BSD-3-Clause",
+        "https://skia.googlesource.com/skcms",
+        "licenses/skia/skcms.txt",
+    ],
+    [
+        "Expat (in Skia)",
+        "MIT",
+        "https://github.com/libexpat/libexpat",
+        "licenses/skia/expat.txt",
+    ],
+    [
+        "libjpeg-turbo (in Skia)",
+        "IJG AND BSD-3-Clause AND Zlib",
+        "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "licenses/skia/libjpeg-turbo.txt",
+    ],
+    [
+        "libpng (in Skia)",
+        "libpng-2.0",
+        "https://github.com/pnggroup/libpng",
+        "licenses/skia/libpng.txt",
+    ],
+    [
+        "Wuffs (in Skia)",
+        "Apache-2.0 OR MIT",
+        "https://github.com/google/wuffs",
+        "licenses/skia/wuffs.txt",
+    ],
+    [
+        "zlib (in Skia)",
+        "Zlib",
+        "https://github.com/madler/zlib",
+        "licenses/skia/zlib.txt",
     ],
 ];
 
@@ -65,8 +112,9 @@ pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
     let named = |c: Crate| (format!("{} {}", c.name, c.version), c.texts);
     let mut packages: Vec<Package> = crates("normal", &targets).into_iter().map(named).collect();
     packages.extend(rust_std());
-    for [name, _, _, file] in COMPONENTS {
-        packages.push((name.into(), vec![read(file)]));
+    let skia = if os == "macos" { &SKIA[..] } else { &[] };
+    for [name, _, _, file] in COMPONENTS.iter().chain(skia) {
+        packages.push((name.to_string(), vec![read(file)]));
     }
 
     // one entry per distinct text, with every package that ships it
@@ -125,15 +173,17 @@ pub struct Crate {
 pub fn crates(edges: &str, targets: &[&str]) -> Vec<Crate> {
     // no colours even with CARGO_TERM_COLOR=always (CI): the output is parsed
     let common = ["--locked", "--color", "never"];
-    let mut tree = vec!["tree", "-e", edges, "--prefix", "none", "-f", "{p}"];
-    tree.extend(common);
-    tree.extend(targets.iter().flat_map(|t| ["--target", t]));
-    let tree = run("cargo", &tree);
+    let tree = ["tree", "-e", edges, "--prefix", "none", "-f", "{p}"];
+    // one at a time: together, each target gets the features of the others too
+    let trees = targets
+        .iter()
+        .map(|t| run("cargo", &[&tree[..], &common, &["--target", t]].concat()))
+        .collect::<String>();
     let meta = [&["metadata", "--format-version", "1"], &common[..]].concat();
     let meta: Value = serde_json::from_str(&run("cargo", &meta)).unwrap();
 
     let mut names = BTreeSet::new();
-    for line in tree.lines().filter(|l| !l.is_empty()) {
+    for line in trees.lines().filter(|l| !l.is_empty()) {
         let mut words = line.split(' ');
         let (name, version) = (words.next().unwrap(), words.next().unwrap());
         let version = version.strip_prefix('v').unwrap();

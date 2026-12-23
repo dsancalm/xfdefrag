@@ -406,19 +406,22 @@ Decision: La app es un solo crate de Rust, `gui/`, con la ventana en Slint 1.19 
 componentes de shadcn-slint. Hace y dice lo mismo que la v1.6.9: `flow.rs` es la traducción de
 `app.svelte.ts` y sus pruebas, también las que usan el motor de verdad. `ui/state.slint` es lo único
 que comparten las pantallas y Rust. Sin Node, Svelte, Tauri ni WebKit, ni al compilar ni en los
-paquetes. Los hace cargo-packager. Los avisos de licencia los escribe `gui/build.rs` al compilar.
+paquetes. Los hace cargo-packager. Los avisos de licencia salen de `gui/third_party.rs`: los de la app,
+al compilar, y `THIRD-PARTY-NOTICES.md`, que un test compara; `gui/deny.toml` dice qué licencias valen.
 Slint va con su licencia Royalty-free 2.0 (el código de XFDefrag sigue siendo MIT): pide enseñar la
 insignia #MadeWithSlint en una página pública o una pantalla «Acerca de» con su logo; va en el README y en
 la web, junto a las descargas, y la ventana queda como estaba. Se descartó la GPL-3.0, que obligaría
 a repartir la app entera con ella.
 Linux dibuja con el procesador (`renderer-software`): con OpenGL, sin tarjeta gráfica, la misma
-ventana gastaba 151 MB y dos núcleos y medio.
+ventana gastaba 151 MB y dos núcleos y medio. macOS dibuja con Metal, por Skia: allí el pintor por
+software repinta la ventana entera en cada cuadro, porque softbuffer dice siempre que el búfer es nuevo
+(softbuffer 0.4.8, `src/backends/cg.rs`, `age()` devuelve 0).
 Consequences: Sustituye la forma de empaquetar del ADR-012 (se mantienen los tres ficheros, sus
 nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuadros por segundo) y
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
 mueve y el icono gira seguido. Sigue igual que en reposo no se pide ningún cuadro, que con «reducir
 movimiento» todo aparece de golpe y, del ADR-021, que mientras se trabaja cada celda cambia cuando
-cambia de verdad. La AppImage baja de 82 a unos 10 MB: solo lleva ocho bibliotecas del sistema, las de
+cambia de verdad. La AppImage baja de 82 a unos 11 MB: solo lleva ocho bibliotecas del sistema, las de
 X11 y el teclado que winit abre al arrancar. Deja de hacer falta Safari 16.4 en macOS. En Linux, las
 ventanas para elegir archivos ya no las pone GTK desde dentro de la app: las abre
 `xdg-desktop-portal` o, si no está, `zenity`. Las pruebas de extremo a extremo manejan la app por

@@ -177,9 +177,17 @@ impl Masks {
     }
 }
 
+type Pixels = SharedPixelBuffer<Rgb8Pixel>;
+
 /// A row of cells.
 struct Row {
-    buf: SharedPixelBuffer<Rgb8Pixel>,
+    wide: usize,
+    high: usize,
+    /// The window holds on to the image it shows, and to paint on that one it
+    /// would have to be copied in every frame: they take turns. The second is
+    /// not made until something moves.
+    images: [Option<Pixels>; 2],
+    shown: usize,
     /// the pixels of the targets' outline that fall here
     outline: Vec<u32>,
 }
@@ -209,8 +217,8 @@ struct MapView {
     /// the class each cell leaves, and when it starts to
     was: Vec<u8>,
     start: Vec<f64>,
-    /// what is on the image is not the cell at rest
-    moving: Vec<bool>,
+    /// in how many images of its row (0 to 2) the cell is not yet at rest
+    moving: Vec<u8>,
     targets_start: f64,
     /// the targets are not yet painted at rest
     targets_moving: bool,
@@ -220,8 +228,6 @@ struct MapView {
     dpr: f64,
     masks: Masks,
     rows: Vec<Row>,
-    /// all of it has to be painted
-    full: bool,
     /// cells painted so far (tests)
     painted: usize,
 }
@@ -246,7 +252,6 @@ impl MapView {
             dpr: 1.,
             masks: Masks::default(),
             rows: vec![],
-            full: true,
             painted: 0,
         }
     }
@@ -254,14 +259,16 @@ impl MapView {
     fn set(&mut self, now: f64, mut new: Shown, motion: bool) {
         let n = new.cells.len();
         let mut old = std::mem::take(&mut self.shown);
+        // more than the cells changed: all is painted again
+        let mut all = self.rows.is_empty() || !motion || new.marks != old.marks;
         if old.cells.len() != n {
             old.cells = vec![0; n];
-            self.full = true;
+            all = true;
         }
         if self.start.len() != n {
             self.was = vec![0; n];
             self.start = vec![-CHANGE; n];
-            self.moving = vec![false; n];
+            self.moving = vec![0; n];
         }
         if motion {
             let changed = |i: &usize| new.cells[*i] != old.cells[*i];
@@ -272,31 +279,30 @@ impl MapView {
                 self.start[i] = now + spread * self.along(i, n);
                 // until it is painted: a hidden window has no frames, and by
                 // the next one the change may be over
-                self.moving[i] = true;
+                self.moving[i] = 2;
             }
         } else {
             self.start.fill(-CHANGE);
-            self.full = true;
+            self.moving.fill(0);
         }
         if new.targets != old.targets {
             self.targets_start = if motion { now } else { f64::NEG_INFINITY };
             self.targets_moving = true;
-            self.full = true;
+            all = true;
         }
-        self.full |= new.marks != old.marks;
         if new.scan && !old.scan {
             self.scan_start = now;
         }
         std::mem::swap(&mut self.shown, &mut new);
         self.motion = motion;
-        if self.full {
+        if all {
             self.fit(self.width, self.dpr, self.dark);
         }
     }
 
     /// Fits the images to a width, a scale and a theme; all is painted again.
     fn fit(&mut self, width: f64, dpr: f64, dark: bool) {
-        (self.width, self.dpr, self.dark, self.full) = (width, dpr, dark, true);
+        (self.width, self.dpr, self.dark) = (width, dpr, dark);
         if width <= 0. {
             return;
         }
@@ -305,15 +311,15 @@ impl MapView {
         if self.masks.side != side || self.masks.dpr != dpr {
             self.masks = Masks::new(side, dpr);
         }
-        let across = (width * dpr).round() as u32;
+        let wide = (width * dpr).round() as usize;
         let n = self.shown.cells.len().div_ceil(self.cols).max(1);
         self.rows = (0..n)
-            .map(|r| {
-                let high = self.px(r + 1).max(self.px(r) + side) - self.px(r);
-                Row {
-                    buf: SharedPixelBuffer::new(across, high as u32),
-                    outline: vec![],
-                }
+            .map(|r| Row {
+                wide,
+                high: self.px(r + 1).max(self.px(r) + side) - self.px(r),
+                images: [None, None],
+                shown: 1,
+                outline: vec![],
             })
             .collect();
         for (a, b) in self.shown.targets.clone() {
@@ -357,51 +363,55 @@ impl MapView {
     fn moves(&self) -> bool {
         self.targets_moving
             || self.shown.scan && self.motion
-            || self.moving.iter().any(|m| *m)
+            || self.moving.iter().any(|m| *m > 0)
             || self.motion && self.shown.cells.iter().any(|c| *c >= 4)
     }
 
     /// Paints what has to be painted; `each` gets the images that changed.
-    fn frame(&mut self, now: f64, mut each: impl FnMut(usize, &SharedPixelBuffer<Rgb8Pixel>)) {
+    fn frame(&mut self, now: f64, mut each: impl FnMut(usize, &Pixels)) {
         if self.width <= 0. {
             return;
         }
-        let full = std::mem::take(&mut self.full);
         let shown = ease_out(((now - self.targets_start) / CHANGE).clamp(0., 1.));
         let fading = std::mem::replace(&mut self.targets_moving, shown < 1.);
         let n = self.shown.cells.len();
         for r in 0..self.rows.len() {
             let cells = r * self.cols..((r + 1) * self.cols).min(n);
-            let stirs = |v: &Self, i: usize| {
-                v.moving[i] || now - v.start[i] < CHANGE || v.beats(i) || v.lit(i, now) > 0.
-            };
-            let any = cells.clone().any(|i| stirs(self, i));
+            let any = cells.clone().any(|i| self.stirs(i, now));
+            let row = &mut self.rows[r];
             // the outline lies across cells: with it, all the row is painted
-            let whole = full || !self.rows[r].outline.is_empty() && (any || fading);
-            if !whole && !any {
+            let outlined = !row.outline.is_empty() && (any || fading);
+            if !any && !outlined && row.images[row.shown].is_some() {
                 continue;
             }
-            let mut buf = std::mem::replace(&mut self.rows[r].buf, SharedPixelBuffer::new(0, 0));
-            let wide = buf.width() as usize;
-            let px = buf.make_mut_slice();
+            let (wide, high) = (row.wide, row.high);
+            let last = row.shown;
+            row.shown = 1 - last;
+            let old = row.images[row.shown].take();
+            let old = old.or_else(|| row.images[last].clone());
+            let whole = outlined || old.is_none();
+            let mut image = old.unwrap_or_else(|| Pixels::new(wide as u32, high as u32));
+            let px = image.make_mut_slice();
             let col = if self.dark { &DARK } else { &LIGHT };
-            let [wr, wg, wb] = col[WELL];
             if whole {
-                px.fill(Rgb8Pixel::new(wr, wg, wb));
+                px.fill(col[WELL].into());
             }
             for i in cells {
-                if whole || stirs(self, i) {
+                if whole || self.stirs(i, now) {
                     self.cell(i, now, shown, px, wide);
                 }
             }
-            for &at in &self.rows[r].outline {
-                if whole {
-                    over(&mut px[at as usize], col[TARGET], (shown * 256.) as u32);
-                }
+            let row = &mut self.rows[r];
+            for &at in row.outline.iter().filter(|_| whole) {
+                over(&mut px[at as usize], col[TARGET], (shown * 256.) as u32);
             }
-            self.rows[r].buf = buf;
-            each(r, &self.rows[r].buf);
+            each(r, row.images[row.shown].insert(image));
         }
+    }
+
+    /// Whether cell i is to be painted in this frame.
+    fn stirs(&self, i: usize, now: f64) -> bool {
+        self.moving[i] > 0 || now - self.start[i] < CHANGE || self.beats(i) || self.lit(i, now) > 0.
     }
 
     /// Paints cell i on the image of its row, `wide` pixels across.
@@ -412,7 +422,13 @@ impl MapView {
         let col = if self.dark { &DARK } else { &LIGHT };
         let t = ((now - self.start[i]) / CHANGE).clamp(0., 1.);
         let (beats, lit) = (self.beats(i), self.lit(i, now));
-        self.moving[i] = t < 1. || lit > 0.;
+        // at rest it is painted once more: on the other image
+        let still = self.moving[i].saturating_sub(1);
+        self.moving[i] = if t < 1. || lit > 0. || beats {
+            2
+        } else {
+            still
+        };
         // the targets' cells look alike, whatever else a cell holds
         let target = self.shown.targets.iter().any(|&(a, b)| a <= i && i <= b);
         let cls = if target { 0 } else { self.shown.cells[i] };
@@ -424,8 +440,7 @@ impl MapView {
                 .is_some_and(|m| m.get(i) == Some(&1));
 
         for y in 0..side {
-            let [r, g, b] = col[WELL];
-            px[y * wide + x..][..side].fill(Rgb8Pixel::new(r, g, b));
+            px[y * wide + x..][..side].fill(col[WELL].into());
         }
         let mut paint = |layers: &[(Shape, usize)], inset: usize, alpha: f64| {
             let alpha = (alpha * 256.).round() as u32;
@@ -504,7 +519,7 @@ impl MapView {
                     let Some(row) = self.rows.get_mut(r) else {
                         continue;
                     };
-                    let across = row.buf.width() as usize;
+                    let across = row.wide;
                     let end = (px(x) + wide).min(across);
                     row.outline
                         .extend((px(x)..end).map(|x| ((y - tops[r]) * across + x) as u32));
@@ -728,7 +743,7 @@ impl MapPanel {
             *self.0.device.borrow_mut() = device.into();
             map.shown.cells.fill(0);
             map.start.fill(-CHANGE);
-            map.full = true;
+            map.rows.clear();
         } else if map.shown == shown && map.motion == motion {
             return self.app().global::<Map>().set_moving(map.moves());
         }
@@ -856,15 +871,12 @@ impl MapPanel {
 
 /// The rows of a small map as one image.
 fn whole(rows: &[Row]) -> Image {
-    let (wide, high) = (
-        rows[0].buf.width(),
-        rows.iter().map(|r| r.buf.height()).sum(),
-    );
-    let mut out = SharedPixelBuffer::<Rgb8Pixel>::new(wide, high);
+    let (wide, high) = (rows[0].wide, rows.iter().map(|r| r.high).sum::<usize>());
+    let mut out = Pixels::new(wide as u32, high as u32);
     let mut left = out.make_mut_slice();
-    for r in rows {
-        let (top, rest) = left.split_at_mut(r.buf.as_slice().len());
-        top.copy_from_slice(r.buf.as_slice());
+    for image in rows.iter().flat_map(|r| &r.images[r.shown]) {
+        let (top, rest) = left.split_at_mut(image.as_slice().len());
+        top.copy_from_slice(image.as_slice());
         left = rest;
     }
     Image::from_rgb8(out)
@@ -918,7 +930,8 @@ mod tests {
             self.frames - before
         }
         fn pixels(&self, r: usize) -> Vec<[u8; 3]> {
-            let px = self.map.rows[r].buf.as_slice().iter();
+            let row = &self.map.rows[r];
+            let px = row.images[row.shown].as_ref().unwrap().as_slice().iter();
             px.map(|p| [p.r, p.g, p.b]).collect()
         }
         fn all(&self) -> Vec<Vec<[u8; 3]>> {
@@ -977,6 +990,24 @@ mod tests {
             b.all() == rest(full_but(10, 0)),
             "the cell was left half faded"
         );
+    }
+
+    #[test]
+    fn a_cell_that_is_done_stays_so_in_both_images_of_its_row() {
+        let mut b = bench(full());
+        b.set(full(), |_| ());
+        b.run(5000.);
+        b.set(full_but(10, 0), |_| ());
+        b.run(32.);
+        b.now += 1000.; // a late frame: the one before is far from the end
+        b.run(5000.);
+        let mut cells = full_but(10, 0);
+        cells[20] = 5;
+        b.set(cells, |_| ());
+        for _ in 0..4 {
+            b.run(16.);
+            assert_eq!(b.colour(10), LIGHT[FREE]);
+        }
     }
 
     // Up to v1.6.9 the map was held to 16 frames a second, to leave the
@@ -1104,15 +1135,15 @@ mod tests {
             );
             b.frame();
             let wide = (607. * dpr).round() as usize;
-            for row in &b.map.rows {
-                assert_eq!(row.buf.width() as usize, wide);
-                let across = &row.buf.as_slice()[row.buf.height() as usize / 2 * wide..][..wide];
-                assert!(across.iter().all(|p| {
-                    let p = [p.r, p.g, p.b];
-                    p == LIGHT[USED] || p == LIGHT[WELL]
-                }));
+            for (r, row) in b.map.rows.iter().enumerate() {
+                assert_eq!(row.wide, wide);
+                let px = b.pixels(r);
+                let across = &px[row.high / 2 * wide..][..wide];
+                assert!(across
+                    .iter()
+                    .all(|p| [LIGHT[USED], LIGHT[WELL]].contains(p)));
             }
-            let high: usize = b.map.rows.iter().map(|r| r.buf.height() as usize).sum();
+            let high: usize = b.map.rows.iter().map(|r| r.high).sum();
             assert!(
                 (high as f64 - 607. * dpr / 2.).abs() <= 1.,
                 "{high} at {dpr}"
