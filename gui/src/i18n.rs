@@ -520,6 +520,111 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("err.plan_changed", "La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo antes de empezar. Vuelve a analizarla.", "The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again."),
     ("err.crashed", "El trabajo se cortó de repente por un fallo de XFDefrag.", "The work stopped suddenly because XFDefrag failed."),
     ("err.error", "Error inesperado.", "Unexpected error."),
+    // Only in this app: the file chooser is the system's
+    ("drives.imageError", "No se pudo abrir la imagen", "Couldn’t open the image"),
+    ("err.no_dialog", "No hay con qué mostrar el selector de archivos. Instala xdg-desktop-portal o zenity y prueba otra vez.", "There is nothing to show the file chooser with. Install xdg-desktop-portal or zenity and try again."),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What Intl.NumberFormat wrote in the app before this one, value by value.
+    #[test]
+    fn numbers_are_written_as_each_language_does() {
+        let same = |what: [String; 9], want: [&str; 9]| assert_eq!(what, want);
+        let all = || {
+            [
+                num(1234.0),
+                num(12345.0),
+                bytes(999.0),
+                bytes(1250.0), // the half goes up
+                bytes(99_950_000.0),
+                bytes(64e9),
+                block_size(1536.0),
+                percent(0.07),
+                percent(0.12345),
+            ]
+        };
+        let es = [
+            "1234",
+            "12.345",
+            "999 B",
+            "1,3 KB",
+            "100 MB",
+            "64,0 GB",
+            "1,5 KB",
+            "7\u{a0}%",
+            "12,3\u{a0}%",
+        ];
+        same(all(), es);
+        set_lang(Lang::En);
+        let en = [
+            "1,234", "12,345", "999 B", "1.3 KB", "100 MB", "64.0 GB", "1.5 KB", "7%", "12.3%",
+        ];
+        same(all(), en);
+    }
+
+    #[test]
+    fn times_are_told_exactly_when_over_and_roughly_when_not() {
+        assert_eq!([duration(188.9), duration(3723.0)], ["3:08", "1:02:03"]);
+        let left = [1.0, 56.0, 718.0, 3590.0, 4800.0].map(roughly);
+        assert_eq!(left, ["5 s", "1 min", "12 min", "1 h", "1 h 20 min"]);
+    }
+
+    fn holes(s: &str) -> Vec<&str> {
+        let mut all: Vec<_> = s.split('{').skip(1).map(|p| &p[..1]).collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn both_languages_say_the_same_things() {
+        for (i, (key, es, en)) in TEXTS.iter().enumerate() {
+            assert!(!es.is_empty() && !en.is_empty(), "{key}");
+            assert_eq!(holes(es), holes(en), "{key}");
+            assert!(TEXTS[..i].iter().all(|t| t.0 != *key), "{key} twice");
+        }
+    }
+
+    /// A key that is not there would show as it is: no compiler sees it.
+    #[test]
+    fn every_text_that_the_screens_and_the_code_ask_for_is_there() {
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                match p.is_dir() {
+                    true => files(&p, out),
+                    false => out.push(p),
+                }
+            }
+        }
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut all = vec![];
+        files(&here.join("src"), &mut all);
+        files(&here.join("ui"), &mut all);
+        // what the first part of a key can be: "drives", "err"…
+        let areas: Vec<_> = TEXTS.iter().map(|t| t.0.split('.').next()).collect();
+        let is_key = |s: &str| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_';
+            let area = s.split_once('.').filter(|(_, rest)| !rest.is_empty());
+            s.chars().all(plain) && area.is_some_and(|(a, _)| areas.contains(&Some(a)))
+        };
+        let mut n = 0;
+        for f in all.iter().filter(|f| !f.ends_with("i18n.rs")) {
+            let Ok(text) = std::fs::read_to_string(f) else {
+                continue;
+            };
+            let imported = |s: &str| s.ends_with(".slint");
+            for key in text.split('"').filter(|s| is_key(s) && !imported(s)) {
+                n += 1;
+                let known = TEXTS.iter().any(|t| t.0 == key)
+                    || key.starts_with("fsck.") && key.ends_with("fat");
+                assert!(known, "{key} in {}", f.display());
+            }
+        }
+        assert!(n > 200, "only {n} keys were found");
+    }
+}

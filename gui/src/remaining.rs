@@ -73,7 +73,7 @@ impl Remaining {
         if (t + left - self.end).abs() > left * SLACK {
             self.end = t + left;
         }
-        (left > 0.0).then(|| self.end - t)
+        (left > 0.0).then_some(self.end - t)
     }
 
     /// What is done jumps before the next `at` (a file is left out): that is
@@ -130,5 +130,161 @@ impl Remaining {
                 unit * GUESS[k]
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MB: f64 = 1e6;
+    /// What a drive takes, in seconds: for a MB written, a MB read back and a step.
+    const DISK: Each = [0.06, 0.03, 0.11];
+    const STICK: Each = [0.2, 0.04, 0.3];
+
+    fn work([written, verified, steps]: Each) -> Work {
+        Work {
+            written,
+            verified,
+            steps,
+        }
+    }
+    fn written(mb: f64) -> Work {
+        work([mb * MB, 0.0, 0.0])
+    }
+
+    struct Said {
+        t: f64,
+        left: Option<f64>,
+        /// what really was left
+        real: f64,
+    }
+
+    /// Moves files of these sizes (MB), one step each, on `drive`. For each
+    /// thing done: what was said to be left, and what really was.
+    fn run(sizes: &[f64], drive: Each) -> Vec<Said> {
+        let all: f64 = sizes.iter().sum();
+        let mut r = Remaining::new(work([all * MB, all * MB, sizes.len() as f64]));
+        let mut done = [0.0; 3];
+        let mut t = 0.0;
+        let mut said = vec![(0.0, r.at(0.0, work(done)))];
+        let mut add = |what: usize, n: f64, secs: f64| {
+            done[what] += n;
+            t += secs;
+            said.push((t, r.at(t, work(done))));
+        };
+        for size in sizes {
+            // in pieces, as the engine does
+            for (what, takes) in drive.iter().enumerate().take(2) {
+                for _ in 0..10 {
+                    add(what, size * MB / 10.0, size * takes / 10.0);
+                }
+            }
+            add(STEPS, 1.0, drive[STEPS]);
+        }
+        let end = said.last().unwrap().0;
+        let of = |(t, left)| Said {
+            t,
+            left,
+            real: end - t,
+        };
+        said.into_iter().map(of).collect()
+    }
+
+    /// How far off it is on average, over the length of the work.
+    fn off(said: &[Said]) -> f64 {
+        let known: Vec<f64> = said
+            .iter()
+            .filter_map(|s| Some((s.left? - s.real).abs()))
+            .collect();
+        assert!(known.len() > said.len() / 2, "it is hardly ever said");
+        known.iter().sum::<f64>() / known.len() as f64 / said[0].real
+    }
+
+    #[test]
+    fn large_files_first_and_then_thousands_of_small_ones_the_small_ones_are_not_free() {
+        // the order the engine follows. By bytes alone it would be nearly over
+        // after the large ones, with most of the time still ahead
+        let sizes = [vec![50.0; 20], vec![0.02; 5000]].concat();
+        for drive in [DISK, STICK] {
+            let off = off(&run(&sizes, drive));
+            assert!(off < 0.1, "{off}");
+        }
+    }
+
+    #[test]
+    fn a_drive_that_takes_seconds_to_open_each_file_known_from_the_first_one_on() {
+        let sizes = [vec![500.0], vec![1.0; 60]].concat();
+        let said = run(&sizes, [DISK[0], DISK[1], 4.0]);
+        let third = said.iter().find(|s| s.t > 60.0).unwrap();
+        let (left, real) = (third.left.unwrap(), third.real);
+        assert!((left - real).abs() < real * 0.2, "{left} s, not {real}");
+    }
+
+    #[test]
+    fn a_drive_that_slows_down_in_a_few_minutes_the_time_left_is_that_of_now() {
+        let mut r = Remaining::new(written(20_000.0));
+        let mut left = None;
+        let mut done = 0.0;
+        for t in 0..=300 {
+            left = r.at(t as f64, written(done));
+            done += if t < 100 { 80.0 } else { 4.0 }; // its fast memory is full
+        }
+        let now = (20_000.0 - done) / 4.0;
+        let left = left.unwrap();
+        assert!((left - now).abs() < now * 0.15, "{left} s, not {now}");
+    }
+
+    #[test]
+    fn nothing_is_said_before_there_is_something_to_go_by_nor_once_the_plan_is_used_up() {
+        let mut r = Remaining::new(written(10.0));
+        let mut at = |t, mb| r.at(t, written(mb));
+        assert_eq!(at(0.0, 0.0), None);
+        assert_eq!(at(60.0, 0.0), None, "nothing has been done yet");
+        assert!(at(61.0, 5.0).is_some());
+        assert_eq!(at(70.0, 10.0), None);
+        // more than planned: it is not over, and nobody knows
+        assert_eq!(at(80.0, 12.0), None);
+    }
+
+    #[test]
+    fn time_in_which_nothing_is_done_makes_it_longer() {
+        let mut r = Remaining::new(written(100.0));
+        let mut at = |t, mb| r.at(t, written(mb));
+        at(0.0, 0.0);
+        let before = at(10.0, 50.0).unwrap();
+        at(20.0, 50.0); // the drive takes in what it was given
+        assert!(at(21.0, 51.0).unwrap() > before);
+    }
+
+    #[test]
+    fn a_drive_that_stops_for_a_while_is_not_a_slow_drive_the_time_left_does_not_go_to_hours() {
+        let mut r = Remaining::new(written(20_000.0));
+        let before = 15_000.0 / 20.0;
+        let mut t = 0.0;
+        for mb in (0..20_000).step_by(5) {
+            let left = r.at(t, written(mb as f64));
+            if mb > 5000 {
+                assert!(left.unwrap() < before * 1.1, "{left:?} s at {t}");
+            }
+            // 20 MB a second, and one minute without a word
+            t += if mb == 5000 { 60.0 } else { 0.25 };
+        }
+    }
+
+    #[test]
+    fn the_time_left_counts_down_it_does_not_go_up_and_down_with_every_piece() {
+        let mut r = Remaining::new(written(4000.0));
+        let mut t = 0.0;
+        let mut last = f64::INFINITY;
+        let mut ups = 0;
+        for i in 0..4000 {
+            if let Some(left) = r.at(t, written(i as f64)) {
+                ups += (left > last) as i32;
+                last = left;
+            }
+            t += if i % 2 == 1 { 0.1 } else { 0.3 }; // no two pieces take the same
+        }
+        assert!(ups < 5, "{ups} times up");
     }
 }

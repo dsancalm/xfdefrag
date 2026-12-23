@@ -26,10 +26,13 @@ xfdefrag-engine = { path = "../rust/engine" }
 zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Metal: there the software renderer paints the whole window in every frame
+slint = { version = "1.19", default-features = false, features = ["renderer-skia"] }
 core-foundation-sys = "0.8"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
 
 [dev-dependencies]
+i-slint-backend-testing = "1.19.1"
 png = "0.18"
 
 [build-dependencies]

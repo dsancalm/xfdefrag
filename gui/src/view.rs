@@ -515,8 +515,10 @@ impl<S: System> View<S> {
         update(&self.lists.drives, rows, |a, b| a.device == b.device);
         s.set_drives_loading(d.drives_loading);
         s.set_show_all(d.show_all);
-        s.set_not_mounted(match &d.not_mounted {
-            Some(n) if !d.drives_loading => {
+        // the notice above the list: first what the user has just asked for
+        s.set_not_mounted(match (&d.image_problem, &d.not_mounted) {
+            (Some(p), _) => fault(d, t("drives.imageError").into(), p, &p.message),
+            (None, Some(n)) if !d.drives_loading => {
                 let title = tv("drives.notMountedAgain", &[("a", n.name.clone())]);
                 fault(d, title, &n.problem, &n.problem.message)
             }
@@ -1603,24 +1605,24 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
 fn folders(d: &Data) -> Vec<String> {
     let mut all = d.analysis.as_ref().map_or(vec![], |a| a.folders.clone());
     all.retain(|f| f != "/");
-    all.sort_by_cached_key(|f| (sort_key(f), f.clone()));
+    all.sort();
     all.dedup();
+    all.sort_by_cached_key(|f| sort_key(f));
     all.insert(0, "/".into());
     all
 }
 
-/// The order of a dictionary: neither case nor accents count, but ñ goes after n.
-/// shortcut: no more than that of each language's rules; icu_collator if an
-/// alphabet other than ours needs them.
-fn sort_key(s: &str) -> String {
-    DecomposingNormalizerBorrowed::new_nfd()
-        .normalize(s)
-        .chars()
-        .filter(|c| *c == '\u{303}' || !('\u{300}'..'\u{370}').contains(c))
-        // the only sign that ASCII has after the figures and a dictionary before
-        .map(|c| if c == '_' { ' ' } else { c })
-        .collect::<String>()
-        .to_lowercase()
+/// The order of a dictionary: signs, figures and letters; neither case nor
+/// accents count unless nothing else is different, but ñ goes after n.
+/// shortcut: the order of our two languages; icu_collator if others need theirs.
+fn sort_key(s: &str) -> (Vec<(bool, char)>, String) {
+    let nfd = DecomposingNormalizerBorrowed::new_nfd();
+    let whole = nfd.normalize(s).to_lowercase();
+    let accent = |c: &char| ('\u{300}'..'\u{370}').contains(c) && *c != '\u{303}';
+    let letter = |c: char| c.is_alphanumeric() || c == '\u{303}';
+    let plain = whole.chars().filter(|c| !accent(c));
+    let signs = |c| if c == '_' { ' ' } else { c };
+    (plain.map(|c| (letter(c), signs(c))).collect(), whole)
 }
 
 /// The cluster sizes of the file system chosen.
@@ -1635,4 +1637,43 @@ fn why_not(fs: FormatFs, s: &FormatSize) -> &'static str {
         "too_big" => "format.why.tooBig",
         _ => "format.why.tooSmall",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_folders_are_in_the_order_of_a_dictionary_not_of_their_codes() {
+        // as localeCompare had them in Spanish
+        let want = [
+            "/20",
+            "/3",
+            "/a_b",
+            "/a-b",
+            "/a/z",
+            "/canto",
+            "/cañón",
+            "/exito",
+            "/Éxito/1",
+            "/Fotos",
+            "/fotos 2024",
+            "/Musica",
+            "/nube",
+            "/Ñandú",
+            "/ROMs",
+            "/zeta",
+        ];
+        let mut got = want;
+        got.sort();
+        assert_ne!(got, want);
+        got.sort_by_cached_key(|f| sort_key(f));
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_path_goes_to_the_shell_as_one_word() {
+        assert_eq!(for_shell("/dev/sdb1"), "/dev/sdb1");
+        assert_eq!(for_shell("/tmp/it's mine.img"), r"'/tmp/it'\''s mine.img'");
+    }
 }

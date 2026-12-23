@@ -7,6 +7,8 @@
 //! Authorization Services and authopen), keeps it open until the user goes
 //! back to the list, and hands it to the engine with --fd.
 
+#[cfg(test)]
+mod app_test;
 mod awake;
 mod engine;
 mod flow;
@@ -19,6 +21,8 @@ mod notices;
 mod queue;
 mod remaining;
 mod system;
+#[cfg(test)]
+mod testing;
 #[cfg(target_os = "linux")]
 mod udisks;
 mod view;
@@ -102,16 +106,23 @@ fn main() {
     if std::env::var_os("APPDIR").is_some() {
         std::env::remove_var("LD_LIBRARY_PATH");
     }
-    let st = Arc::new(AppState::default());
-    if let Err(e) = run(st) {
-        let what = if spanish() {
-            "XFDefrag no puede abrir su ventana: hace falta una sesión gráfica (X11 o Wayland)"
-        } else {
-            "XFDefrag cannot open its window: it needs a graphical session (X11 or Wayland)"
-        };
-        eprintln!("{what}\n{e}");
-        std::process::exit(1);
-    }
+    let code = match run(Arc::default()) {
+        Ok(()) => 0,
+        Err(e) => {
+            let what = if spanish() {
+                "XFDefrag no puede abrir su ventana: hace falta una sesión gráfica (X11 o Wayland)"
+            } else {
+                "XFDefrag cannot open its window: it needs a graphical session (X11 or Wayland)"
+            };
+            eprintln!("{what}\n{e}");
+            1
+        }
+    };
+    // The drives are let go of. What the flow still waits for (the next look at
+    // the drives) must not be destroyed with the thread: its timer would wake
+    // it while it holds the lock of its own channel, for ever.
+    // SAFETY: ends the process, with nothing left to run.
+    unsafe { libc::_exit(code) }
 }
 
 fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {

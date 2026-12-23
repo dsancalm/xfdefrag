@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Runs the real app (debug build) under Xvfb, drives it with WebDriver
-through every screen, checks what the engine and udisks2 were asked to do, and
-saves screenshots at 2x (2080 x 1360).
+"""Runs the real app under Xvfb, drives it through every screen as a screen
+reader does (a11y.py), checks what the engine and udisks2 were asked to do,
+and saves screenshots at 2x (2080 x 1360).
 
 The drives are loop devices on images made with rust/eq/mkimg.py, served
-by fake_udisks.py on a private D-Bus. The engine is the real one, inside the
-app; slow_writes.so slows the app's writes down enough to catch the work in
-progress.
+by fake_udisks.py on a private D-Bus, where fake_portal.py is the desktop: the
+file chooser, dark or light, less motion. The engine is the real one, inside
+the app; slow_writes.so slows the app's writes down enough to catch the work
+in progress.
 
-Needs root (losetup), Xvfb, xdotool, WebKitWebDriver, tauri-driver, and a
-python3 with the dbus and gi modules for fake_udisks.py (the distribution's
-python3-dbus and python3-gi; FAKE_UDISKS_PYTHON names that python if it is
-not the first python3 in PATH).
+Needs root (losetup), Xvfb, xdotool, ImageMagick (import), at-spi2-core,
+exfatprogs, a C compiler, and the distribution's python3 with python3-dbus and
+python3-gi, which is the one to run this with.
 
     shots.py APP IMAGES OUT [--lang es|en] [--theme light|dark]
 
@@ -26,6 +26,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -34,12 +35,15 @@ import tempfile
 import threading
 import time
 
+import dbus
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from webdriver import Session  # noqa: E402
+import a11y  # noqa: E402
 
 
 CURRENT = {}
+APPEARANCE = ("org.freedesktop.appearance", "color-scheme")
 # the title of the notice on the analysis of an SSD or SD card, by es
 NO_MOVING_PARTS = {True: "Esta unidad no tiene piezas móviles", False: "This drive has no moving parts"}
 
@@ -57,26 +61,26 @@ class Env:
         self.procs.append(p)
         return p
 
-    def setup(self):
-        self.env["DISPLAY"] = ":77"
-        self.start(["Xvfb", ":77", "-screen", "0", "2400x1600x24", "-nolisten", "tcp"],
+    def setup(self, screen="2400x1600x24"):
+        self.env["DISPLAY"] = self.args.display
+        self.start(["Xvfb", self.args.display, "-screen", "0", screen, "-nolisten", "tcp"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         bus = self.start(["dbus-daemon", "--session", "--nofork", "--print-address"],
-                         stdout=subprocess.PIPE, text=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.env["DBUS_SYSTEM_BUS_ADDRESS"] = self.env["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
         so = os.path.join(self.tmp, "slow_writes.so")
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", so, os.path.join(HERE, "slow_writes.c"), "-ldl"], check=True)
         lang = "es_ES.UTF-8" if self.args.lang == "es" else "en_US.UTF-8"
         self.env.update({
             "LANG": lang, "LC_ALL": lang, "LANGUAGE": "",
-            "GDK_SCALE": "2", "LD_PRELOAD": so, "XFDEFRAG_SLOW_US": "1500",
+            "SLINT_SCALE_FACTOR": "2", "XFDEFRAG_SLOW_US": "1500",
             "XFDEFRAG_STATE_DIR": os.path.join(self.tmp, "journal"),
             "XFDEFRAG_SLOW_FILE": os.path.join(self.tmp, "slower"),
             "XFDEFRAG_FAIL_FILE": os.path.join(self.tmp, "failing"),
-            "GTK_THEME": "Adwaita:dark" if self.args.theme == "dark" else "Adwaita",
-            "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
         })
-        shutil.copytree(os.path.join(self.args.images, "journal"), self.env["XFDEFRAG_STATE_DIR"])
+        self.preload = {"LD_PRELOAD": so}
+        if os.path.isdir(os.path.join(self.args.images, "journal")):
+            shutil.copytree(os.path.join(self.args.images, "journal"), self.env["XFDEFRAG_STATE_DIR"])
         # the browser: an xdg-open that writes down the address it was given
         bin_dir = os.path.join(self.tmp, "bin")
         os.makedirs(bin_dir)
@@ -85,6 +89,22 @@ class Env:
             f.write('#!/bin/sh\necho "$@" >> %s\n' % self.opened)
         os.chmod(os.path.join(bin_dir, "xdg-open"), 0o755)
         self.env["PATH"] = bin_dir + os.pathsep + self.env["PATH"]
+        self.picks, self.asked = os.path.join(self.tmp, "picks"), os.path.join(self.tmp, "asked")
+        portal = self.start([sys.executable, os.path.join(HERE, "fake_portal.py"), self.picks, self.asked,
+                             *APPEARANCE, "2" if self.args.theme == "light" else "1"], stdout=subprocess.PIPE, text=True)
+        assert portal.stdout.readline().strip() == "ready"
+        self.bus = a11y.enable(self.env)
+
+    def desktop(self, ns, key, value):
+        """The user changes a setting of the desktop."""
+        bus = dbus.bus.BusConnection(self.env["DBUS_SESSION_BUS_ADDRESS"])
+        bus.call_blocking("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "test.Portal", "Set",
+                          "sss", (ns, key, json.dumps(value)))
+
+    def pick(self, *paths):
+        """What the user chooses the next times in the file dialog; nothing: they cancel."""
+        with open(self.picks, "w") as f:
+            f.write("\n".join(paths))
 
     def loop(self, name, clean=False):
         """A loop device on a copy of the image; with clean, marked clean
@@ -107,7 +127,7 @@ class Env:
         json.dump(drives, open(cfg, "w"))
         self.log = os.path.join(self.tmp, "udisks.log")
         open(self.log, "w").close()
-        self.fake = self.start([os.environ.get("FAKE_UDISKS_PYTHON", "python3"), os.path.join(HERE, "fake_udisks.py"), cfg, self.log],
+        self.fake = self.start([sys.executable, os.path.join(HERE, "fake_udisks.py"), cfg, self.log],
                                stdout=subprocess.PIPE, text=True)
         assert self.fake.stdout.readline().strip() == "ready"
 
@@ -122,19 +142,20 @@ class Env:
         """What keeps the computer from sleeping (flags=4: not the screen)."""
         return [w.split(" ", 1)[1] for w in open(self.log + ".awake").read().splitlines()]
 
-    def app(self):
-        self.driver = self.start(["tauri-driver", "--port", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        s = Session(self.args.app)
+    def app(self, *args):
+        s = a11y.Window(self.bus, dict(self.env, **self.preload), [self.args.app, *args])
+        self.procs.append(s.proc)
         CURRENT["s"] = s
-        s.wait("return document.fonts.status === 'loaded' && !!document.querySelector('h1')")
+        s.wait(s.nodes, 10)
         return s
 
     def stop_app(self, s, closed=False):
+        """Closes the window, with nothing going on: it does not ask."""
         if not closed:  # the window closed itself
-            s.close()
-        self.driver.terminate()
-        self.driver.wait()
-        self.procs.remove(self.driver)
+            close_window(self, s)
+        expect(s.proc.wait(20) == 0, "the app ended with %s" % s.proc.returncode)
+        self.procs.remove(s.proc)
+        CURRENT.clear()
 
     def teardown(self):
         for p in reversed(self.procs):
@@ -151,31 +172,6 @@ class Env:
             shutil.rmtree(self.home, ignore_errors=True)
 
 
-def pick_in_gtk_dialog(env, path):
-    """Types `path` into the GTK file chooser (there is no window manager
-    under Xvfb, so the dialog is focused by hand). A folder (a path ending in
-    /): picks all the files in it."""
-    x = lambda *a: subprocess.run(["xdotool", *a], env=env, capture_output=True, text=True).stdout.split()
-    for _ in range(50):
-        wins = x("search", "--onlyvisible", "--name", ".")
-        if len(wins) >= 2:
-            break
-        time.sleep(0.2)
-    time.sleep(1)
-    dlg = wins[-1]
-    x("windowfocus", "--sync", dlg)
-    x("key", "--window", dlg, "ctrl+l")
-    time.sleep(0.3)
-    x("type", "--window", dlg, "--delay", "15", path)
-    time.sleep(0.5)
-    x("key", "--window", dlg, "Return")
-    if path.endswith("/"):
-        time.sleep(1)  # it goes into the folder, with the focus on the list
-        x("key", "--window", dlg, "ctrl+a")
-        time.sleep(0.3)
-        x("key", "--window", dlg, "Return")
-
-
 def pick_gap(e, s, args, tx, suffix, dev):
     """Copies a small file into a gap chosen with the mouse on the map of the
     drive on screen (many gaps, still in pieces) and checks on the image that
@@ -188,10 +184,10 @@ def pick_gap(e, s, args, tx, suffix, dev):
     n = 3
     with open(src, "wb") as f:
         f.write(os.urandom(n * fsinspect.FS(img).cs))
-    s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     s.wait_text(tx("Carpeta de destino", "Destination folder"))
-    s.click_text(tx("Elegir archivos", "Choose files"))
-    pick_in_gtk_dialog(e.env, src)
+    e.pick(src)
+    s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(tx("Es el más pequeño donde cabe", "It’s the smallest one it fits in"), 30)
     fs = fsinspect.FS(img)
     used = exfat_used(img) + [1]
@@ -205,31 +201,31 @@ def pick_gap(e, s, args, tx, suffix, dev):
     fits = [g for g in gaps if g[1] >= n]
     nth = fits.index(min(fits, key=lambda g: (g[1], g[0]))) + 1
     s.wait_text(tx("Hueco %d de los %d donde cabe", "Gap %d of the %d it fits in") % (nth, len(fits)))
-    # a click on each cell of the map until one changes the gap: from the end,
-    # far from the one proposed
-    cell = s.js("""
-        const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), p = r.width / 64;
-        for (let i = Math.floor(r.height / p) * 64 - 1; i >= 0; i--) {
-            const at = { bubbles: true, clientX: r.left + (i % 64 + .5) * p, clientY: r.top + (Math.floor(i / 64) + .5) * p };
-            c.dispatchEvent(new MouseEvent('mousemove', at));
-            if (c.style.cursor !== 'pointer') continue;
-            c.dispatchEvent(new MouseEvent('click', at));
-            return i;
-        }""")
+    # the last cell of the map that reaches one of those gaps: far from the one proposed
+    per = -(-fs.ncl // 2048)
+    clickable = [c for c in range(-(-fs.ncl // per)) if any(g[0] < 2 + (c + 1) * per and g[0] + g[1] > 2 + c * per for g in fits)]
+    cell = clickable[-1]
+    x, y, w, _ = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
+    pitch = w / 64
+    at = lambda c: (x + (c % 64 + .5) * pitch, y + (c // 64 + .5) * pitch)
+    s.mouse(*at(next(c for c in range(cell, -1, -1) if c not in clickable)))
+    time.sleep(0.3)
+    arrow = s.pointer()
+    s.mouse(*at(cell))
+    s.wait(lambda: s.pointer() != arrow, 5, "the pointer does not change over a gap that can be chosen")
+    s.mouse(*at(cell), "click", "1")
     s.wait_text(tx("Volver al más pequeño", "Back to the smallest"))
     shot(s, args.out, "07c-copia-otro-hueco" + suffix)
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
     subprocess.run(["sync", dev], check=True)
     got = next(f[3] for f in fsinspect.FS(img).files() if f[0] == "/small.bin")
-    per = -(-fs.ncl // 2048)
     lo, hi = 2 + cell * per, 2 + (cell + 1) * per
     want = min((g for g in fits if g[0] < hi and g[0] + g[1] > lo), key=lambda g: (g[1], g[0]))[0]
     expect(got == list(range(want, want + n)), "cell %d: copied to %s, not to %d" % (cell, got, want))
-    s.click_text(tx("Analizar otra vez", "Analyze again"))
+    s.click(tx("Analizar otra vez", "Analyze again"))
     # the analysis screen, once the new check is over (the old one shows meanwhile)
-    s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
-           120, tx("Desfragmentar…", "Defragment…"))
+    s.wait(lambda: s.find(tx("Desfragmentar…", "Defragment…")), 120)
 
 
 def shot(s, out, name, settle=1):
@@ -240,16 +236,27 @@ def shot(s, out, name, settle=1):
     print("  ", name)
 
 
+def focus(s):
+    """The name of what has the keyboard."""
+    n = s.focused()
+    return n and n.name
+
+
 def expect(cond, what):
     if not cond:
         raise AssertionError(what)
 
 
-def expect_seen(s, selector):
-    """That all of it shows: innerText also has what the panel cuts off."""
-    s.wait("""const e = document.querySelector(arguments[0]), r = e?.getBoundingClientRect();
-              return !!r && [r.top + 2, r.bottom - 2].every((y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)))""",
-           5, selector)
+def expect_seen(s, text, above):
+    """That all of `text` shows in the panel: not cut off by the buttons
+    below (the first of them is `above`), nor by the top of the window."""
+    def seen():
+        n = next((n for n in s.nodes() if text in n.name), None)
+        if not n:
+            return False
+        _, y, _, h = s.box(n)
+        return y >= 0 and h > 0 and y + h <= s.box(s.find(above))[1]
+    s.wait(seen, 5, "%r is cut off" % text)
 
 
 def copy_queue(e, s, tx, args, suffix, copied):
@@ -257,18 +264,23 @@ def copy_queue(e, s, tx, args, suffix, copied):
     the queue says what cannot go, skips a file that fails for a reason of its
     own, and stopping leaves the rest in it. Returns {path on the drive: host
     file} and the paths that must not be there."""
+    took_away = tx("Quitar ", "Remove "), tx(" de la cola", " from the queue")
+
     def queue():
-        return s.js("return [...document.querySelectorAll('aside ul b')].map(b => b.textContent)")
+        return [n.name[len(took_away[0]):-len(took_away[1])] for n in s.all("button", took_away[1])]
+
+    def remove(name):
+        s.click(took_away[0] + name + took_away[1])
 
     def pick(path, *names):
-        s.click_text(tx("Añadir más archivos", "Add more files") if queue() else tx("Elegir archivos", "Choose files"))
-        pick_in_gtk_dialog(e.env, path)
+        more = bool(queue())
+        e.pick(*sorted(os.path.join(path, f) for f in os.listdir(path) if os.path.isfile(path + f)) if path.endswith("/") else [path])
+        s.click(tx("Añadir más archivos", "Add more files") if more else tx("Elegir archivos", "Choose files"))
         for n in names:
             s.wait_text(n, 30)
 
     def ready():
-        return s.js("return [...document.querySelectorAll('button')].some(b => b.textContent.trim() === arguments[0] && !b.disabled)",
-                    tx("Copiar en una pieza", "Copy in one piece"))
+        return any(n.name == tx("Copiar en una pieza", "Copy in one piece") and n.has(a11y.ENABLED) for n in s.all("button"))
 
     folder = os.path.dirname(copied) + "/"
     iso = os.path.basename(copied)
@@ -276,7 +288,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     for name, size in ((small, 700_001), (big, 24_000_000), (mid, 7_340_033)):
         with open(folder + name, "wb") as f:
             f.write(os.urandom(size))
-    s.click_text(tx("Copiar más archivos", "Copy more files"))
+    s.click(tx("Copiar más archivos", "Copy more files"))
     pick(folder, big, mid, small, iso)
     expect(queue() == [big, iso, mid, small], queue())  # largest first
     s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each one in one piece"))
@@ -289,20 +301,20 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("Se llama igual que otro de la cola", "Same name as another file in the queue"))
     expect(not ready(), "two files of the same name can be copied")
     shot(s, args.out, "07d-cola-repetido" + suffix)
-    s.js("document.querySelector('button[aria-label*=\"%s\"]').click()" % small.upper())
-    expect(queue() == [big, iso, mid, small] and ready(), queue())
+    remove(small.upper())
+    s.wait(lambda: queue() == [big, iso, mid, small] and ready(), 5, "%s still in the queue" % small.upper())
     # more than fits: one that fits alone, but not with the others
     with open(os.path.join(other, "z.img"), "wb") as f:
         f.truncate(80_000_000)
     pick(os.path.join(other, "z.img"), "z.img")
     s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
     expect(not ready(), "a queue that does not fit can be copied")
-    s.js("document.querySelector('button[aria-label*=\"z.img\"]').click()")
+    remove("z.img")
     shot(s, args.out, "07e-cola" + suffix)
 
     # iso is on the drive already: skipped, and the ones after it are copied
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
-    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("1 de 4", "1 of 4"))
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("1 de 4", "1 of 4"))
     shot(s, args.out, "07f-cola-progreso" + suffix, 0.25)
     # nor does the computer get to sleep between one file and the next
     done = tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files")
@@ -320,15 +332,15 @@ def copy_queue(e, s, tx, args, suffix, copied):
     expect(not asleep.is_set(), "it could sleep in the middle of the queue")
     s.wait_text(tx("Ya hay algo con ese nombre", "There’s already something with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
-    s.click_text(tx("Volver a la cola", "Back to the queue"))
+    s.click(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == [iso], queue())
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
-    expect_seen(s, "aside [role=alert]")
+    expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
-    s.click_text(tx("Reemplazar", "Replace"), "label")
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.click(tx("Reemplazar", "Replace"), "checkbox")
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
 
     # stopped in the second of three: the first stays, the others wait
@@ -336,20 +348,20 @@ def copy_queue(e, s, tx, args, suffix, copied):
     for i, n in enumerate(parts):
         with open(os.path.join(other, n), "wb") as f:
             f.write(os.urandom(9_000_000 - i * 1_000_000))
-    s.click_text(tx("Copiar más archivos", "Copy more files"))
+    s.click(tx("Copiar más archivos", "Copy more files"))
     for n in parts:
         pick(os.path.join(other, n), n)
     slower = e.env["XFDEFRAG_SLOW_FILE"]
     open(slower, "w").close()  # from the start: at full speed the second is over before Stop is pressed
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
-    s.wait("return document.body.innerText.includes(arguments[0])", 60, tx("2 de 3", "2 of 3"))
-    s.click_text(tx("Detener", "Stop"))
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    s.wait_text(tx("2 de 3", "2 of 3"))
+    s.click(tx("Detener", "Stop"))
     s.wait_text(tx("Deteniendo", "Stopping"))
     os.remove(slower)
     s.wait_text(tx("Copia detenida", "Copy stopped"), 120)
     s.wait_text(tx("Copiados 1 de 3 archivos", "Copied 1 of 3 files"))
     shot(s, args.out, "07h-cola-detenida" + suffix)
-    s.click_text(tx("Volver a la cola", "Back to the queue"))
+    s.click(tx("Volver a la cola", "Back to the queue"))
     expect(queue() == parts[1:], queue())
 
     # the drive fails in the second of three: the repair screen says that the
@@ -358,10 +370,10 @@ def copy_queue(e, s, tx, args, suffix, copied):
         f.write(os.urandom(9_000_000))
     pick(os.path.join(other, "d.bin"), "d.bin")
     open(slower, "w").close()
-    s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+    s.click(tx("Copiar en una pieza", "Copy in one piece"))
     # 9, 8 and 7 MB: the second goes from 37 % to 70 %. Halfway its journal is
     # open; before, there is nothing to repair, and after, it is on the drive
-    s.wait("return document.querySelector('[role=progressbar]')?.ariaValueNow >= 45", 60)
+    s.wait(lambda: percent(s) >= 45)
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
     os.remove(slower)
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 120)
@@ -369,9 +381,9 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(cut)
     shot(s, args.out, "07i-cola-fallo" + suffix)
     os.remove(e.env["XFDEFRAG_FAIL_FILE"])
-    s.click_text(tx("Reparar ahora", "Repair now"))
+    s.click(tx("Reparar ahora", "Repair now"))
     s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
-    s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+    s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     s.wait_text(cut)
     expect(queue() == parts[1:], queue())
     on_drive = {"/" + n: folder + n for n in (big, iso, mid, small)}
@@ -380,10 +392,14 @@ def copy_queue(e, s, tx, args, suffix, copied):
     return on_drive, ["/b.bin", "/c.bin", "/z.img"]
 
 
-def close_window(e):
+def percent(s):
+    """What the progress bar says to a screen reader; -1 if there is none."""
+    bars = s.all("progress")
+    return s.value(bars[0]) if bars else -1
+
+
+def close_window(e, s):
     """As the window's close button does (WM_DELETE_WINDOW)."""
-    win = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "XFDefrag"], env=e.env,
-                         capture_output=True, text=True, check=True).stdout.split()[-1]
     # what a window manager sends; there is none here, and xdotool cannot
     c, long = ctypes, ctypes.c_ulong
     x = c.CDLL("libX11.so.6")
@@ -398,80 +414,72 @@ def close_window(e):
                     ("window", long), ("message_type", long), ("format", c.c_int), ("l", c.c_long * 5),
                     ("pad", c.c_long * 24)]
     d = x.XOpenDisplay(e.env["DISPLAY"].encode())
-    ev = ClientMessage(type=33, window=int(win), message_type=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+    ev = ClientMessage(type=33, window=int(s.id), message_type=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
     ev.l[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
-    x.XSendEvent(d, int(win), 0, 0, c.byref(ev))
+    x.XSendEvent(d, int(s.id), 0, 0, c.byref(ev))
     x.XCloseDisplay(d)
 
 
 def cannot_be_undone(e, tx, args, suffix):
-    """Formatting: what the window says when it is closed or fails half-way,
-    and that a page loaded again in the middle of a run (WebKit's menu) does
-    not get the drive mounted under the engine."""
+    """Closing in the middle of a run stops it before the drive is mounted
+    again, and what the window says when it is closed while formatting, or
+    when that fails half-way."""
     slower, failing = e.env["XFDEFRAG_SLOW_FILE"], e.env["XFDEFRAG_FAIL_FILE"]
     sd = e.loop("sd.img")
     e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
     s = e.app()
     s.wait_text("SD_CAMARA")
 
-    def text():
-        return s.js("return document.body.innerText")
-
-    def dialog():
-        s.wait("return !!document.querySelector('[role=alertdialog]')", 30)
-        return s.js("return document.querySelector('[role=alertdialog]').innerText")
+    def dialog(title):
+        """All that the question on top says."""
+        s.wait_text(title, 30)
+        return "\n".join(n.name + "\n" + n.desc for n in s.under(next(n for n in s.nodes() if title in n.name)))
 
     def format_it():
-        s.click_text(tx("Formatear…", "Format…"))
-        s.wait("return [...document.querySelectorAll('[role=radio]')].some(b => b.getAttribute('aria-checked') === 'true')")
-        s.click_text(tx("Formatear…", "Format…"))
+        s.click(tx("Formatear…", "Format…"))
+        s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+        s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
-        s.click_text(tx("Borrar y formatear", "Erase and format"))
+        s.click(tx("Borrar y formatear", "Erase and format"))
         s.wait_text(tx("Lo que había en la unidad ya no se puede recuperar", "What was on the drive can no longer be recovered"))
 
-    s.click_text("SD_CAMARA")
+    s.click("SD_CAMARA")
     s.wait_text(tx("Los más troceados", "Most fragmented"))
-    # WebKit's menu, which can reload the page, does not come up
-    expect(s.js("return !document.querySelector('h1').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))"),
-           "the menu with Reload can be opened")
-    # the page loaded again all the same: the run goes on, and the drive is
-    # not mounted until closing has stopped it
-    s.click_text(tx("Desfragmentar…", "Defragment…"))
+    s.click(tx("Desfragmentar…", "Defragment…"))
     s.wait_text(tx("Desfragmentar ahora", "Defragment now"))
     open(slower, "w").close()
-    s.click_text(tx("Desfragmentar ahora", "Defragment now"))
-    s.wait("return /\\b[1-9]\\d?\\s?%/.test(document.body.innerText)", 120)
-    s.js("location.reload()")
-    time.sleep(2)
-    s.wait_text("SD_CAMARA")
-    s.click_text("SD_CAMARA")
-    s.wait_text(tx("Ya hay un trabajo en marcha", "A job is already running"))
-    s.click_text(tx("Unidades", "Drives"))
-    s.wait_text(tx("No se pudo volver a montar", "Couldn’t mount"))
+    s.click(tx("Desfragmentar ahora", "Defragment now"))
+    s.wait(lambda: percent(s) >= 1, 120)
+    close_window(e, s)
+    said = dialog(tx("¿Detener y cerrar?", "Stop and close?"))
+    expect(tx("quedan enteros", "whole") in said, said)
+    shot(s, args.out, "09c-cerrar-trabajando" + suffix)
+    # nothing is stopped or mounted until it is answered
     expect(e.awake() and not any(c.startswith("mount") for c in e.calls()), e.calls())
+    s.click(tx("Detener y cerrar", "Stop and close"))
     os.remove(slower)
-    close_window(e)
     for _ in range(300):
         if not e.awake() and e.calls()[-1].startswith("mount"):
             break
         time.sleep(0.1)
     expect(e.calls()[-1] == "mount " + sd and e.awake() == [], e.calls())
+    subprocess.run(["sync", sd], check=True)
     r = subprocess.run(["fsck.exfat", "-n", os.path.join(e.tmp, "sd.img")], capture_output=True, text=True)
     expect(r.returncode == 0, r.stdout + r.stderr)
     e.stop_app(s, closed=True)
 
     s = e.app()
     s.wait_text("SD_CAMARA")
-    s.click_text("SD_CAMARA")
+    s.click("SD_CAMARA")
     s.wait_text(tx("Copiar archivos en una pieza", "Copy files in one piece"), 60)
     # closing in the middle of a format promises nothing about the files
     open(slower, "w").close()
     format_it()
-    close_window(e)
-    said = dialog()
+    close_window(e, s)
+    said = dialog(tx("¿Cerrar al terminar?", "Close when it finishes?"))
     expect(tx("no se puede deshacer", "can’t be undone") in said and tx("enteros", "whole") not in said, said)
     shot(s, args.out, "09-cerrar-formateando" + suffix)
-    s.click_text(tx("Seguir", "Keep going"))
+    s.click(tx("Seguir", "Keep going"))
     os.remove(slower)
     s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
 
@@ -482,7 +490,7 @@ def cannot_be_undone(e, tx, args, suffix):
     os.remove(slower)
     s.wait_text(tx("puede haberse perdido", "may be lost"), 60)
     os.remove(failing)
-    expect(tx("Análisis", "Analysis") not in text().split("\n"), text())
+    expect(tx("Análisis", "Analysis") not in s.text().split("\n"), s.text())
     shot(s, args.out, "09b-formateo-a-medias" + suffix)
     format_it()
     s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
@@ -514,6 +522,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--lang", default="es")
     ap.add_argument("--theme", default="light")
+    ap.add_argument("--display", default=":77")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     es = args.lang == "es"
@@ -533,7 +542,7 @@ def main():
         s = e.app()
         s.wait_text("PENDRIVE")
         shot(s, args.out, "01-unidades" + suffix, 2)
-        s.js("document.querySelector('button[aria-label=\"%s\"]').click()" % tx("Ver el código en GitHub", "View the source on GitHub"))
+        s.click(tx("Ver el código en GitHub", "View the source on GitHub"))
         for _ in range(50):
             if os.path.exists(e.opened):
                 break
@@ -542,21 +551,24 @@ def main():
                "the GitHub button did not open the repository")
 
         # Cancelled password: straight back to the list, nothing changed
-        s.click_text(tx("Sin nombre", "No name"))
+        s.click(tx("Sin nombre", "No name"))
         for _ in range(100):
             if e.calls():
                 break
             time.sleep(0.1)
         expect(e.calls() == ["open rw flags=128 %s" % nol], e.calls())  # not mounted: no unmount
-        s.wait("return document.body.innerText.includes(arguments[0]) && !document.body.innerText.includes(arguments[1])",
-               30, "PENDRIVE", tx("No se pudo leer la unidad", "The drive could not be read"))
+        for _ in range(30):  # the analysis comes and goes, maybe too fast to be seen
+            if "PENDRIVE" not in s.text():
+                break
+            time.sleep(0.1)
+        s.wait(lambda: "PENDRIVE" in s.text() and tx("No se pudo leer la unidad", "The drive could not be read") not in s.text(), 30)
 
         # Analysis: 02
         open(e.log, "w").close()
-        s.click_text("PENDRIVE")
+        s.click("PENDRIVE")
         s.wait_text(tx("Los más troceados", "Most fragmented"))
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
-        expect(NO_MOVING_PARTS[es] not in s.js("return document.body.innerText"), "no-moving-parts notice on a loop device")
+        expect(NO_MOVING_PARTS[es] not in s.text(), "no-moving-parts notice on a loop device")
         shot(s, args.out, "02-analisis" + suffix)
         n = e.looks()
         time.sleep(4)
@@ -566,17 +578,16 @@ def main():
         pick_gap(e, s, args, tx, suffix, pen)
 
         # Plan with "gather the free space": 03
-        s.click_text(tx("Agrupar también", "Also gather"), "label")
-        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.click(tx("Agrupar también", "Also gather"), "checkbox")
+        s.click(tx("Desfragmentar…", "Defragment…"))
         s.wait_text(tx("Revisa el plan", "Review the plan"))
         shot(s, args.out, "03-plan" + suffix)
 
         # Work in progress: 04, then the result: 05
-        s.click_text(tx("Desfragmentar ahora", "Defragment now"))
-        s.wait("return document.querySelector('[role=progressbar]') && /[1-9]\\d?\\s?%/.test(document.body.innerText) && document.body.innerText.includes(arguments[0])",
-               120, tx("Agrupando", "Gathering"))
+        s.click(tx("Desfragmentar ahora", "Defragment now"))
+        s.wait(lambda: percent(s) >= 1 and re.search(r"[1-9]\d?\s?%", s.text()) and tx("Agrupando", "Gathering") in s.text(), 120)
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
-        expect(s.js("return document.activeElement.tagName") == "H1", "the focus is not on the heading")
+        expect(focus(s) == tx("Desfragmentando", "Defragmenting"), "the focus is not on the heading: %s" % s.focused())
         shot(s, args.out, "04-progreso" + suffix, 0.25)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 600)
@@ -589,18 +600,17 @@ def main():
         expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
         shot(s, args.out, "05-resultado" + suffix)
         # analyzing again asks for nothing
-        s.click_text(tx("Analizar otra vez", "Analyze again"))
+        s.click(tx("Analizar otra vez", "Analyze again"))
         # the analysis screen, once the new check is over (the old one shows meanwhile)
-        s.wait("return [...document.querySelectorAll('button')].some(b => b.textContent.includes(arguments[0]) && !b.disabled)",
-               120, tx("Copiar archivos en una pieza", "Copy files in one piece"))
+        s.wait(lambda: s.find(tx("Copiar archivos en una pieza", "Copy files in one piece")), 120)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         # the free space cannot be gathered any more: no empty plan to start
-        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.click(tx("Desfragmentar…", "Defragment…"))
         s.wait_text(tx("No hay nada que hacer", "Nothing to do"), 120)
-        s.click_text(tx("Análisis", "Analysis"))
+        s.click(tx("Análisis", "Analysis"))
         s.wait_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
 
-        # Copy in one piece: 07 (the file is picked in the GTK dialog)
+        # Copy in one piece: 07 (the file is picked in the system's dialog)
         # a home-like path, since it shows on the screen; removed in teardown
         e.home = "/home/usuario"
         assert not os.path.exists(e.home), e.home
@@ -608,47 +618,52 @@ def main():
         src = os.path.join(e.home, tx("Descargas", "Downloads"), tx("imagen-disco.iso", "disk-image.iso"))
         with open(src, "wb") as f:
             f.write(os.urandom(1024 * 1024) * 12)
-        s.click_text(tx("Copiar archivos en una pieza", "Copy files in one piece"))
+        s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
         s.wait_text(tx("Carpeta de destino", "Destination folder"))
-        s.click_text(tx("Elegir archivos", "Choose files"))
-        pick_in_gtk_dialog(e.env, src)
+        e.pick()  # cancelled: the same screen, with nothing to say
+        s.click(tx("Elegir archivos", "Choose files"))
+        s.wait(lambda: len(open(e.asked).readlines()) == 2)
+        time.sleep(0.5)
+        expect(s.find(tx("Elegir archivos", "Choose files")) and not s.find(tx("Copiar en una pieza", "Copy in one piece")), s.nodes())
+        e.pick(src)
+        s.click(tx("Elegir archivos", "Choose files"))
         s.wait_text(src.rsplit("/", 1)[1], 30)
         s.wait_text(tx("Cabe en una pieza", "It fits in one piece"))
         shot(s, args.out, "07-copia" + suffix)
-        s.click_text(tx("Copiar en una pieza", "Copy in one piece"))
+        s.click(tx("Copiar en una pieza", "Copy in one piece"))
         s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         shot(s, args.out, "07b-copia-hecha" + suffix)
         on_drive, absent = copy_queue(e, s, tx, args, suffix, src)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())  # still held
-        s.click_text(tx("Análisis", "Analysis"))
+        s.click(tx("Análisis", "Analysis"))
 
         # Stop half way on the other drive: 04b stopping, 05b stopped
-        s.click_text(tx("Unidades", "Drives"))
+        s.click(tx("Unidades", "Drives"))
         s.wait_text("SD_CAMARA")
         expect(e.calls()[-1] == "mount " + pen, e.calls())  # mounted again on Back
         subprocess.run(["sync"], check=True)
         check_copies(os.path.join(e.tmp, "pendrive.img"), on_drive, absent)
         open(e.log, "w").close()
-        s.click_text("SD_CAMARA")
+        s.click("SD_CAMARA")
         s.wait_text(tx("Los más troceados", "Most fragmented"))
-        s.click_text(tx("Desfragmentar…", "Defragment…"))
+        s.click(tx("Desfragmentar…", "Defragment…"))
         s.wait_text(tx("Revisa el plan", "Review the plan"))
-        s.click_text(tx("Desfragmentar ahora", "Defragment now"))
+        s.click(tx("Desfragmentar ahora", "Defragment now"))
         # stop at about a third, so that the map shows real progress
-        s.wait("return /\\b[3-9]\\d\\s?%/.test(document.body.innerText)", 600)
+        s.wait(lambda: percent(s) >= 30, 600)
         slower = e.env["XFDEFRAG_SLOW_FILE"]
         open(slower, "w").close()  # the move in progress now takes a while
-        s.click_text(tx("Detener", "Stop"))
+        s.click(tx("Detener", "Stop"))
         s.wait_text(tx("Deteniendo", "Stopping"))
         shot(s, args.out, "04b-progreso-deteniendo" + suffix, 0.25)
-        expect(tx("Deteniendo", "Stopping") in s.js("return document.body.innerText"), "stopped before the shot")
+        expect(tx("Deteniendo", "Stopping") in s.text(), "stopped before the shot")
         os.remove(slower)
         s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
         expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd], e.calls())
         shot(s, args.out, "05b-resultado-detenido" + suffix)
         # "Carry on" opens a fresh plan for what is left
-        s.click_text(tx("Seguir desfragmentando", "Carry on defragmenting"))
+        s.click(tx("Seguir desfragmentando", "Carry on defragmenting"))
         s.wait_text(tx("Revisa el plan", "Review the plan"), 120)
         e.stop_app(s)
 
@@ -660,26 +675,26 @@ def main():
         ])
         s = e.app()
         s.wait_text("FOTOS")
-        s.click_text("FOTOS")
+        s.click("FOTOS")
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         expect(e.calls() == ["unmount " + intr, "open rw flags=128 " + intr], e.calls())
         shot(s, args.out, "06-recuperar" + suffix)
         # Going back to the list must not mount it while a move is half-done
-        s.click_text(tx("Unidades", "Drives"))
+        s.click(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
-        s.click_text("FOTOS")
+        s.click("FOTOS")
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         expect(e.calls()[-1] == "open rw flags=128 " + intr, e.calls())
         opens = len([c for c in e.calls() if c.startswith("open")])
-        s.click_text(tx("Reparar ahora", "Repair now"))
+        s.click(tx("Reparar ahora", "Repair now"))
         s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
         s.wait_text(tx("Los más troceados", "Most fragmented"))
         expect(len([c for c in e.calls() if c.startswith("open")]) == opens, e.calls())  # still held
-        s.click_text(tx("Unidades", "Drives"))
+        s.click(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
         expect("mount " + intr in e.calls(), e.calls())  # repaired: mounted again on Back
-        s.click_text("CAMARA2")
+        s.click("CAMARA2")
         s.wait_text(tx("Repárala con el sistema", "Repair it with the system"))
         shot(s, args.out, "06b-recuperar-sucia" + suffix)
         e.stop_app(s)
@@ -692,11 +707,11 @@ def main():
         e.udisks([{"device": clean, "removable": True, "mounted_at": "/media/usuario/FOTOS"}])
         s = e.app()
         s.wait_text("FOTOS")
-        s.click_text("FOTOS")
+        s.click("FOTOS")
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         s.wait_text(tx("el sistema la marcó como correcta", "system then marked it as fine"))
         shot(s, args.out, "06c-recuperar-limpia" + suffix)
-        s.click_text(tx("Reparar ahora", "Repair now"))
+        s.click(tx("Reparar ahora", "Repair now"))
         s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
         shot(s, args.out, "06d-reparada" + suffix)
         e.stop_app(s)
@@ -706,7 +721,7 @@ def main():
         e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
         s = e.app()
         s.wait_text("SD_CAMARA")
-        s.click_text("SD_CAMARA")
+        s.click("SD_CAMARA")
         s.wait_text(NO_MOVING_PARTS[es])
         shot(s, args.out, "02c-analisis-sin-piezas-moviles" + suffix)
         e.stop_app(s)
@@ -719,35 +734,35 @@ def main():
         s = e.app()
         s.wait_text(tx("solo se puede formatear", "can only be formatted"))
         shot(s, args.out, "01c-unidades-fat16" + suffix)
-        s.js("document.querySelector('main ul button').click()")
+        s.click(tx("solo se puede formatear", "can only be formatted"))
         s.wait_text(tx("solo admite FAT32 y exFAT", "only supports FAT32 and exFAT"))
         expect(e.calls() == ["open rw flags=128 " + old], e.calls())
-        s.click_text(tx("Formatear…", "Format…"))
+        s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("Sistema de archivos", "File system"))
-        s.wait("return [...document.querySelectorAll('[role=radio]')].some(b => b.getAttribute('aria-checked') === 'true')")
-        expect(s.js("return document.querySelector('[role=radio][aria-checked=true]').textContent.includes('exFAT')"),
+        s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+        expect([n.name.split()[0] for n in s.all("radio") if n.has(a11y.CHECKED)] == ["exFAT"],
                "exFAT is not the file system offered for a FAT16 drive")
-        expect(s.js("return document.body.innerText.includes('64 KB')"), "64 KB is not the size offered")
-        s.js("const i=document.getElementById('fmt-label');i.value='Nueva';i.dispatchEvent(new Event('input',{bubbles:true}))")
+        expect(any("64 KB" in n.name + n.desc for n in s.under(s.all("combobox")[0])), "64 KB is not the size offered")
+        s.fill(s.all("entry")[0], "Nueva")
         shot(s, args.out, "08-formatear" + suffix)
         # the cluster sizes: FAT32 has none above 64 KB
-        s.js("document.querySelector('[data-slot=select-trigger]').click()")
+        s.act(s.all("combobox")[0])
         s.wait_text("1 MB")
         shot(s, args.out, "08b-formatear-clusteres" + suffix)
-        s.js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
-        time.sleep(0.5)
-        s.click_text(tx("Formatear…", "Format…"))
+        s.key("Escape")
+        s.wait(lambda: "1 MB" not in s.text(), 5)
+        s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
         # the destructive button does not have the focus
-        expect(not s.js("const a=document.activeElement;return a.tagName==='BUTTON'&&a.textContent.includes(arguments[0])", tx("Borrar y formatear", "Erase and format")),
+        expect(focus(s) == tx("Cancelar", "Cancel"),
                "the erase button has the focus")
         shot(s, args.out, "08c-formatear-confirmar" + suffix)
-        s.click_text(tx("Borrar y formatear", "Erase and format"))
+        s.click(tx("Borrar y formatear", "Erase and format"))
         s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
         s.wait_text("Nueva")
         expect(e.calls() == ["open rw flags=128 " + old], e.calls())  # opened once
         shot(s, args.out, "08d-formateada" + suffix)
-        s.click_text(tx("Unidades", "Drives"))
+        s.click(tx("Unidades", "Drives"))
         s.wait_text(tx("Elige una unidad", "Choose a drive"))
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())  # it was not mounted
         e.stop_app(s)
@@ -767,23 +782,27 @@ def main():
         plugged = [{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}]
         e.udisks(plugged)
         s.wait_text("SD_CAMARA", 10)
-        # a look finds nothing new: the row is the same, not drawn again
-        s.js("window.row = document.querySelector('main ul li')")
-        time.sleep(4)
-        expect(s.js("return window.row.isConnected"), "the list is drawn again at every look")
-        s.js("document.querySelector('main ul button').focus()")
+        # a look finds nothing new: the row is the same, not drawn again (it
+        # would lose the keyboard)
+        for _ in range(20):
+            if "SD_CAMARA" in (focus(s) or ""):
+                break
+            s.key("Tab")
+            time.sleep(0.1)
+        n = e.looks()
+        s.wait(lambda: e.looks() >= n + 2, 15)
+        expect("SD_CAMARA" in (focus(s) or ""), "the list is drawn again at every look: %s" % s.focused())
         e.udisks([])
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 10)
         # Tab and screen readers carry on from the heading, not from nowhere
-        s.wait("return document.activeElement.tagName === 'H1'", 5)
+        s.wait(lambda: focus(s) == tx("Elige una unidad", "Choose a drive"), 5)
         e.stop_app(s)
         print("udisks calls ok; screenshots in", args.out)
     except Exception:
         if CURRENT.get("s"):
             try:
-                CURRENT["s"].screenshot(os.path.join(args.out, "FAILED.png"))
-                subprocess.run(["import", "-window", "root", os.path.join(args.out, "FAILED-screen.png")], env=e.env)
-                print(CURRENT["s"].js("return document.body.innerText"))
+                CURRENT["s"].screenshot(os.path.join(args.out, "FAILED%s.png" % suffix))
+                print(*CURRENT["s"].nodes(), sep="\n")
             except Exception:
                 pass
         raise
