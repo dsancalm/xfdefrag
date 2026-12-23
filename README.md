@@ -1,8 +1,54 @@
-# XFDefrag
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.png"><img src=".github/banner.png" width="1280" alt="XFDefrag, desfragmentador de exFAT y FAT32 para macOS y Linux"></picture>
+</p>
 
-[![CI](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml/badge.svg)](https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml)
+<p align="center"><img src="gui/icons/icon.svg" width="64" height="64" alt="Logo de XFDefrag"></p>
 
-App para desfragmentar unidades **exFAT** y **FAT32** en **macOS** y **Linux**.
+<p align="center">App para desfragmentar unidades <b>exFAT</b> y <b>FAT32</b> en <b>macOS</b> y <b>Linux</b>.</p>
+
+<p align="center">
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="Estado de CI"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/gui.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/gui.yml?branch=main&amp;label=GUI" alt="Estado de GUI"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/release.yml?branch=main&amp;label=Release" alt="Estado de Release"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/pages.yml?branch=main&amp;label=Pages" alt="Estado de Pages"></a>
+  <a href="https://dsancalm.github.io/xfdefrag/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fdsancalm.github.io%2Fxfdefrag%2F&amp;label=web" alt="Estado de la web"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/v/release/dsancalm/xfdefrag?label=versi%C3%B3n" alt="Última versión"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/release-date/dsancalm/xfdefrag?label=publicada" alt="Fecha de la última versión"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/total?label=descargas" alt="Descargas de todas las versiones"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/latest/total?label=descargas%20de%20la%20%C3%BAltima" alt="Descargas de la última versión"></a>
+</p>
+
+<p align="center">
+  <a href="#instalación"><img src="https://img.shields.io/badge/sistemas-Linux%20%7C%20macOS-3A3733" alt="Sistemas: Linux y macOS"></a>
+  <a href="#instalación"><img src="https://img.shields.io/badge/procesadores-x86__64%20%7C%20arm64-3A3733" alt="Procesadores: x86_64 y arm64"></a>
+  <a href="#características"><img src="https://img.shields.io/badge/unidades-FAT32%20%7C%20exFAT-1B6F44" alt="Unidades: FAT32 y exFAT"></a>
+</p>
+
+<p align="center">
+  <a href="gui/README.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdsancalm%2Fxfdefrag%2Fmain%2Frust%2FCargo.toml&amp;query=%24.workspace.package.rust-version&amp;label=Rust&amp;suffix=%2B" alt="Versión mínima de Rust para compilar"></a>
+  <a href="https://slint.dev"><img src="https://img.shields.io/badge/hecho%20con-Slint-2379F4" alt="Hecho con Slint"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=licencia" alt="Licencia MIT"></a>
+  <a href="THIRD-PARTY-NOTICES.md"><img src="https://img.shields.io/badge/terceros-avisos%20y%20licencias-3A3733" alt="Avisos y licencias de terceros"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/last-commit/dsancalm/xfdefrag?label=%C3%BAltimo%20commit" alt="Fecha del último commit"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/commit-activity/m/dsancalm/xfdefrag?label=commits" alt="Commits al mes"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/commits/main"><img src="https://img.shields.io/github/commits-since/dsancalm/xfdefrag/latest" alt="Commits desde la última versión"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/issues"><img src="https://img.shields.io/github/issues/dsancalm/xfdefrag?label=issues" alt="Issues abiertos"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/pulls"><img src="https://img.shields.io/github/issues-pr/dsancalm/xfdefrag?label=pull%20requests" alt="Pull requests abiertos"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/graphs/contributors"><img src="https://img.shields.io/github/contributors/dsancalm/xfdefrag?label=colaboradores" alt="Colaboradores"></a>
+  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/languages/top/dsancalm/xfdefrag" alt="Lenguaje principal"></a>
+  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/repo-size/dsancalm/xfdefrag?label=repo" alt="Tamaño del repositorio"></a>
+  <a href="https://github.com/dsancalm/xfdefrag"><img src="https://img.shields.io/github/languages/code-size/dsancalm/xfdefrag?label=c%C3%B3digo" alt="Tamaño del código"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/stargazers"><img src="https://img.shields.io/github/stars/dsancalm/xfdefrag?label=estrellas" alt="Estrellas en GitHub"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/forks"><img src="https://img.shields.io/github/forks/dsancalm/xfdefrag?label=forks" alt="Forks"></a>
+</p>
+
+<p align="center"><a href="https://dsancalm.github.io/xfdefrag/"><b>dsancalm.github.io/xfdefrag</b></a></p>
 
 Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
 cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
@@ -229,7 +275,8 @@ salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
 iconos, las fuentes y las bibliotecas de Rust que lleva dentro. En la AppImage también salen los de
 las pocas bibliotecas del sistema que la acompañan (las de X11 y del teclado, de Ubuntu), con la
-dirección del código fuente de cada una.
+dirección del código fuente de cada una. La lista completa, con las de Linux y las de macOS, está en
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia
 *Royalty-free Desktop, Mobile, and Web Applications 2.0*. No es una licencia libre: permite repartir Slint dentro de una
