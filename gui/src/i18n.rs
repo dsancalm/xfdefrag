@@ -525,6 +525,11 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("err.no_dialog", "No hay con qué mostrar el selector de archivos. Instala xdg-desktop-portal o zenity y prueba otra vez.", "There is nothing to show the file chooser with. Install xdg-desktop-portal or zenity and try again."),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
+    ("menu.window", "Ventana", "Window"),
+    ("menu.minimize", "Minimizar", "Minimize"),
+    ("menu.zoom", "Zoom", "Zoom"),
+    ("menu.fullscreen", "Pantalla completa", "Full Screen"),
+    ("menu.close", "Cerrar ventana", "Close Window"),
 ];
 
 #[cfg(test)]
