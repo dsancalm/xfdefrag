@@ -522,7 +522,9 @@ def cannot_be_undone(e, tx, args, suffix):
     os.remove(failing)
     expect(tx("Análisis", "Analysis") not in s.text().split("\n"), s.text())
     shot(s, args.out, "09b-formateo-a-medias" + suffix)
+    open(slower, "w").close()
     format_it()
+    os.remove(slower)
     s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
     e.stop_app(s)
 
