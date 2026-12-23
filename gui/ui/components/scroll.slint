@@ -7,6 +7,7 @@ component ScrollBase inherits Rectangle {
     in property <bool> focusable;
     in property <string> label;
     in property <length> radius;
+    in property <length> ring-offset: -2px;
     in-out property <length> content-x <=> flick.content-x;
     in-out property <length> content-y <=> flick.content-y;
     in-out property <length> content-width <=> flick.content-width;
@@ -16,7 +17,12 @@ component ScrollBase inherits Rectangle {
     property <bool> overflows: flick.content-height > flick.height + 0.5px;
     property <length> range: flick.content-height - flick.height;
 
+    // the length of a long list is a guess until its last rows are made
+    property <bool> to-end;
+    changed range => { if to-end { flick.content-y = -max(0px, root.range); } }
+
     public function scroll-by(by: length) {
+        root.to-end = false;
         flick.content-y = clamp(flick.content-y - by, min(0px, -root.range), 0px);
     }
 
@@ -33,11 +39,12 @@ component ScrollBase inherits Rectangle {
             if key == Key.PageDown { root.scroll-by(flick.height); return true; }
             if key == Key.PageUp { root.scroll-by(-flick.height); return true; }
             if key == Key.Home { root.scroll-by(-flick.content-height); return true; }
-            if key == Key.End { root.scroll-by(flick.content-height); return true; }
+            if key == Key.End { root.scroll-by(flick.content-height); root.to-end = true; return true; }
             false
         }
         flick := Flickable {
             mouse-drag-pan-enabled: false;
+            flicked => { root.to-end = false; }
             @children
         }
     }
@@ -70,7 +77,7 @@ component ScrollBase inherits Rectangle {
             moved => { self.to(self.mouse-y - parent.grab); }
         }
     }
-    FocusRing { active: keys.ring; radius: root.radius; offset: -2px; }
+    FocusRing { active: keys.ring; radius: root.radius; offset: root.ring-offset; }
 }
 
 /// What it holds is a column, at least as tall as the area.

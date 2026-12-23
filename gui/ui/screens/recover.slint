@@ -31,7 +31,7 @@ export component Badge inherits HorizontalLayout {
 export component Page inherits ScrollArea {
     in property <string> text; // of the badge
     in property <string> headline;
-    public function focus-title() { title.focus(); }
+    public function focus-title() { title.take(); }
     VerticalLayout {
         alignment: start;
         HorizontalLayout {

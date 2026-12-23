@@ -2,6 +2,7 @@
 // The text styles of the app.
 import { Theme } from "../theme/tokens.slint";
 import { Fmt } from "../state.slint";
+import { Landing } from "focus-ring.slint";
 
 /// 14 px on a line of 20. The Bare ones are for what a control says in its
 /// own label: screen readers do not find them.
@@ -38,12 +39,10 @@ export component Heading inherits Rectangle {
     accessible-role: AccessibleRole.text;
     accessible-label: text;
     forward-focus: scope;
-    init => { if root.grab { scope.focus(); } }
+    init => { if root.grab { scope.take(); } }
+    public function take() { scope.take(); }
 
-    scope := FocusScope {
-        focus-on-tab-navigation: false;
-        focus-on-click: false;
-    }
+    scope := Landing { }
     VerticalLayout {
         Bare {
             text: root.text;
