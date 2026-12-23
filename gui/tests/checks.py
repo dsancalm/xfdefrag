@@ -433,7 +433,7 @@ def odd_names(e):
     e.shot(s, "odd-1-list")
     e.choose(s, "Cañón 写真🎮")
     more = tx("Ver los", "Show all")
-    any(s.find(more) for _ in s.down(next(n for n in s.nodes() if n.name.startswith("WWWW"))))  # below what is in sight
+    any(s.find(more) for _ in s.down(next(n for n in s.nodes() if "WWWW" in n.name)))  # below what is in sight
     s.click(more)
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
