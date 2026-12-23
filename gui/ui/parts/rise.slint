@@ -9,9 +9,11 @@ export component Rise inherits VerticalLayout {
     property <float> left: 1; // of the way
     animate left { delay: root.order * root.step; duration: 420ms; easing: Motion.settle; enabled: Motion.on; }
     init => { left = 0; }
+    // the first screen starts before the app knows that motion is off
+    property <float> off: Motion.on ? left : 0;
 
-    opacity: 1 - left;
-    padding-top: 10px * left;
-    padding-bottom: -10px * left;
+    opacity: 1 - off;
+    padding-top: 10px * off;
+    padding-bottom: -10px * off;
     @children
 }
