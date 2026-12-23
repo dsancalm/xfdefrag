@@ -225,11 +225,27 @@ fn defrag(st: Arc<AppState>, dev: String, consolidate: bool) {
     });
 }
 
+/// En macOS, salir desde el Dock o al apagar no vuelve de `app.run()`: winit solo avisa con `exiting`.
+struct Leaving(Arc<AppState>);
+impl slint::winit_030::CustomApplicationHandler for Leaving {
+    fn exiting(&mut self, _: &slint::winit_030::winit::event_loop::ActiveEventLoop) -> slint::winit_030::EventResult {
+        let was = self.0.job.running();
+        self.0.quitting.store(true, Ordering::SeqCst);
+        self.0.job.stop_and_wait();
+        self.0.held.release_all();
+        if std::env::var_os("PROTO_TRACE").is_some() {
+            eprintln!("salida: trabajo en marcha {was}, ahora {}", self.0.job.running());
+        }
+        slint::winit_030::EventResult::Propagate
+    }
+}
+
 fn main() {
     let t = Instant::now();
     let var = |k: &str| std::env::var(k).ok();
-    let app = App::new().unwrap();
     let st = Arc::new(AppState::default());
+    slint::BackendSelector::new().with_winit_custom_application_handler(Leaving(st.clone())).select().unwrap();
+    let app = App::new().unwrap();
     let dark = var("PROTO_DARK").is_some();
     app.global::<Theme>().set_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
     let u = Rc::new(Ui {
@@ -336,7 +352,4 @@ fn main() {
         });
     }
     app.run().unwrap();
-    st.quitting.store(true, Ordering::SeqCst);
-    st.job.stop_and_wait();
-    st.held.release_all();
 }

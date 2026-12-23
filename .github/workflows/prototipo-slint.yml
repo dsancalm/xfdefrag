@@ -54,6 +54,7 @@ jobs:
           defaults write -g AppleLanguages -array es-ES
           curl -fsSLo app.dmg https://github.com/dsancalm/xfdefrag/releases/download/v1.6.9/xfdefrag-gui-macos-universal.dmg
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg app.dmg >/dev/null; cp -R /tmp/dmg/XFDefrag.app /tmp/; hdiutil detach /tmp/dmg
+          (cd rust/xfdefrag-json && cargo build --release --quiet); export MOTOR=$(find rust -name xfdefrag-json -type f -perm +111 | head -1); echo "motor $MOTOR"
           M=prototipos/slint/medir/mac.py; V="DYLD_INSERT_LIBRARIES=/tmp/lento.dylib XFDEFRAG_SLOW_US=1500"
           for r in femtovg software; do echo "== $r"; python3 $M slint prototipos/slint/target/release/xfdefrag-gui usb.img salida/$r SLINT_BACKEND=winit-$r $V || true; done
           echo "== skia"; python3 $M slint prototipos/slint/target/skia/aarch64-apple-darwin/release/xfdefrag-gui usb.img salida/skia SLINT_BACKEND=winit-skia $V || true
@@ -71,6 +72,7 @@ jobs:
         if: always()
         with: { name: mac, path: salida }
   linux:
+    if: ${{ !contains(github.event.head_commit.message, '[sin linux]') }}
     needs: imagen
     strategy: { fail-fast: false, matrix: { os: [ubuntu-22.04, ubuntu-22.04-arm] } }
     runs-on: ${{ matrix.os }}

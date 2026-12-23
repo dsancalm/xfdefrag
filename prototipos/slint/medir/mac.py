@@ -41,6 +41,14 @@ if kind == "slint":
     p.terminate(); p.wait()
     p = start(PROTO_IMAGE=img, PROTO_AUTO="10", PROTO_TRACE="1"); time.sleep(4); measure(p.pid, "analisis", 5)
     time.sleep(5); measure(p.pid, "trabajo", 12)
+    # salir como desde el Dock, a mitad de trabajo
+    t0 = time.time()
+    r = sh("swift", "-e", f"import AppKit; print(NSRunningApplication(processIdentifier: {p.pid})?.terminate() ?? false)")
+    try: print("salir desde el Dock:", r.stdout.strip(), r.stderr.strip()[:300], "código", p.wait(20), f"{time.time() - t0:.1f} s", flush=True)
+    except subprocess.TimeoutExpired: print("salir desde el Dock: sigue abierta", flush=True)
+    motor = os.environ.get("MOTOR")
+    if motor:
+        r = subprocess.run([motor, "check", img], input="", capture_output=True, text=True); print("imagen después:", r.returncode, r.stdout[-700:], r.stderr[-300:], flush=True)
 else:
     ev = f'tell application "System Events" to tell (first process whose unix id is {p.pid})\n'
     pos = re.findall(r"-?\d+", osa(ev + 'get position of window 1\nend tell')) or [0, 0]
