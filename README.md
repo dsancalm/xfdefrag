@@ -63,8 +63,6 @@ lista para usar.
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
 
-Desde la v1.7 la app no usa ningún navegador por dentro (antes, WebKit).
-
 Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
 
 <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="web/img/made-with-slint-dark.svg"><img src="web/img/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>

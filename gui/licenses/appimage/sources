@@ -1,6 +1,5 @@
 AppRun AppRun (https://github.com/AppImage/AppImageKit)
 libfuse libfuse (https://github.com/libfuse/libfuse)
-linuxdeploy-plugin-gtk linuxdeploy-plugin-gtk (https://github.com/linuxdeploy/linuxdeploy-plugin-gtk)
 mimalloc mimalloc (https://github.com/microsoft/mimalloc)
 musl musl (https://git.musl-libc.org/cgit/musl)
 squashfuse squashfuse (https://github.com/vasi/squashfuse)

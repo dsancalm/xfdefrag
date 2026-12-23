@@ -1,7 +1,9 @@
 # XFDefrag, la app gráfica
 
-Ventana para usar XFDefrag sin terminal, en Linux y macOS. Está hecha con
-Tauri 2 (Rust) y Svelte 5, con componentes de shadcn-svelte y un tema propio.
+Ventana para usar XFDefrag sin terminal, en Linux y macOS. Está hecha en Rust con
+[Slint](https://slint.dev), con los componentes de
+[shadcn-slint](https://github.com/dsancalm/shadcn-slint) y un tema propio (ADR-027 en
+[rust/DECISIONS.md](../rust/DECISIONS.md)).
 
 El trabajo lo hace el motor en Rust ([rust/engine](../rust/engine),
 `xfdefrag-engine`), que la app lleva enlazado y ejecuta en su mismo proceso:
@@ -13,42 +15,46 @@ prueba en un solo sitio.
 
 ## Compilar
 
-Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los
-avisos de licencia que la app enseña) y Node con pnpm 10 (se ha probado con Node 22). En
-Linux, además, las bibliotecas de sistema que pide Tauri, que están en sus
-[requisitos previos](https://v2.tauri.app/es/start/prerequisites/#linux).
+Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los avisos de licencia
+que la app enseña). En Linux, además, las cabeceras de fontconfig (`libfontconfig1-dev` en Debian y
+Ubuntu, `fontconfig-devel` en Fedora); en macOS, las herramientas de Xcode.
 
 ```sh
 cd gui
-pnpm install
-pnpm tauri dev        # ventana con recarga en caliente
-pnpm tauri build      # AppImage en Linux; .app y .dmg en macOS
+cargo run                                          # la app, en compilación de depuración
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test                                         # mapa, cola, textos y estado de la ventana
 ```
 
-El motor se compila con la app, como una dependencia más. En macOS,
-`pnpm tauri build --target universal-apple-darwin` saca una app universal
-(arm64 + x86_64).
+El motor se compila con la app, como una dependencia más. Con `XFD_ENGINE` (la ruta de
+`xfdefrag-json`) y `XFD_IMAGE` (una imagen de `rust/eq/mkimg.py`), `cargo test` desfragmenta y copia
+además con el motor de verdad.
 
-Comprobaciones rápidas:
+Los paquetes los hace [cargo-packager](https://github.com/crabnebula-dev/cargo-packager), con lo que
+dice `Cargo.toml` (`[package.metadata.packager]`), y salen en `target/package/`:
 
 ```sh
-pnpm check                                                 # Svelte y TypeScript
-pnpm test                                                  # mapa, cola y estado de la ventana
-cd src-tauri && cargo clippy --all-targets -- -D warnings  # Rust
-cargo test
+cargo install cargo-packager --version 0.11.8 --locked
+cargo build --release
+cargo packager --release --formats appimage        # en Linux
+cargo packager --release --formats app,dmg         # en macOS
 ```
 
-Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
-`rust/eq/mkimg.py`), `pnpm test` desfragmenta y copia además con el motor de verdad.
+La AppImage hay que hacerla en Debian o Ubuntu, y solo arranca donde la glibc sea al menos la de ese
+sistema: las publicadas se compilan en Ubuntu 22.04. Lleva dentro las bibliotecas que winit abre al
+arrancar en X11 y sus licencias (`appimage-licenses.sh`). La app universal de macOS (arm64 y x86_64)
+se hace uniendo dos compilaciones con `lipo`; las órdenes están en
+`.github/workflows/release.yml`.
 
 ## Cómo funciona
 
 - **Idioma**: castellano si el idioma del sistema es cualquier variante de
   español (`es`, `es-ES`, `es-MX`…), si no, inglés. Textos en
-  `src/lib/i18n/`.
+  `src/i18n.rs`.
 - **Tema**: claro u oscuro según el sistema. Los colores están en
-  `src/lib/tokens.css`, que es el mismo archivo que usa la web
-  (`web/css/tokens.css`). Si cambias uno, cópialo encima del otro.
+  `ui/theme/tokens.slint` y son los de la web (`web/css/tokens.css`). Si cambias uno, cambia el
+  otro: el CI comprueba que no difieren.
 - **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
   (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
   ventana. Cada ejecución del motor la recibe con `--fd` y trabaja con una
@@ -58,7 +64,7 @@ Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
   hay que repararlo con las herramientas del sistema. Al volver a
   analizarlo, pide permiso otra vez.
 - **La lista se refresca sola**: mientras está en pantalla se lee cada 3 segundos, contados desde
-  que acaba la lectura anterior (`watchDrives` en `src/lib/app.svelte.ts`, ADR-026). No hay botón
+  que acaba la lectura anterior (`watch_drives` en `src/flow.rs`, ADR-026). No hay botón
   de actualizar.
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
   app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
@@ -66,21 +72,21 @@ Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
 - **macOS**: la lista sale de la orden `list` del motor. Al abrirla, la app
   pide el permiso con la ventana del sistema (Authorization Services, con el
   nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
-  abre con ese permiso, sin preguntar nada más (`src-tauri/src/macos.rs`).
+  abre con ese permiso, sin preguntar nada más (`src/macos.rs`).
 - **Parar**: el botón Detener activa la parada del motor (`RunOpts::stop`),
   que abandona el movimiento en curso (o lo termina, si ya escribía el
   cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
   antes y espera a que el motor acabe.
 - **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
-  pantalla de copia propone el más pequeño donde cabe el archivo (`src/lib/gaps.ts`). Los demás
+  pantalla de copia propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás
   donde cabe llevan un punto en el mapa y se eligen con un clic o con los botones «anterior» y
   «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
 - **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, cada una
-  con su `--start` (`src/lib/queue.ts`, ADR-019). `pnpm test` prueba esas reglas.
+  con su `--start` (`src/queue.rs`, ADR-019). `cargo test` prueba esas reglas.
 - **Sin suspensión**: durante cada ejecución del motor, y 3 segundos más para
   que no haya un hueco entre dos archivos de la cola, la app pide al sistema
   que no se suspenda por inactividad
-  (`src-tauri/src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide
+  (`src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide
   al escritorio por D-Bus (`org.gnome.SessionManager` en GNOME, Cinnamon y
   MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si no responde
   ninguno, a logind. Si nada de eso funciona, el trabajo sigue igual, y si la
@@ -91,7 +97,7 @@ Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
   incoherente, tenga un trabajo interrumpido que reparar, haya dado un
   error de lectura/escritura (`io`) o del diario (`journal`), o el motor
   haya fallado a medias (un pánico: acaba sin el evento `done`). Eso lo
-  decide `src-tauri/src/engine.rs`, así que ningún botón de la ventana puede
+  decide `src/engine.rs`, así que ningún botón de la ventana puede
   saltárselo. Es igual en Linux y en macOS.
 
 ## Pruebas de extremo a extremo
