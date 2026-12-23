@@ -106,7 +106,7 @@ jobs:
         run: cat "$EQ_DIR"/diffs/*.diff "$EQ_DIR"/more/diffs-more/* 2>/dev/null || true
       - name: Keep the differences
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eq-diffs
           path: |
