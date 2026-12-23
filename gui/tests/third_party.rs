@@ -348,10 +348,18 @@ fn the_notices_file_is_up_to_date() {
     if std::env::var_os("UPDATE_NOTICES").is_some() {
         std::fs::write(FILE, &want).unwrap();
     }
-    assert!(
-        read(FILE) == want,
-        "THIRD-PARTY-NOTICES.md is not up to date: UPDATE_NOTICES=1 cargo test --test third_party"
-    );
+    let have = read(FILE);
+    if have != want {
+        let both = have.lines().zip(want.lines());
+        let i = both.take_while(|(a, b)| a == b).count();
+        panic!(
+            "THIRD-PARTY-NOTICES.md is not up to date: UPDATE_NOTICES=1 cargo test --test third_party\n\
+             first difference, line {}:\n  in the file: {:?}\n  should be:   {:?}",
+            i + 1,
+            have.lines().nth(i),
+            want.lines().nth(i),
+        );
+    }
 }
 
 // A library added to the AppImage without its licence here would go unseen.

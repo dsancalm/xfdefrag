@@ -172,7 +172,10 @@ pub struct Crate {
 pub fn crates(targets: &[&str]) -> Vec<Crate> {
     // no colours even with CARGO_TERM_COLOR=always (CI): the output is parsed
     let common = ["--locked", "--color", "never"];
-    let tree = ["tree", "-e", "normal", "--prefix", "none", "-f", "{p}"];
+    // procedural macros run while compiling and stay out of the app; besides,
+    // their dependencies are those of the system that compiles
+    let edges = "normal,no-proc-macro";
+    let tree = ["tree", "-e", edges, "--prefix", "none", "-f", "{p}"];
     // one at a time: together, each target gets the features of the others too
     let trees = targets
         .iter()
@@ -186,8 +189,8 @@ pub fn crates(targets: &[&str]) -> Vec<Crate> {
         let mut words = line.split(' ');
         let (name, version) = (words.next().unwrap(), words.next().unwrap());
         let version = version.strip_prefix('v').unwrap();
-        // "(proc-macro)", "(*)" (listed before) and the folder of our own
-        let from = words.find(|w| !["(proc-macro)", "(*)"].contains(w));
+        // "(*)" (listed before) and the folder of our own
+        let from = words.find(|w| *w != "(*)");
         match from {
             Some(w) if w.starts_with("(/") => continue,
             Some(_) => panic!("notices: crate from an unexpected source: {line}"),
