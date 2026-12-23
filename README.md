@@ -243,7 +243,7 @@ código de salida y la misma imagen byte a byte ([rust/eq/README.md](rust/eq/REA
 Cada *pull request* que toca `rust/` o `tests/` pasa por GitHub Actions: `cargo fmt`, `clippy`
 (también para macOS), las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en
 macOS. Al fusionar en `main` un cambio de versión de la app, GitHub Actions compila la app y la
-publica en *Releases* (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
+deja en *Releases* como borrador (ver [CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
 
 ## Contribuir
 
