@@ -7,7 +7,7 @@ import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
 import { Icon, Icons } from "../components/icon.slint";
 import { Select } from "../components/select.slint";
 import { ScrollArea } from "../components/scroll.slint";
-import { Body, Heading, Muted, Tiny } from "../components/text.slint";
+import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
 import { FaultBox, NoteLine, NoticeBox } from "../parts/alert.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -27,7 +27,7 @@ component QueueRow inherits Rectangle {
         padding-left: 38px;
         padding-right: 38px;
         spacing: 2px;
-        Body { text: root.file.name; font-weight: 500; wrap: char-wrap; }
+        Body { text: root.file.name; font-weight: 500; }
         Tiny { text: root.file.place; }
         if root.file.why != "": Tiny { text: root.file.why; color: Theme.destructive; }
     }
@@ -126,7 +126,7 @@ export component CopyFiles inherits Side {
 
                 VerticalLayout {
                     spacing: 6px;
-                    Body { text: State.dest-label; font-weight: 500; accessible-role: none; }
+                    Bare { text: State.dest-label; font-weight: 500; }
                     Select { icon: Icons.folder; label: State.dest-label; options: State.folders; chosen: State.dest; picked(i) => { Act.set-dest(i); } }
                 }
 
@@ -141,8 +141,8 @@ export component CopyFiles inherits Side {
                             accessible-role: AccessibleRole.text;
                             accessible-label: State.gap-text + ". " + State.gap-nth;
                             accessible-live-region: polite;
-                            Body { text: State.gap-text; accessible-role: none; }
-                            Tiny { text: State.gap-nth; accessible-role: none; }
+                            Bare { text: State.gap-text; }
+                            BareTiny { text: State.gap-nth; }
                         }
                         if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-left; label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
                         if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-right; label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }

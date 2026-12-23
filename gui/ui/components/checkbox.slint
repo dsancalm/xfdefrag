@@ -3,7 +3,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
 import { Icon, Icons } from "icon.slint";
-import { Body, Small } from "text.slint";
+import { Bare, BareSmall } from "text.slint";
 
 export component Checkbox inherits Rectangle {
     in property <bool> checked;
@@ -38,7 +38,7 @@ export component Checkbox inherits Rectangle {
     VerticalLayout {
         padding-left: 26px;
         spacing: 4px;
-        Body { text: root.text; font-weight: 500; accessible-role: none; }
-        if root.help != "": Small { text: root.help; accessible-role: none; }
+        Bare { text: root.text; font-weight: 500; }
+        if root.help != "": BareSmall { text: root.help; }
     }
 }

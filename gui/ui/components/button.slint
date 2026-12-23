@@ -3,7 +3,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
 import { Icon } from "icon.slint";
-import { Body } from "text.slint";
+import { Bare } from "text.slint";
 
 export enum ButtonVariant { default, outline, ghost, destructive, link }
 export enum ButtonSize { default, sm, lg, icon }
@@ -23,7 +23,7 @@ export component Button inherits Rectangle {
     /// Looks off and does nothing, but keeps the focus.
     in property <bool> idle;
     in property <bool> align-start;
-    in property <length> pad-start: size == ButtonSize.sm ? 12px : size == ButtonSize.lg ? 24px : size == ButtonSize.icon || variant == ButtonVariant.link ? 0px : 16px;
+    in property <length> pad-start: size == ButtonSize.sm ? 13px : size == ButtonSize.lg ? 25px : size == ButtonSize.icon || variant == ButtonVariant.link ? 0px : 17px;
     in property <length> pad-end: pad-start;
     in property <length> font-size: size == ButtonSize.lg ? 15px : 14px;
     in property <int> font-weight: 500;
@@ -40,7 +40,9 @@ export component Button inherits Rectangle {
         : hover ? Theme.accent
         : variant == ButtonVariant.outline ? Theme.background : Theme.accent.transparentize(100%);
     // brightness(1.1) and brightness(0.9)
-    property <brush> face: down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
+    // as if half there over the panel: the renderer fades each layer on its own, and the text would go too
+    property <bool> off: !enabled || idle;
+    property <brush> face: off && filled ? base.mix(Theme.card, 0.5) : down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
     property <float> press: down ? 0.98 : 1;
     property <float> scale: press * zoom;
     animate face { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
@@ -72,7 +74,7 @@ export component Button inherits Rectangle {
     Rectangle {
         width: parent.width * root.scale;
         height: parent.height * root.scale;
-        opacity: root.enabled && !root.idle ? 1 : 0.5;
+        opacity: root.off && !root.filled ? 0.5 : 1;
 
         Rectangle {
             border-radius: 9.6px;
@@ -98,14 +100,13 @@ export component Button inherits Rectangle {
             alignment: root.align-start ? start : center;
             cross-axis-alignment: center;
             if root.icon != "": Icon { source: root.icon; size: root.icon-size; color: root.icon-color; }
-            if root.text != "": Body {
+            if root.text != "": Bare {
                 text: root.text;
-                color: root.fg;
+                color: root.off && root.filled ? root.fg.mix(Theme.card, 0.5) : root.fg;
                 font-size: root.font-size * root.scale;
                 font-weight: root.font-weight;
                 vertical-alignment: center;
                 wrap: no-wrap;
-                accessible-role: none;
             }
             @children
         }

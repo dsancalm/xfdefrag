@@ -8,12 +8,15 @@
 slint::include_modules!();
 #[path = "../src/i18n.rs"]
 mod i18n;
+#[path = "../src/map.rs"]
+mod map;
 
 use i18n::{bytes, num, t, tn, tv};
+use map::{MapPanel, Shown};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, Global, Image, LogicalPosition, Model, ModelRc, Rgb8Pixel, Rgba8Pixel};
-use slint::{SharedPixelBuffer, SharedString, VecModel};
+use slint::{ComponentHandle, Global, LogicalPosition, Model, ModelRc, Rgb8Pixel};
+use slint::{SharedString, VecModel};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 const LONG: &str = "Vacaciones_en_la_montaña_con_toda_la_familia_y_los_vecinos_del_quinto_copia_de_seguridad_definitiva_version_final_revisada_por_segunda_vez_con_todas_las_fotos_sin_borrar_ninguna_0123456789_0123456789.iso";
@@ -25,26 +28,6 @@ fn s(x: impl AsRef<str>) -> SharedString {
     x.as_ref().into()
 }
 
-/// A plain drawing of a map, one image per row; the app's own is src/map.rs.
-fn paint(cells: &[u8], cols: usize, px: usize, dark: bool) -> Vec<Image> {
-    let light = [0xD9D4CA, 0x3A3733, 0xDB4527, 0x8A8378, 0xA86F00, 0x22A061u32];
-    let night = [0x2A2825, 0x6E675D, 0xFF7A5C, 0x837B70, 0xFFC94D, 0x6EE0A6u32];
-    let side = px * 82 / 100;
-    cells
-        .chunks(cols)
-        .map(|row| {
-            let mut b = SharedPixelBuffer::<Rgba8Pixel>::new((cols * px) as u32, px as u32);
-            for (i, p) in b.make_mut_slice().iter_mut().enumerate() {
-                let (x, y) = (i % (cols * px), i / (cols * px));
-                if let Some(&c) = row.get(x / px).filter(|_| x % px < side && y < side) {
-                    let [_, r, g, b] = if dark { night } else { light }[c as usize].to_be_bytes();
-                    *p = Rgba8Pixel { r, g, b, a: 255 };
-                }
-            }
-            Image::from_rgba8(b)
-        })
-        .collect()
-}
 fn cells(n: usize, classes: &[u8]) -> Vec<u8> {
     let mut seed = 7u32;
     let mut out = vec![];
@@ -114,9 +97,8 @@ fn facts(st: &State) {
         fact("facts.free", bytes(12.6e9), tv("facts.holes", &[("n", num(1225.)), ("a", bytes(524e6))])),
     ]));
 }
-fn legend(st: &State, keys: &[(&str, u8)], dark: bool, scale: f32) {
-    let swatch = |c: u8| paint(&[c], 1, (12.2 * scale) as usize, dark).remove(0);
-    st.set_legend(list(keys.iter().map(|(k, c)| Swatch { label: s(t(k)), image: swatch(*c) }).collect()));
+fn legend(st: &State, maps: &MapPanel, keys: &[(&str, map::Swatch)]) {
+    st.set_legend(list(keys.iter().map(|(k, c)| Swatch { label: s(t(k)), image: maps.swatch(*c) }).collect()));
 }
 
 const NAMES: &str = "drives drives-one drives-many drives-loading drives-empty drives-no-udisks drives-fault drives-not-mounted \
@@ -125,23 +107,24 @@ plan plan-computing plan-nothing plan-stuck progress progress-stopping progress-
 result result-stopped result-copy result-some recover recover-cut recover-fault dirty \
 copy copy-empty copy-long copy-fault format format-reading format-fault format-going format-ask close close-waiting";
 
-fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
+fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
+    use map::Swatch::{Class, Mark, Target};
     let st = State::get(app);
     st.set_version(s("1.7.0"));
     st.set_drives_loading(false);
     let map = |classes: &[u8]| {
-        let px = ((app.window().size().width as f32 / scale - 432.) / 64. * scale) as usize;
-        Map::get(app).set_rows(list(paint(&cells(2032, classes), 64, px, dark)));
+        maps.show(Some(("/dev/sdb1", Shown { cells: cells(2032, classes), live: classes.contains(&4), ..Default::default() })));
     };
-    let base = [("cls.1", 1), ("cls.2", 2), ("cls.0", 0)];
+    let base = [("cls.1", Class(1)), ("cls.2", Class(2)), ("cls.0", Class(0))];
     let mixed = [1, 1, 2, 1, 0, 2, 1, 1, 0];
     match name.split('-').next().unwrap() {
         "drives" => {
             st.set_screen(Screen::Drives);
+            maps.show(None);
             let mut all = vec![
                 drive("/dev/sdb1", "PENDRIVE", "exFAT", 32e9, "/media/usuario/PENDRIVE", DriveKind::Usb),
                 drive("/dev/mmcblk0p1", "SD_CAMARA", "FAT32", 134e6, "/media/usuario/SD_CAMARA", DriveKind::Sd),
-                drive("/dev/sdc1", t("drives.noName"), "exFAT", 67.1e6, "", DriveKind::Disk),
+                drive("/dev/sdc1", if name == "drives-many" { "Cañón 写真🎮" } else { t("drives.noName") }, "exFAT", 67.1e6, "", DriveKind::Disk),
             ];
             match name {
                 "drives-loading" => return st.set_drives_loading(true),
@@ -194,7 +177,7 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
                 }
                 _ => {
                     map(if name == "analysis-none" { &[1, 1, 0] } else { &mixed });
-                    legend(&st, &[&base[..], &[("cls.3long", 3)]].concat(), dark, scale);
+                    legend(&st, maps, &[&base[..], &[("cls.3long", Class(3))]].concat());
                     facts(&st);
                     st.set_analysis_ready(true);
                     st.set_go_label(s(t("analysis.defrag")));
@@ -235,7 +218,7 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
         "plan" => {
             header(&st, "top.analysis", "PENDRIVE");
             map(&mixed);
-            legend(&st, &base, dark, scale);
+            legend(&st, maps, &base);
             facts(&st);
             st.set_go_enabled(true);
             let (title, lead) = match name {
@@ -276,7 +259,7 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
             header(&st, "top.drives", "PENDRIVE");
             st.set_back_enabled(false);
             map(&[1, 1, 0, 1, 4, 1, 5, 0, 2]);
-            legend(&st, &[&base[..], &[("cls.3", 3), ("cls.4", 4), ("cls.5", 5)]].concat(), dark, scale);
+            legend(&st, maps, &[&base[..], &[("cls.3", Class(3)), ("cls.4", Class(4)), ("cls.5", Class(5))]].concat());
             st.set_title(s(t(match name {
                 "progress-stopping" => "progress.stoppingTitle",
                 "progress-copy" => "progress.copyTitle",
@@ -308,7 +291,7 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
             header(&st, "top.drives", "PENDRIVE");
             st.set_can_reanalyze(true);
             map(&[1, 1, 1, 0]);
-            legend(&st, &base, dark, scale);
+            legend(&st, maps, &base);
             facts(&st);
             st.set_go_label(s(t("analysis.copy")));
             st.set_go_enabled(true);
@@ -400,8 +383,10 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
         }
         "copy" => {
             header(&st, "top.analysis", "PENDRIVE");
-            map(&mixed);
-            legend(&st, &[&base[..], &[("cls.3", 3), ("cls.t", 5), ("cls.g", 0)]].concat(), dark, scale);
+            let map = cells(2032, &mixed);
+            let marks = map.chunks(8).flat_map(|c| [(c.iter().all(|x| *x == 0)) as u8; 8]).collect();
+            maps.show(Some(("/dev/sdb1", Shown { cells: map, targets: vec![(700, 790)], marks: Some(marks), ..Default::default() })));
+            legend(&st, maps, &[&base[..], &[("cls.3", Class(3)), ("cls.t", Target), ("cls.g", Mark)]].concat());
             facts(&st);
             st.set_go_label(s(t("copy.go")));
             st.set_dest_label(s(tv("copy.dest", &[("a", "PENDRIVE".into())])));
@@ -480,7 +465,7 @@ fn show(app: &AppWindow, name: &str, dark: bool, scale: f32) {
             st.set_screen(Screen::Format);
         }
         _ => {
-            show(app, "progress", dark, scale);
+            show(app, maps, "progress");
             st.set_close_title(s(t("close.title")));
             st.set_close_body(s(t("close.body")));
             st.set_close_keep(s(t("close.keep")));
@@ -575,6 +560,9 @@ fn main() {
     fmt.on_bytes(|n| bytes(n.into()).into());
     fmt.on_words(|x| list(x.split_whitespace().map(SharedString::from).collect()));
     answer(&app);
+    let maps = MapPanel::new(&app);
+    let m = maps.clone();
+    app.on_look_changed(move || m.refresh());
     let mit = "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction.\n";
     let licence = |i: usize| Licence { names: s(format!("crate-{i} 1.0.{i}, otro-crate 0.{i}")), text: s(mit.repeat(1 + i % 5)) };
     State::get(&app).set_licences(list((0..300).map(licence).collect()));
@@ -587,7 +575,7 @@ fn main() {
         let weak = app.as_weak();
         slint::Timer::single_shot(Duration::from_millis(300), move || {
             let app = weak.unwrap();
-            show(&app, &name, dark, app.window().scale_factor());
+            show(&app, &maps, &name);
         });
         return app.run().unwrap();
     };
@@ -595,7 +583,7 @@ fn main() {
     window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
     window.set_size(slint::PhysicalSize::new((w * scale) as u32, (h * scale) as u32));
     window.dispatch_event(WindowEvent::WindowActiveChanged(true));
-    show(&app, &name, dark, scale);
+    show(&app, &maps, &name);
     let (pw, ph) = ((w * scale) as usize, (h * scale) as usize);
     let mut buffer = vec![Rgb8Pixel::default(); pw * ph];
     let mut run = |ms: u64| {
@@ -605,6 +593,7 @@ fn main() {
             slint::platform::update_timers_and_animations();
             // a frame now and then is enough to make what appears, and it is slow
             if step % 12 > 1 {
+                std::thread::sleep(Duration::from_millis(16)); // the map's clock is the real one
                 continue;
             }
             window.request_redraw();

@@ -3,7 +3,7 @@
 // `compare` asks for two columns.
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Figure, FigureKind, Fmt } from "../state.slint";
-import { Body, Muted, Tiny } from "../components/text.slint";
+import { Bare, BareMuted, BareTiny, Body, Muted, Tiny } from "../components/text.slint";
 
 /// A figure that runs to its value. Screen readers get only the value.
 component Count inherits Body {
@@ -22,9 +22,12 @@ component Count inherits Body {
 export component Figures inherits VerticalLayout {
     in property <[Figure]> rows;
     in property <bool> compare;
-    // of the two columns of values, as wide as their widest
-    property <length> was: max(was-head.preferred-width, was-col.preferred-width);
-    property <length> now: max(now-head.preferred-width, now-col.preferred-width);
+    // of the two columns of values: what is left over is shared out by width, as in an HTML table
+    property <length> was-min: max(was-head.preferred-width, was-col.preferred-width) + 12px;
+    property <length> now-min: max(now-head.preferred-width, now-col.preferred-width) + 12px;
+    property <float> share: max(1, self.width / (labels.preferred-width + was-min + now-min));
+    property <length> was: was-min * share - 12px;
+    property <length> now: now-min * share - 12px;
 
     if root.compare: HorizontalLayout {
         padding-bottom: 6px;
@@ -48,9 +51,10 @@ export component Figures inherits VerticalLayout {
     Rectangle {
         height: 0;
         visible: false;
-        was-head := Tiny { x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
-        now-head := Tiny { x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
-        was-col := VerticalLayout { x: 0; for row in root.rows: Body { text: row.was; wrap: no-wrap; } }
-        now-col := VerticalLayout { x: 0; for row in root.rows: Body { text: row.value; font-weight: 500; wrap: no-wrap; } }
+        was-head := BareTiny { x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
+        now-head := BareTiny { x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
+        labels := VerticalLayout { x: 0; for row in root.rows: BareMuted { text: row.label; font-size: 13px; wrap: no-wrap; } }
+        was-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.was; wrap: no-wrap; } }
+        now-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.value; font-weight: 500; wrap: no-wrap; } }
     }
 }

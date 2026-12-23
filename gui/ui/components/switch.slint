@@ -2,7 +2,7 @@
 // The switch of shadcn/ui with its label.
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { Muted } from "text.slint";
+import { BareMuted } from "text.slint";
 
 export component Switch inherits Rectangle {
     in property <bool> checked;
@@ -43,6 +43,6 @@ export component Switch inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: 42px;
-        Muted { text: root.text; font-size: 13px; leading: 18.57px; vertical-alignment: center; wrap: no-wrap; accessible-role: none; }
+        BareMuted { text: root.text; font-size: 13px; leading: 18.57px; vertical-alignment: center; }
     }
 }

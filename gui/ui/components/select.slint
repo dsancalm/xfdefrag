@@ -5,7 +5,7 @@ import { Theme, Motion, Area } from "../theme/tokens.slint";
 import { SelectOption } from "../state.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
 import { Icon, Icons } from "icon.slint";
-import { Body, Tiny } from "text.slint";
+import { Bare, BareTiny } from "text.slint";
 import { Panel } from "panel.slint";
 import { ListView } from "scroll.slint";
 
@@ -75,7 +75,7 @@ export component Select inherits Rectangle {
             padding-right: 11px;
             spacing: 10px;
             if root.icon != "": VerticalLayout { alignment: center; Icon { source: root.icon; color: Theme.muted-foreground; } }
-            Body { text: root.options[root.chosen].text; vertical-alignment: center; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; min-width: 0; accessible-role: none; }
+            Bare { text: root.options[root.chosen].text; vertical-alignment: center; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; min-width: 0; }
             VerticalLayout { alignment: center; Icon { source: Icons.chevron-down; color: Theme.muted-foreground; } }
         }
     }
@@ -158,8 +158,8 @@ export component Select inherits Rectangle {
                             padding: 4px;
                             padding-left: 8px;
                             padding-right: 32px;
-                            Body { text: o.text; wrap: no-wrap; overflow: elide; accessible-role: none; }
-                            if o.why != "": Tiny { text: o.why; wrap: no-wrap; overflow: elide; accessible-role: none; }
+                            Bare { text: o.text; wrap: no-wrap; overflow: elide; }
+                            if o.why != "": BareTiny { text: o.why; wrap: no-wrap; overflow: elide; }
                         }
                         if i == root.chosen: Icon { x: parent.width - 24px; source: Icons.check; }
                     }
