@@ -63,9 +63,9 @@ lista para usar.
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
 
-En macOS, la ventana necesita la versión de WebKit que trae Safari 16.4 o posterior.
-
 Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
+
+<a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset="web/img/made-with-slint-dark.svg"><img src="web/img/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
 
 **macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
 certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
@@ -91,7 +91,9 @@ casi todos los escritorios (no hace falta `libfuse2`). Si no arranca y dice `No 
 fusermount binary found`, instala el paquete `fuse3` (`sudo apt install fuse3` o
 `sudo dnf install fuse3`), o ábrela sin FUSE con
 `./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
-agente de polkit la app no puede abrir las unidades, pero sí imágenes de disco.
+agente de polkit la app no puede abrir las unidades, pero sí imágenes de disco. Las ventanas para
+elegir archivos son las del escritorio: las abre `xdg-desktop-portal`, que traen casi todos, o, si
+no está, el programa `zenity`.
 
 Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
 
@@ -171,7 +173,7 @@ El diario se guarda en dos sitios, con el mismo formato que la v1.3:
 ## Estructura del proyecto
 
 ```
-gui/                  la app (Tauri 2 y Svelte 5); ver gui/README.md
+gui/                  la app (Rust y Slint); ver gui/README.md
 rust/
   engine/             el motor: lee y escribe FAT/exFAT, planifica, diario, copia
   xfdefrag-json/      binario solo para pruebas, no se publica
@@ -225,6 +227,11 @@ Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licenc
 vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
 salvo el logo de GitHub, que es de Octicons (MIT).
 La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
-iconos, las fuentes y las bibliotecas de Rust y de JavaScript que lleva dentro. En la AppImage
-también salen los de las bibliotecas del sistema que la acompañan (WebKitGTK, GTK y otras de
-Ubuntu, muchas con licencia LGPL), con la dirección del código fuente de cada una.
+iconos, las fuentes y las bibliotecas de Rust que lleva dentro. En la AppImage también salen los de
+las pocas bibliotecas del sistema que la acompañan (las de X11 y del teclado, de Ubuntu), con la
+dirección del código fuente de cada una.
+
+La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia
+*Royalty-free Desktop, Mobile, and Web Applications 2.0*. No es una licencia libre: permite repartir Slint dentro de una
+app de escritorio como esta, pero no suelto ni en sistemas embebidos. Slint también se ofrece con la
+GPL-3.0 y con una licencia comercial.
