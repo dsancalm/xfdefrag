@@ -856,6 +856,7 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     });
     assert_eq!(b.app.data().screen, Screen::Result);
     assert!(!b.app.data().close_asked);
+    never_says(&b.screen(), "¿Detener y cerrar?");
     // while the system asks for the password there is something to wait for
     let (answer, open) = later();
     let open = RefCell::new(Some(open));

@@ -617,7 +617,8 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(f) else {
                 continue;
             };
-            for key in text.split('"').filter(|s| is_key(s)) {
+            let imported = |s: &str| s.ends_with(".slint");
+            for key in text.split('"').filter(|s| is_key(s) && !imported(s)) {
                 n += 1;
                 let known = TEXTS.iter().any(|t| t.0 == key)
                     || key.starts_with("fsck.") && key.ends_with("fat");
