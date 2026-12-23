@@ -1,0 +1,350 @@
+// Pila de notificaciones al estilo de sonner: se apilan en una esquina y se despliegan al pasar el ratón.
+// Entran deslizándose, se cierran solas (o con su botón o Escape) y se desvanecen; los lectores de pantalla las anuncian.
+// Ponlo como último hijo de la ventana; los datos llegan como modelo `[SonnerToast]` y tú quitas cada toast en `dismissed`.
+// Para un aviso con contenido propio, mete SonnerCard dentro del Toaster.
+
+import { Theme } from "../theme/tokens.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { Icon, IconPaths } from "icon.slint";
+
+export enum SonnerType { default, success, info, warning, error, loading }
+
+export enum SonnerPosition { top-left, top-center, top-right, bottom-left, bottom-center, bottom-right }
+
+export struct SonnerToast {
+    type: SonnerType,
+    title: string,
+    description: string,
+    /// Texto del botón de acción; vacío = sin botón.
+    action: string,
+    /// Texto del botón de cancelar; vacío = sin botón.
+    cancel: string,
+    /// Icono propio (un trazo de IconPaths); vacío, el del tipo.
+    icon: string,
+    /// Color del icono y, con `colored-border`, del borde. Transparente: el del texto.
+    color: color,
+    colored-border: bool,
+    /// Fondo y texto intercambiados.
+    invert: bool,
+    /// Tiempo en pantalla de este aviso. 0s usa el `duration` del Toaster; negativo, no caduca.
+    duration: duration,
+}
+
+/// Aviso con contenido propio (como `toast.custom` de sonner): avatar, progreso, varios botones…
+/// Ponlo dentro del Toaster, que lo apila junto a los demás, y ábrelo con `open = true`.
+/// Escribe tus textos con `content-color` y `muted-color` para que se lean también con `invert`,
+/// y sobre fondo invertido usa botones `secondary`.
+export component SonnerCard inherits Rectangle {
+    in-out property <bool> open;
+    /// Fondo y texto intercambiados.
+    in property <bool> invert;
+    /// Color del borde; transparente, el del tema.
+    in property <color> accent-color: transparent;
+    /// Tiempo hasta cerrarse solo (pausa al pasar el ratón); 0s lo deja hasta que se cierra.
+    in property <duration> duration;
+    /// Muestra un botón de cierre en la esquina.
+    in property <bool> close-button;
+    in property <string> close-label: "Close";
+    out property <color> content-color: invert ? Theme.background : Theme.popover-foreground;
+    out property <color> muted-color: invert ? Theme.background.transparentize(25%) : Theme.muted-foreground;
+    /// Se cerró solo, con su botón o con Escape.
+    callback dismissed();
+
+    public function close() {
+        if root.open {
+            root.open = false;
+            root.dismissed();
+        }
+    }
+
+    preferred-width: 356px;
+    // Pon `accessible-label` con lo que dice el aviso.
+    accessible-role: groupbox;
+    accessible-live-region: polite;
+    height: open ? content.preferred-height : 0;
+    animate height { duration: Theme.duration-normal; easing: ease-out; }
+
+    Timer {
+        interval: root.duration;
+        running: root.open && root.duration > 0 && !hover.has-hover;
+        triggered => { root.close(); }
+    }
+
+    Rectangle {
+        y: root.open ? 0 : 16px;
+        height: content.preferred-height;
+        opacity: root.open ? 1 : 0;
+        // Invisible del todo, para que no reciba clics ni foco.
+        visible: self.opacity > 0;
+        background: root.invert ? Theme.foreground : Theme.popover;
+        border-width: 1px;
+        border-color: root.accent-color.alpha > 0 ? root.accent-color : root.invert ? Theme.foreground : Theme.border;
+        border-radius: Theme.radius-lg;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.overlay.transparentize(80%);
+        animate y, opacity { duration: Theme.duration-normal; easing: ease-out; }
+
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.close();
+                    return accept;
+                }
+                reject
+            }
+
+            hover := TouchArea {
+                content := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    @children
+                }
+
+                if root.close-button: Button {
+                    x: -7px;
+                    y: -7px;
+                    width: 20px;
+                    height: 20px;
+                    icon: IconPaths.x;
+                    variant: ButtonVariant.ghost;
+                    size: ButtonSize.icon-xs;
+                    accessible-label: root.close-label;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.popover;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}
+
+export component Toaster inherits Rectangle {
+    /// Toasts en orden de llegada: el último es el más reciente y va delante.
+    in property <[SonnerToast]> toasts;
+    in property <SonnerPosition> position: SonnerPosition.bottom-right;
+    /// Muestra la pila desplegada siempre, no solo al pasar el ratón.
+    in property <bool> expand;
+    /// Muestra un botón de cierre en cada toast.
+    in property <bool> close-button;
+    /// Tiempo en pantalla antes de cerrarse solos (pausa al pasar el ratón); 0s los deja hasta que se cierran a mano.
+    /// Los de tipo loading no caducan.
+    in property <duration> duration: 4s;
+    /// Máximo de toasts visibles a la vez.
+    in property <int> visible-toasts: 3;
+    /// Etiqueta accesible del botón de cierre.
+    in property <string> close-label: "Close";
+    /// Se pulsó el botón de acción del toast `index` (después se cierra solo, como en sonner).
+    callback action-clicked(index: int);
+    /// Se pulsó el botón de cancelar del toast `index` (después se cierra solo).
+    callback cancel-clicked(index: int);
+    /// El toast `index` terminó de desvanecerse (caducó o se cerró): quítalo del modelo.
+    callback dismissed(index: int);
+
+    // Medidas de sonner: ancho 356px (menos si la ventana no da), hueco 14px, margen 24px a los bordes.
+    property <length> offset: 24px;
+    property <length> toast-width: min(356px, root.width - 2 * root.offset);
+    property <length> gap: 14px;
+    property <bool> top: position == SonnerPosition.top-left || position == SonnerPosition.top-center || position == SonnerPosition.top-right;
+    property <bool> expanded: expand || stack.has-hover;
+
+    property <length> between: toasts.length > 0 && custom.preferred-height > 0 ? gap : 0;
+
+    stack := TouchArea {
+        x: root.position == SonnerPosition.top-left || root.position == SonnerPosition.bottom-left ? root.offset
+            : root.position == SonnerPosition.top-center || root.position == SonnerPosition.bottom-center ? (root.width - root.toast-width) / 2
+            : root.width - root.offset - root.toast-width;
+        y: root.top ? root.offset : root.height - root.offset - self.height;
+        width: root.toast-width;
+        height: list.preferred-height + custom.preferred-height + root.between;
+
+        list := FlexboxLayout {
+            x: 0;
+            y: root.top ? custom.preferred-height + root.between : 0;
+            width: parent.width;
+            height: self.preferred-height;
+            // Arriba, el más reciente va primero: se invierte el orden del modelo.
+            flex-direction: root.top ? FlexboxLayoutDirection.column-reverse : FlexboxLayoutDirection.column;
+            flex-wrap: FlexboxLayoutWrap.no-wrap;
+
+            for toast[index] in root.toasts: slot := Rectangle {
+                // Cuántos toasts más recientes tiene delante.
+                property <int> before: root.toasts.length - 1 - index;
+                property <bool> is-front: before == 0;
+                property <bool> shown: before < root.visible-toasts;
+                property <length> full-height: content.preferred-height;
+                property <length> gap-after: is-front ? 0 : root.gap;
+                property <bool> entered;
+                property <bool> leaving;
+                property <bool> done;
+                property <duration> lifetime: toast.duration != 0 ? toast.duration : root.duration;
+                property <color> fg: toast.invert ? Theme.background : Theme.popover-foreground;
+                property <color> tone: toast.color.alpha > 0 ? toast.color : fg;
+                property <bool> has-icon: toast.icon != "" || toast.type != SonnerType.default;
+
+                // Plegada, solo ocupa sitio el de delante; desplegada, cada uno más su hueco.
+                height: !shown || leaving ? 0 : root.expanded ? full-height + gap-after : is-front ? full-height : 0;
+                animate height { duration: Theme.duration-normal; easing: ease-out; }
+
+                init => { self.entered = true; }
+
+                // Cierre automático; se detiene mientras el puntero está encima.
+                Timer {
+                    interval: slot.lifetime;
+                    running: slot.lifetime > 0 && toast.type != SonnerType.loading && !slot.leaving && !stack.has-hover;
+                    triggered => { slot.leaving = true; }
+                }
+                // Avisa cuando termina el desvanecimiento.
+                Timer {
+                    interval: Theme.duration-normal;
+                    running: slot.leaving && !slot.done;
+                    triggered => {
+                        slot.done = true;
+                        root.dismissed(index);
+                    }
+                }
+
+                card := Rectangle {
+                    // Plegada, los de detrás asoman 14px por cada toast y se estrechan un 5 % cada uno.
+                    property <float> scale: root.expanded ? 1 : 1 - 0.05 * slot.before;
+                    x: (root.toast-width - self.width) / 2;
+                    width: root.toast-width * scale;
+                    // Plegados, de cada uno de detrás quedan 32px tapados (menos que el toast más bajo).
+                    // Al entrar, llega 16px desde el borde de la ventana.
+                    property <length> peek: root.gap * slot.before;
+                    y: (root.expanded ? (root.top ? slot.gap-after : 0)
+                        : slot.is-front ? 0
+                        : root.top ? self.peek - self.height
+                        : -self.peek)
+                        + (slot.entered ? 0 : root.top ? -16px : 16px);
+                    height: root.expanded || slot.is-front ? slot.full-height : self.peek + 32px;
+                    opacity: slot.shown && slot.entered && !slot.leaving ? 1 : 0;
+                    background: toast.invert ? Theme.foreground : Theme.popover;
+                    border-width: 1px;
+                    border-color: toast.colored-border ? slot.tone : toast.invert ? Theme.foreground : Theme.border;
+                    border-radius: Theme.radius-lg;
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: Theme.overlay.transparentize(80%);
+                    accessible-role: groupbox;
+                    accessible-label: toast.title;
+                    accessible-description: toast.description;
+                    accessible-live-region: toast.type == SonnerType.error ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+                    animate x, y, width, height, opacity { duration: Theme.duration-normal; easing: ease-out; }
+
+                    // Escape cierra el toast cuando el foco está en uno de sus botones.
+                    FocusScope {
+                        focus-on-click: false;
+                        focus-on-tab-navigation: false;
+                        key-pressed(event) => {
+                            if event.text == Key.Escape {
+                                slot.leaving = true;
+                                return accept;
+                            }
+                            reject
+                        }
+
+                        content := HorizontalLayout {
+                            // Plegada, el contenido de los de detrás no se ve.
+                            opacity: root.expanded || slot.is-front ? 1 : 0;
+                            animate opacity { duration: Theme.duration-normal; }
+                            padding: 16px;
+                            padding-left: slot.has-icon ? 13px : 16px;
+                            spacing: 10px;
+
+                            if slot.has-icon: Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: toast.icon != "" ? toast.icon
+                                    : toast.type == SonnerType.success ? IconPaths.check-circle
+                                    : toast.type == SonnerType.info ? IconPaths.info
+                                    : toast.type == SonnerType.warning ? IconPaths.alert-triangle
+                                    : toast.type == SonnerType.error ? IconPaths.octagon-x
+                                    : IconPaths.loader;
+                                color: slot.tone;
+                                transform-rotation: toast.type == SonnerType.loading ? mod(animation-tick() / 1ms, 1000) * 0.36deg : 0;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: toast.title;
+                                    color: slot.fg;
+                                    font-size: 13px;
+                                    font-weight: Theme.font-medium;
+                                    wrap: word-wrap;
+                                }
+                                if toast.description != "": Text {
+                                    text: toast.description;
+                                    color: toast.invert ? Theme.background.transparentize(25%) : Theme.muted-foreground;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if toast.cancel != "": VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                Button {
+                                    text: toast.cancel;
+                                    size: ButtonSize.xs;
+                                    variant: ButtonVariant.secondary;
+                                    clicked => {
+                                        root.cancel-clicked(index);
+                                        slot.leaving = true;
+                                    }
+                                }
+                            }
+
+                            if toast.action != "": VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                Button {
+                                    text: toast.action;
+                                    size: ButtonSize.xs;
+                                    // Sobre fondo invertido, `primary` se confundiría con él.
+                                    variant: toast.invert ? ButtonVariant.secondary : ButtonVariant.default;
+                                    clicked => {
+                                        root.action-clicked(index);
+                                        slot.leaving = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.close-button && toast.type != SonnerType.loading && (root.expanded || slot.is-front): Button {
+                            x: -7px;
+                            y: -7px;
+                            width: 20px;
+                            height: 20px;
+                            icon: IconPaths.x;
+                            variant: ButtonVariant.ghost;
+                            size: ButtonSize.icon-xs;
+                            accessible-label: root.close-label;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.popover;
+                            clicked => { slot.leaving = true; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Los SonnerCard, en el lado de la esquina.
+        custom := VerticalLayout {
+            x: 0;
+            y: root.top ? 0 : list.preferred-height + root.between;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: root.gap;
+            @children
+        }
+    }
+}

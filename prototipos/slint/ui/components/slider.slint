@@ -1,0 +1,270 @@
+// Deslizador de uno o varios valores, horizontal o vertical, con marcas y valor sobre el tirador.
+// Teclado: flechas (un paso), Re Pág/Av Pág (diez pasos), Inicio y Fin; con varios tiradores, Tab pasa de uno a otro.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export enum SliderOrientation { horizontal, vertical }
+
+export component Slider inherits Rectangle {
+    in-out property <float> value;
+    /// Varios tiradores, de menor a mayor (dos forman un rango). Si tiene elementos, se ignora `value`.
+    in-out property <[float]> values;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    /// Incremento de cada paso; el valor siempre cae en un múltiplo desde `minimum`.
+    in property <float> step: 1;
+    in property <SliderOrientation> orientation: SliderOrientation.horizontal;
+    /// Dibuja una marca cada `tick-step` unidades; 0 no dibuja ninguna.
+    in property <float> tick-step;
+    /// Muestra el valor junto a cada tirador.
+    in property <bool> show-value;
+    /// Texto detrás del valor mostrado (« %», « €»).
+    in property <string> value-suffix;
+    in property <bool> enabled: true;
+    /// Un valor cambió por arrastre, clic o teclado; recibe el del tirador movido.
+    callback changed(value: float);
+    /// El usuario soltó el tirador (o cambió el valor con el teclado): valor definitivo.
+    callback released(value: float);
+
+    property <length> thumb-size: 16px;
+    property <bool> vertical: orientation == SliderOrientation.vertical;
+    property <int> count: values.length > 0 ? values.length : 1;
+    property <int> decimals: step == Math.round(step) ? 0 : Math.abs(step * 10 - Math.round(step * 10)) < 0.001 ? 1 : 2;
+    // Sitio para la etiqueta del valor (encima, o a la derecha en vertical) y para las marcas.
+    property <length> value-room: !show-value ? 0 : vertical ? 56px : 28px;
+    property <length> tick-room: tick-step > 0 ? 8px : 0;
+    property <length> thickness: thumb-size + tick-room + value-room;
+    property <length> track-length: vertical ? self.height : self.width;
+    property <int> active;
+    property <bool> keyboard-focus;
+    property <bool> hovering;
+    property <bool> stacked;
+
+    pure function value-of(index: int) -> float {
+        return root.values.length > 0 ? root.values[index] : root.value;
+    }
+
+    // Distancia desde el inicio de la pista (izquierda o abajo) hasta el borde del tirador.
+    pure function offset-of(v: float) -> length {
+        return (root.maximum > root.minimum ? (clamp(v, root.minimum, root.maximum) - root.minimum) / (root.maximum - root.minimum) : 0)
+            * (root.track-length - root.thumb-size);
+    }
+
+    function set-value(raw: float) {
+        if !root.enabled {
+            return;
+        }
+        let low = root.active > 0 ? root.value-of(root.active - 1) : root.minimum;
+        let high = root.active < root.count - 1 ? root.value-of(root.active + 1) : root.maximum;
+        let snapped = clamp(root.minimum + Math.round((raw - root.minimum) / root.step) * root.step, low, high);
+        if snapped != root.value-of(root.active) {
+            if root.values.length > 0 {
+                root.values[root.active] = snapped;
+            } else {
+                root.value = snapped;
+            }
+            root.changed(snapped);
+        }
+    }
+
+    // Al pulsar sobre dos tiradores juntos, sale el que puede ir hacia donde va el puntero.
+    function drag-to(raw: float) {
+        if root.stacked && Math.abs(raw - root.value-of(root.active)) >= root.step {
+            if root.active < root.count - 1 && raw > root.value-of(root.active) && root.value-of(root.active + 1) == root.value-of(root.active) {
+                root.active += 1;
+            } else if root.active > 0 && raw < root.value-of(root.active) && root.value-of(root.active - 1) == root.value-of(root.active) {
+                root.active -= 1;
+            }
+            root.stacked = false;
+        }
+        root.set-value(raw);
+    }
+
+    // Posición del puntero medida desde el inicio de la pista, como valor.
+    pure function value-at(x: length, y: length) -> float {
+        return root.minimum + clamp(((root.vertical ? root.height - y : x) - root.thumb-size / 2) / (root.track-length - root.thumb-size), 0, 1)
+            * (root.maximum - root.minimum);
+    }
+
+    // Cada tirador atiende los clics hasta la mitad de la distancia con sus vecinos.
+    pure function boundary(index: int) -> length {
+        return index <= 0 ? 0 : index >= root.count ? root.track-length
+            : (root.offset-of(root.value-of(index - 1)) + root.offset-of(root.value-of(index)) + root.thumb-size) / 2;
+    }
+
+    function nudge(steps: float) {
+        root.set-value(root.value-of(root.active) + steps * root.step);
+        root.released(root.value-of(root.active));
+    }
+
+    min-width: vertical ? thickness : 80px;
+    max-width: vertical ? thickness : 100000px;
+    height: vertical ? 160px : thickness;
+    horizontal-stretch: vertical ? 0 : 1;
+    vertical-stretch: 0;
+    opacity: enabled ? 1 : 0.5;
+
+    accessible-role: groupbox;
+    accessible-enabled: enabled;
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            if reason == FocusReason.window-activation || reason == FocusReason.popup-activation { return; }
+            root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic;
+            if root.keyboard-focus {
+                root.active = 0;
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.nudge(1);
+            } else if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.nudge(-1);
+            } else if event.text == Key.PageUp {
+                root.nudge(10);
+            } else if event.text == Key.PageDown {
+                root.nudge(-10);
+            } else if event.text == Key.Home {
+                root.set-value(root.minimum);
+                root.released(root.value-of(root.active));
+            } else if event.text == Key.End {
+                root.set-value(root.maximum);
+                root.released(root.value-of(root.active));
+            } else if event.text == Key.Tab && !event.modifiers.shift && root.active < root.count - 1 {
+                root.active += 1;
+            } else if (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) && root.active > 0 {
+                root.active -= 1;
+            } else {
+                return reject;
+            }
+            root.keyboard-focus = true;
+            accept
+        }
+    }
+
+    for i in root.count: TouchArea {
+        x: root.vertical ? 0 : root.boundary(i);
+        y: root.vertical ? root.height - root.boundary(i + 1) : 0;
+        width: root.vertical ? root.width : root.boundary(i + 1) - root.boundary(i);
+        height: root.vertical ? root.boundary(i + 1) - root.boundary(i) : root.height;
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovering = self.has-hover; }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                focus.focus();
+                root.keyboard-focus = false;
+                root.active = i;
+                root.stacked = (i > 0 && root.value-of(i - 1) == root.value-of(i))
+                    || (i < root.count - 1 && root.value-of(i + 1) == root.value-of(i));
+                root.set-value(root.value-at(self.x + self.mouse-x, self.y + self.mouse-y));
+            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                root.released(root.value-of(root.active));
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.drag-to(root.value-at(self.x + self.mouse-x, self.y + self.mouse-y));
+            }
+        }
+    }
+
+    // Pista
+    Rectangle {
+        x: root.vertical ? (root.thumb-size - self.width) / 2 : 0;
+        y: root.vertical ? 0 : root.value-room + (root.thumb-size - self.height) / 2;
+        width: root.vertical ? 6px : root.width;
+        height: root.vertical ? root.height : 6px;
+        border-radius: 3px;
+        background: Theme.muted;
+        clip: true;
+
+        // Tramo relleno: del inicio (o del primer tirador) al último, sin meterse debajo de ellos.
+        Rectangle {
+            property <length> from: root.count > 1 ? root.offset-of(root.value-of(0)) + root.thumb-size - 1px : 0;
+            property <length> to: root.offset-of(root.value-of(root.count - 1)) + 1px;
+
+            x: root.vertical ? 0 : self.from;
+            y: root.vertical ? root.height - self.to : 0;
+            width: root.vertical ? parent.width : max(0px, self.to - self.from);
+            height: root.vertical ? max(0px, self.to - self.from) : parent.height;
+            background: Theme.primary-text;
+        }
+    }
+
+    // Marcas
+    for i in root.tick-step > 0 ? Math.floor((root.maximum - root.minimum) / root.tick-step + 0.001) + 1 : 0: Rectangle {
+        property <length> at: root.offset-of(root.minimum + i * root.tick-step) + root.thumb-size / 2;
+
+        x: root.vertical ? root.thumb-size + 2px : self.at - self.width / 2;
+        y: root.vertical ? root.height - self.at - self.height / 2 : root.value-room + root.thumb-size + 2px;
+        width: root.vertical ? 4px : 1px;
+        height: root.vertical ? 1px : 4px;
+        background: Theme.muted-foreground.transparentize(40%);
+    }
+
+    for i in root.count: thumb := Rectangle {
+        property <float> current: root.value-of(i);
+        property <string> shown: self.current.to-fixed(root.decimals) + root.value-suffix;
+
+        x: root.vertical ? 0 : root.offset-of(self.current);
+        y: root.vertical ? root.height - root.thumb-size - root.offset-of(self.current) : root.value-room;
+        width: root.thumb-size;
+        height: root.thumb-size;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Theme.primary-text;
+        // Blanco en los dos modos, como el pulgar de shadcn.
+        background: Theme.is-dark ? Theme.foreground : Theme.background;
+
+        accessible-role: slider;
+        accessible-label: root.accessible-label;
+        accessible-value: self.current;
+        accessible-value-minimum: root.minimum;
+        accessible-value-maximum: root.maximum;
+        accessible-value-step: root.step;
+        accessible-enabled: root.enabled;
+        accessible-action-increment => {
+            root.active = i;
+            root.nudge(1);
+        }
+        accessible-action-decrement => {
+            root.active = i;
+            root.nudge(-1);
+        }
+        accessible-action-set-value(v) => {
+            if v.is-float() {
+                root.active = i;
+                root.set-value(v.to-float());
+            }
+        }
+
+        FocusRing {
+            active: (focus.has-focus && root.keyboard-focus && root.active == i) || (root.hovering && root.enabled && root.count == 1);
+            radius: thumb.border-radius;
+        }
+
+        if root.show-value: Rectangle {
+            width: label.preferred-width + 12px;
+            height: 20px;
+            // Centrada sobre el tirador sin salirse por los extremos.
+            x: root.vertical ? root.thumb-size + root.tick-room + 6px
+                : clamp((parent.width - self.width) / 2, -parent.x, root.width - parent.x - self.width);
+            y: root.vertical ? (parent.height - self.height) / 2 : -self.height - 6px;
+            border-radius: Theme.radius-sm;
+            background: Theme.foreground;
+
+            label := Text {
+                text: thumb.shown;
+                color: Theme.background;
+                font-size: Theme.text-xs;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+        }
+    }
+}

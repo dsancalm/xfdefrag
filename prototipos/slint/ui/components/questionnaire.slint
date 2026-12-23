@@ -1,0 +1,378 @@
+// Cuestionario paso a paso: progreso, pregunta, opciones de respuesta única o múltiple, texto libre y acciones.
+// No guarda estado propio: el paso actual y las respuestas viven en propiedades de tu componente.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { Input } from "input.slint";
+
+export { ButtonVariant, ButtonSize }
+
+export enum QuestionnaireChoiceType { radio, checkbox }
+
+/// Una opción de respuesta.
+export struct QuestionnaireChoiceData {
+    label: string,
+    description: string,
+    /// Tecla que la elige cuando el grupo tiene el foco (por ejemplo "1" o "A").
+    shortcut: string,
+    disabled: bool,
+}
+
+export component Questionnaire inherits VerticalLayout {
+    spacing: 16px;
+}
+
+// Texto de progreso, por defecto «Question N of M». Cambia `text` para otro formato.
+export component QuestionnaireProgress inherits Text {
+    /// Paso actual, empezando en 1.
+    in property <int> current: 1;
+    in property <int> total: 1;
+
+    text: "Question " + current + " of " + total;
+    color: Theme.muted-foreground;
+    font-size: Theme.text-xs;
+    font-weight: Theme.font-medium;
+    min-width: 112px;
+    accessible-role: progress-indicator;
+    accessible-value: self.text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: total;
+}
+
+export component QuestionnaireTitle inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.text-base;
+    font-weight: Theme.font-medium;
+    wrap: word-wrap;
+}
+
+export component QuestionnaireDescription inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+}
+
+// Una pregunta: título, descripción opcional y, como hijos, las opciones, el campo libre y el error.
+export component QuestionnaireItem inherits VerticalLayout {
+    in property <string> title;
+    in property <string> description;
+
+    spacing: 16px;
+    accessible-role: groupbox;
+    accessible-label: title;
+
+    VerticalLayout {
+        spacing: 4px;
+        QuestionnaireTitle { text: root.title; }
+        if root.description != "": QuestionnaireDescription { text: root.description; }
+    }
+    @children
+}
+
+// Una opción con su indicador (radio o casilla), etiqueta, descripción y atajo de teclado.
+export component QuestionnaireChoice inherits Rectangle {
+    in property <string> label;
+    in property <string> description;
+    /// Tecla de atajo que se muestra a la derecha (la gestiona QuestionnaireChoices).
+    in property <string> shortcut;
+    in property <QuestionnaireChoiceType> type: QuestionnaireChoiceType.radio;
+    in property <bool> checked;
+    in property <bool> invalid;
+    in property <bool> enabled: true;
+    /// Lo pone el grupo cuando la opción tiene el foco de teclado.
+    in property <bool> focused;
+    callback clicked();
+
+    property <bool> hovered: touch.has-hover && enabled;
+    // Sin descripción, indicador, etiqueta y atajo se centran en el alto de la opción.
+    property <LayoutAlignment> column: description == "" ? LayoutAlignment.center : LayoutAlignment.start;
+
+    min-height: 44px;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: focused ? Theme.ring : invalid ? Theme.destructive : checked ? Theme.primary.transparentize(60%) : Theme.input;
+    background: checked ? Theme.muted : hovered ? Theme.muted.transparentize(50%) : Theme.is-dark ? Theme.input.transparentize(80%) : transparent;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: none;
+
+    // El rol accesible tiene que ser constante: una capa por tipo.
+    if root.type == QuestionnaireChoiceType.radio: Rectangle {
+        accessible-role: radio-button;
+        accessible-label: root.label;
+        accessible-description: root.description;
+        accessible-checkable: true;
+        accessible-checked: root.checked;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { root.clicked(); }
+    }
+    if root.type == QuestionnaireChoiceType.checkbox: Rectangle {
+        accessible-role: checkbox;
+        accessible-label: root.label;
+        accessible-description: root.description;
+        accessible-checkable: true;
+        accessible-checked: root.checked;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { root.clicked(); }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: root.column;
+            padding-top: root.description == "" ? 0 : 2px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: root.type == QuestionnaireChoiceType.radio ? 8px : 4px;
+                border-width: 1px;
+                border-color: root.checked ? Theme.primary : Theme.input;
+                background: root.checked ? Theme.primary : Theme.is-dark ? Theme.input.transparentize(70%) : transparent;
+
+                if root.checked && root.type == QuestionnaireChoiceType.radio: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.primary-foreground;
+                }
+                if root.checked && root.type == QuestionnaireChoiceType.checkbox: Icon {
+                    source: IconPaths.check;
+                    size: 14px;
+                    color: Theme.primary-foreground;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: root.column;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: Theme.foreground;
+                font-size: Theme.text-sm;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-sm;
+                wrap: word-wrap;
+            }
+        }
+        if root.shortcut != "": VerticalLayout {
+            alignment: root.column;
+            padding-top: root.description == "" ? 0 : 1px;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.input;
+                background: Theme.background;
+                Text {
+                    text: root.shortcut;
+                    color: Theme.muted-foreground;
+                    font-size: 10px;
+                    font-weight: Theme.font-medium;
+                    font-family: Theme.font-mono;
+                    accessible-role: none;
+                }
+            }
+        }
+    }
+
+    FocusRing {
+        active: root.focused;
+        radius: root.border-radius;
+    }
+}
+
+// Grupo de opciones. Flechas para moverse, Espacio/Enter para elegir y la tecla de atajo de cada opción.
+export component QuestionnaireChoices inherits Rectangle {
+    in property <[QuestionnaireChoiceData]> choices;
+    /// Varias respuestas (casillas) en lugar de una (radios).
+    in property <bool> multiple;
+    /// Opción elegida en respuesta única; -1 si ninguna.
+    in-out property <int> selected-index: -1;
+    /// Estado de cada opción en respuesta múltiple. Obligatorio con `multiple`: un bool por opción,
+    /// p. ej. `[false, false, false]`; si falta, elegir no hace nada.
+    in-out property <[bool]> checked;
+    in property <bool> invalid;
+    in property <bool> enabled: true;
+    callback selected(int);
+    callback toggled(int, bool);
+
+    property <int> focus-index: max(0, selected-index);
+    property <bool> keyboard-focus;
+    // Última tecla pulsada y un contador que cambia en cada pulsación, para que cada opción compruebe su atajo.
+    property <string> typed;
+    property <int> presses;
+    // Recorrido de las flechas: Slint no tiene bucles, así que `changed scan` avanza una opción
+    // cada vez hasta dar con una activa o volver al punto de partida.
+    property <int> scan: -1;
+    property <int> scan-from;
+    property <int> scan-step;
+
+    changed scan => {
+        if root.scan < 0 {
+            return;
+        }
+        if root.choices[root.scan].disabled && root.scan != root.scan-from {
+            root.scan = mod(root.scan + root.scan-step + root.choices.length, root.choices.length);
+            return;
+        }
+        if !root.choices[root.scan].disabled {
+            root.focus-index = root.scan;
+            if !root.multiple {
+                root.choose(root.scan);
+            }
+        }
+        root.scan = -1;
+    }
+
+    function choose(i: int) {
+        if !root.enabled || i < 0 || i >= root.choices.length || root.choices[i].disabled {
+            return;
+        }
+        root.focus-index = i;
+        if root.multiple {
+            root.checked[i] = !root.checked[i];
+            root.toggled(i, root.checked[i]);
+        } else {
+            root.selected-index = i;
+            root.selected(i);
+        }
+    }
+    // Mueve el foco a la siguiente opción activa en la dirección `delta`, dando la vuelta y saltando las desactivadas.
+    function move(delta: int) {
+        if root.choices.length == 0 {
+            return;
+        }
+        root.scan-from = mod(root.focus-index, root.choices.length);
+        root.scan-step = delta;
+        root.scan = mod(root.scan-from + delta + root.choices.length, root.choices.length);
+    }
+
+    min-height: list.min-height;
+    preferred-height: list.preferred-height;
+    accessible-role: groupbox;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; } }
+        key-pressed(event) => {
+            if event.text == Key.DownArrow || event.text == Key.RightArrow {
+                root.keyboard-focus = true;
+                root.move(1);
+                return accept;
+            }
+            if event.text == Key.UpArrow || event.text == Key.LeftArrow {
+                root.keyboard-focus = true;
+                root.move(-1);
+                return accept;
+            }
+            if event.text == Key.Space || event.text == Key.Return {
+                if !event.repeat { root.choose(root.focus-index); }
+                return accept;
+            }
+            root.typed = event.text.to-lowercase();
+            root.presses += 1;
+            reject
+        }
+    }
+
+    list := VerticalLayout {
+        spacing: 8px;
+        for choice[i] in root.choices: QuestionnaireChoice {
+            // Cambia en cada pulsación de su atajo; -1 mientras no coincida.
+            property <int> hits: choice.shortcut != "" && root.typed == choice.shortcut.to-lowercase() ? root.presses : -1;
+            changed hits => {
+                if self.hits >= 0 {
+                    root.choose(i);
+                }
+            }
+
+            label: choice.label;
+            description: choice.description;
+            shortcut: choice.shortcut;
+            type: root.multiple ? QuestionnaireChoiceType.checkbox : QuestionnaireChoiceType.radio;
+            checked: root.multiple ? root.checked[i] : root.selected-index == i;
+            invalid: root.invalid;
+            enabled: root.enabled && !choice.disabled;
+            focused: focus.has-focus && root.keyboard-focus && root.focus-index == i;
+            clicked => {
+                focus.focus();
+                root.keyboard-focus = false;
+                root.choose(i);
+            }
+        }
+    }
+}
+
+// Campo de texto libre para responder con tus palabras. Dale un nombre accesible con `accessible-label`.
+export component QuestionnaireInput inherits Input {
+    height: 32px;
+    border-radius: Theme.radius-lg;
+}
+
+// Mensaje de error de la pregunta. Ponlo con `if` para que no ocupe sitio cuando no hay error.
+export component QuestionnaireError inherits Text {
+    color: Theme.destructive;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+}
+
+// Fila de acciones: QuestionnairePrevious a la izquierda (ocupa el hueco libre; desactívalo en el primer paso
+// en lugar de quitarlo) y QuestionnaireSkip y QuestionnaireNext/Submit a la derecha.
+export component QuestionnaireActions inherits HorizontalLayout {
+    spacing: 8px;
+    min-height: 32px;
+}
+
+export component QuestionnairePrevious inherits HorizontalLayout {
+    in property <string> text: "Previous";
+    in property <ButtonVariant> variant: ButtonVariant.outline;
+    in property <ButtonSize> size: ButtonSize.default;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    // Ocupa el hueco libre para empujar el resto de botones a la derecha.
+    alignment: start;
+    horizontal-stretch: 1;
+
+    Button {
+        text: root.text;
+        variant: root.variant;
+        size: root.size;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component QuestionnaireSkip inherits Button {
+    text: "Skip";
+    variant: ButtonVariant.outline;
+    max-width: self.preferred-width;
+}
+
+export component QuestionnaireNext inherits Button {
+    text: "Next";
+    max-width: self.preferred-width;
+}
+
+export component QuestionnaireSubmit inherits Button {
+    text: "Submit";
+    max-width: self.preferred-width;
+}

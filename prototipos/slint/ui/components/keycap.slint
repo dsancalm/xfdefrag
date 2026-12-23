@@ -1,0 +1,69 @@
+// Tecla dibujada para pistas de teclado en HUDs ("[E] Abrir"), con tamaños y tonos para afirmar o negar.
+// Es solo visual: no recibe foco ni clics.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export enum KeycapSize { sm, default, lg }
+
+/// `affirm` para la acción que acepta y `negate` para la que cancela.
+export enum KeycapTone { default, affirm, negate }
+
+export component Keycap inherits Rectangle {
+    /// Nombre de la tecla ("E", "Esc", "Espacio").
+    in property <string> text;
+    /// Trazo de IconPaths en lugar de texto o junto a él (flechas, ratón…).
+    in property <string> icon;
+    in property <KeycapSize> size: KeycapSize.default;
+    in property <KeycapTone> tone: KeycapTone.default;
+    /// Muestra la tecla hundida, para resaltar que se está pulsando.
+    in property <bool> pressed;
+
+    property <length> box: size == KeycapSize.sm ? 20px : size == KeycapSize.lg ? 32px : 24px;
+    property <color> tone-color: tone == KeycapTone.affirm ? Theme.chart-2 : Theme.destructive;
+    property <color> face: tone == KeycapTone.default ? (Theme.is-dark ? Theme.muted : Theme.background)
+        : tone-color.mix(Theme.background, 0.16);
+    property <color> fg: tone == KeycapTone.default ? Theme.foreground : tone-color;
+
+    min-width: box;
+    height: box;
+    border-radius: size == KeycapSize.sm ? 4px : Theme.radius-sm;
+    // El fondo hace de canto inferior de la tecla.
+    background: tone == KeycapTone.default ? (Theme.is-dark ? Theme.input : Theme.input.darker(0.15))
+        : tone-color.mix(Theme.background, 0.5);
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    // Cara de la tecla; el fondo de la raíz asoma por debajo como canto.
+    Rectangle {
+        y: root.pressed ? 1px : 0;
+        height: root.height - 2px;
+        border-radius: root.border-radius;
+        background: root.face;
+        border-width: 1px;
+        border-color: root.tone == KeycapTone.default ? Theme.border : root.tone-color.mix(Theme.background, 0.4);
+    }
+
+    HorizontalLayout {
+        padding-left: root.size == KeycapSize.sm ? 5px : root.size == KeycapSize.lg ? 10px : 7px;
+        padding-right: self.padding-left;
+        padding-top: root.pressed ? 1px : 0;
+        padding-bottom: root.pressed ? 1px : 2px;
+        spacing: 4px;
+        alignment: center;
+
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: root.size == KeycapSize.sm ? 12px : root.size == KeycapSize.lg ? 16px : 14px;
+            color: root.fg;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.fg;
+            font-size: root.size == KeycapSize.lg ? Theme.text-sm : Theme.text-xs;
+            font-weight: Theme.font-semibold;
+            vertical-alignment: center;
+        }
+    }
+}

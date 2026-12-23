@@ -1,0 +1,13 @@
+// Marcador de carga: bloque del color de acento que late mientras llega el contenido.
+// Dale tamaño y, si quieres otra forma, `border-radius` (un círculo: la mitad del lado).
+
+import { Theme } from "../theme/tokens.slint";
+
+export component Skeleton inherits Rectangle {
+    background: Theme.accent;
+    border-radius: Theme.radius-md;
+    // Pulso de 2 s (como animate-pulse) entre opacidad 1 y 0,7: más suave que el 0,5 de la web
+    // para que el bloque siga viéndose en cualquier instante, también en modo oscuro.
+    opacity: 0.85 + 0.15 * cos(animation-tick() / 2s * 360deg);
+    accessible-role: none;
+}

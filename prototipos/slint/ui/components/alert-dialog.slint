@@ -1,0 +1,71 @@
+// Modal de confirmación (shadcn Alert Dialog): exige una respuesta, así que pulsar el fondo no lo cierra.
+// Escape equivale a Cancelar. Los hijos van entre la descripción y los botones. Colócalo como último hijo de la ventana, ocupando todo su tamaño.
+
+import { Theme } from "../theme/tokens.slint";
+import { Modal } from "popup-helpers.slint";
+import { AlertDialogPanel, AlertDialogSize, ButtonVariant } from "alert-dialog-panel.slint";
+
+export { AlertDialogPanel, AlertDialogSize, ButtonVariant }
+
+export component AlertDialog inherits Rectangle {
+    /// Abierto o cerrado. Se pone a false al pulsar Cancelar, la acción o Escape.
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> description;
+    /// Icono opcional en un recuadro de 64px junto al título (un trazo de IconPaths).
+    in property <string> icon;
+    /// Color del icono; el recuadro toma ese mismo tono, suave.
+    in property <color> icon-color: Theme.foreground;
+    /// `sm`: tarjeta estrecha con el contenido centrado.
+    in property <AlertDialogSize> size: AlertDialogSize.default;
+    /// Vacío para dejar solo el botón de acción.
+    in property <string> cancel-text: "Cancel";
+    in property <string> action-text: "Continue";
+    /// Variante del botón de acción; `destructive` para borrados.
+    in property <ButtonVariant> action-variant: ButtonVariant.default;
+    /// Ponlo a false para escribir tu propio pie como último hijo; cierra poniendo `open` a false.
+    in property <bool> show-footer: true;
+    /// Se pulsó Cancelar o Escape.
+    callback cancelled();
+    /// Se pulsó el botón de acción.
+    callback confirmed();
+
+    Modal {
+        open <=> root.open;
+        // Exige una respuesta: la capa absorbe los clics sin cerrar el modal.
+        dismissible: false;
+        dismissed => { root.cancelled(); }
+
+        panel := AlertDialogPanel {
+            width: min(self.preferred-width, root.width - 32px);
+            height: self.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: root.title;
+            description: root.description;
+            icon: root.icon;
+            icon-color: root.icon-color;
+            show-footer: root.show-footer;
+            size: root.size;
+            cancel-text: root.cancel-text;
+            action-text: root.action-text;
+            action-variant: root.action-variant;
+            cancelled => {
+                root.open = false;
+                root.cancelled();
+            }
+            confirmed => {
+                root.open = false;
+                root.confirmed();
+            }
+
+            // La columna hace falta (Slint pierde los hijos reenviados sin ella dentro de un popup) y el
+            // Rectangle vacío pone los 16px de separación solo cuando hay hijos.
+            VerticalLayout {
+                spacing: 16px;
+                Rectangle { height: 0; }
+                @children
+            }
+        }
+    }
+}

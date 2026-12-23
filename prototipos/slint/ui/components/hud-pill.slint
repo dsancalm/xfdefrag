@@ -1,0 +1,46 @@
+// Píldora redondeada para mostrar estado sobre la escena de un juego (FPS, grabando, pistas de acción).
+// El fondo es una capa semitransparente del tema con tres niveles de opacidad.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+/// Opacidad del fondo: `subtle` deja ver más la escena, `strong` la tapa casi por completo.
+export enum HudPillScrim { subtle, default, strong }
+
+export component HudPill inherits Rectangle {
+    in property <string> text;
+    /// Trazo de IconPaths delante del contenido.
+    in property <string> icon;
+    in property <HudPillScrim> scrim: HudPillScrim.default;
+
+    height: 32px;
+    border-radius: self.height / 2;
+    background: Theme.background.transparentize(scrim == HudPillScrim.subtle ? 60% : scrim == HudPillScrim.strong ? 8% : 30%);
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            color: Theme.foreground;
+        }
+        // Hijos opcionales (una Keycap, un punto de estado…) entre el icono y el texto;
+        // céntralos en vertical con `y: (parent.height - self.height) / 2`.
+        @children
+        if root.text != "": Text {
+            text: root.text;
+            color: Theme.foreground;
+            font-size: Theme.text-sm;
+            font-weight: Theme.font-medium;
+            vertical-alignment: center;
+        }
+    }
+}

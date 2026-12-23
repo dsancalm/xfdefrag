@@ -1,0 +1,147 @@
+// Tarjeta de confirmación sin capa ni montaje (shadcn Alert Dialog): título, descripción,
+// icono opcional, contenido propio y botones Cancelar + Acción. Para el modal completo usa AlertDialog.
+// Los hijos van pegados a la descripción: dales `padding-top: 16px` con un VerticalLayout.
+
+import { Theme } from "../theme/tokens.slint";
+import { Button, ButtonVariant } from "button.slint";
+import { Icon } from "icon.slint";
+
+export { ButtonVariant }
+
+export enum AlertDialogSize { default, sm }
+
+export component AlertDialogPanel inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    /// Icono opcional en un recuadro de 64px junto al título (un trazo de IconPaths).
+    in property <string> icon;
+    /// Color del icono; el recuadro toma ese mismo tono, suave.
+    in property <color> icon-color: Theme.foreground;
+    /// `sm`: tarjeta estrecha (320px) con el contenido centrado y los botones a partes iguales.
+    in property <AlertDialogSize> size: AlertDialogSize.default;
+    /// Vacío para dejar solo el botón de acción.
+    in property <string> cancel-text: "Cancel";
+    in property <string> action-text: "Continue";
+    /// Variante del botón de acción; `destructive` para borrados.
+    in property <ButtonVariant> action-variant: ButtonVariant.default;
+    /// Ponlo a false para escribir tu propio pie como último hijo.
+    in property <bool> show-footer: true;
+    callback cancelled();
+    callback confirmed();
+
+    property <bool> small: size == AlertDialogSize.sm;
+    property <color> media-background: icon-color == Theme.foreground ? Theme.muted : icon-color.transparentize(85%);
+
+    preferred-width: small ? 320px : 512px;
+    background: Theme.background;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius-lg;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.overlay.transparentize(80%);
+    accessible-role: groupbox;
+    accessible-label: title;
+    accessible-description: description;
+
+    VerticalLayout {
+        padding: 24px;
+
+        HorizontalLayout {
+            spacing: 24px;
+
+            if root.icon != "" && !root.small: media := Rectangle {
+                width: 64px;
+                height: 64px;
+                border-radius: Theme.radius-md;
+                background: root.media-background;
+
+                Icon {
+                    source: root.icon;
+                    size: 32px;
+                    color: root.icon-color;
+                }
+            }
+
+            VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                if root.icon != "" && root.small: HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+
+                    Rectangle {
+                        width: 64px;
+                        height: 64px;
+                        border-radius: Theme.radius-md;
+                        background: root.media-background;
+
+                        Icon {
+                            source: root.icon;
+                            size: 32px;
+                            color: root.icon-color;
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.title;
+                    color: Theme.foreground;
+                    font-size: Theme.text-lg;
+                    font-weight: Theme.font-semibold;
+                    horizontal-alignment: root.small ? center : left;
+                    wrap: word-wrap;
+                }
+
+                if root.description != "": Text {
+                    text: root.description;
+                    color: Theme.muted-foreground;
+                    font-size: Theme.text-sm;
+                    horizontal-alignment: root.small ? center : left;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        @children
+
+        if !root.small && root.show-footer: HorizontalLayout {
+            padding-top: 16px;
+            alignment: end;
+            spacing: 8px;
+
+            if root.cancel-text != "": Button {
+                text: root.cancel-text;
+                variant: ButtonVariant.outline;
+                clicked => { root.cancelled(); }
+            }
+            Button {
+                text: root.action-text;
+                variant: root.action-variant;
+                clicked => { root.confirmed(); }
+            }
+        }
+
+        // En `sm` los dos botones se reparten el ancho a partes iguales.
+        if root.small && root.show-footer: HorizontalLayout {
+            padding-top: 16px;
+            spacing: 8px;
+
+            if root.cancel-text != "": Button {
+                preferred-width: 0;
+                horizontal-stretch: 1;
+                text: root.cancel-text;
+                variant: ButtonVariant.outline;
+                clicked => { root.cancelled(); }
+            }
+            Button {
+                preferred-width: 0;
+                horizontal-stretch: 1;
+                text: root.action-text;
+                variant: root.action-variant;
+                clicked => { root.confirmed(); }
+            }
+        }
+    }
+}

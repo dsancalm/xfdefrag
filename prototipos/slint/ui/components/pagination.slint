@@ -1,0 +1,122 @@
+// Paginación: anterior, números de página con elipsis y siguiente; la página activa va resaltada.
+// Las páginas empiezan en 1; tú decides qué datos muestras para `current-page`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+
+export component Pagination inherits HorizontalLayout {
+    /// Número total de páginas.
+    in property <int> total-pages: 1;
+    /// Página activa, empezando en 1.
+    in-out property <int> current-page: 1;
+    /// Páginas visibles a cada lado de la activa antes de la elipsis.
+    in property <int> sibling-count: 1;
+    /// Texto del botón anterior; vacío = solo icono.
+    in property <string> previous-text: "Previous";
+    /// Texto del botón siguiente; vacío = solo icono.
+    in property <string> next-text: "Next";
+    /// Nombre accesible del botón anterior cuando `previous-text` está vacío.
+    in property <string> previous-label: "Go to previous page";
+    /// Nombre accesible del botón siguiente cuando `next-text` está vacío.
+    in property <string> next-label: "Go to next page";
+    /// Nombre accesible del landmark de navegación.
+    in property <string> label: "pagination";
+    /// Descripción accesible de la página activa.
+    in property <string> current-label: "page";
+    /// Radio de las casillas. Con 18px quedan redondas.
+    in property <length> button-radius: Theme.radius-md;
+    /// Variante de la página activa: `default` la rellena con el color primario.
+    in property <ButtonVariant> active-variant: ButtonVariant.outline;
+    /// Une las casillas en un solo bloque, con borde y sin huecos.
+    in property <bool> attached;
+    /// Se emite al cambiar de página con cualquiera de los botones.
+    callback page-changed(page: int);
+
+    function go(page: int) {
+        if page < 1 || page > total-pages || page == current-page { return; }
+        current-page = page;
+        page-changed(page);
+    }
+
+    // Visible: primera, última, vecinas de la activa, y el hueco de una sola página (mejor que «…»).
+    pure function shown(page: int) -> bool {
+        return page == 1 || page == total-pages || Math.abs(page - current-page) <= sibling-count
+            || (page == 2 && current-page - sibling-count == 3)
+            || (page == total-pages - 1 && current-page + sibling-count == total-pages - 2);
+    }
+
+    // Unidas, las casillas se solapan 1px para no doblar el borde.
+    property <length> gap: attached ? -1px : 4px;
+    property <length> inner-radius: attached ? 0 : button-radius;
+    // Con borde en todas, la activa necesita un relleno para distinguirse.
+    property <ButtonVariant> current-variant: attached && active-variant == ButtonVariant.outline ? ButtonVariant.secondary : active-variant;
+
+    spacing: gap;
+    alignment: center;
+    accessible-role: navigation;
+    accessible-label: label;
+
+    Button {
+        text: root.previous-text;
+        icon: IconPaths.chevron-left;
+        variant: root.attached ? ButtonVariant.outline : ButtonVariant.ghost;
+        size: root.previous-text == "" ? ButtonSize.icon : ButtonSize.default;
+        border-radius: root.inner-radius;
+        border-top-left-radius: root.button-radius;
+        border-bottom-left-radius: root.button-radius;
+        border-top-right-radius: root.inner-radius;
+        border-bottom-right-radius: root.inner-radius;
+        accessible-label: root.previous-text != "" ? root.previous-text : root.previous-label;
+        enabled: root.current-page > 1;
+        clicked => { root.go(root.current-page - 1); }
+    }
+
+    HorizontalLayout {
+        for i in root.total-pages: HorizontalLayout {
+            property <int> page: i + 1;
+            property <bool> visible-page: root.shown(page);
+            property <bool> gap: !visible-page && (page == 2 || page == root.total-pages - 1);
+
+            padding-left: page > 1 && (visible-page || gap) ? root.gap : 0;
+
+            if visible-page: Button {
+                text: page;
+                size: ButtonSize.icon;
+                variant: page == root.current-page ? root.current-variant : root.attached ? ButtonVariant.outline : ButtonVariant.ghost;
+                border-width: root.attached || self.variant == ButtonVariant.outline ? 1px : 0;
+                border-radius: root.inner-radius;
+                accessible-description: page == root.current-page ? root.current-label : "";
+                clicked => { root.go(page); }
+            }
+            if gap: Rectangle {
+                width: 36px;
+                height: 36px;
+                border-width: root.attached ? 1px : 0;
+                background: root.attached ? Theme.input-background : transparent;
+                border-color: Theme.input;
+                accessible-role: none;
+                Icon {
+                    source: IconPaths.more-horizontal;
+                    color: Theme.foreground;
+                }
+            }
+        }
+    }
+
+    Button {
+        text: root.next-text;
+        icon: IconPaths.chevron-right;
+        icon-after: true;
+        variant: root.attached ? ButtonVariant.outline : ButtonVariant.ghost;
+        size: root.next-text == "" ? ButtonSize.icon : ButtonSize.default;
+        border-radius: root.inner-radius;
+        border-top-left-radius: root.inner-radius;
+        border-bottom-left-radius: root.inner-radius;
+        border-top-right-radius: root.button-radius;
+        border-bottom-right-radius: root.button-radius;
+        accessible-label: root.next-text != "" ? root.next-text : root.next-label;
+        enabled: root.current-page < root.total-pages;
+        clicked => { root.go(root.current-page + 1); }
+    }
+}

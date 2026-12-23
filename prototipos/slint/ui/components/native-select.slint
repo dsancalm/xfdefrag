@@ -1,0 +1,232 @@
+// Select con el aspecto del <select> nativo de shadcn/ui: disparador con chevron y lista de opciones desplegable.
+// Las opciones entran como modelo; las que comparten `group` se muestran bajo su cabecera, como un <optgroup>.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { PickerTrigger } from "popup-helpers.slint";
+
+export struct NativeSelectOption {
+    value: string,
+    label: string,
+    disabled: bool,
+    /// Grupo de la opción (cabecera de <optgroup>). Las opciones de un grupo van seguidas.
+    group: string,
+}
+
+export enum NativeSelectSize { default, sm }
+
+// Busca la opción habilitada más cercana a `from` en la dirección `dir` (1 o -1), sin contar `from`.
+// Slint 1.19 no tiene bucles ni recursión: el ancho mínimo de un VerticalLayout es el mayor de los
+// de sus hijos, así que cada opción candidata aporta un ancho que crece cuanto más cerca está.
+// Devuelve -1 o `options.length` si no hay ninguna. Ocupa 0×0 y no se ve.
+component EnabledOptionScan inherits Rectangle {
+    in property <[NativeSelectOption]> options;
+    in property <int> from;
+    in property <int> dir;
+    out property <int> found: dir > 0 ? options.length - scan.min-width / 1px : scan.min-width / 1px - 1;
+
+    width: 0;
+    height: 0;
+
+    scan := VerticalLayout {
+        for option[index] in root.options: Rectangle {
+            min-width: option.disabled ? 0
+                : root.dir > 0 && index > root.from ? (root.options.length - index) * 1px
+                : root.dir < 0 && index < root.from ? (index + 1) * 1px
+                : 0;
+        }
+    }
+}
+
+export component NativeSelect inherits Rectangle {
+    in property <[NativeSelectOption]> options;
+    /// Nombre accesible del select (lo que anuncia el lector de pantalla), como el <label> asociado en shadcn.
+    in property <string> label;
+    /// Índice de la opción elegida.
+    in-out property <int> current-index: 0;
+    /// Valor (`value`) de la opción elegida.
+    out property <string> current-value: options[current-index].value;
+    in property <NativeSelectSize> size: NativeSelectSize.default;
+    in property <bool> enabled: true;
+    /// Marca el select como no válido (borde destructivo), como `aria-invalid` en shadcn.
+    in property <bool> invalid;
+    /// El usuario eligió otra opción.
+    callback selected(index: int);
+
+    property <bool> open: popup.is-open;
+    // Opción resaltada en la lista abierta (la que elige Enter).
+    property <int> highlight;
+
+    function select(index: int) {
+        if index >= 0 && index < options.length && !options[index].disabled && index != current-index {
+            current-index = index;
+            selected(index);
+        }
+    }
+
+    function show-list() {
+        if enabled && options.length > 0 {
+            highlight = current-index;
+            popup.show();
+        }
+    }
+
+    function close-list() {
+        popup.close();
+        trigger.focus();
+    }
+
+    function choose(index: int) {
+        close-list();
+        select(index);
+    }
+
+    // Opciones habilitadas vecinas y extremas, saltando las desactivadas. Con la lista abierta
+    // se mueven desde la resaltada; cerrada, desde la elegida.
+    next-enabled := EnabledOptionScan { options: root.options; from: root.open ? root.highlight : root.current-index; dir: 1; }
+    previous-enabled := EnabledOptionScan { options: root.options; from: root.open ? root.highlight : root.current-index; dir: -1; }
+    first-enabled := EnabledOptionScan { options: root.options; from: -1; dir: 1; }
+    last-enabled := EnabledOptionScan { options: root.options; from: root.options.length; dir: -1; }
+
+    // w-fit: tan ancho como la etiqueta más larga, más el relleno y el chevron del disparador.
+    min-width: labels.min-width + 48px;
+    height: size == NativeSelectSize.sm ? 32px : 36px;
+
+    forward-focus: trigger;
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-value: options[current-index].label;
+    accessible-enabled: enabled;
+    accessible-expandable: true;
+    accessible-expanded: open;
+    accessible-action-default => { show-list(); }
+
+    // Todas las etiquetas, invisibles y sin alto, para medir la más larga.
+    labels := VerticalLayout {
+        visible: false;
+        for option in root.options: Text {
+            height: 0;
+            text: option.label;
+            font-size: Theme.text-sm;
+        }
+    }
+
+    trigger := PickerTrigger {
+        enabled: root.enabled;
+        invalid: root.invalid;
+        text: root.options[root.current-index].label;
+        open-requested => { root.show-list(); }
+        // Como el <select> nativo, con la lista cerrada las flechas, Inicio y Fin cambian la opción; Alt+↓ la abre.
+        key-pressed(event) => {
+            if event.text == Key.UpArrow { root.select(previous-enabled.found); return accept; }
+            if event.text == Key.DownArrow && !event.modifiers.alt { root.select(next-enabled.found); return accept; }
+            if event.text == Key.Home { root.select(first-enabled.found); return accept; }
+            if event.text == Key.End { root.select(last-enabled.found); return accept; }
+            reject
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, panel.preferred-width);
+
+        panel := Rectangle {
+            background: Theme.popover;
+            border-radius: Theme.radius-md;
+            border-width: 1px;
+            border-color: Theme.border;
+            accessible-role: list;
+
+            // Recibe las teclas mientras la lista está abierta.
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow {
+                        if next-enabled.found < root.options.length { root.highlight = next-enabled.found; }
+                    } else if event.text == Key.UpArrow {
+                        if previous-enabled.found >= 0 { root.highlight = previous-enabled.found; }
+                    } else if event.text == Key.Home {
+                        if first-enabled.found < root.options.length { root.highlight = first-enabled.found; }
+                    } else if event.text == Key.End {
+                        if last-enabled.found >= 0 { root.highlight = last-enabled.found; }
+                    } else if event.text == Key.Return || event.text == Key.Space {
+                        if !event.repeat { root.choose(root.highlight); }
+                    } else if event.text == Key.Escape || event.text == Key.Tab || event.text == Key.Backtab {
+                        root.close-list();
+                    } else {
+                        return reject;
+                    }
+                    accept
+                }
+            }
+
+            VerticalLayout {
+                padding: 4px;
+
+                for option[index] in root.options: VerticalLayout {
+                    property <bool> header: option.group != "" && (index == 0 || root.options[index - 1].group != option.group);
+
+                    if header: HorizontalLayout {
+                        height: 28px;
+                        padding-left: 8px;
+
+                        Text {
+                            text: option.group;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            font-weight: Theme.font-semibold;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 32px;
+                        border-radius: Theme.radius-sm;
+                        background: index == root.highlight ? Theme.accent : transparent;
+                        opacity: option.disabled ? 0.5 : 1;
+                        accessible-role: list-item;
+                        accessible-label: option.label;
+                        accessible-enabled: !option.disabled;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: index == root.current-index;
+                        accessible-item-index: index;
+                        accessible-item-count: root.options.length;
+                        accessible-action-default => { root.choose(index); }
+
+                        TouchArea {
+                            enabled: !option.disabled;
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.highlight = index;
+                                }
+                            }
+                            clicked => { root.choose(index); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: option.group != "" ? 16px : 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+
+                            Text {
+                                text: option.label;
+                                color: index == root.highlight ? Theme.accent-foreground : Theme.popover-foreground;
+                                font-size: Theme.text-sm;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                source: IconPaths.check;
+                                color: Theme.popover-foreground;
+                                visible: index == root.current-index;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

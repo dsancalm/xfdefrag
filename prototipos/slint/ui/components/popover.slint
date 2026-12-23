@@ -1,0 +1,55 @@
+// Panel flotante que se abre al pulsar su disparador y se cierra al pulsar fuera o con Escape (shadcn Popover).
+// Ponlo dentro del disparador (ocupa su tamaño), ábrelo con `open = true` y pon el contenido como hijos.
+
+import { OverlayAlign, OverlayPlacement, OverlaySide, PopoverSurface } from "popup-helpers.slint";
+
+export { OverlayAlign, OverlaySide }
+
+export component Popover inherits Rectangle {
+    /// Lado del disparador en el que se abre.
+    in property <OverlaySide> side: OverlaySide.bottom;
+    /// Alineación con el disparador sobre ese lado.
+    in property <OverlayAlign> align: OverlayAlign.center;
+    /// Separación entre disparador y panel.
+    in property <length> side-offset: 4px;
+    /// Ancho del panel.
+    in property <length> content-width: 288px;
+    /// Abierto o cerrado. Se pone a false al pulsar fuera o pulsar Escape.
+    in-out property <bool> open;
+
+    property <bool> popup-open: popup.is-open;
+
+    changed popup-open => { root.open = popup-open; }
+    changed open => {
+        if open && !popup-open {
+            popup.show();
+        } else if !open && popup-open {
+            popup.close();
+        }
+    }
+    init => {
+        if open {
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        x: OverlayPlacement.x(root.side, root.align, root.width, self.width, root.side-offset);
+        y: OverlayPlacement.y(root.side, root.align, root.height, self.height, root.side-offset);
+        width: root.content-width;
+        height: content.preferred-height;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        // El foco entra en el panel al abrirse, así Tab recorre su contenido.
+        forward-focus: scope;
+
+        PopoverSurface {
+            scope := FocusScope {
+                content := VerticalLayout {
+                    padding: 16px;
+                    spacing: 16px;
+                    @children
+                }
+            }
+        }
+    }
+}

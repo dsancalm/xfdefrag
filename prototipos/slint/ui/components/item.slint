@@ -1,0 +1,174 @@
+// Fila de contenido flexible (Item): media, título, descripción y acciones, con las variantes de shadcn/ui.
+// Slint no tiene flex-wrap: para ItemHeader/ItemFooter, apila filas con un VerticalLayout dentro del Item.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Separator } from "separator.slint";
+
+export enum ItemVariant { default, outline, muted }
+
+export enum ItemSize { default, sm }
+
+export enum ItemMediaVariant { default, icon, image }
+
+export component Item inherits Rectangle {
+    in property <ItemVariant> variant: ItemVariant.default;
+    in property <ItemSize> size: ItemSize.default;
+    /// Hace el item activable (como el `<a>` de shadcn): foco, cursor, fondo al pasar el ratón y `clicked`.
+    /// Slint exige un rol accesible constante: en ese caso pon también `accessible-role: button`.
+    in property <bool> clickable;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> interactive: clickable && enabled;
+    property <bool> hovered: touch.has-hover && interactive;
+    property <bool> keyboard-focus;
+
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: focus.has-focus && keyboard-focus ? Theme.ring
+        : variant == ItemVariant.outline ? Theme.border
+        : transparent;
+    background: hovered ? Theme.accent.transparentize(50%)
+        : variant == ItemVariant.muted ? Theme.muted.transparentize(50%)
+        : transparent;
+    opacity: enabled ? 1 : 0.5;
+    animate background { duration: Theme.duration-fast; easing: ease-out; }
+
+    accessible-role: list-item;
+    accessible-enabled: enabled;
+    accessible-action-default => { if interactive { clicked(); } }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic; } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: root.interactive ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: root.size == ItemSize.sm ? 12px : 16px;
+        padding-bottom: root.size == ItemSize.sm ? 12px : 16px;
+        spacing: root.size == ItemSize.sm ? 10px : 16px;
+
+        @children
+    }
+
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: root.border-radius;
+    }
+}
+
+// Icono, imagen o avatar al inicio del item.
+export component ItemMedia inherits Rectangle {
+    in property <ItemMediaVariant> variant: ItemMediaVariant.default;
+    /// Icono opcional (un trazo de IconPaths): 20px en `default`, 16px en `icon`.
+    in property <string> icon;
+    /// Imagen opcional; en la variante `image` se recorta a 40×40 con esquinas redondeadas.
+    in property <image> source;
+
+    property <length> box: variant == ItemMediaVariant.icon ? 32px : variant == ItemMediaVariant.image ? 40px : 0;
+
+    horizontal-stretch: 0;
+    min-width: box;
+    max-width: box > 0 ? box : 100000px;
+    min-height: box;
+    max-height: box > 0 ? box : 100000px;
+    border-radius: variant == ItemMediaVariant.default ? 0 : Theme.radius-sm;
+    border-width: variant == ItemMediaVariant.icon ? 1px : 0;
+    border-color: Theme.border;
+    background: variant == ItemMediaVariant.icon ? Theme.muted : transparent;
+    clip: variant == ItemMediaVariant.image;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: center;
+
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            size: root.variant == ItemMediaVariant.icon ? 16px : 20px;
+        }
+        if root.source.width > 0: Image {
+            source: root.source;
+            image-fit: cover;
+        }
+        @children
+    }
+}
+
+// Columna con el título y la descripción; ocupa el espacio libre (pon `horizontal-stretch: 0` en una segunda columna).
+export component ItemContent inherits VerticalLayout {
+    spacing: 4px;
+    alignment: center;
+    horizontal-stretch: 1;
+
+    @children
+}
+
+export component ItemTitle inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.text-sm;
+    font-weight: Theme.font-medium;
+    overflow: elide;
+}
+
+// Descripción atenuada, como máximo dos líneas.
+export component ItemDescription inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+    overflow: elide;
+    min-height: min(self.preferred-height, 2.5 * self.font-size);
+    max-height: 2.5 * self.font-size;
+}
+
+// Botones o iconos al final del item.
+export component ItemActions inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: end;
+    horizontal-stretch: 0;
+
+    @children
+}
+
+// Fila a lo ancho del item, encima del contenido.
+export component ItemHeader inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: space-between;
+
+    @children
+}
+
+// Fila a lo ancho del item, debajo del contenido.
+export component ItemFooter inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: space-between;
+
+    @children
+}
+
+// Lista de items.
+export component ItemGroup inherits VerticalLayout {
+    accessible-role: list;
+
+    @children
+}
+
+export component ItemSeparator inherits Separator { }

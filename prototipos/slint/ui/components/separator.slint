@@ -1,0 +1,20 @@
+// Línea divisoria fina, horizontal o vertical.
+
+import { Theme } from "../theme/tokens.slint";
+
+export enum SeparatorOrientation { horizontal, vertical }
+
+export component Separator inherits Rectangle {
+    in property <SeparatorOrientation> orientation: SeparatorOrientation.horizontal;
+
+    property <bool> horizontal: orientation == SeparatorOrientation.horizontal;
+
+    background: Theme.border;
+    min-height: horizontal ? 1px : 0;
+    max-height: horizontal ? 1px : 100000px;
+    min-width: horizontal ? 0 : 1px;
+    max-width: horizontal ? 100000px : 1px;
+    horizontal-stretch: horizontal ? 1 : 0;
+    vertical-stretch: horizontal ? 0 : 1;
+    accessible-role: none;
+}

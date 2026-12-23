@@ -1,0 +1,190 @@
+// Panel modal que entra desde un borde de la ventana (abajo por defecto) sobre una capa oscura.
+// Ponlo como último hijo de la ventana: se cierra con Escape, al pulsar fuera o arrastrándolo hacia su borde.
+// Se monta en un PopupWindow: Tab y Mayús+Tab recorren solo el panel y, al cerrarse, el foco vuelve a donde estaba.
+
+import { Theme } from "../theme/tokens.slint";
+import { ModalScope } from "popup-helpers.slint";
+
+export enum DrawerDirection { bottom, top, left, right }
+
+export component Drawer inherits Rectangle {
+    /// Si el panel está abierto. El propio Drawer lo pone a false al cerrarse.
+    in-out property <bool> open;
+    /// Borde desde el que entra el panel.
+    in property <DrawerDirection> direction: DrawerDirection.bottom;
+    /// Nombre accesible del panel (normalmente el texto de DrawerTitle).
+    in property <string> title;
+    /// Se emite cuando el usuario cierra el panel (Escape, clic fuera o arrastre).
+    callback closed();
+
+    property <bool> vertical: direction == DrawerDirection.bottom || direction == DrawerDirection.top;
+    // 0 = cerrado, 1 = abierto; anima la entrada y la salida.
+    property <float> progress: open ? 1 : 0;
+    // Distancia arrastrada hacia el borde de cierre.
+    property <length> drag;
+
+    function close() {
+        root.open = false;
+        root.closed();
+    }
+
+    init => {
+        if open {
+            popup.show();
+        }
+    }
+    changed open => {
+        if open {
+            drag = 0;
+            popup.show();
+        }
+    }
+    // El popup se quita cuando termina la animación de salida.
+    changed progress => {
+        if progress == 0 && !open {
+            popup.close();
+        }
+    }
+
+    animate progress { duration: Theme.duration-normal; easing: ease-out; }
+
+    // close-policy no-auto-close: los clics y Escape los gestiona el propio Drawer.
+    popup := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+
+        property <length> panel-width: root.vertical ? root.width : min(root.width * 0.75, 384px);
+        property <length> panel-height: root.vertical ? min(content.preferred-height, root.height * 0.8) : root.height;
+        property <length> travel: root.vertical ? panel-height : panel-width;
+        property <length> hidden: (1 - root.progress) * travel + root.drag;
+
+        // Capa oscura: un clic fuera del panel lo cierra.
+        Rectangle {
+            background: Theme.overlay;
+            opacity: root.progress;
+            TouchArea {
+                enabled: root.open;
+                clicked => { root.close(); }
+            }
+        }
+
+        // Zona de arrastre fija bajo el panel (sus coordenadas no se mueven con él).
+        TouchArea {
+            enabled: root.open;
+            x: root.direction == DrawerDirection.right ? root.width - popup.panel-width : 0;
+            y: root.direction == DrawerDirection.bottom ? root.height - popup.panel-height : 0;
+            width: popup.panel-width;
+            height: popup.panel-height;
+            moved => {
+                root.drag = max(0px,
+                    root.direction == DrawerDirection.bottom ? self.mouse-y - self.pressed-y
+                    : root.direction == DrawerDirection.top ? self.pressed-y - self.mouse-y
+                    : root.direction == DrawerDirection.right ? self.mouse-x - self.pressed-x
+                    : self.pressed-x - self.mouse-x);
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up {
+                    if root.drag > popup.travel * 0.25 {
+                        root.close();
+                    } else {
+                        root.drag = 0;
+                    }
+                }
+            }
+        }
+
+        panel := Rectangle {
+            x: root.direction == DrawerDirection.right ? root.width - popup.panel-width + popup.hidden
+                : root.direction == DrawerDirection.left ? -popup.hidden
+                : 0;
+            y: root.direction == DrawerDirection.bottom ? root.height - popup.panel-height + popup.hidden
+                : root.direction == DrawerDirection.top ? -popup.hidden
+                : 0;
+            width: popup.panel-width;
+            height: popup.panel-height;
+            background: Theme.background;
+            border-top-left-radius: root.direction == DrawerDirection.bottom ? Theme.radius-lg : 0;
+            border-top-right-radius: root.direction == DrawerDirection.bottom ? Theme.radius-lg : 0;
+            border-bottom-left-radius: root.direction == DrawerDirection.top ? Theme.radius-lg : 0;
+            border-bottom-right-radius: root.direction == DrawerDirection.top ? Theme.radius-lg : 0;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+
+            // Recibe el foco al abrirse y la tecla Escape que sube desde cualquier hijo.
+            ModalScope {
+                init => { self.focus(); }
+                dismissed => { root.close(); }
+
+                content := VerticalLayout {
+                    if root.direction == DrawerDirection.bottom: HorizontalLayout {
+                        alignment: center;
+                        padding-top: 16px;
+                        Rectangle {
+                            width: 100px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.muted;
+                        }
+                    }
+                    @children
+                }
+            }
+
+            // Borde de 1px solo en el lado que da al contenido.
+            Rectangle {
+                x: root.direction == DrawerDirection.left ? parent.width - 1px : 0;
+                y: root.direction == DrawerDirection.top ? parent.height - 1px : 0;
+                width: root.vertical ? parent.width : 1px;
+                height: root.vertical ? 1px : parent.height;
+                background: Theme.border;
+            }
+        }
+    }
+}
+
+// Columna centrada para el contenido del panel (como `mx-auto w-full max-w-sm` en shadcn).
+export component DrawerContent inherits HorizontalLayout {
+    /// Ancho máximo de la columna; 0 la deja ocupar todo el panel.
+    in property <length> max-content-width: 384px;
+
+    alignment: center;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        max-width: root.max-content-width > 0 ? root.max-content-width : 100000px;
+        @children
+    }
+}
+
+export component DrawerHeader inherits VerticalLayout {
+    vertical-stretch: 0;
+    padding: 16px;
+    spacing: 6px;
+}
+
+export component DrawerTitle inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.text-base;
+    font-weight: Theme.font-semibold;
+    wrap: word-wrap;
+}
+
+export component DrawerDescription inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+}
+
+// Pie con los botones; ocupa el sitio sobrante y los deja abajo (como `mt-auto`).
+export component DrawerFooter inherits VerticalLayout {
+    padding: 16px;
+    padding-top: 8px;
+    spacing: 8px;
+
+    // Hueco elástico: con el spacing completa los 16px de margen superior.
+    Rectangle { vertical-stretch: 1; }
+}

@@ -1,0 +1,509 @@
+// Piezas internas de Select y Combobox: la opción (PickerOption), la lista desplegable y el valor del disparador.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { Avatar } from "avatar.slint";
+import { Badge, BadgeAppearance, BadgeVariant } from "badge.slint";
+
+export struct PickerOption {
+    label: string,
+    /// Segunda línea, atenuada.
+    description: string,
+    /// Dato corto a la derecha («UTC+1», «12 €»).
+    detail: string,
+    /// Icono delante del texto (un trazo de IconPaths).
+    icon: string,
+    /// Color del icono; por defecto, el del texto.
+    icon-color: color,
+    /// Iniciales de un Avatar delante del texto.
+    avatar: string,
+    /// Punto de color delante del texto.
+    dot: color,
+    /// Las opciones seguidas con el mismo grupo salen bajo su cabecera.
+    group: string,
+    disabled: bool,
+    /// Muestra el texto dentro de un Badge suave del tono `tone`.
+    badge: bool,
+    tone: BadgeVariant,
+    /// Familia tipográfica del texto, para enseñar una muestra.
+    font-family: string,
+}
+
+// Lo que va delante del texto de una opción: icono, avatar o punto.
+component PickerMark inherits HorizontalLayout {
+    in property <PickerOption> option;
+    in property <color> content-color;
+    in property <length> avatar-size: 24px;
+    /// Montado sobre el anterior: lleva un contorno del color del fondo.
+    in property <bool> stacked;
+
+    spacing: 8px;
+    cross-axis-alignment: center;
+
+    if option.icon != "": Icon {
+        source: option.icon;
+        color: option.icon-color.alpha > 0 ? option.icon-color : root.content-color;
+        accessible-role: none;
+    }
+    if option.avatar != "": Avatar {
+        box-size: root.avatar-size;
+        fallback: option.avatar;
+        ring: root.stacked;
+        accessible-role: none;
+    }
+    if option.dot.alpha > 0: Rectangle {
+        width: root.stacked ? 14px : 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.stacked ? 2px : 0;
+        border-color: Theme.background;
+        background: option.dot;
+    }
+}
+
+// Lista desplegable: cabeceras de grupo, filas, check en las elegidas y una acción opcional al final.
+export component PickerList inherits Rectangle {
+    in property <[string]> options;
+    in property <[PickerOption]> items;
+    in property <int> current-index;
+    in property <bool> multiple;
+    in property <[int]> selected-indices;
+    in property <string> query;
+    in property <string> empty-text;
+    in property <bool> group-separators;
+    in property <string> action-text;
+    in property <string> action-icon;
+    /// Fila resaltada; la acción del final es la número `count`.
+    in-out property <int> highlight: -1;
+    /// Se eligió la opción `index`; `position` es su sitio en `selected-indices`, o -1.
+    callback chosen(index: int, position: int);
+    callback action-clicked();
+
+    out property <int> count: items.length > 0 ? items.length : options.length;
+    property <int> total: count + 1;
+    property <length> max-list-height: 264px;
+    // Slint no tiene bucles: estos layouts invisibles hacen de reducción (min-width de una
+    // columna = máximo de sus filas) para encontrar la fila navegable primera, última, siguiente o anterior.
+    property <int> first-found: first-scan.min-width == 0 ? -1 : total - round(first-scan.min-width / 1px);
+    property <int> current: highlight >= 0 && navigable(highlight) ? highlight : first-found;
+    property <int> next-found: next-scan.min-width == 0 ? -1 : total - round(next-scan.min-width / 1px);
+    property <int> previous-found: round(previous-scan.min-width / 1px) - 1;
+    property <int> last-found: round(last-scan.min-width / 1px) - 1;
+    property <int> current-position: round(position-scan.min-width / 1px) - 1;
+    property <bool> empty: rows.preferred-height <= 8px;
+
+    pure function at(i: int) -> PickerOption {
+        if root.items.length > 0 {
+            return root.items[i];
+        }
+        return { label: root.options[i] };
+    }
+
+    // Coincide si el texto o el detalle contienen la búsqueda, sin distinguir mayúsculas.
+    pure function matches(i: int) -> bool {
+        let q = root.query.to-lowercase();
+        let option = at(i);
+        let text = (option.label + " " + option.detail).to-lowercase();
+        return q == "" || text.replace-all(q, "") != text;
+    }
+
+    pure function navigable(i: int) -> bool {
+        return i == root.count ? root.action-text != "" : i >= 0 && i < root.count && matches(i) && !at(i).disabled;
+    }
+
+    function move(to: int) {
+        if to >= 0 && to < root.total {
+            root.highlight = to;
+        }
+    }
+
+    function activate() {
+        if root.current == root.count {
+            root.action-clicked();
+        } else if root.current >= 0 {
+            root.chosen(root.current, root.current-position);
+        }
+    }
+
+    // Con `typing`, Espacio, Inicio y Fin se quedan en el campo de búsqueda.
+    public function handle-key(event: KeyEvent, typing: bool) -> EventResult {
+        if event.text == Key.DownArrow {
+            move(root.next-found);
+        } else if event.text == Key.UpArrow {
+            move(root.previous-found);
+        } else if event.text == Key.Return || (event.text == Key.Space && !typing) {
+            if !event.repeat { activate(); }
+        } else if event.text == Key.Home && !typing {
+            move(root.first-found);
+        } else if event.text == Key.End && !typing {
+            move(root.last-found);
+        } else {
+            return reject;
+        }
+        return accept;
+    }
+
+    // Mantiene a la vista la fila resaltada.
+    function reveal(top: length, height: length) {
+        if top + flick.content-y < 4px {
+            flick.content-y = min(0px, 4px - top);
+        } else if top + height + flick.content-y > flick.height - 4px {
+            flick.content-y = flick.height - 4px - top - height;
+        }
+    }
+
+    changed query => {
+        root.highlight = -1;
+        flick.content-y = 0;
+    }
+
+    height: layout.preferred-height;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.popover;
+    clip: true;
+    accessible-role: list;
+
+    Rectangle {
+        visible: false;
+        width: 0;
+        height: 0;
+
+        first-scan := VerticalLayout {
+            for i in root.total: Rectangle { min-width: root.navigable(i) ? (root.total - i) * 1px : 0; }
+        }
+        next-scan := VerticalLayout {
+            for i in root.total: Rectangle { min-width: i > root.current && root.navigable(i) ? (root.total - i) * 1px : 0; }
+        }
+        previous-scan := VerticalLayout {
+            for i in root.total: Rectangle { min-width: i < root.current && root.navigable(i) ? (i + 1) * 1px : 0; }
+        }
+        last-scan := VerticalLayout {
+            for i in root.total: Rectangle { min-width: root.navigable(i) ? (i + 1) * 1px : 0; }
+        }
+        position-scan := VerticalLayout {
+            for chosen[k] in root.selected-indices: Rectangle { min-width: chosen == root.current ? (k + 1) * 1px : 0; }
+        }
+    }
+
+    layout := VerticalLayout {
+        // Lo de fuera va encima de la lista (el buscador del Combobox).
+        @children
+
+        if root.empty && root.empty-text != "": Text {
+            height: 64px;
+            text: root.empty-text;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        flick := Flickable {
+            height: root.empty ? 0 : min(rows.preferred-height, root.max-list-height);
+            visible: !root.empty;
+
+            rows := VerticalLayout {
+                padding: 4px;
+
+                for i in root.count: entry := VerticalLayout {
+                    property <PickerOption> option: root.at(i);
+                    property <bool> match: root.matches(i);
+                    property <bool> highlighted: root.current == i;
+                    property <int> position: round(position-probe.min-width / 1px) - 1;
+                    property <bool> checked: root.multiple ? position >= 0 : i == root.current-index;
+                    // Primera visible de su grupo.
+                    property <bool> header: match && option.group != ""
+                        && (root.query == "" ? i == 0 || root.at(i - 1).group != option.group : group-probe.min-width == 0);
+
+                    changed highlighted => {
+                        if self.highlighted {
+                            root.reveal(self.y, self.height);
+                        }
+                    }
+
+                    Rectangle {
+                        visible: false;
+                        height: 0;
+
+                        position-probe := VerticalLayout {
+                            for chosen[k] in root.selected-indices: Rectangle { min-width: chosen == i ? (k + 1) * 1px : 0; }
+                        }
+                        group-probe := VerticalLayout {
+                            for j in root.query != "" && entry.option.group != "" ? i : 0: Rectangle {
+                                min-width: root.at(j).group == entry.option.group && root.matches(j) ? 1px : 0;
+                            }
+                        }
+                    }
+
+                    if entry.header && root.group-separators && root.first-found < i: Rectangle {
+                        height: 9px;
+
+                        Rectangle {
+                            x: -4px;
+                            width: parent.width + 8px;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+
+                    if entry.header: HorizontalLayout {
+                        height: 28px;
+                        padding-left: 8px;
+
+                        Text {
+                            text: entry.option.group;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            font-weight: Theme.font-medium;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if entry.match: row := Rectangle {
+                        property <color> fg: entry.highlighted ? Theme.accent-foreground : Theme.popover-foreground;
+
+                        height: entry.option.description != "" ? 44px : 32px;
+                        border-radius: Theme.radius-sm;
+                        background: entry.highlighted ? Theme.accent : transparent;
+                        opacity: entry.option.disabled ? 0.5 : 1;
+                        accessible-role: list-item;
+                        accessible-label: entry.option.label;
+                        accessible-description: entry.option.description != "" ? entry.option.description : entry.option.detail;
+                        accessible-enabled: !entry.option.disabled;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: entry.checked;
+                        accessible-item-index: i;
+                        accessible-item-count: root.count;
+                        accessible-action-default => {
+                            if !entry.option.disabled {
+                                root.chosen(i, entry.position);
+                            }
+                        }
+
+                        TouchArea {
+                            enabled: !entry.option.disabled;
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.highlight = i;
+                                }
+                            }
+                            clicked => { root.chosen(i, entry.position); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+
+                            if entry.option.icon != "" || entry.option.avatar != "" || entry.option.dot.alpha > 0: PickerMark {
+                                option: entry.option;
+                                content-color: Theme.muted-foreground;
+                                avatar-size: entry.option.description != "" ? 28px : 24px;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                if !entry.option.badge: Text {
+                                    text: entry.option.label;
+                                    color: row.fg;
+                                    font-size: Theme.text-sm;
+                                    font-family: entry.option.font-family;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+                                if entry.option.badge: Badge {
+                                    text: entry.option.label;
+                                    variant: entry.option.tone;
+                                    appearance: BadgeAppearance.soft;
+                                }
+                                if entry.option.description != "": Text {
+                                    text: entry.option.description;
+                                    color: Theme.muted-foreground;
+                                    font-size: Theme.text-xs;
+                                    overflow: elide;
+                                    accessible-role: none;
+                                }
+                            }
+
+                            if entry.option.detail != "": Text {
+                                text: entry.option.detail;
+                                color: Theme.muted-foreground;
+                                font-size: Theme.text-xs;
+                                vertical-alignment: center;
+                                accessible-role: none;
+                            }
+
+                            Rectangle {
+                                width: 16px;
+
+                                if entry.checked: Icon {
+                                    source: IconPaths.check;
+                                    color: entry.highlighted ? Theme.accent-foreground : Theme.popover-foreground;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.action-text != "": VerticalLayout {
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            VerticalLayout {
+                padding: 4px;
+
+                action := Rectangle {
+                    property <bool> active: root.current == root.count;
+
+                    height: 32px;
+                    border-radius: Theme.radius-sm;
+                    background: active ? Theme.accent : transparent;
+                    accessible-role: button;
+                    accessible-label: root.action-text;
+                    accessible-action-default => { root.action-clicked(); }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        changed has-hover => {
+                            if self.has-hover {
+                                root.highlight = root.count;
+                            }
+                        }
+                        clicked => { root.action-clicked(); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        if root.action-icon != "": Icon {
+                            y: (parent.height - self.height) / 2;
+                            source: root.action-icon;
+                            color: Theme.muted-foreground;
+                        }
+                        Text {
+                            text: root.action-text;
+                            color: action.active ? Theme.accent-foreground : Theme.popover-foreground;
+                            font-size: Theme.text-sm;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Contenido del disparador: la opción elegida con su marca, el resumen de varias o sus fichas.
+export component PickerValue inherits VerticalLayout {
+    in property <[string]> options;
+    in property <[PickerOption]> items;
+    in property <int> current-index;
+    in property <bool> multiple;
+    in property <[int]> selected-indices;
+    in property <string> placeholder;
+    in property <bool> chips;
+    in property <bool> chips-removable;
+    in property <string> count-label;
+    in property <bool> show-description;
+    in property <color> content-color;
+    /// Se pulsó el aspa de la ficha que está en `position`.
+    callback removed(position: int);
+
+    property <PickerOption> current: at(current-index);
+    property <PickerOption> first: at(selected-indices[0]);
+    /// Lo que se lee en el campo; vacío si no hay nada elegido.
+    out property <string> text: !multiple ? current.label
+        : selected-indices.length == 0 ? ""
+        : selected-indices.length == 1 ? first.label
+        : selected-indices.length + " " + count-label;
+
+    pure function at(i: int) -> PickerOption {
+        if i < 0 {
+            return { };
+        }
+        if root.items.length > 0 {
+            return root.items[i];
+        }
+        return { label: root.options[i] };
+    }
+
+    horizontal-stretch: 1;
+    alignment: center;
+
+    if root.chips && root.multiple && root.selected-indices.length > 0: FlexboxLayout {
+        spacing: 4px;
+
+        for index[k] in root.selected-indices: Badge {
+            property <PickerOption> option: root.at(index);
+
+            text: option.label;
+            variant: BadgeVariant.secondary;
+            removable: root.chips-removable;
+            removed => { root.removed(k); }
+
+            if option.icon != "" || option.avatar != "" || option.dot.alpha > 0: PickerMark {
+                option: parent.option;
+                content-color: Theme.secondary-foreground;
+                avatar-size: 18px;
+            }
+        }
+    }
+
+    if !(root.chips && root.multiple && root.selected-indices.length > 0): HorizontalLayout {
+        spacing: 8px;
+
+        if !root.multiple && (root.current.icon != "" || root.current.avatar != "" || root.current.dot.alpha > 0): PickerMark {
+            option: root.current;
+            content-color: root.content-color;
+        }
+        if root.multiple && root.selected-indices.length > 0 && (root.first.avatar != "" || root.first.dot.alpha > 0): HorizontalLayout {
+            spacing: -6px;
+
+            for index in root.selected-indices: PickerMark {
+                option: root.at(index);
+                stacked: true;
+                avatar-size: 20px;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            if !(root.current.badge && !root.multiple): Text {
+                text: root.text != "" ? root.text : root.placeholder;
+                color: root.content-color;
+                font-size: Theme.text-sm;
+                font-family: root.multiple ? "" : root.current.font-family;
+                overflow: elide;
+                accessible-role: none;
+            }
+            if root.current.badge && !root.multiple: Badge {
+                text: root.current.label;
+                variant: root.current.tone;
+                appearance: BadgeAppearance.soft;
+            }
+            if root.show-description && !root.multiple && root.current.description != "": Text {
+                text: root.current.description;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-xs;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+    }
+}

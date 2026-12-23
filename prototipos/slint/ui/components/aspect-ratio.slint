@@ -1,0 +1,14 @@
+// Mantiene una proporción fija: la altura se calcula a partir del ancho (`ratio` = ancho / alto).
+// Su contenido ocupa toda la caja; ponle `border-radius` y se recorta con esa forma.
+
+export component AspectRatio inherits Rectangle {
+    /// Ancho dividido entre alto: 16 / 9, 4 / 3, 1…
+    in property <float> ratio: 1;
+
+    height: ratio > 0 ? self.width / ratio : 0;
+    clip: true;
+
+    VerticalLayout {
+        @children
+    }
+}

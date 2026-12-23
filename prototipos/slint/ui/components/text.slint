@@ -1,0 +1,71 @@
+// Escala tipográfica de shadcn/ui: títulos, párrafo, entradilla, cita, código en línea y textos auxiliares.
+
+import { Theme } from "../theme/tokens.slint";
+
+export enum TypographyVariant { h1, h2, h3, h4, p, lead, large, small, muted, blockquote, code }
+
+export component Typography inherits HorizontalLayout {
+    in property <string> text;
+    in property <TypographyVariant> variant: TypographyVariant.p;
+    /// Color del texto. Por defecto, el de primer plano (atenuado en `lead` y `muted`).
+    in property <color> color: variant == TypographyVariant.lead || variant == TypographyVariant.muted ? Theme.muted-foreground : Theme.foreground;
+    in property <TextHorizontalAlignment> horizontal-alignment: TextHorizontalAlignment.left;
+
+    property <bool> code: variant == TypographyVariant.code;
+    property <bool> quote: variant == TypographyVariant.blockquote;
+    property <bool> heading: variant == TypographyVariant.h1 || variant == TypographyVariant.h2
+        || variant == TypographyVariant.h3 || variant == TypographyVariant.h4;
+    property <length> size: variant == TypographyVariant.h1 ? Theme.text-4xl
+        : variant == TypographyVariant.h2 ? Theme.text-3xl
+        : variant == TypographyVariant.h3 ? Theme.text-2xl
+        : variant == TypographyVariant.h4 || variant == TypographyVariant.lead ? Theme.text-xl
+        : variant == TypographyVariant.large ? Theme.text-lg
+        : variant == TypographyVariant.small || variant == TypographyVariant.muted || code ? Theme.text-sm
+        : Theme.text-base;
+
+    // El código en línea mide lo que su texto; el resto ocupa el ancho y hace saltos de línea.
+    alignment: code ? LayoutAlignment.start : LayoutAlignment.stretch;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    Rectangle {
+        border-radius: Theme.radius-sm;
+        background: root.code ? Theme.muted : transparent;
+
+        VerticalLayout {
+            padding-left: root.quote ? 24px : root.code ? 5px : 0;
+            padding-right: root.code ? 5px : 0;
+            padding-top: root.code ? 3px : 0;
+            padding-bottom: root.variant == TypographyVariant.h2 ? 8px : root.code ? 3px : 0;
+
+            Text {
+                text: root.text;
+                color: root.color;
+                font-size: root.size;
+                font-family: root.code ? Theme.font-mono : "";
+                font-weight: root.variant == TypographyVariant.h1 ? Theme.font-bold
+                    : root.heading || root.variant == TypographyVariant.large || root.code ? Theme.font-semibold
+                    : root.variant == TypographyVariant.small ? Theme.font-medium
+                    : Theme.font-normal;
+                font-italic: root.quote;
+                letter-spacing: root.heading ? root.size * -0.025 : 0;
+                line-height-factor: root.variant == TypographyVariant.p || root.quote ? 1.45 : 1;
+                horizontal-alignment: root.horizontal-alignment;
+                wrap: root.code ? TextWrap.no-wrap : TextWrap.word-wrap;
+            }
+        }
+
+        // Línea inferior de h2.
+        if root.variant == TypographyVariant.h2: Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.border;
+        }
+        // Barra lateral de la cita.
+        if root.quote: Rectangle {
+            x: 0;
+            width: 2px;
+            background: Theme.border;
+        }
+    }
+}

@@ -1,0 +1,152 @@
+// Avatar circular: muestra la imagen o, si no hay, las iniciales o un icono de respaldo.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export enum AvatarSize { default, sm, lg }
+
+export enum AvatarStatusPosition { bottom-right, top-right, top-left, bottom-left }
+
+// El radio se cambia con `border-radius` (p. ej. `Theme.radius-md` o 0 para un avatar cuadrado).
+// Lo que pongas dentro se dibuja encima, sin recortar (un recuento, un spinner).
+export component Avatar inherits Rectangle {
+    /// Imagen del avatar. Si está vacía o no carga, se ven las iniciales.
+    in property <image> src;
+    /// Iniciales (o texto corto) de respaldo.
+    in property <string> fallback;
+    /// Icono de respaldo (un trazo de IconPaths) en lugar de las iniciales.
+    in property <string> fallback-icon;
+    in property <color> fallback-background: Theme.muted;
+    /// Color de las iniciales o del icono de respaldo.
+    in property <color> fallback-color: Theme.muted-foreground;
+    /// Texto alternativo para lectores de pantalla.
+    in property <string> alt: fallback;
+    in property <AvatarSize> size: AvatarSize.default;
+    /// Lado en px. Por defecto, 24, 32 o 40 según `size`.
+    in property <length> box-size: size == AvatarSize.sm ? 24px : size == AvatarSize.lg ? 40px : 32px;
+    /// Contorno de 2px del color de fondo, para separar avatares superpuestos (AvatarGroup).
+    in property <bool> ring;
+    /// Anillo exterior de color, separado 2px de la imagen.
+    in property <color> ring-color: transparent;
+    /// Color del punto de estado. Transparente: sin punto.
+    in property <color> status-color: transparent;
+    /// Icono dentro del punto (un trazo de IconPaths). Sin `status-color`, va sobre el color principal.
+    in property <string> status-icon;
+    in property <AvatarStatusPosition> status-position: AvatarStatusPosition.bottom-right;
+    /// Qué significa el punto, para lectores de pantalla («En línea»).
+    in property <string> status-label;
+
+    property <length> ring-width: ring-color.alpha > 0 ? 4px : ring ? 2px : 0;
+    property <bool> has-status: status-color.alpha > 0 || status-icon != "";
+    property <length> dot: status-icon != "" ? max(14px, box-size * 0.4) : max(8px, box-size * 0.3);
+    // Distancia del borde de la caja a la esquina redondeada, en diagonal: ahí se centra el punto.
+    property <length> corner: max(0px, min(root.border-radius - ring-width, box-size / 2)) * 0.29;
+    property <bool> at-left: status-position == AvatarStatusPosition.top-left || status-position == AvatarStatusPosition.bottom-left;
+    property <bool> at-top: status-position == AvatarStatusPosition.top-left || status-position == AvatarStatusPosition.top-right;
+
+    width: box-size + 2 * ring-width;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Theme.background;
+    border-width: ring-color.alpha > 0 ? 2px : 0;
+    border-color: ring-color;
+    accessible-role: image;
+    accessible-label: status-label == "" ? alt : alt + ", " + status-label;
+
+    Rectangle {
+        x: root.ring-width;
+        y: root.ring-width;
+        width: root.box-size;
+        height: root.box-size;
+        border-radius: max(0px, min(root.border-radius - root.ring-width, root.box-size / 2));
+        clip: true;
+        background: root.fallback-background;
+
+        if root.src.width == 0 && root.fallback-icon == "": Text {
+            text: root.fallback;
+            color: root.fallback-color;
+            font-size: root.box-size < 24px ? root.box-size * 0.5
+                : root.box-size == 24px ? Theme.text-xs
+                : root.box-size <= 40px ? Theme.text-sm
+                : root.box-size * 0.35;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.src.width == 0 && root.fallback-icon != "": Icon {
+            source: root.fallback-icon;
+            size: root.box-size * 0.5;
+            color: root.fallback-color;
+        }
+        if root.src.width > 0: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.src;
+            image-fit: cover;
+        }
+    }
+
+    if root.has-status: Rectangle {
+        x: root.ring-width + (root.at-left ? root.corner : root.box-size - root.corner) - self.width / 2;
+        y: root.ring-width + (root.at-top ? root.corner : root.box-size - root.corner) - self.height / 2;
+        width: root.dot + 4px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Theme.background;
+        background: root.status-color.alpha > 0 ? root.status-color : Theme.primary;
+
+        if root.status-icon != "": Icon {
+            source: root.status-icon;
+            size: root.dot * 0.75;
+            color: root.status-color.alpha > 0 ? Theme.background : Theme.primary-foreground;
+        }
+    }
+}
+
+// Fila de avatares superpuestos. Pon `ring: true` a cada Avatar para separarlos.
+export component AvatarGroup inherits HorizontalLayout {
+    spacing: -8px;
+    alignment: start;
+    @children
+}
+
+// Último círculo de un AvatarGroup con el recuento de los que no se muestran ("+3") o un icono.
+export component AvatarGroupCount inherits Rectangle {
+    in property <string> text;
+    /// Icono (un trazo de IconPaths) en lugar del texto. Pon también `alt`.
+    in property <string> icon;
+    /// Texto alternativo para lectores de pantalla.
+    in property <string> alt: text;
+    in property <AvatarSize> size: AvatarSize.default;
+    /// Lado en px, como en Avatar.
+    in property <length> box-size: size == AvatarSize.sm ? 24px : size == AvatarSize.lg ? 40px : 32px;
+
+    width: box-size + 4px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Theme.background;
+    accessible-role: AccessibleRole.text;
+    accessible-label: alt;
+
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.box-size;
+        height: root.box-size;
+        border-radius: max(0px, min(root.border-radius - 2px, root.box-size / 2));
+        background: Theme.muted;
+
+        if root.icon == "": Text {
+            text: root.text;
+            color: Theme.muted-foreground;
+            font-size: root.box-size <= 24px ? Theme.text-xs : Theme.text-sm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.icon != "": Icon {
+            source: root.icon;
+            size: root.box-size * 0.5;
+            color: Theme.muted-foreground;
+        }
+    }
+}

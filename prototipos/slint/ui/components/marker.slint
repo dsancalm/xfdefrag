@@ -1,0 +1,76 @@
+// Marcador (Marker): una línea breve y atenuada con icono opcional para señalar fechas, eventos o
+// cambios de estado dentro de un flujo (por ejemplo, «Hoy» en un chat).
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export enum MarkerVariant { default, separator, border }
+
+export component Marker inherits Rectangle {
+    /// `separator` dibuja una línea a cada lado del contenido; `border`, una línea debajo.
+    in property <MarkerVariant> variant: MarkerVariant.default;
+
+    property <bool> separator: variant == MarkerVariant.separator;
+
+    min-height: 16px;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        spacing: 8px;
+        padding-bottom: root.variant == MarkerVariant.border ? 8px : 0;
+        alignment: root.separator ? LayoutAlignment.stretch : LayoutAlignment.start;
+
+        if root.separator: Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 4px;
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+        @children
+        if root.separator: Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                x: 4px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 4px;
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+    }
+
+    if root.variant == MarkerVariant.border: Rectangle {
+        y: root.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+// Icono decorativo del marcador (oculto para lectores de pantalla).
+export component MarkerIcon inherits Rectangle {
+    /// Trazo de IconPaths.
+    in property <string> source;
+
+    width: 16px;
+    accessible-role: none;
+
+    Icon {
+        y: (parent.height - self.height) / 2;
+        source: root.source;
+        size: 16px;
+        color: Theme.muted-foreground;
+        accessible-role: none;
+    }
+}
+
+// Texto del marcador.
+export component MarkerContent inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+    vertical-alignment: center;
+    horizontal-stretch: 0;
+}

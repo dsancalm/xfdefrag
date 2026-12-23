@@ -1,0 +1,27 @@
+// Icono de trazo sobre la cuadrícula de 24×24 de IconPaths.
+
+import { Theme } from "../theme/tokens.slint";
+import { IconPaths } from "icon-paths.slint";
+
+export { IconPaths }
+
+export component Icon inherits Path {
+    /// Trazo SVG en la cuadrícula de 24×24 (normalmente una propiedad de IconPaths).
+    in property <string> source;
+    /// Lado del icono.
+    in property <length> size: 16px;
+    /// Color del trazo.
+    in property <color> color: Theme.foreground;
+
+    commands: source;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: color;
+    stroke-width: size <= 16px ? 1.5px : 2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    accessible-role: image;
+}

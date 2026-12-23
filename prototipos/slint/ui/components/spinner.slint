@@ -1,0 +1,24 @@
+// Indicador de carga: un arco que gira sin parar (una vuelta por segundo).
+// El giro se calcula en el propio trazo, así funciona también con el renderizador por software.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export component Spinner inherits Icon {
+    /// Texto para lectores de pantalla.
+    in property <string> label: "Loading";
+
+    // Ángulo de inicio del arco; el arco cubre 270°.
+    property <angle> start: 360deg * mod(animation-tick(), 1s) / 1s;
+    property <angle> end: start + 270deg;
+
+    source: "M " + round-2(12 + 9 * sin(start)) + " " + round-2(12 - 9 * cos(start))
+        + " A 9 9 0 1 1 " + round-2(12 + 9 * sin(end)) + " " + round-2(12 - 9 * cos(end));
+    color: Theme.foreground;
+    accessible-role: progress-indicator;
+    accessible-label: label;
+
+    pure function round-2(v: float) -> float {
+        round(v * 100) / 100
+    }
+}

@@ -1,0 +1,239 @@
+// Campo para códigos de un solo uso: una casilla por carácter, en grupos separados por un guion.
+// Un TextInput invisible recibe lo que se escribe; la casilla activa muestra el anillo y el cursor.
+// InputOTPGroup, InputOTPSlot e InputOTPSeparator de shadcn no se componen a mano: los grupos, casillas
+// y separadores salen de `maxlength` y `group-size`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon, IconPaths } from "icon.slint";
+
+component InputOTPSeparator inherits Rectangle {
+    width: 24px;
+    accessible-role: none;
+
+    Icon {
+        source: IconPaths.minus;
+        size: 24px;
+        color: Theme.foreground;
+    }
+}
+
+component InputOTPGroup inherits Rectangle {
+    /// Índice global de la primera casilla del grupo.
+    in property <int> start;
+    /// Casillas del grupo.
+    in property <int> count;
+    /// Caracteres de todas las casillas del campo (el grupo lee de `start` a `start + count - 1`).
+    in property <[string]> chars;
+    /// Índice global de la casilla activa (-1 si no hay foco).
+    in property <int> active;
+    in property <bool> invalid;
+
+    property <length> slot: 36px;
+    property <int> local: active - start;
+
+    width: count * slot;
+    height: slot;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: invalid ? Theme.destructive : Theme.input;
+    background: Theme.is-dark ? Theme.input.transparentize(70%) : transparent;
+
+    for i in root.count: Rectangle {
+        x: i * root.slot;
+        width: root.slot;
+        height: root.slot;
+
+        if i > 0: Rectangle {
+            x: -1px;
+            width: 1px;
+            background: root.border-color;
+        }
+
+        Text {
+            text: root.chars[root.start + i];
+            color: Theme.foreground;
+            font-size: Theme.text-sm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // Cursor falso en la casilla activa vacía.
+        if i == root.local && root.chars[root.start + i] == "": Rectangle {
+            width: 1px;
+            height: 16px;
+            background: Theme.foreground;
+        }
+    }
+
+    // Borde y anillo de la casilla activa, por encima de sus vecinas (z-10 en shadcn).
+    if root.local >= 0 && root.local < root.count: Rectangle {
+        property <bool> first: root.local == 0;
+        property <bool> last: root.local == root.count - 1;
+        property <length> left-radius: first ? Theme.radius-md : 0;
+        property <length> right-radius: last ? Theme.radius-md : 0;
+
+        x: root.local * root.slot - (first ? 0 : 1px);
+        width: root.slot + (first ? 0 : 1px);
+        height: root.slot;
+        border-width: 1px;
+        border-color: root.invalid ? Theme.destructive : Theme.ring;
+        border-top-left-radius: left-radius;
+        border-bottom-left-radius: left-radius;
+        border-top-right-radius: right-radius;
+        border-bottom-right-radius: right-radius;
+
+        Rectangle {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            border-width: 3px;
+            border-color: root.invalid ? Theme.destructive.transparentize(Theme.is-dark ? 60% : 80%) : Theme.focus-ring;
+            border-top-left-radius: parent.first ? parent.left-radius + 3px : 0;
+            border-bottom-left-radius: parent.first ? parent.left-radius + 3px : 0;
+            border-top-right-radius: parent.last ? parent.right-radius + 3px : 0;
+            border-bottom-right-radius: parent.last ? parent.right-radius + 3px : 0;
+        }
+    }
+}
+
+export component InputOTP inherits Rectangle {
+    /// Número de casillas (como mucho 8).
+    in property <int> maxlength: 6;
+    /// Casillas por grupo; entre grupos se dibuja un separador. 0 deja todas en un solo grupo.
+    in property <int> group-size: 0;
+    /// Acepta solo dígitos (el `REGEXP_ONLY_DIGITS` de shadcn).
+    in property <bool> digits-only;
+    /// Acepta solo letras sin tildes y dígitos (el `REGEXP_ONLY_DIGITS_AND_CHARS` de shadcn).
+    in property <bool> alphanumeric;
+    /// Valor inicial, un carácter por casilla: `["4", "8"]`.
+    in property <[string]> default-value;
+    in property <bool> enabled: true;
+    /// Nombre accesible del campo (lo que en HTML daría su <label>).
+    in property <string> label;
+    /// Marca las casillas como no válidas (borde destructivo), como `aria-invalid` en shadcn.
+    in property <bool> invalid;
+    /// Código escrito hasta ahora.
+    out property <string> value: chars[0] + chars[1] + chars[2] + chars[3] + chars[4] + chars[5] + chars[6] + chars[7];
+    /// true mientras el campo tiene el foco.
+    out property <bool> has-focus: input.has-focus;
+    /// El código cambió.
+    callback changed(value: string);
+    /// Se rellenó la última casilla.
+    callback completed(value: string);
+
+    // Un carácter por casilla: Slint no puede sacar el carácter n de un texto, así que se guardan por separado.
+    property <[string]> chars: ["", "", "", "", "", "", "", ""];
+    property <int> size: group-size <= 0 ? maxlength : group-size;
+    property <int> active: input.has-focus ? min(value.character-count, maxlength - 1) : -1;
+
+    // Slint 1.19 no puede trocear un texto, por eso el valor inicial entra ya separado. Lo que sobra queda vacío.
+    init => {
+        chars = [default-value[0], default-value[1], default-value[2], default-value[3], default-value[4], default-value[5], default-value[6], default-value[7]];
+        input.text = value;
+    }
+
+    /// Vacía todas las casillas.
+    public function clear() {
+        chars = ["", "", "", "", "", "", "", ""];
+        input.text = "";
+    }
+
+    // Slint 1.19 no puede sacar subcadenas ni recorrer un texto carácter a carácter: `is-digits` borra
+    // cada dígito con replace-all y mira si queda algo, y `head` prueba con starts-with cada dígito.
+    pure function is-digits(text: string) -> bool {
+        return text.replace-all("0", "").replace-all("1", "").replace-all("2", "").replace-all("3", "").replace-all("4", "")
+            .replace-all("5", "").replace-all("6", "").replace-all("7", "").replace-all("8", "").replace-all("9", "") == "";
+    }
+
+    // Primer dígito de un texto de dígitos (vacío si no hay).
+    pure function head(text: string) -> string {
+        if text.starts-with("0") { return "0"; }
+        if text.starts-with("1") { return "1"; }
+        if text.starts-with("2") { return "2"; }
+        if text.starts-with("3") { return "3"; }
+        if text.starts-with("4") { return "4"; }
+        if text.starts-with("5") { return "5"; }
+        if text.starts-with("6") { return "6"; }
+        if text.starts-with("7") { return "7"; }
+        if text.starts-with("8") { return "8"; }
+        if text.starts-with("9") { return "9"; }
+        return "";
+    }
+
+    // Lo que queda de `text` tras quitarle `prefix` del principio (la marca \u{1} evita quitar repeticiones).
+    pure function after(text: string, prefix: string) -> string {
+        return ("\u{1}" + text).replace-all("\u{1}" + prefix, "");
+    }
+
+    // `char` es un solo carácter: está en la lista si quitarlo de ella la cambia.
+    pure function is-alphanumeric(char: string) -> bool {
+        return "abcdefghijklmnopqrstuvwxyz0123456789".replace-all(char.to-lowercase(), "") != "abcdefghijklmnopqrstuvwxyz0123456789";
+    }
+
+    // Reparte un código de dígitos (escrito o pegado) en las casillas.
+    function fill-digits(text: string) {
+        let r1 = after(text, head(text));
+        let r2 = after(r1, head(r1));
+        let r3 = after(r2, head(r2));
+        let r4 = after(r3, head(r3));
+        let r5 = after(r4, head(r4));
+        let r6 = after(r5, head(r5));
+        let r7 = after(r6, head(r6));
+        chars = [head(text), head(r1), head(r2), head(r3), head(r4), head(r5), head(r6), head(r7)];
+    }
+
+    function apply-edit(text: string) {
+        let count = value.character-count;
+        if text.character-count <= maxlength && is-digits(text) {
+            fill-digits(text);
+        } else if !digits-only && count < maxlength && text.character-count == count + 1 && text.starts-with(value)
+            && (!alphanumeric || is-alphanumeric(after(text, value))) {
+            chars[count] = after(text, value);
+        } else if !digits-only && count > 0 && text.character-count == count - 1 && value.starts-with(text) {
+            chars[count - 1] = "";
+        }
+        // Cualquier otra edición (texto no permitido, demasiado largo, en medio) se descarta.
+        input.text = value;
+        changed(value);
+        if value.character-count == maxlength {
+            completed(value);
+        }
+    }
+
+    width: content.preferred-width;
+    height: 36px;
+    opacity: enabled ? 1 : 0.5;
+    forward-focus: input;
+
+    // Recibe el teclado (y los toques) por debajo de las casillas, sin verse.
+    input := TextInput {
+        enabled: root.enabled;
+        single-line: true;
+        input-type: root.digits-only ? InputType.number : InputType.text;
+        color: transparent;
+        selection-background-color: transparent;
+        selection-foreground-color: transparent;
+        text-cursor-width: 0;
+        accessible-label: root.label;
+        accessible-value: root.value;
+        edited => { root.apply-edit(self.text); }
+    }
+
+    content := HorizontalLayout {
+        spacing: 8px;
+
+        for g in Math.ceil(root.maxlength / root.size): HorizontalLayout {
+            spacing: 8px;
+
+            if g > 0: InputOTPSeparator { }
+            InputOTPGroup {
+                start: g * root.size;
+                count: min(root.size, root.maxlength - g * root.size);
+                chars: root.chars;
+                active: root.active;
+                invalid: root.invalid;
+            }
+        }
+    }
+}

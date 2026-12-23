@@ -1,0 +1,67 @@
+// Sección plegable: una fila con el título y un botón que muestra u oculta el contenido con altura animada.
+// Para una cabecera propia, usa `CollapsibleContent` debajo de la tuya.
+
+import { Theme } from "../theme/tokens.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { IconPaths } from "icon-paths.slint";
+
+/// Zona que se despliega con altura animada, para cuando quieres tu propia cabecera:
+/// ponla debajo y cambia `open` desde un botón con `accessible-expandable` y `accessible-expanded`.
+export component CollapsibleContent inherits Rectangle {
+    in property <bool> open;
+
+    height: root.open ? content.preferred-height : 0;
+    clip: true;
+    // Oculto del todo al cerrarse, para que el foco no entre en lo que no se ve.
+    visible: self.height > 0;
+    animate height { duration: Theme.duration-normal; easing: ease-out; }
+
+    content := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        padding-top: 8px;
+        spacing: 8px;
+        @children
+    }
+}
+
+export component Collapsible inherits VerticalLayout {
+    /// Texto de la fila del disparador; también nombra el botón para lectores de pantalla.
+    in property <string> title;
+    in-out property <bool> open;
+    in property <bool> enabled: true;
+    callback toggled(open: bool);
+
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 16px;
+        alignment: space-between;
+
+        Text {
+            text: root.title;
+            color: Theme.foreground;
+            font-size: Theme.text-sm;
+            font-weight: Theme.font-semibold;
+            vertical-alignment: center;
+            opacity: root.enabled ? 1 : 0.5;
+        }
+        Button {
+            icon: IconPaths.chevrons-up-down;
+            variant: ButtonVariant.ghost;
+            size: ButtonSize.icon-sm;
+            enabled: root.enabled;
+            accessible-label: root.title;
+            accessible-expandable: true;
+            accessible-expanded: root.open;
+            clicked => {
+                root.open = !root.open;
+                root.toggled(root.open);
+            }
+        }
+    }
+
+    CollapsibleContent {
+        open: root.open;
+        @children
+    }
+}

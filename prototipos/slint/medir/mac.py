@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Mide en un Mac: mac.py {tauri|slint} EJECUTABLE IMAGEN SALIDA [VAR=valor …]
+Memoria: phys_footprint (lo que enseña el Monitor de Actividad), con los procesos de WebKit. CPU: % de un núcleo."""
+import json, os, re, subprocess, sys, time, shutil
+kind, app, image, out = sys.argv[1:5]
+os.makedirs(out, exist_ok=True)
+env = dict(os.environ, LANG="es_ES.UTF-8", **dict(a.split("=", 1) for a in sys.argv[5:]))
+img = "/tmp/prueba.img"; shutil.copy(image, img)
+sh = lambda *a: subprocess.run(a, capture_output=True, text=True)
+def procs(pid):
+    ps = {pid: "app"}
+    for l in sh("ps", "-axo", "pid=,comm=").stdout.splitlines():
+        p, c = l.split(None, 1)
+        if kind == "tauri" and "com.apple.WebKit" in c: ps[int(p)] = c.rsplit(".", 1)[-1]
+    return ps
+def cpu(ps):
+    t = 0
+    for p in ps:
+        v = sh("ps", "-o", "time=", "-p", str(p)).stdout.strip()
+        if v: m, s = v.rsplit(":", 1); t += float(s) + 60 * int(m.split(":")[-1])
+    return t
+def mem(p):
+    m = re.search(r"phys_footprint: ([\d.]+) (\w+)", sh("sudo", "footprint", "-p", str(p)).stdout)
+    return round(float(m[1]) * {"B": 1e-6, "KB": 1e-3, "MB": 1, "GB": 1e3}[m[2]], 1) if m else None
+res = {}
+def measure(pid, label, t):
+    ps = procs(pid); c, t0 = cpu(ps), time.time(); time.sleep(t); c = 100 * (cpu(ps) - c) / (time.time() - t0)
+    m = {f"{n} {p}": mem(p) for p, n in ps.items()}
+    res[label] = dict(cpu=round(c, 1), mb=round(sum(v or 0 for v in m.values()), 1), por_proceso=m); print(label, res[label], flush=True)
+    sh("screencapture", "-x", f"{out}/{label}.png")
+def osa(s):
+    r = sh("osascript", "-e", s)
+    if r.returncode: print("osascript:", r.stderr.strip(), flush=True)
+    return r.stdout.strip()
+def start(**kw):
+    return subprocess.Popen([app], env=dict(env, **kw), stderr=open(f"{out}/err.txt", "a"))
+p = start(PROTO_TRACE="1"); time.sleep(6)
+print(sh("sudo", "footprint", "-p", str(p.pid)).stdout[:600])
+measure(p.pid, "unidades", 5)
+if kind == "slint":
+    p.terminate(); p.wait()
+    p = start(PROTO_IMAGE=img, PROTO_AUTO="10", PROTO_TRACE="1"); time.sleep(4); measure(p.pid, "analisis", 5)
+    time.sleep(5); measure(p.pid, "trabajo", 12)
+else:
+    ev = f'tell application "System Events" to tell (first process whose unix id is {p.pid})\n'
+    pos = re.findall(r"-?\d+", osa(ev + 'get position of window 1\nend tell')) or [0, 0]
+    size = re.findall(r"\d+", osa(ev + 'get size of window 1\nend tell')) or [1040, 708]
+    print("ventana", pos, size)
+    x0, y0 = int(pos[0]), int(pos[1]) + int(size[1]) - 680
+    click = lambda x, y: print(sh("cliclick", f"c:{x0 + x},{y0 + y}"), flush=True)
+    osa(ev + "set frontmost to true\nend tell")
+    click(*map(int, os.environ.get("ABRIR", "140,215").split(","))); time.sleep(2)
+    sh("screencapture", "-x", f"{out}/dialogo.png")
+    osa(ev + 'keystroke "g" using {command down, shift down}\ndelay 1\nkeystroke "' + img + '"\ndelay 1\nkey code 36\ndelay 1\nkey code 36\nend tell')
+    time.sleep(5); measure(p.pid, "analisis", 5)
+    click(708, 446); time.sleep(.5); click(852, 534); time.sleep(4); sh("screencapture", "-x", f"{out}/plan.png"); click(852, 622)
+    time.sleep(3); measure(p.pid, "trabajo", 12)
+p.kill()
+json.dump(res, open(f"{out}/medidas.json", "w"), indent=1)

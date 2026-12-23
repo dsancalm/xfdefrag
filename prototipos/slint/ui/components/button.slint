@@ -1,0 +1,195 @@
+// Botón con las variantes y tamaños de shadcn/ui.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Spinner } from "spinner.slint";
+
+export enum ButtonVariant { default, destructive, outline, secondary, ghost, link }
+
+export enum ButtonSize { default, xs, sm, lg, icon, icon-xs, icon-sm, icon-lg }
+
+// Fila de contenido que comparten Button y ContentButton: spinner o icono, texto y contenido propio.
+component ButtonRow inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> icon-after;
+    in property <bool> children-after;
+    in property <ButtonSize> size;
+    in property <color> fg;
+    in property <bool> loading;
+    in property <string> loading-label;
+
+    property <bool> xs: size == ButtonSize.xs || size == ButtonSize.icon-xs;
+    property <bool> icon-only: size == ButtonSize.icon || size == ButtonSize.icon-xs || size == ButtonSize.icon-sm || size == ButtonSize.icon-lg;
+    property <length> pad-x: icon-only ? 0 : xs ? 8px : size == ButtonSize.sm ? 12px : size == ButtonSize.lg ? 24px : 16px;
+
+    padding-left: pad-x;
+    padding-right: pad-x;
+    spacing: xs ? 4px : 8px;
+    alignment: center;
+    cross-axis-alignment: center;
+
+    if root.loading: Spinner {
+        size: root.xs ? 12px : 16px;
+        color: root.fg;
+        label: root.loading-label;
+    }
+    if root.icon != "" && !root.icon-after && !root.loading: Icon {
+        source: root.icon;
+        size: root.xs ? 12px : 16px;
+        color: root.fg;
+    }
+    if root.text != "" && root.children-after: Text {
+        text: root.text;
+        color: root.fg;
+        font-size: root.xs ? Theme.text-xs : Theme.text-sm;
+        font-weight: Theme.font-medium;
+        vertical-alignment: center;
+    }
+    @children
+    if root.text != "" && !root.children-after: Text {
+        text: root.text;
+        color: root.fg;
+        font-size: root.xs ? Theme.text-xs : Theme.text-sm;
+        font-weight: Theme.font-medium;
+        vertical-alignment: center;
+    }
+    if root.icon != "" && root.icon-after && !root.loading: Icon {
+        source: root.icon;
+        size: root.xs ? 12px : 16px;
+        color: root.fg;
+    }
+}
+
+/// Para meter un avatar, un recuento, un atajo o varias líneas, usa ContentButton (al final del fichero).
+export component Button inherits Rectangle {
+    /// Texto del botón. Vacío en los tamaños de solo icono.
+    in property <string> text;
+    /// Icono opcional delante del texto (un trazo de IconPaths).
+    in property <string> icon;
+    /// Pone el icono detrás del texto (p. ej. en «Siguiente ›»).
+    in property <bool> icon-after;
+    in property <ButtonVariant> variant: ButtonVariant.default;
+    in property <ButtonSize> size: ButtonSize.default;
+    in property <bool> enabled: true;
+    /// Muestra un Spinner en el sitio del icono y no deja pulsar.
+    in property <bool> loading;
+    /// Lo que anuncia el lector de pantalla mientras carga.
+    in property <string> loading-label: "Loading";
+    /// Marca el botón como no válido (`aria-invalid`): borde y anillo de foco destructivos. Explica el fallo en `accessible-description`.
+    in property <bool> invalid;
+    out property <bool> pressed: touch.pressed;
+    /// Color del texto y los iconos del botón, para lo que pongas dentro.
+    out property <color> content-color: fg;
+    /// Sin la fila propia de texto e icono. Lo usa ContentButton.
+    in property <bool> bare;
+    /// Alto del contenido propio: el botón crece para que quepa. Lo usa ContentButton.
+    in property <length> content-height;
+    callback clicked();
+
+    property <bool> icon-only: size == ButtonSize.icon || size == ButtonSize.icon-xs || size == ButtonSize.icon-sm || size == ButtonSize.icon-lg;
+    property <bool> xs: size == ButtonSize.xs || size == ButtonSize.icon-xs;
+    property <length> box: xs ? 24px
+        : size == ButtonSize.sm || size == ButtonSize.icon-sm ? 32px
+        : size == ButtonSize.lg || size == ButtonSize.icon-lg ? 40px
+        : 36px;
+    property <bool> active: enabled && !loading;
+    property <bool> hovered: touch.has-hover && active;
+    property <bool> keyboard-focus;
+    property <color> fg: variant == ButtonVariant.default ? Theme.primary-foreground
+        : variant == ButtonVariant.destructive ? Theme.destructive-foreground
+        : variant == ButtonVariant.secondary ? Theme.secondary-foreground
+        : variant == ButtonVariant.link ? Theme.primary-text
+        : hovered ? Theme.accent-foreground : Theme.foreground;
+
+    min-width: icon-only ? box : 0;
+    height: max(box, content-height + 8px);
+    border-radius: Theme.radius-md;
+    opacity: active ? 1 : 0.5;
+    background: variant == ButtonVariant.default ? (hovered ? Theme.primary.transparentize(10%) : Theme.primary)
+        : variant == ButtonVariant.destructive ? (hovered ? Theme.destructive.transparentize(10%) : Theme.destructive)
+        : variant == ButtonVariant.secondary ? (hovered ? Theme.secondary.transparentize(20%) : Theme.secondary)
+        : variant == ButtonVariant.outline ? (hovered ? Theme.accent : Theme.is-dark ? Theme.input.transparentize(70%) : Theme.background)
+        : variant == ButtonVariant.ghost ? (hovered ? Theme.accent : transparent)
+        : transparent;
+    border-width: variant == ButtonVariant.outline || invalid ? 1px : 0;
+    border-color: invalid ? Theme.destructive : Theme.input;
+
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: active;
+    accessible-description: loading ? loading-label : "";
+    accessible-action-default => { if active { clicked(); } }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic; } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if root.active && !event.repeat {
+                    root.clicked();
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    row := ButtonRow {
+        text: root.bare ? "" : root.text;
+        icon: root.bare ? "" : root.icon;
+        icon-after: root.icon-after;
+        size: root.size;
+        fg: root.fg;
+        loading: root.loading && !root.bare;
+        loading-label: root.loading-label;
+    }
+
+    // Subrayado de la variante link al pasar el ratón.
+    if variant == ButtonVariant.link && hovered: Rectangle {
+        x: row.padding-left;
+        y: root.height / 2 + 9px;
+        width: root.width - 2 * row.padding-left;
+        height: 1px;
+        background: root.fg;
+    }
+
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: root.border-radius;
+        color: root.invalid ? Theme.destructive-ring : Theme.focus-ring;
+    }
+}
+
+/// Button con contenido propio en su fila: avatar, punto, recuento, atajo, badge o varias líneas.
+/// Lo que pongas dentro va delante del texto (detrás con `children-after`):
+/// `ContentButton { text: "Lucía"; Avatar { fallback: "LM"; size: AvatarSize.sm; } }`.
+/// Usa `content-color` en tus textos e iconos. Si no pones `text`, pon `accessible-label`.
+/// Un Popover o DropdownMenu va fuera: mete el botón y el menú en un `Rectangle { height: boton.height; }`.
+export component ContentButton inherits Button {
+    /// Pone lo de dentro detrás del texto.
+    in property <bool> children-after;
+
+    bare: true;
+    content-height: content.preferred-height;
+
+    content := ButtonRow {
+        text: root.text;
+        icon: root.icon;
+        icon-after: root.icon-after;
+        children-after: root.children-after;
+        size: root.size;
+        fg: root.content-color;
+        loading: root.loading;
+        loading-label: root.loading-label;
+        @children
+    }
+}

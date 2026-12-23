@@ -1,0 +1,31 @@
+// Barra de progreso horizontal con relleno animado.
+
+import { Theme } from "../theme/tokens.slint";
+
+export component Progress inherits Rectangle {
+    /// Valor actual, entre 0 y `max`.
+    in property <float> value;
+    in property <float> max: 100;
+    /// Color del relleno; el carril usa el mismo, atenuado.
+    in property <color> accent-color: Theme.primary-text;
+
+    property <float> ratio: max > 0 ? clamp(value / max, 0, 1) : 0;
+
+    height: 8px;
+    horizontal-stretch: 1;
+    border-radius: self.height / 2;
+    clip: true;
+    background: accent-color.transparentize(80%);
+    accessible-role: progress-indicator;
+    accessible-value: round(ratio * 100) + " %";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: max;
+
+    Rectangle {
+        x: 0;
+        width: parent.width * root.ratio;
+        height: parent.height;
+        background: root.accent-color;
+        animate width { duration: Theme.duration-normal; easing: ease-out; }
+    }
+}

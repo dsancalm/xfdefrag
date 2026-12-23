@@ -1,0 +1,202 @@
+// Burbuja de ayuda al pasar el ratón (shadcn Tooltip): colores invertidos y flecha hacia el disparador.
+// Envuelve al disparador: `Tooltip { text: "Añadir"; Button { … } }`. Sin retardo, como en shadcn.
+// Para meter otra cosa que un texto, usa TooltipContent.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { OverlayAlign, OverlayPlacement, OverlaySide } from "popup-helpers.slint";
+
+export { OverlayAlign, OverlaySide }
+
+// La burbuja con su flecha: la comparten el texto de Tooltip y TooltipContent.
+component TooltipBubble inherits Rectangle {
+    in property <OverlaySide> side;
+    /// Centro del disparador, medido desde el mismo origen que la `x` e `y` de la burbuja.
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> content-width;
+
+    property <bool> vertical: side == OverlaySide.top || side == OverlaySide.bottom;
+
+    width: content-width > 0 ? content-width : body.preferred-width;
+    height: body.preferred-height;
+    border-radius: Theme.radius-md;
+    background: Theme.foreground;
+
+    body := VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 6px;
+        @children
+    }
+
+    // Flecha centrada sobre el disparador, en el borde que da a él.
+    Path {
+        width: root.vertical ? 10px : 5px;
+        height: root.vertical ? 5px : 10px;
+        x: root.side == OverlaySide.left ? parent.width
+            : root.side == OverlaySide.right ? -self.width
+            : root.anchor-x - parent.x - self.width / 2;
+        y: root.side == OverlaySide.top ? parent.height
+            : root.side == OverlaySide.bottom ? -self.height
+            : root.anchor-y - parent.y - self.height / 2;
+        viewbox-width: root.vertical ? 10 : 5;
+        viewbox-height: root.vertical ? 5 : 10;
+        commands: root.side == OverlaySide.top ? "M 0 0 L 10 0 L 5 5 Z"
+            : root.side == OverlaySide.bottom ? "M 0 5 L 10 5 L 5 0 Z"
+            : root.side == OverlaySide.left ? "M 0 0 L 5 5 L 0 10 Z"
+            : "M 5 0 L 0 5 L 5 10 Z";
+        fill: Theme.foreground;
+        stroke-width: 0;
+    }
+}
+
+export component Tooltip inherits TouchArea {
+    in property <string> text;
+    /// Lado del disparador en el que aparece.
+    in property <OverlaySide> side: OverlaySide.top;
+    /// Alineación con el disparador sobre ese lado.
+    in property <OverlayAlign> align: OverlayAlign.center;
+    /// Separación extra entre la flecha y el disparador.
+    in property <length> side-offset: 0;
+    /// Visible u oculto. Sigue al puntero, pero también puedes abrirlo o cerrarlo tú.
+    in-out property <bool> open;
+
+    property <length> arrow: 5px;
+
+    changed has-hover => { root.open = self.has-hover; }
+
+    HorizontalLayout {
+        @children
+    }
+
+    // Se dibuja dentro del árbol, no en un PopupWindow: un PopupWindow abierto acapara el puntero
+    // y el disparador dejaría de recibir el hover y los clics mientras se ve la burbuja.
+    if root.open && root.text != "": TooltipBubble {
+        side: root.side;
+        anchor-x: root.width / 2;
+        anchor-y: root.height / 2;
+        x: OverlayPlacement.x(root.side, root.align, root.width, self.width, root.side-offset + root.arrow);
+        y: OverlayPlacement.y(root.side, root.align, root.height, self.height, root.side-offset + root.arrow);
+
+        Text {
+            text: root.text;
+            color: Theme.background;
+            font-size: Theme.text-xs;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// Burbuja con contenido propio (shadcn TooltipContent). Ponla dentro de un Tooltip sin `text`, detrás del disparador:
+/// `tip := Tooltip { Button { text: "Guardar"; } TooltipContent { trigger-hover: tip.has-hover; Text { … } } }`.
+/// El fondo va invertido: escribe con `Theme.background`. Sigue abierta mientras el ratón está sobre ella,
+/// así que puede llevar enlaces o botones.
+export component TooltipContent inherits Rectangle {
+    /// El puntero está sobre el disparador: `tip.has-hover`.
+    in property <bool> trigger-hover;
+    /// Lado del disparador en el que aparece.
+    in property <OverlaySide> side: OverlaySide.top;
+    /// Alineación con el disparador sobre ese lado.
+    in property <OverlayAlign> align: OverlayAlign.center;
+    /// Separación extra entre la flecha y el disparador.
+    in property <length> side-offset: 0;
+    /// Ancho de la burbuja; 0 usa el de su contenido (sin partir líneas).
+    in property <length> content-width: 0;
+    /// Margen para llevar el puntero hasta la burbuja antes de que se cierre.
+    in property <duration> close-delay: 150ms;
+    /// Visible u oculta. Sigue al puntero, pero también puedes abrirla o cerrarla tú.
+    in-out property <bool> open;
+
+    property <length> gap: side-offset + 5px;
+    property <bool> hovering: trigger-hover || area.has-hover;
+
+    // No ocupa sitio: se coloca en la fila detrás del disparador, así que su `x` es el ancho de este.
+    width: 0;
+
+    changed hovering => {
+        if hovering {
+            root.open = true;
+        }
+    }
+    Timer {
+        interval: root.close-delay;
+        running: root.open && !root.hovering;
+        triggered => { root.open = false; }
+    }
+
+    // El área llega hasta el disparador para que el puntero pueda cruzar el hueco.
+    area := TouchArea {
+        visible: root.open;
+        x: -root.x + OverlayPlacement.x(root.side, root.align, root.x, bubble.width, root.gap) - root.gap;
+        y: OverlayPlacement.y(root.side, root.align, root.height, bubble.height, root.gap) - root.gap;
+        width: bubble.width + 2 * root.gap;
+        height: bubble.height + 2 * root.gap;
+
+        bubble := TooltipBubble {
+            side: root.side;
+            x: root.gap;
+            y: root.gap;
+            content-width: root.content-width;
+            anchor-x: -root.x / 2 - area.x;
+            anchor-y: root.height / 2 - area.y;
+            @children
+        }
+    }
+}
+
+/// Enlace subrayado para dentro de TooltipContent: usa el color del fondo invertido.
+export component TooltipLink inherits Rectangle {
+    in property <string> text;
+    /// Color del texto y del subrayado.
+    in property <color> link-color: Theme.background;
+    callback clicked();
+
+    property <bool> keyboard-focus;
+
+    horizontal-stretch: 0;
+    preferred-width: label.preferred-width;
+    height: label.preferred-height;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic; } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    label := Text {
+        x: 0;
+        text: root.text;
+        color: root.link-color;
+        font-size: Theme.text-xs;
+        font-weight: Theme.font-semibold;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: label.preferred-width;
+        height: 1px;
+        background: root.link-color;
+    }
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: Theme.radius-sm;
+    }
+}

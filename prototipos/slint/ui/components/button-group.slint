@@ -1,0 +1,155 @@
+// Botones unidos en una fila o columna: solo los extremos llevan esquinas redondeadas.
+// ButtonGroup sale de un modelo de items. Para unir campos, menús o ButtonGroupText, ponlos en un layout
+// con `spacing: -1px` y pon a 0 las esquinas de las juntas (`border-top-left-radius`…).
+// Un Select va con `borderless` dentro de un Rectangle con borde.
+
+import { Theme } from "../theme/tokens.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { Icon } from "icon.slint";
+
+export { ButtonVariant, ButtonSize }
+
+export enum ButtonGroupOrientation { horizontal, vertical }
+
+export struct ButtonGroupItem {
+    text: string,
+    /// Trazo de IconPaths (opcional). Sin texto, el botón toma el tamaño de icono.
+    icon: string,
+    /// Nombre accesible; necesario si el item solo lleva icono.
+    label: string,
+    disabled: bool,
+}
+
+component GroupButton inherits Button {
+    in property <ButtonGroupItem> item;
+    in property <ButtonVariant> group-variant;
+    in property <ButtonVariant> active-variant;
+    in property <bool> selectable;
+    in property <bool> active;
+
+    text: item.text;
+    icon: item.icon;
+    accessible-label: item.label != "" ? item.label : item.text;
+    accessible-checkable: selectable;
+    accessible-checked: active;
+    variant: active ? active-variant : group-variant;
+    // En un grupo con borde, el activo lo conserva para que la junta no se rompa.
+    border-width: group-variant == ButtonVariant.outline || self.variant == ButtonVariant.outline ? 1px : 0;
+}
+
+/// Texto unido a un grupo: un prefijo, un recuento o un estado. Lo que pongas dentro (un Avatar,
+/// un Badge) sale delante del texto.
+export component ButtonGroupText inherits Rectangle {
+    in property <string> text;
+    /// Icono opcional delante del texto (un trazo de IconPaths).
+    in property <string> icon;
+
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.input;
+    background: Theme.muted;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if root.icon != "": Icon {
+            source: root.icon;
+            color: Theme.muted-foreground;
+        }
+        @children
+        if root.text != "": Text {
+            text: root.text;
+            color: Theme.foreground;
+            font-size: Theme.text-sm;
+            font-weight: Theme.font-medium;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+}
+
+export component ButtonGroup inherits Rectangle {
+    in property <[ButtonGroupItem]> items;
+    in property <ButtonVariant> variant: ButtonVariant.outline;
+    in property <ButtonSize> size: ButtonSize.default;
+    in property <ButtonGroupOrientation> orientation: ButtonGroupOrientation.horizontal;
+    in property <bool> enabled: true;
+    /// Item activo (la vista o la página en la que estás); -1, ninguno. Cámbialo en `clicked`.
+    in property <int> active-index: -1;
+    /// Variante del item activo.
+    in property <ButtonVariant> active-variant: ButtonVariant.secondary;
+    /// Se pulsó el item `index`.
+    callback clicked(index: int);
+
+    property <bool> horizontal: orientation == ButtonGroupOrientation.horizontal;
+    // Con borde, los botones se solapan 1px para no duplicar la línea que los separa.
+    property <length> gap: variant == ButtonVariant.outline ? -1px : 0;
+    // Sin borde propio (default, secondary…), una línea fina separa los botones.
+    property <bool> separated: variant != ButtonVariant.outline;
+    property <ButtonSize> icon-size: size == ButtonSize.sm ? ButtonSize.icon-sm : size == ButtonSize.lg ? ButtonSize.icon-lg : ButtonSize.icon;
+    property <length> radius: Theme.radius-md;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    // Un layout exterior para que el tamaño de la rama activa llegue al componente.
+    VerticalLayout {
+        if root.horizontal: HorizontalLayout {
+            spacing: root.gap;
+            alignment: start;
+            for item[i] in root.items: HorizontalLayout {
+                GroupButton {
+                    item: item;
+                    group-variant: root.variant;
+                    active-variant: root.active-variant;
+                    selectable: root.active-index >= 0;
+                    active: i == root.active-index;
+                    size: item.text == "" ? root.icon-size : root.size;
+                    enabled: root.enabled && !item.disabled;
+                    border-top-left-radius: i == 0 ? root.radius : 0;
+                    border-bottom-left-radius: i == 0 ? root.radius : 0;
+                    border-top-right-radius: i == root.items.length - 1 ? root.radius : 0;
+                    border-bottom-right-radius: i == root.items.length - 1 ? root.radius : 0;
+                    clicked => { root.clicked(i); }
+                }
+                if root.separated && i < root.items.length - 1: Rectangle {
+                    width: 1px;
+                    background: Theme.input;
+                }
+            }
+        }
+
+        if !root.horizontal: VerticalLayout {
+            spacing: root.gap;
+            alignment: start;
+            for item[i] in root.items: VerticalLayout {
+                GroupButton {
+                    item: item;
+                    group-variant: root.variant;
+                    active-variant: root.active-variant;
+                    selectable: root.active-index >= 0;
+                    active: i == root.active-index;
+                    size: item.text == "" ? root.icon-size : root.size;
+                    enabled: root.enabled && !item.disabled;
+                    border-top-left-radius: i == 0 ? root.radius : 0;
+                    border-top-right-radius: i == 0 ? root.radius : 0;
+                    border-bottom-left-radius: i == root.items.length - 1 ? root.radius : 0;
+                    border-bottom-right-radius: i == root.items.length - 1 ? root.radius : 0;
+                    clicked => { root.clicked(i); }
+                }
+                if root.separated && i < root.items.length - 1: Rectangle {
+                    height: 1px;
+                    background: Theme.input;
+                }
+            }
+        }
+    }
+}

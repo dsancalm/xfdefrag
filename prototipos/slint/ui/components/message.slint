@@ -1,0 +1,111 @@
+// Mensaje de chat: fila con avatar opcional y columna de contenido (cabecera, burbujas, pie).
+// Con `align: end` el avatar pasa a la derecha, como en los mensajes propios.
+
+import { Theme } from "../theme/tokens.slint";
+
+export enum MessageAlign { start, end }
+
+// Apila mensajes consecutivos.
+export component MessageGroup inherits VerticalLayout {
+    spacing: 8px;
+}
+
+// Avatar redondo con iniciales o con imagen.
+export component MessageAvatar inherits Rectangle {
+    /// Iniciales que se muestran si no hay imagen.
+    in property <string> initials;
+    /// Foto opcional; si tiene contenido, tapa las iniciales.
+    in property <image> image;
+    /// Nombre para lectores de pantalla.
+    in property <string> label: initials;
+
+    width: 32px;
+    height: 32px;
+    border-radius: self.width / 2;
+    background: Theme.muted;
+    clip: true;
+    accessible-role: AccessibleRole.image;
+    accessible-label: label;
+
+    Text {
+        text: root.initials;
+        color: Theme.foreground;
+        font-size: Theme.text-xs;
+        font-weight: Theme.font-medium;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.image.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.image;
+        image-fit: cover;
+    }
+}
+
+export component Message inherits HorizontalLayout {
+    /// Lado del mensaje: start (recibido) o end (propio, avatar a la derecha).
+    in property <MessageAlign> align: MessageAlign.start;
+    /// Iniciales del avatar; vacío y sin `avatar-image` no se muestra avatar.
+    in property <string> avatar;
+    in property <image> avatar-image;
+    /// Activa si el contenido acaba en un `MessageFooter`: sube el avatar a la altura de la última burbuja.
+    in property <bool> has-footer;
+
+    property <bool> show-avatar: avatar != "" || avatar-image.width > 0;
+    property <bool> is-end: align == MessageAlign.end;
+
+    spacing: 8px;
+
+    if root.show-avatar && !root.is-end: VerticalLayout {
+        alignment: end;
+        padding-bottom: root.has-footer ? 26px : 0;
+        MessageAvatar { initials: root.avatar; image: root.avatar-image; }
+    }
+
+    @children
+
+    if root.show-avatar && root.is-end: VerticalLayout {
+        alignment: end;
+        padding-bottom: root.has-footer ? 26px : 0;
+        MessageAvatar { initials: root.avatar; image: root.avatar-image; }
+    }
+}
+
+// Columna con el contenido del mensaje; ocupa el ancho libre.
+export component MessageContent inherits VerticalLayout {
+    spacing: 10px;
+    horizontal-stretch: 1;
+}
+
+component MessageMeta inherits HorizontalLayout {
+    in property <string> text;
+    /// Lado hacia el que se alinea; usa el mismo que el `Message`.
+    in property <MessageAlign> align: MessageAlign.start;
+    /// Quita el margen lateral, para mensajes con burbujas `ghost`.
+    in property <bool> ghost;
+
+    padding-left: ghost ? 0 : 12px;
+    padding-right: self.padding-left;
+    spacing: 6px;
+    alignment: align == MessageAlign.end ? LayoutAlignment.end : LayoutAlignment.start;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    if root.text != "": Text {
+        text: root.text;
+        color: Theme.muted-foreground;
+        font-size: Theme.text-xs;
+        font-weight: Theme.font-medium;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+}
+
+// Línea sobre el contenido: nombre del autor, hora…
+export component MessageHeader inherits MessageMeta {}
+
+// Línea bajo el contenido: estado de entrega, hora…
+export component MessageFooter inherits MessageMeta {}

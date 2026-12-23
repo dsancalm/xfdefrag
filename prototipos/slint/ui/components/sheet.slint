@@ -1,0 +1,63 @@
+// Panel modal anclado a un lado de la ventana (shadcn Sheet) que entra deslizándose sobre una capa oscura.
+// Se cierra con la X, con Escape o pulsando fuera. Colócalo como último hijo de la ventana, ocupando todo su tamaño.
+
+import { Theme } from "../theme/tokens.slint";
+import { Modal } from "popup-helpers.slint";
+import { SheetPanel, SheetFooter, SheetSide } from "sheet-panel.slint";
+
+export { SheetPanel, SheetFooter, SheetSide }
+
+export component Sheet inherits Rectangle {
+    /// Abierto o cerrado. El panel lo pone a false al cerrarse.
+    in-out property <bool> open;
+    /// Lado de la ventana desde el que entra.
+    in property <SheetSide> side: SheetSide.right;
+    in property <string> title;
+    in property <string> description;
+    /// Muestra la X de cierre en la esquina superior derecha.
+    in property <bool> show-close-button: true;
+    /// Nombre accesible de la X.
+    in property <string> close-label: "Close";
+    /// Ancho máximo en los lados izquierdo y derecho; nunca pasa de 3/4 de la ventana.
+    in property <length> panel-width: 384px;
+
+    // `mounted` pasa a true al montarse el panel; ese cambio, y los de `open`, animan la entrada desde
+    // fuera de la ventana. Viven aquí porque Slint no deja declarar propiedades en los hijos de un PopupWindow.
+    property <bool> mounted;
+    property <bool> shown: mounted && open;
+    property <bool> vertical-edge: side == SheetSide.left || side == SheetSide.right;
+
+    Modal {
+        open <=> root.open;
+
+        // Absorbe los clics en el panel para que no lleguen a la capa.
+        TouchArea {
+            width: root.vertical-edge ? min(root.panel-width, root.width * 0.75) : root.width;
+            height: root.vertical-edge ? root.height : panel.preferred-height;
+            x: root.side == SheetSide.right ? root.width - (root.shown ? self.width : 0)
+                : root.side == SheetSide.left ? (root.shown ? 0 : -self.width)
+                : 0;
+            y: root.side == SheetSide.bottom ? root.height - (root.shown ? self.height : 0)
+                : root.side == SheetSide.top ? (root.shown ? 0 : -self.height)
+                : 0;
+
+            animate x, y { duration: Theme.duration-normal; easing: ease-out; }
+            init => { root.mounted = true; }
+
+            panel := SheetPanel {
+                side: root.side;
+                title: root.title;
+                description: root.description;
+                show-close-button: root.show-close-button;
+                close-label: root.close-label;
+                close-requested => { root.open = false; }
+
+                VerticalLayout {
+                    spacing: 16px;
+                    vertical-stretch: 1;
+                    @children
+                }
+            }
+        }
+    }
+}

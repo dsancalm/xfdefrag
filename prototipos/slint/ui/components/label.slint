@@ -1,0 +1,35 @@
+// Etiqueta de formulario. Marca los campos obligatorios con `required`.
+
+import { Theme } from "../theme/tokens.slint";
+
+export component Label inherits HorizontalLayout {
+    in property <string> text;
+    /// Añade un asterisco en el color destructivo.
+    in property <bool> required;
+    /// Atenúa la etiqueta, como la de un campo desactivado.
+    in property <bool> disabled;
+    in property <color> color: Theme.foreground;
+
+    spacing: 2px;
+    alignment: start;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    Text {
+        text: root.text;
+        color: root.color;
+        opacity: root.disabled ? 0.5 : 1;
+        font-size: Theme.text-sm;
+        font-weight: Theme.font-medium;
+        vertical-alignment: center;
+    }
+
+    if root.required: Text {
+        text: "*";
+        color: Theme.destructive;
+        opacity: root.disabled ? 0.5 : 1;
+        font-size: Theme.text-sm;
+        font-weight: Theme.font-medium;
+        vertical-alignment: center;
+    }
+}

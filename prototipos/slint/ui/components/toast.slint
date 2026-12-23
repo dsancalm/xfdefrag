@@ -1,0 +1,17 @@
+// Toast: el mismo Toaster de `sonner.slint` (una sola implementación) con los nombres
+// ToastData, ToastType y ToasterPosition, y con el aspecto y la API de antes: lista
+// desplegada con todos los avisos y el callback `action`.
+
+import { Toaster as SonnerToaster } from "sonner.slint";
+
+export { SonnerToast as ToastData, SonnerType as ToastType, SonnerPosition as ToasterPosition } from "sonner.slint";
+
+export component Toaster inherits SonnerToaster {
+    /// El usuario pulsó el botón de acción del aviso `index`. Usa este o `action-clicked`,
+    /// no los dos: enlazar `action-clicked` sustituye al que dispara `action`.
+    callback action(index: int);
+
+    expand: true;
+    visible-toasts: 1000;
+    action-clicked(index) => { root.action(index); }
+}

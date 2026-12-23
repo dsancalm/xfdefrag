@@ -1,0 +1,138 @@
+// Botón de dos estados (pulsado / sin pulsar) con las variantes y tamaños de shadcn/ui.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Badge, BadgeVariant, BadgeAppearance, BadgeSize } from "badge.slint";
+
+export { BadgeVariant }
+
+export enum ToggleVariant { default, outline }
+
+export enum ToggleSize { default, sm, lg }
+
+/// Aspecto e interacción de ratón de un toggle, sin foco de teclado propio.
+/// Es la base de Toggle y de los items de ToggleGroup, que gestionan el foco cada uno a su manera.
+export component ToggleItem inherits Rectangle {
+    /// Estado pulsado (`pressed` en shadcn; aquí `checked`, porque `pressed` en Slint es el ratón apretado).
+    in-out property <bool> checked;
+    in property <string> text;
+    /// Icono opcional delante del texto (un trazo de IconPaths).
+    in property <string> icon;
+    /// Rellena el icono mientras está pulsado (estrella, corazón, marcador).
+    in property <bool> fill-when-checked;
+    /// Etiqueta pequeña detrás del texto, en el tono `badge-variant`.
+    in property <string> badge;
+    in property <BadgeVariant> badge-variant;
+    /// Punto de color detrás del texto; di qué significa en `accessible-label` o `accessible-description`.
+    in property <color> dot-color: transparent;
+    in property <ToggleVariant> variant: ToggleVariant.default;
+    in property <ToggleSize> size: ToggleSize.default;
+    in property <bool> enabled: true;
+    /// Muestra el anillo de foco; lo decide quien gestiona el foco de teclado.
+    in property <bool> show-focus;
+    /// Clic o acción accesible por defecto; quien lo usa decide qué alterna.
+    callback clicked();
+
+    property <length> box: size == ToggleSize.sm ? 32px : size == ToggleSize.lg ? 40px : 36px;
+    /// Relleno a los lados.
+    in property <length> pad-x: size == ToggleSize.sm ? 6px : size == ToggleSize.lg ? 10px : 8px;
+    property <bool> hovered: touch.has-hover && enabled;
+    property <color> fg: checked ? Theme.accent-foreground
+        : hovered ? (variant == ToggleVariant.outline ? Theme.accent-foreground : Theme.muted-foreground)
+        : Theme.foreground;
+
+    min-width: box;
+    height: box;
+    horizontal-stretch: 0;
+    // Las esquinas se pueden cambiar una a una (border-top-left-radius…), como hace ToggleGroup en las juntas.
+    border-radius: Theme.radius-md;
+    border-width: variant == ToggleVariant.outline ? 1px : 0;
+    border-color: Theme.input;
+    background: checked ? Theme.accent
+        : hovered ? (variant == ToggleVariant.outline ? Theme.accent : Theme.muted)
+        : transparent;
+
+    accessible-role: button;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: badge == "" ? text : text + ", " + badge;
+    accessible-enabled: enabled;
+    accessible-action-default => { clicked(); }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        spacing: 8px;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if root.icon != "": Icon {
+            source: root.icon;
+            color: root.fg;
+            fill: root.checked && root.fill-when-checked ? root.fg : transparent;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-sm;
+            font-weight: Theme.font-medium;
+            vertical-alignment: center;
+        }
+        if root.badge != "": Badge {
+            text: root.badge;
+            variant: root.badge-variant;
+            appearance: BadgeAppearance.soft;
+            size: BadgeSize.sm;
+        }
+        if root.dot-color.alpha > 0: Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.dot-color;
+        }
+    }
+
+    FocusRing {
+        active: root.show-focus;
+        radius: root.border-radius;
+    }
+}
+
+export component Toggle inherits ToggleItem {
+    /// El usuario cambió el estado; recibe el nuevo valor de `checked`.
+    callback toggled(checked: bool);
+
+    property <bool> keyboard-focus;
+
+    function toggle() {
+        if !root.enabled {
+            return;
+        }
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    show-focus: focus.has-focus && root.keyboard-focus;
+    opacity: root.enabled ? 1 : 0.5;
+    clicked => { root.toggle(); }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic; } }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.toggle(); }
+                return accept;
+            }
+            reject
+        }
+    }
+}

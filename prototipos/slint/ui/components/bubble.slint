@@ -1,0 +1,147 @@
+// Burbuja de chat con las variantes de shadcn/ui, alineable a izquierda o derecha y con reacciones opcionales.
+// Agrupa burbujas seguidas con `BubbleGroup`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export enum BubbleVariant { default, secondary, muted, tinted, outline, ghost, destructive }
+
+export enum BubbleAlign { start, end }
+
+export enum BubbleReactionsSide { top, bottom }
+
+export component BubbleGroup inherits VerticalLayout {
+    spacing: 8px;
+}
+
+// Caja con el texto de la burbuja; `Bubble` la usa por dentro.
+export component BubbleContent inherits Rectangle {
+    in property <string> text;
+    in property <BubbleVariant> variant: BubbleVariant.default;
+
+    property <bool> ghost: variant == BubbleVariant.ghost;
+
+    border-radius: ghost ? 0 : Theme.radius-xl;
+    border-width: 1px;
+    border-color: variant == BubbleVariant.outline ? Theme.border : transparent;
+    background: variant == BubbleVariant.default ? Theme.primary
+        : variant == BubbleVariant.secondary ? Theme.secondary
+        : variant == BubbleVariant.muted ? Theme.muted
+        // tinted: el tono de primary con poco croma, muy claro (o muy oscuro en modo oscuro), como en shadcn.
+        : variant == BubbleVariant.tinted ? oklch(Theme.is-dark ? 0.3 : 0.93, Theme.primary.to-oklch().chroma * 0.4, Theme.primary.to-oklch().hue, 1)
+        : variant == BubbleVariant.outline ? Theme.background
+        : variant == BubbleVariant.destructive ? Theme.destructive.transparentize(Theme.is-dark ? 80% : 90%)
+        : transparent;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    VerticalLayout {
+        padding-left: root.ghost ? 0 : 12px;
+        padding-right: self.padding-left;
+        padding-top: root.ghost ? 0 : 8px;
+        padding-bottom: self.padding-top;
+        spacing: 8px;
+
+        if root.text != "": Text {
+            text: root.text;
+            wrap: word-wrap;
+            font-size: Theme.text-sm;
+            color: root.variant == BubbleVariant.default ? Theme.primary-foreground
+                : root.variant == BubbleVariant.secondary ? Theme.secondary-foreground
+                : root.variant == BubbleVariant.destructive ? Theme.destructive
+                : Theme.foreground;
+        }
+        @children
+    }
+}
+
+// Píldora de reacciones que se superpone al borde de la burbuja.
+export component BubbleReactions inherits Rectangle {
+    /// Reacciones a mostrar, p. ej. "👍 2" o solo el recuento si usas `icon`.
+    in property <string> text;
+    /// Icono opcional delante del texto (un trazo de IconPaths).
+    in property <string> icon;
+
+    width: self.preferred-width;
+    height: self.preferred-height;
+    // Anillo de 3px del color de la tarjeta (ring-3 ring-card).
+    background: Theme.card;
+    border-radius: self.height / 2;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    HorizontalLayout {
+        padding: 3px;
+        Rectangle {
+            background: Theme.muted;
+            border-radius: self.height / 2;
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                padding-top: 2px;
+                padding-bottom: 2px;
+                spacing: 4px;
+                if root.icon != "": Icon {
+                    y: (parent.height - self.height) / 2;
+                    source: root.icon;
+                    size: 14px;
+                }
+                if root.text != "": Text {
+                    text: root.text;
+                    color: Theme.foreground;
+                    font-size: Theme.text-sm;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component Bubble inherits Rectangle {
+    in property <string> text;
+    in property <BubbleVariant> variant: BubbleVariant.default;
+    /// Lado hacia el que se alinea la burbuja (end = mensajes propios).
+    in property <BubbleAlign> align: BubbleAlign.start;
+    /// Reacciones superpuestas al borde; vacío para no mostrarlas.
+    in property <string> reactions;
+    /// Icono opcional de las reacciones (un trazo de IconPaths).
+    in property <string> reactions-icon;
+    /// Borde (arriba o abajo) sobre el que se colocan las reacciones.
+    in property <BubbleReactionsSide> reactions-side: BubbleReactionsSide.bottom;
+    /// Esquina (inicio o fin) donde se colocan las reacciones.
+    in property <BubbleAlign> reactions-align: BubbleAlign.end;
+
+    // Hueco que se reserva para la parte de la píldora de reacciones que sobresale (3/4 de su alto más el anillo).
+    property <length> overhang: has-reactions ? 21px : 0;
+    property <bool> has-reactions: reactions != "" || reactions-icon != "";
+    property <bool> on-top: reactions-side == BubbleReactionsSide.top;
+
+    // La burbuja se ajusta a su contenido hasta el 80 % del ancho (todo el ancho en ghost).
+    // Se coloca a mano en vez de con un layout para que ese 80 % no cree un bucle de bindings.
+    min-width: body.min-width;
+    preferred-width: body.preferred-width;
+    height: body.height + overhang;
+
+    body := Rectangle {
+        width: max(self.min-width, min(self.preferred-width, root.width * (root.variant == BubbleVariant.ghost ? 1 : 0.8)));
+        height: self.preferred-height;
+        x: root.align == BubbleAlign.end ? root.width - self.width : 0;
+        y: root.on-top ? root.overhang : 0;
+
+        VerticalLayout {
+            spacing: 4px;
+            BubbleContent {
+                text: root.text;
+                variant: root.variant;
+            }
+            @children
+        }
+
+        if root.has-reactions: BubbleReactions {
+            text: root.reactions;
+            icon: root.reactions-icon;
+            x: root.reactions-align == BubbleAlign.end ? parent.width - self.width - 9px : 9px;
+            y: root.on-top ? -root.overhang : parent.height - self.height + root.overhang;
+        }
+    }
+}

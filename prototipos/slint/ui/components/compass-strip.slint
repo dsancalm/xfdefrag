@@ -1,0 +1,88 @@
+// Brújula horizontal para HUDs: las marcas de rumbo (N, NE, E…) se desplazan bajo un puntero central
+// según `heading`, con marcas menores cada 15° y fundido hacia los bordes.
+
+import { Theme } from "../theme/tokens.slint";
+
+export component CompassStrip inherits Rectangle {
+    /// Rumbo en grados, en sentido horario desde el norte. Acepta cualquier valor (se normaliza a 0…360).
+    in property <float> heading;
+    /// Grados que caben a lo ancho de la tira.
+    in property <float> field-of-view: 120;
+    /// Las ocho etiquetas de rumbo en orden horario desde el norte.
+    in property <[string]> labels: ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    /// Muestra los grados del rumbo bajo el puntero.
+    in property <bool> show-value: true;
+
+    property <float> norm: Math.mod(Math.mod(heading, 360) + 360, 360);
+    property <length> strip-height: 36px;
+    property <length> mid-x: self.width / 2;
+
+    preferred-width: 360px;
+    height: strip-height + (show-value ? 24px : 0);
+    accessible-role: AccessibleRole.text;
+    accessible-label: Math.round(norm) + "°";
+
+    strip := Rectangle {
+        y: 0;
+        height: root.strip-height;
+        border-radius: Theme.radius-md;
+        background: Theme.background.transparentize(30%);
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        // 24 marcas, una cada 15°; cada tercera (45°) lleva etiqueta.
+        for i in 24: Rectangle {
+            property <float> delta: Math.mod(Math.mod(i * 15 - root.norm, 360) + 540, 360) - 180;
+            property <bool> major: Math.mod(i, 3) == 0;
+            property <bool> cardinal: Math.mod(i, 6) == 0;
+
+            x: root.mid-x + self.delta * root.width / root.field-of-view - self.width / 2;
+            width: 32px;
+            height: parent.height;
+            visible: Math.abs(self.delta) <= root.field-of-view / 2 + 10;
+            // Se desvanece en el último tercio de cada lado.
+            opacity: Math.clamp((root.field-of-view / 2 - Math.abs(self.delta)) / (root.field-of-view / 6), 0, 1);
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height;
+                width: 1px;
+                height: major ? 8px : 4px;
+                background: cardinal ? Theme.foreground : Theme.muted-foreground;
+            }
+            if major: Text {
+                y: 6px;
+                width: parent.width;
+                horizontal-alignment: center;
+                text: root.labels[i / 3];
+                color: cardinal ? Theme.foreground : Theme.muted-foreground;
+                font-size: cardinal ? Theme.text-sm : Theme.text-xs;
+                font-weight: cardinal ? Theme.font-semibold : Theme.font-medium;
+            }
+        }
+    }
+
+    // Puntero central: un triángulo que asoma por arriba de la tira.
+    Path {
+        x: root.mid-x - 6px;
+        y: 0;
+        width: 12px;
+        height: 7px;
+        viewbox-width: 12;
+        viewbox-height: 7;
+        commands: "M 0 0 L 12 0 L 6 7 Z";
+        fill: Theme.primary;
+        stroke-width: 0;
+    }
+
+    if root.show-value: Text {
+        y: root.strip-height + 4px;
+        width: root.width;
+        horizontal-alignment: center;
+        text: Math.round(root.norm) + "°";
+        color: Theme.foreground;
+        font-size: Theme.text-xs;
+        font-weight: Theme.font-semibold;
+    }
+}

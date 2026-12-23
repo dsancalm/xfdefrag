@@ -1,0 +1,76 @@
+// Estado vacío: icono, título, descripción y acciones centrados, para cuando no hay datos que mostrar.
+// Compón `Empty { EmptyHeader { EmptyMedia {} EmptyTitle {} EmptyDescription {} } EmptyContent { … } }`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export enum EmptyMediaVariant { default, icon }
+
+// Contenedor. Admite `border-width`/`border-color` si lo quieres recuadrado.
+export component Empty inherits Rectangle {
+    border-radius: Theme.radius-lg;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 24px;
+        alignment: center;
+        cross-axis-alignment: center;
+        @children
+    }
+}
+
+// Bloque de texto centrado, de 384px como máximo.
+export component EmptyHeader inherits VerticalLayout {
+    max-width: 384px;
+    spacing: 8px;
+    @children
+}
+
+// Icono del estado vacío. La variante `icon` lo enmarca en un cuadrado de 40px.
+export component EmptyMedia inherits HorizontalLayout {
+    /// Trazo de IconPaths.
+    in property <string> icon;
+    in property <EmptyMediaVariant> variant: EmptyMediaVariant.default;
+
+    property <bool> boxed: variant == EmptyMediaVariant.icon;
+
+    alignment: center;
+    padding-bottom: 8px;
+
+    Rectangle {
+        width: root.boxed ? 40px : 24px;
+        height: self.width;
+        border-radius: Theme.radius-lg;
+        background: root.boxed ? Theme.muted : transparent;
+
+        Icon {
+            source: root.icon;
+            size: 24px;
+            color: Theme.foreground;
+        }
+    }
+}
+
+export component EmptyTitle inherits Text {
+    color: Theme.foreground;
+    font-size: Theme.text-lg;
+    font-weight: Theme.font-medium;
+    horizontal-alignment: center;
+    wrap: word-wrap;
+}
+
+export component EmptyDescription inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    horizontal-alignment: center;
+    wrap: word-wrap;
+}
+
+// Acciones o contenido extra, centrados y de 384px como máximo.
+export component EmptyContent inherits VerticalLayout {
+    max-width: 384px;
+    spacing: 16px;
+    cross-axis-alignment: center;
+    @children
+}

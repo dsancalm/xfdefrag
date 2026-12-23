@@ -1,0 +1,54 @@
+# Prototipo desechable: ¿merece la pena pasar la app de Tauri + Svelte a Slint?
+# Mismo motor y mismos módulos de gui/src-tauri; tres pantallas en Slint.
+[package]
+name = "xfdefrag-slint-proto"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "xfdefrag-gui"
+path = "src/main.rs"
+
+[features]
+default = ["femtovg", "software"]
+femtovg = ["slint/renderer-femtovg"]
+software = ["slint/renderer-software"]
+skia = ["slint/renderer-skia"]
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility"] }
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sys-locale = "0.3"
+libc = "0.2"
+tauri = { path = "shim-tauri" }
+xfdefrag-engine = { path = "../../rust/engine" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+panic = "unwind"
+codegen-units = 1
+lto = true
+strip = true
+
+[package.metadata.packager]
+product-name = "XFDefrag Slint"
+identifier = "io.github.dsancalm.xfdefrag.slint"
+out-dir = "target/paquete"
+icons = ["../../gui/src-tauri/icons/32x32.png", "../../gui/src-tauri/icons/128x128.png", "../../gui/src-tauri/icons/icon.icns"]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+signing-identity = "-"

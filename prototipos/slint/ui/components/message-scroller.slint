@@ -1,0 +1,183 @@
+// Lista de mensajes con desplazamiento vertical que sigue pegada al final cuando llegan mensajes nuevos.
+// Si el usuario sube, deja de seguir y aparece un botón flotante para volver al final.
+// También lleva la vista a un mensaje y la mantiene quieta al añadir mensajes anteriores.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { IconPaths } from "icon.slint";
+
+/// Dónde se abre la conversación.
+export enum MessageScrollerPosition { end, start }
+
+// Envoltorio de cada mensaje o bloque de la conversación.
+export component MessageScrollerItem inherits VerticalLayout {
+    /// Cada vez que pasa a un número distinto de 0, se emite `scroll-requested`. Con un contador puedes repetir el salto.
+    in property <int> scroll-request;
+    /// Pide llevar la vista a este mensaje: pasa `y` a `scroll-to-item` o `anchor-item`.
+    callback scroll-requested(y: length);
+
+    // `ready` retrasa la petición inicial hasta que el layout ha colocado el mensaje.
+    property <bool> ready;
+    property <int> pending: ready ? scroll-request : 0;
+    changed pending => {
+        if self.pending != 0 {
+            self.scroll-requested(self.y);
+        }
+    }
+    init => { self.ready = true; }
+}
+
+// Los hijos (normalmente `MessageScrollerItem` en un `for`) se apilan con 32px de separación.
+export component MessageScroller inherits Rectangle {
+    /// Margen interior alrededor de los mensajes.
+    in property <length> content-padding;
+    /// Texto del botón «ir al final» para lectores de pantalla.
+    in property <string> scroll-button-label: "Scroll to bottom";
+    /// `end` abre por el último mensaje y lo sigue; `start`, por el primero.
+    in property <MessageScrollerPosition> default-position: MessageScrollerPosition.end;
+    /// Hueco que queda por encima del mensaje al ir a él. Súbelo para que asome el anterior.
+    in property <length> scroll-margin: 16px;
+    /// true mientras la vista muestra el final de la conversación.
+    out property <bool> at-end: flick.content-y <= self.end-y + 1px;
+
+    // Sigue el final mientras sea true; el usuario lo desactiva al desplazarse hacia arriba.
+    property <bool> following: true;
+    property <length> end-y: min(0, flick.height - content.preferred-height);
+    property <bool> keyboard-focus;
+    // Desplazamiento del mensaje anclado arriba (-1: ninguno). Mientras no haya contenido debajo
+    // para llenar la vista, se añade hueco al final.
+    property <length> anchor: -1px;
+    property <length> real-height: content.preferred-height;
+    // Alto del contenido antes de cargar mensajes anteriores (-1: no se está cargando).
+    property <length> held: -1px;
+
+    /// Baja al último mensaje y vuelve a seguir el final.
+    public function scroll-to-end() {
+        root.following = true;
+        root.anchor = -1px;
+        flick.scroll-to({ x: 0, y: content.preferred-height }, ScrollBehavior.smooth);
+    }
+
+    /// Sube al primer mensaje.
+    public function scroll-to-start() {
+        root.following = false;
+        root.anchor = -1px;
+        flick.scroll-to({ x: 0, y: 0 }, ScrollBehavior.smooth);
+    }
+
+    /// Lleva la vista al mensaje que está en `y` (lo da `scroll-requested` de su MessageScrollerItem).
+    public function scroll-to-item(y: length) {
+        root.following = false;
+        root.anchor = -1px;
+        flick.scroll-to({ x: 0, y: y - root.scroll-margin }, ScrollBehavior.smooth);
+    }
+
+    /// Como `scroll-to-item`, pero el mensaje sube arriba aunque sea el último: la respuesta
+    /// tiene sitio para llegar debajo sin mover la vista.
+    public function anchor-item(y: length) {
+        root.following = false;
+        root.anchor = max(0px, y - root.scroll-margin);
+        flick.scroll-to({ x: 0, y: root.anchor }, ScrollBehavior.smooth);
+    }
+
+    /// Llámala justo antes de insertar mensajes al principio: lo que se está leyendo no se mueve.
+    public function keep-position() {
+        root.following = false;
+        root.held = content.preferred-height;
+    }
+
+    function scroll-by(delta: length) {
+        flick.content-y = max(min(0, flick.height - flick.content-height), min(0, flick.content-y - delta));
+        root.follow-if-at-end();
+    }
+
+    // Con un mensaje anclado no se sigue el final hasta que la respuesta llena la vista.
+    function follow-if-at-end() {
+        if root.anchor >= 0 && content.preferred-height >= root.anchor + flick.height {
+            root.anchor = -1px;
+        }
+        root.following = root.anchor < 0 && root.at-end;
+    }
+
+    function stick() {
+        if root.following {
+            flick.content-y = root.end-y;
+        }
+    }
+
+    accessible-role: list;
+    init => {
+        root.following = root.default-position == MessageScrollerPosition.end;
+        stick();
+    }
+
+    changed real-height => {
+        if root.held >= 0 {
+            // Todo lo que se ha añadido va por encima: se desplaza lo mismo que ha crecido.
+            flick.content-y -= root.real-height - root.held;
+            if root.anchor >= 0 {
+                root.anchor += root.real-height - root.held;
+            }
+            root.held = -1px;
+        } else {
+            root.stick();
+        }
+    }
+
+    focus := FocusScope {
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; } }
+        key-pressed(event) => {
+            if event.text == Key.UpArrow { scroll-by(-40px); return accept; }
+            if event.text == Key.DownArrow { scroll-by(40px); return accept; }
+            if event.text == Key.PageUp { scroll-by(-(flick.height - 40px)); return accept; }
+            if event.text == Key.PageDown || event.text == Key.Space { scroll-by(flick.height - 40px); return accept; }
+            if event.text == Key.Home { scroll-to-start(); return accept; }
+            if event.text == Key.End { scroll-to-end(); return accept; }
+            reject
+        }
+    }
+
+    flick := Flickable {
+        content-width: self.width;
+        content-height: max(content.preferred-height, root.anchor >= 0 ? root.anchor + self.height : 0px);
+        flicked => { root.follow-if-at-end(); }
+        changed height => { root.stick(); }
+
+        content := VerticalLayout {
+            width: parent.width;
+            padding: root.content-padding;
+            spacing: 32px;
+            alignment: start;
+            @children
+        }
+    }
+
+    // Botón flotante «ir al final»: aparece al dejar de ver el final.
+    scroll-button := Rectangle {
+        property <bool> shown: !root.at-end;
+
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 16px + (shown ? 0 : self.height);
+        width: 32px;
+        height: 32px;
+        border-radius: Theme.radius-md;
+        background: Theme.background;
+        opacity: shown ? 1 : 0;
+        visible: self.opacity > 0;
+        animate y, opacity { duration: Theme.duration-normal; easing: ease-out; }
+
+        Button {
+            variant: ButtonVariant.secondary;
+            size: ButtonSize.icon-sm;
+            icon: IconPaths.arrow-down;
+            accessible-label: root.scroll-button-label;
+            clicked => { root.scroll-to-end(); }
+        }
+    }
+
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: root.border-radius;
+    }
+}

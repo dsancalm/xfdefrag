@@ -1,0 +1,79 @@
+// Superficie de panel lateral sin capa ni animación (shadcn SheetContent): título, descripción,
+// contenido, pie y botón X. Para el panel modal completo, con capa y deslizamiento, usa Sheet.
+
+import { Theme } from "../theme/tokens.slint";
+import { CloseButton } from "popup-helpers.slint";
+
+export enum SheetSide { top, right, bottom, left }
+
+export component SheetPanel inherits Rectangle {
+    /// Lado de la ventana al que se ancla; el borde se dibuja en el lado opuesto.
+    in property <SheetSide> side: SheetSide.right;
+    in property <string> title;
+    in property <string> description;
+    /// Muestra la X de cierre en la esquina superior derecha.
+    in property <bool> show-close-button: true;
+    /// Nombre accesible de la X.
+    in property <string> close-label: "Close";
+    /// Se pulsó la X.
+    callback close-requested();
+
+    background: Theme.background;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.overlay.transparentize(80%);
+    accessible-role: groupbox;
+    accessible-label: title;
+    accessible-description: description;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 16px;
+
+        if root.title != "" || root.description != "": VerticalLayout {
+            spacing: 6px;
+            // Deja sitio a la X para que el título no pase por debajo.
+            padding-right: root.show-close-button ? 24px : 0;
+
+            if root.title != "": Text {
+                text: root.title;
+                color: Theme.foreground;
+                font-size: Theme.text-base;
+                font-weight: Theme.font-semibold;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-sm;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+
+    // Borde en el lado que da al contenido de la ventana.
+    Rectangle {
+        x: root.side == SheetSide.left ? root.width - 1px : 0;
+        y: root.side == SheetSide.top ? root.height - 1px : 0;
+        width: root.side == SheetSide.left || root.side == SheetSide.right ? 1px : root.width;
+        height: root.side == SheetSide.left || root.side == SheetSide.right ? root.height : 1px;
+        background: Theme.border;
+    }
+
+    if root.show-close-button: CloseButton {
+        x: parent.width - self.width - 16px;
+        y: 16px;
+        label: root.close-label;
+        clicked => { root.close-requested(); }
+    }
+}
+
+// Pie del panel: se queda con el espacio libre (su factor de estiramiento domina al del contenido)
+// y apila sus acciones abajo, con 8px entre ellas.
+export component SheetFooter inherits VerticalLayout {
+    alignment: end;
+    spacing: 8px;
+    vertical-stretch: 1000;
+}

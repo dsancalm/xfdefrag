@@ -1,0 +1,45 @@
+// Diálogo modal (shadcn Dialog): capa oscura, tarjeta centrada y foco atrapado dentro.
+// Se cierra con la X, con Escape o pulsando fuera. Colócalo como último hijo de la ventana, ocupando todo su tamaño.
+
+import { Modal } from "popup-helpers.slint";
+import { DialogPanel, DialogFooter } from "dialog-panel.slint";
+
+export { DialogPanel, DialogFooter }
+
+export component Dialog inherits Rectangle {
+    /// Abierto o cerrado. El diálogo lo pone a false al cerrarse.
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> description;
+    /// Muestra la X de cierre en la esquina superior derecha.
+    in property <bool> show-close-button: true;
+    /// Nombre accesible de la X.
+    in property <string> close-label: "Close";
+    /// Ancho máximo de la tarjeta; nunca supera el ancho de la ventana menos 32px.
+    in property <length> max-panel-width: 512px;
+
+    Modal {
+        open <=> root.open;
+
+        // Absorbe los clics en la tarjeta para que no lleguen a la capa.
+        TouchArea {
+            width: min(root.max-panel-width, root.width - 32px);
+            height: panel.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            panel := DialogPanel {
+                title: root.title;
+                description: root.description;
+                show-close-button: root.show-close-button;
+                close-label: root.close-label;
+                close-requested => { root.open = false; }
+
+                VerticalLayout {
+                    spacing: 16px;
+                    @children
+                }
+            }
+        }
+    }
+}

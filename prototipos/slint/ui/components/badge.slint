@@ -1,0 +1,144 @@
+// Etiqueta pequeña para estados y recuentos, con las variantes de shadcn/ui.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon, IconPaths } from "icon.slint";
+
+export enum BadgeVariant { default, secondary, destructive, outline, ghost, link, success, warning, info }
+
+export enum BadgeAppearance { solid, soft, outline }
+
+export enum BadgeSize { default, sm, lg }
+
+// La raíz es una fila alineada al inicio: la etiqueta mide lo que su contenido (w-fit), también dentro de un VerticalLayout.
+// Lo que pongas dentro (un Avatar de 16px, un Spinner, una bandera) sale delante del texto.
+export component Badge inherits HorizontalLayout {
+    in property <string> text;
+    /// Icono opcional delante del texto (un trazo de IconPaths), a 12px.
+    in property <string> icon;
+    in property <BadgeVariant> variant: BadgeVariant.default;
+    /// Relleno pleno, suave o solo contorno. Se aplica a `default`, `destructive`, `success`, `warning` e `info`.
+    in property <BadgeAppearance> appearance: BadgeAppearance.solid;
+    /// Alto de 18, 22 o 26px.
+    in property <BadgeSize> size: BadgeSize.default;
+    /// Píldora por defecto. Ponlo a `Theme.radius-sm` para una etiqueta cuadrada.
+    in property <length> border-radius: box / 2;
+    /// Punto de estado delante del texto.
+    in property <bool> dot;
+    /// Color del punto; por defecto, el del texto.
+    in property <color> dot-color: fg;
+    /// Añade un aspa que llama a `removed`. La etiqueta no se borra sola: quítala de tu modelo.
+    in property <bool> removable;
+    /// Nombre del aspa para lectores de pantalla.
+    in property <string> remove-label: "Remove " + text;
+    /// Color del texto y los iconos, para lo que pongas dentro.
+    out property <color> content-color: fg;
+    callback removed();
+
+    property <bool> toned: variant == BadgeVariant.default || variant == BadgeVariant.destructive
+        || variant == BadgeVariant.success || variant == BadgeVariant.warning || variant == BadgeVariant.info;
+    property <bool> solid: !toned || appearance == BadgeAppearance.solid;
+    property <color> tone: variant == BadgeVariant.destructive ? Theme.destructive
+        : variant == BadgeVariant.success ? Theme.success
+        : variant == BadgeVariant.warning ? Theme.warning
+        : variant == BadgeVariant.info ? Theme.info
+        : Theme.primary;
+    // Tono para el texto de los aspectos suave y contorno: tiene que leerse sobre el fondo.
+    property <color> tone-text: variant == BadgeVariant.destructive && !Theme.is-dark ? Theme.destructive.darker(20%)
+        : variant != BadgeVariant.default ? tone
+        : !Theme.has-theme-color ? Theme.primary-text
+        : Theme.is-dark ? Theme.theme-scale.c300
+        : Theme.light-theme-color ? Theme.theme-scale.c800
+        : Theme.primary-text;
+    property <color> fg: !solid ? tone-text
+        : variant == BadgeVariant.default ? Theme.primary-foreground
+        : variant == BadgeVariant.secondary ? Theme.secondary-foreground
+        : variant == BadgeVariant.destructive ? Theme.destructive-foreground
+        : variant == BadgeVariant.success ? Theme.success-foreground
+        : variant == BadgeVariant.warning ? Theme.warning-foreground
+        : variant == BadgeVariant.info ? Theme.info-foreground
+        : variant == BadgeVariant.link ? Theme.primary-text
+        : Theme.foreground;
+    property <length> box: size == BadgeSize.sm ? 18px : size == BadgeSize.lg ? 26px : 22px;
+    property <length> glyph: size == BadgeSize.sm ? 10px : size == BadgeSize.lg ? 14px : 12px;
+
+    alignment: start;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    Rectangle {
+        height: root.box;
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: root.toned && root.appearance == BadgeAppearance.outline ? root.tone-text.transparentize(50%)
+            : root.variant == BadgeVariant.outline ? Theme.border : transparent;
+        background: root.toned && root.appearance == BadgeAppearance.soft ? root.tone.transparentize(Theme.is-dark ? 85% : 90%)
+            : !root.solid ? transparent
+            : root.variant == BadgeVariant.destructive ? (Theme.is-dark ? Theme.destructive.transparentize(40%) : Theme.destructive)
+            : root.toned ? root.tone
+            : root.variant == BadgeVariant.secondary ? Theme.secondary
+            : transparent;
+
+        HorizontalLayout {
+            padding-left: root.size == BadgeSize.sm ? 6px : root.size == BadgeSize.lg ? 10px : 8px;
+            padding-right: root.removable ? 4px : self.padding-left;
+            spacing: 4px;
+            alignment: center;
+            cross-axis-alignment: center;
+
+            if root.dot: Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.dot-color;
+            }
+            if root.icon != "": Icon {
+                source: root.icon;
+                size: root.glyph;
+                color: root.fg;
+            }
+            @children
+            Text {
+                text: root.text;
+                color: root.fg;
+                font-size: root.size == BadgeSize.lg ? Theme.text-sm : Theme.text-xs;
+                font-weight: Theme.font-medium;
+                vertical-alignment: center;
+            }
+            if root.removable: close := Rectangle {
+                property <bool> keyboard-focus;
+                width: root.glyph + 2px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: touch.has-hover ? root.fg.transparentize(80%) : transparent;
+                accessible-role: button;
+                accessible-label: root.remove-label;
+                accessible-action-default => { root.removed(); }
+
+                focus := FocusScope {
+                    focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { close.keyboard-focus = reason == FocusReason.tab-navigation; } }
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space {
+                            if !event.repeat { root.removed(); }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.removed(); }
+                }
+                Icon {
+                    source: IconPaths.x;
+                    size: root.glyph;
+                    color: root.fg;
+                }
+                FocusRing {
+                    active: focus.has-focus && close.keyboard-focus;
+                    radius: close.border-radius;
+                }
+            }
+        }
+    }
+}

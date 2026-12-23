@@ -1,0 +1,183 @@
+// Piezas para montar formularios accesibles: campo con etiqueta, descripción y error, grupos, fieldsets y separadores.
+// Field apila sus piezas; HorizontalField es el `orientation="horizontal"` de shadcn (en Slint un layout no cambia de
+// dirección sin romper el ajuste de líneas). Un contenedor no pasa estado a sus hijos: `invalid` y `disabled` van en cada pieza.
+
+import { Theme } from "../theme/tokens.slint";
+import { Label } from "label.slint";
+import { Separator } from "separator.slint";
+
+export enum FieldLegendVariant { legend, label }
+
+export component FieldSet inherits VerticalLayout {
+    spacing: 24px;
+    accessible-role: groupbox;
+}
+
+export component FieldDescription inherits Text {
+    color: Theme.muted-foreground;
+    font-size: Theme.text-sm;
+    wrap: word-wrap;
+}
+
+export component FieldLegend inherits VerticalLayout {
+    in property <string> text;
+    /// `legend` (texto base) o `label` (texto pequeño, como una etiqueta).
+    in property <FieldLegendVariant> variant: FieldLegendVariant.legend;
+    /// Descripción bajo la leyenda (el FieldDescription que la sigue en shadcn, más pegado a ella).
+    in property <string> description;
+
+    spacing: 6px;
+
+    Text {
+        text: root.text;
+        color: Theme.foreground;
+        font-size: root.variant == FieldLegendVariant.legend ? Theme.text-base : Theme.text-sm;
+        font-weight: Theme.font-medium;
+        wrap: word-wrap;
+    }
+
+    if root.description != "": FieldDescription {
+        text: root.description;
+    }
+}
+
+export component FieldGroup inherits VerticalLayout {
+    spacing: 28px;
+    horizontal-stretch: 1;
+}
+
+export component Field inherits VerticalLayout {
+    spacing: 12px;
+    alignment: start;
+    horizontal-stretch: 1;
+    accessible-role: groupbox;
+}
+
+export component HorizontalField inherits HorizontalLayout {
+    spacing: 12px;
+    alignment: start;
+    accessible-role: groupbox;
+}
+
+export component FieldContent inherits VerticalLayout {
+    spacing: 6px;
+    horizontal-stretch: 1;
+}
+
+export component FieldLabel inherits Rectangle {
+    in property <string> text;
+    /// Añade un asterisco en el color destructivo.
+    in property <bool> required;
+    /// Atenúa la etiqueta, como la de un campo desactivado.
+    in property <bool> disabled;
+    /// Pinta la etiqueta en el color destructivo, como la de un campo no válido.
+    in property <bool> invalid;
+    /// Estilo tarjeta: borde y relleno alrededor de sus hijos (en shadcn, cuando la etiqueta envuelve un Field).
+    in property <bool> card;
+    /// En estilo tarjeta, resalta el borde y el fondo con el color primario (opción elegida).
+    in property <bool> checked;
+    /// Clic en la etiqueta: úsalo para activar su control, como hace `htmlFor` en HTML.
+    callback clicked();
+
+    border-radius: card ? Theme.radius-md : 0;
+    border-width: card ? 1px : 0;
+    border-color: checked ? Theme.primary-text : Theme.border;
+    background: card && checked ? Theme.primary-text.transparentize(Theme.is-dark ? 90% : 95%) : transparent;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    TouchArea {
+        enabled: !root.disabled;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding: root.card ? 16px : 0;
+        spacing: 8px;
+
+        if root.text != "": Label {
+            text: root.text;
+            required: root.required;
+            disabled: root.disabled;
+            color: root.invalid ? Theme.destructive : Theme.foreground;
+        }
+        @children
+    }
+}
+
+export component FieldTitle inherits Text {
+    /// Atenúa el título, como el de un campo desactivado.
+    in property <bool> disabled;
+
+    color: Theme.foreground;
+    opacity: disabled ? 0.5 : 1;
+    font-size: Theme.text-sm;
+    font-weight: Theme.font-medium;
+    wrap: word-wrap;
+}
+
+export component FieldError inherits VerticalLayout {
+    /// Mensaje de error. Si está vacío se usan `errors`.
+    in property <string> text;
+    /// Errores (sin repetir); con más de uno se muestran como lista.
+    in property <[string]> errors;
+
+    property <string> single: text != "" ? text : errors.length == 1 ? errors[0] : "";
+
+    spacing: 4px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: single;
+    accessible-live-region: AccessibleLiveness.assertive;
+
+    if root.single != "": Text {
+        text: root.single;
+        color: Theme.destructive;
+        font-size: Theme.text-sm;
+        wrap: word-wrap;
+    }
+
+    for message in root.single == "" ? root.errors : []: HorizontalLayout {
+        padding-left: 4px;
+        spacing: 8px;
+
+        Text {
+            text: "•";
+            color: Theme.destructive;
+            font-size: Theme.text-sm;
+        }
+        Text {
+            text: message;
+            color: Theme.destructive;
+            font-size: Theme.text-sm;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component FieldSeparator inherits Rectangle {
+    /// Texto opcional sobre la línea («o continúa con»).
+    in property <string> text;
+    /// Fondo detrás del texto para tapar la línea: el de la superficie donde está el separador.
+    in property <color> content-background: Theme.background;
+
+    height: 20px;
+
+    Separator {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: 1px;
+    }
+
+    if root.text != "": Rectangle {
+        width: label.preferred-width + 16px;
+        background: root.content-background;
+
+        label := Text {
+            text: root.text;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+        }
+    }
+}

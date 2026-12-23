@@ -1,0 +1,161 @@
+// Ruta de navegación (migas de pan): enlaces separados por un icono; el último es la página actual.
+// Con `max-items` los elementos centrales se agrupan en una elipsis pulsable.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon, IconPaths } from "icon.slint";
+
+export struct BreadcrumbItem {
+    text: string,
+    /// Icono opcional delante del texto (un trazo de IconPaths).
+    icon: string,
+}
+
+/// Un paso de la ruta: enlace pulsable o, con `current`, la página actual.
+export component BreadcrumbLink inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    /// Página actual: color de texto principal y no pulsable.
+    in property <bool> current;
+    /// Descripción accesible de la página actual.
+    in property <string> current-label: "page";
+    callback clicked();
+
+    property <bool> keyboard-focus;
+    property <color> fg: current || touch.has-hover ? Theme.foreground : Theme.muted-foreground;
+
+    border-radius: Theme.radius-sm;
+    // Como el `aria-current="page"` + `aria-disabled` de shadcn: la página actual es un enlace desactivado.
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: !current;
+    accessible-description: current ? current-label : "";
+    accessible-action-default => { if !current { clicked(); } }
+
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: !root.current;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation || reason == FocusReason.programmatic; } }
+        key-pressed(event) => {
+            if event.text == Key.Return {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !root.current;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            color: root.fg;
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+        }
+    }
+
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: root.border-radius;
+    }
+}
+
+export component Breadcrumb inherits HorizontalLayout {
+    in property <[BreadcrumbItem]> items;
+    /// Separador entre pasos (un trazo de IconPaths, p. ej. `IconPaths.slash`).
+    in property <string> separator: IconPaths.chevron-right;
+    /// Máximo de pasos visibles; si hay más, los centrales se sustituyen por una elipsis. 0 = todos.
+    in property <int> max-items: 0;
+    /// Nombre accesible del landmark de navegación.
+    in property <string> label: "breadcrumb";
+    /// Nombre accesible de la elipsis.
+    in property <string> ellipsis-label: "More";
+    /// Descripción accesible de la página actual.
+    in property <string> current-label: "page";
+    /// Se pulsa un paso que no es la página actual.
+    callback navigate(index: int);
+    /// Se pulsa la elipsis (abre ahí un menú con los pasos ocultos).
+    callback ellipsis-clicked();
+
+    property <bool> collapsed: max-items > 1 && items.length > max-items;
+    property <int> first-tail: collapsed ? items.length - (max-items - 1) : 0;
+
+    height: 20px;
+    alignment: start;
+    accessible-role: navigation;
+    accessible-label: label;
+
+    for item[i] in root.items: HorizontalLayout {
+        property <bool> shown: i == 0 || i >= root.first-tail;
+
+        spacing: 10px;
+        padding-left: shown && i > 0 ? 10px : 0;
+
+        if shown && i > 0: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.separator;
+            size: 14px;
+            color: Theme.muted-foreground;
+            accessible-role: none;
+        }
+        if shown: BreadcrumbLink {
+            text: item.text;
+            icon: item.icon;
+            current: i == root.items.length - 1;
+            current-label: root.current-label;
+            clicked => { root.navigate(i); }
+        }
+        if i == 0 && root.collapsed: Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.separator;
+            size: 14px;
+            color: Theme.muted-foreground;
+            accessible-role: none;
+        }
+        if i == 0 && root.collapsed: ellipsis := Rectangle {
+            property <bool> keyboard-focus;
+            width: 20px;
+            border-radius: Theme.radius-sm;
+            accessible-role: button;
+            accessible-label: root.ellipsis-label;
+            accessible-action-default => { root.ellipsis-clicked(); }
+
+            ellipsis-focus := FocusScope {
+                focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { ellipsis.keyboard-focus = reason == FocusReason.tab-navigation; } }
+                key-pressed(event) => {
+                    if event.text == Key.Return || event.text == Key.Space {
+                        if !event.repeat { root.ellipsis-clicked(); }
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            ellipsis-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.ellipsis-clicked(); }
+            }
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: IconPaths.more-horizontal;
+                color: ellipsis-touch.has-hover ? Theme.foreground : Theme.muted-foreground;
+            }
+            FocusRing {
+                active: ellipsis-focus.has-focus && ellipsis.keyboard-focus;
+                radius: ellipsis.border-radius;
+            }
+        }
+    }
+}

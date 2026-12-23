@@ -1,0 +1,631 @@
+// Calendario para elegir una fecha, un rango o varios días, con navegación de mes y año y teclado.
+// Calcula él mismo los días de cada mes (bisiestos incluidos) y el día de la semana; Slint no da la fecha
+// de hoy desde .slint, así que si quieres marcarla pásala en `today`.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { IconPaths } from "icon.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { Select } from "select.slint";
+
+/// Fecha de calendario. `month` va de 1 a 12; `day: 0` significa «sin fecha».
+export struct CalendarDate {
+    year: int,
+    month: int,
+    day: int,
+}
+
+/// Qué se elige: un día (`date`), un rango (`range-from` y `range-to`) o varios días sueltos (`dates`).
+export enum CalendarMode { single, range, multiple }
+
+/// Cabecera: texto, dos selectores (mes y año) o un botón que abre las vistas de meses y años.
+export enum CalendarCaption { label, dropdown, views }
+
+/// Cálculos de fechas sin estado.
+export global CalendarMath {
+    pure public function leap(y: int) -> bool {
+        return Math.mod(y, 4) == 0 && (Math.mod(y, 100) != 0 || Math.mod(y, 400) == 0);
+    }
+
+    pure public function days-in-month(y: int, m: int) -> int {
+        return m == 2 ? (leap(y) ? 29 : 28) : m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31;
+    }
+
+    // Día de la semana (0 = domingo) por el método de Sakamoto.
+    pure public function weekday(y: int, m: int, d: int) -> int {
+        let yy = m < 3 ? y - 1 : y;
+        return Math.mod(yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) + [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m - 1] + d, 7);
+    }
+
+    // Suma `n` meses y devuelve el día 1 de ese mes.
+    pure public function shift-month(y: int, m: int, n: int) -> CalendarDate {
+        let index = y * 12 + (m - 1) + n;
+        return { year: Math.floor(index / 12), month: Math.mod(index, 12) + 1, day: 1 };
+    }
+
+    // Suma `n` días (|n| ≤ 28) cruzando de mes si hace falta.
+    pure public function add-days(d: CalendarDate, n: int) -> CalendarDate {
+        let day = d.day + n;
+        if day < 1 {
+            let prev = shift-month(d.year, d.month, -1);
+            return { year: prev.year, month: prev.month, day: day + days-in-month(prev.year, prev.month) };
+        }
+        if day > days-in-month(d.year, d.month) {
+            let next = shift-month(d.year, d.month, 1);
+            return { year: next.year, month: next.month, day: day - days-in-month(d.year, d.month) };
+        }
+        return { year: d.year, month: d.month, day: day };
+    }
+
+    // Número de semana ISO 8601: el de la semana (de lunes a domingo) que contiene `d`.
+    pure public function iso-week(d: CalendarDate) -> int {
+        // La semana es del año de su jueves.
+        let thu = add-days(d, 3 - Math.mod(weekday(d.year, d.month, d.day) + 6, 7));
+        let ordinal = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][thu.month - 1] + thu.day
+            + (thu.month > 2 && leap(thu.year) ? 1 : 0);
+        return Math.floor((ordinal + 6) / 7);
+    }
+
+    // Número que ordena fechas: AAAAMMDD.
+    pure public function key(d: CalendarDate) -> int {
+        return d.year * 10000 + d.month * 100 + d.day;
+    }
+}
+
+export component Calendar inherits Rectangle {
+    in property <CalendarMode> mode: CalendarMode.single;
+    /// Fecha elegida en modo `single` (`day: 0` = ninguna).
+    in-out property <CalendarDate> date;
+    /// Primer día del rango elegido (modo `range`).
+    in-out property <CalendarDate> range-from;
+    /// Último día del rango (`day: 0` mientras falta por elegir).
+    in-out property <CalendarDate> range-to;
+    /// Días elegidos en modo `multiple`; pulsar uno elegido lo quita.
+    in-out property <[CalendarDate]> dates: [];
+    /// Hoy, para resaltarlo (`day: 0` = no se marca).
+    in property <CalendarDate> today;
+    /// Primer día que se puede elegir (`day: 0` = sin límite).
+    in property <CalendarDate> min-date;
+    /// Último día que se puede elegir (`day: 0` = sin límite).
+    in property <CalendarDate> max-date;
+    /// Días sueltos que no se pueden elegir. Un rango tampoco puede pasar por encima de ellos.
+    in property <[CalendarDate]> disabled-dates;
+    /// Mes visible (1–12), o el primero si hay varios. Por defecto, el de la selección o el de `today`.
+    in-out property <int> month: date.day > 0 ? date.month : range-from.day > 0 ? range-from.month
+        : dates.length > 0 ? dates[0].month : today.month;
+    /// Año visible.
+    in-out property <int> year: date.day > 0 ? date.year : range-from.day > 0 ? range-from.year
+        : dates.length > 0 ? dates[0].year : today.year;
+    /// Meses seguidos que se ven a la vez.
+    in property <int> number-of-months: 1;
+    /// Primer día de la semana: 0 = domingo, 1 = lunes.
+    in property <int> week-start: 0;
+    /// Añade una columna con el número de semana ISO 8601.
+    in property <bool> show-week-numbers;
+    /// Cabecera de la columna de números de semana.
+    in property <string> week-number-label: "#";
+    /// Con `dropdown` o `views` se cambia de mes y año desde la cabecera (solo con un mes a la vista).
+    in property <CalendarCaption> caption: CalendarCaption.label;
+    /// Años que ofrece el selector de `caption: dropdown`.
+    in property <[string]> year-options: ["2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027", "2028", "2029", "2030", "2031", "2032"];
+    /// Botones de año anterior y siguiente junto a los de mes.
+    in property <bool> show-year-buttons;
+    /// Margen alrededor del calendario; ponlo a 0 dentro de un Popover, que ya deja el suyo.
+    in property <length> inset: 12px;
+    /// Lado de la celda de cada día.
+    in property <length> day-size: 32px;
+    /// Radio de la celda; con `day-size / 2` los días son redondos.
+    in property <length> day-radius: Theme.radius-md;
+    /// Texto pequeño bajo cada número (un precio, un recuento). Sube `day-size` para que quepa.
+    pure callback day-detail(date: CalendarDate) -> string;
+    /// Nombres de los meses, de enero a diciembre.
+    in property <[string]> month-names: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    /// Nombres en la vista de meses de `caption: views`; abrévialos si los largos no caben.
+    in property <[string]> month-short-names: month-names;
+    /// Abreviaturas de los días, empezando en domingo (el orden visible sale de `week-start`).
+    in property <[string]> weekday-names: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+    in property <string> previous-month-label: "Previous month";
+    in property <string> next-month-label: "Next month";
+    /// Descripción accesible del día de hoy.
+    in property <string> today-label: "today";
+    /// Nombres accesibles de los selectores de `caption: dropdown`.
+    in property <string> month-label: "Month";
+    in property <string> year-label: "Year";
+    in property <string> previous-year-label: "Previous year";
+    in property <string> next-year-label: "Next year";
+    /// Muestra los días de los meses vecinos para completar las semanas (nunca con varios meses).
+    in property <bool> show-outside-days: true;
+    /// Se pulsa un día (con clic, Enter o Espacio); la selección ya está actualizada.
+    callback selected(date: CalendarDate);
+
+    // Día con el foco de teclado dentro de la cuadrícula.
+    property <CalendarDate> focused: date.day > 0 ? date : range-from.day > 0 ? range-from : { year: year, month: month, day: 1 };
+    property <bool> keyboard-focus;
+    // 0 = días, 1 = meses, 2 = años.
+    property <int> view;
+    property <int> view-year-start: year - Math.mod(year - 2020, 12);
+    property <length> month-width: (show-week-numbers ? 8 : 7) * day-size;
+
+    pure function same(a: CalendarDate, b: CalendarDate) -> bool {
+        return a.day == b.day && a.month == b.month && a.year == b.year;
+    }
+
+    pure function between(d: CalendarDate, a: CalendarDate, b: CalendarDate) -> bool {
+        return CalendarMath.key(d) > CalendarMath.key(a) && CalendarMath.key(d) < CalendarMath.key(b);
+    }
+
+    pure function out-of-bounds(d: CalendarDate) -> bool {
+        return (min-date.day > 0 && CalendarMath.key(d) < CalendarMath.key(min-date))
+            || (max-date.day > 0 && CalendarMath.key(d) > CalendarMath.key(max-date));
+    }
+
+    // Meses entre el primero visible y el de `d`.
+    pure function month-offset(d: CalendarDate) -> int {
+        return (d.year - year) * 12 + d.month - month;
+    }
+
+    // Día con foco, o el equivalente del primer mes si se cambió de mes desde fuera.
+    pure function visible-focus() -> CalendarDate {
+        if month-offset(focused) >= 0 && month-offset(focused) < number-of-months {
+            return focused;
+        }
+        return { year: year, month: month, day: Math.min(focused.day, CalendarMath.days-in-month(year, month)) };
+    }
+
+    // Pone el foco en `d` y desplaza la vista lo justo para que se vea.
+    function move-focus(d: CalendarDate) {
+        let offset = month-offset(d);
+        let first = offset < 0 ? CalendarMath.shift-month(d.year, d.month, 0)
+            : offset >= number-of-months ? CalendarMath.shift-month(d.year, d.month, 1 - number-of-months)
+            : { year: year, month: month, day: 1 };
+        focused = d;
+        year = first.year;
+        month = first.month;
+    }
+
+    /// Enseña el mes de `d` y le da el foco (para atajos como «Hoy»).
+    public function show-date(d: CalendarDate) {
+        if d.day > 0 {
+            move-focus(d);
+        }
+    }
+
+    // Cambia `n` meses la vista y lleva el foco al mismo día.
+    function go-month(n: int) {
+        let first = CalendarMath.shift-month(year, month, n);
+        let target = CalendarMath.shift-month(focused.year, focused.month, n);
+        year = first.year;
+        month = first.month;
+        focused = { year: target.year, month: target.month, day: Math.min(focused.day, CalendarMath.days-in-month(target.year, target.month)) };
+    }
+
+    // Slint no tiene bucles: estos layouts invisibles buscan `probe` en los modelos (el min-width de una
+    // columna es el máximo de sus filas).
+    property <CalendarDate> probe;
+
+    Rectangle {
+        visible: false;
+        width: 0;
+        height: 0;
+
+        listed := VerticalLayout {
+            for d in root.disabled-dates: Rectangle { min-width: root.same(d, root.probe) ? 1px : 0; }
+        }
+
+        crossed := VerticalLayout {
+            for d in root.disabled-dates: Rectangle { min-width: root.between(d, root.range-from, root.probe) ? 1px : 0; }
+        }
+
+        picked := VerticalLayout {
+            for d[i] in root.dates: Rectangle { min-width: root.same(d, root.probe) ? (i + 1) * 1px : 0; }
+        }
+    }
+
+    function choose(d: CalendarDate) {
+        probe = d;
+        if out-of-bounds(d) || listed.min-width > 0 {
+            move-focus(d);
+            return;
+        }
+        move-focus(d);
+        if mode == CalendarMode.single {
+            date = d;
+        } else if mode == CalendarMode.multiple {
+            let index = Math.round(picked.min-width / 1px) - 1;
+            if index >= 0 {
+                dates.remove(index);
+            } else {
+                dates.push(d);
+            }
+        } else if range-from.day == 0 || range-to.day > 0 || CalendarMath.key(d) < CalendarMath.key(range-from) || crossed.min-width > 0 {
+            range-from = d;
+            range-to = { day: 0 };
+        } else {
+            range-to = d;
+        }
+        selected(d);
+    }
+
+    function open-view(v: int) {
+        view = v;
+    }
+
+    function close-view() {
+        view = 0;
+        grid-focus.focus();
+    }
+
+    width: month-width * number-of-months + 16px * (number-of-months - 1) + 2 * inset;
+    border-radius: Theme.radius-md;
+    background: Theme.background;
+    accessible-role: groupbox;
+    accessible-label: month-names[month - 1] + " " + year;
+    forward-focus: grid-focus;
+
+    HorizontalLayout {
+        padding: root.inset;
+        spacing: 16px;
+
+        for m in root.number-of-months: column := VerticalLayout {
+            property <CalendarDate> shown-month: CalendarMath.shift-month(root.year, root.month, m);
+            property <int> offset: Math.mod(CalendarMath.weekday(shown-month.year, shown-month.month, 1) - root.week-start, 7);
+            property <int> length: CalendarMath.days-in-month(shown-month.year, shown-month.month);
+
+            width: root.month-width;
+            spacing: 16px;
+
+            // Cabecera: mes y año entre los botones de navegación.
+            if root.caption != CalendarCaption.dropdown || root.number-of-months > 1: HorizontalLayout {
+                height: 32px;
+
+                property <length> button: root.show-year-buttons ? 24px : 32px;
+
+                if root.show-year-buttons: Button {
+                    width: parent.button;
+                    visible: m == 0;
+                    enabled: m == 0;
+                    icon: IconPaths.chevrons-left;
+                    variant: ButtonVariant.ghost;
+                    size: ButtonSize.icon-xs;
+                    accessible-label: root.previous-year-label;
+                    clicked => { root.go-month(-12); }
+                }
+                Button {
+                    width: parent.button;
+                    visible: m == 0;
+                    enabled: m == 0;
+                    icon: IconPaths.chevron-left;
+                    variant: ButtonVariant.ghost;
+                    size: root.show-year-buttons ? ButtonSize.icon-xs : ButtonSize.icon-sm;
+                    accessible-label: root.view != 0 ? root.previous-year-label : root.previous-month-label;
+                    clicked => {
+                        if root.view == 2 {
+                            root.view-year-start -= 12;
+                        } else {
+                            root.go-month(root.view == 1 ? -12 : -1);
+                        }
+                    }
+                }
+                if root.caption != CalendarCaption.views || root.number-of-months > 1: Text {
+                    horizontal-stretch: 1;
+                    text: root.month-names[column.shown-month.month - 1] + " " + column.shown-month.year;
+                    color: Theme.foreground;
+                    font-size: Theme.text-sm;
+                    font-weight: Theme.font-medium;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.caption == CalendarCaption.views && root.number-of-months == 1: Button {
+                    horizontal-stretch: 1;
+                    text: root.view == 0 ? root.month-names[root.month - 1] + " " + root.year
+                        : root.view == 1 ? root.year
+                        : root.view-year-start + " – " + (root.view-year-start + 11);
+                    variant: ButtonVariant.ghost;
+                    size: ButtonSize.sm;
+                    clicked => { root.open-view(root.view == 2 ? 1 : root.view + 1); }
+                }
+                Button {
+                    width: parent.button;
+                    visible: m == root.number-of-months - 1;
+                    enabled: m == root.number-of-months - 1;
+                    icon: IconPaths.chevron-right;
+                    variant: ButtonVariant.ghost;
+                    size: root.show-year-buttons ? ButtonSize.icon-xs : ButtonSize.icon-sm;
+                    accessible-label: root.view != 0 ? root.next-year-label : root.next-month-label;
+                    clicked => {
+                        if root.view == 2 {
+                            root.view-year-start += 12;
+                        } else {
+                            root.go-month(root.view == 1 ? 12 : 1);
+                        }
+                    }
+                }
+                if root.show-year-buttons: Button {
+                    width: parent.button;
+                    visible: m == root.number-of-months - 1;
+                    enabled: m == root.number-of-months - 1;
+                    icon: IconPaths.chevrons-right;
+                    variant: ButtonVariant.ghost;
+                    size: ButtonSize.icon-xs;
+                    accessible-label: root.next-year-label;
+                    clicked => { root.go-month(12); }
+                }
+            }
+
+            // Cabecera con selectores de mes y año.
+            if root.caption == CalendarCaption.dropdown && root.number-of-months == 1: HorizontalLayout {
+                height: 32px;
+                spacing: 8px;
+
+                month-select := Select {
+                    property <int> shown: root.month - 1;
+                    width: root.month-width - 96px;
+                    size: sm;
+                    options: root.month-names;
+                    current-index: root.month - 1;
+                    accessible-label: root.month-label;
+                    changed shown => { self.current-index = self.shown; }
+                    selected(i) => { root.go-month(i + 1 - root.month); }
+                }
+                year-select := Select {
+                    // Posición del año visible en `year-options`.
+                    property <int> shown: Math.round(years.min-width / 1px) - 1;
+                    width: 88px;
+                    size: sm;
+                    options: root.year-options;
+                    accessible-label: root.year-label;
+                    current-index: self.shown;
+                    changed shown => { self.current-index = self.shown; }
+                    selected(i) => { root.go-month((root.year-options[i].to-float() - root.year) * 12); }
+
+                    Rectangle {
+                        visible: false;
+                        width: 0;
+                        height: 0;
+                        years := VerticalLayout {
+                            for y[i] in root.year-options: Rectangle { min-width: y.to-float() == root.year ? (i + 1) * 1px : 0; }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                days := VerticalLayout {
+                    spacing: 8px;
+                    visible: root.view == 0;
+
+                    // Días de la semana
+                    HorizontalLayout {
+                        alignment: start;
+                        if root.show-week-numbers: Text {
+                            width: root.day-size;
+                            text: root.week-number-label;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            horizontal-alignment: center;
+                        }
+                        for c in 7: Text {
+                            width: root.day-size;
+                            text: root.weekday-names[Math.mod(c + root.week-start, 7)];
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-xs;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 8px;
+                        for r in 6: HorizontalLayout {
+                            alignment: start;
+
+                            if root.show-week-numbers: Text {
+                                // Las filas sin días del mes quedan sin número.
+                                property <CalendarDate> first: CalendarMath.add-days({ year: column.shown-month.year, month: column.shown-month.month, day: 1 }, r * 7 - column.offset);
+                                width: root.day-size;
+                                height: root.day-size;
+                                text: r * 7 - column.offset < column.length
+                                    ? CalendarMath.iso-week(CalendarMath.add-days(first, Math.mod(4 - root.week-start, 7))) : "";
+                                color: Theme.muted-foreground;
+                                font-size: Theme.text-xs;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            for c in 7: cell := Rectangle {
+                                property <CalendarDate> day: CalendarMath.add-days({ year: column.shown-month.year, month: column.shown-month.month, day: 1 }, r * 7 + c - column.offset);
+                                property <bool> outside: day.month != column.shown-month.month;
+                                property <bool> shown: !outside || (root.show-outside-days && root.number-of-months == 1);
+                                property <bool> ranged: root.mode == CalendarMode.range && root.range-from.day > 0;
+                                property <bool> is-start: shown && ranged && root.same(day, root.range-from);
+                                property <bool> is-end: shown && ranged && root.same(day, root.range-to);
+                                property <bool> middle: shown && ranged && root.range-to.day > 0 && root.between(day, root.range-from, root.range-to);
+                                property <bool> chosen: shown && (root.mode == CalendarMode.single ? root.same(day, root.date)
+                                    : root.mode == CalendarMode.multiple ? in-dates.min-width > 0
+                                    : is-start || is-end);
+                                property <bool> blocked: root.out-of-bounds(day) || in-disabled.min-width > 0;
+                                property <bool> is-today: root.same(day, root.today);
+                                property <string> detail: root.day-detail(day);
+                                property <color> fg: chosen ? Theme.primary-foreground
+                                    : blocked || outside ? Theme.muted-foreground
+                                    : middle || (touch.has-hover && !blocked) || is-today ? Theme.accent-foreground
+                                    : Theme.foreground;
+
+                                width: root.day-size;
+                                height: root.day-size;
+                                accessible-role: button;
+                                accessible-label: day.day + " " + root.month-names[day.month - 1] + " " + day.year
+                                    + (detail == "" ? "" : ", " + detail);
+                                accessible-enabled: shown && !blocked;
+                                accessible-item-selectable: true;
+                                accessible-item-selected: chosen || middle;
+                                accessible-description: is-today ? root.today-label : "";
+                                accessible-action-default => { root.choose(day); }
+
+                                Rectangle {
+                                    visible: false;
+                                    width: 0;
+                                    height: 0;
+                                    in-disabled := VerticalLayout {
+                                        for d in root.disabled-dates: Rectangle { min-width: root.same(d, cell.day) ? 1px : 0; }
+                                    }
+                                    in-dates := VerticalLayout {
+                                        for d in root.dates: Rectangle { min-width: root.same(d, cell.day) ? 1px : 0; }
+                                    }
+                                }
+
+                                // Banda del rango: entera en los días del medio y media en los extremos.
+                                if cell.middle || ((cell.is-start || cell.is-end) && root.range-to.day > 0 && !root.same(root.range-from, root.range-to)): Rectangle {
+                                    x: cell.is-start ? parent.width / 2 : 0;
+                                    width: cell.middle ? parent.width : parent.width / 2;
+                                    background: Theme.accent;
+                                }
+
+                                Rectangle {
+                                    border-radius: root.day-radius;
+                                    background: cell.chosen ? Theme.primary
+                                        : cell.middle ? transparent
+                                        : cell.shown && !cell.blocked && (touch.has-hover || cell.is-today) ? Theme.accent
+                                        : transparent;
+                                }
+
+                                touch := TouchArea {
+                                    enabled: cell.shown && !cell.blocked;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.keyboard-focus = false;
+                                        grid-focus.focus();
+                                        root.choose(cell.day);
+                                    }
+                                }
+
+                                if cell.shown: VerticalLayout {
+                                    alignment: center;
+                                    opacity: cell.blocked ? 0.5 : 1;
+                                    Text {
+                                        text: cell.day.day;
+                                        color: cell.fg;
+                                        font-size: Theme.text-sm;
+                                        horizontal-alignment: center;
+                                    }
+                                    if cell.detail != "": Text {
+                                        text: cell.detail;
+                                        color: cell.chosen ? cell.fg : Theme.muted-foreground;
+                                        font-size: 10px;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+
+                                FocusRing {
+                                    active: grid-focus.has-focus && root.keyboard-focus && cell.shown && root.same(cell.day, root.visible-focus());
+                                    radius: root.day-radius;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Vistas de meses y de años (`caption: views`).
+                if root.view != 0: picker := Rectangle {
+                    property <int> current: root.view == 1 ? root.month - 1 : root.year - root.view-year-start;
+                    property <int> cursor: clamp(current, 0, 11);
+
+                    function pick(i: int) {
+                        if root.view == 2 {
+                            root.go-month((root.view-year-start + i - root.year) * 12);
+                            root.open-view(1);
+                        } else {
+                            root.go-month(i + 1 - root.month);
+                            root.close-view();
+                        }
+                    }
+
+                    pick-focus := FocusScope {
+                        width: 0;
+                        init => { self.focus(); }
+                        key-pressed(event) => {
+                            root.keyboard-focus = true;
+                            if event.text == Key.LeftArrow { picker.cursor = max(picker.cursor - 1, 0); return accept; }
+                            if event.text == Key.RightArrow { picker.cursor = min(picker.cursor + 1, 11); return accept; }
+                            if event.text == Key.UpArrow { picker.cursor = max(picker.cursor - 3, 0); return accept; }
+                            if event.text == Key.DownArrow { picker.cursor = min(picker.cursor + 3, 11); return accept; }
+                            if event.text == Key.Home { picker.cursor = 0; return accept; }
+                            if event.text == Key.End { picker.cursor = 11; return accept; }
+                            if event.text == Key.Return || event.text == Key.Space { if !event.repeat { picker.pick(picker.cursor); } return accept; }
+                            if event.text == Key.Escape { root.close-view(); return accept; }
+                            reject
+                        }
+                    }
+
+                    GridLayout {
+                        spacing-vertical: 4px;
+                        for i in 12: option := Rectangle {
+                            property <bool> chosen: i == picker.current;
+                            property <string> name: root.view == 1 ? root.month-short-names[i] : root.view-year-start + i;
+
+                            row: Math.floor(i / 3);
+                            col: Math.mod(i, 3);
+                            // Las tres columnas, del mismo ancho; sin hueco para que quepa «Septiembre».
+                            width: root.month-width / 3;
+                            border-radius: Theme.radius-md;
+                            background: chosen ? Theme.primary : option-touch.has-hover ? Theme.accent : transparent;
+                            accessible-role: button;
+                            accessible-label: root.view == 1 ? root.month-names[i] : name;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: chosen;
+                            accessible-action-default => { picker.pick(i); }
+
+                            option-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { picker.pick(i); }
+                            }
+                            Text {
+                                // Un poco más ancho que la celda, para que no se recorte el mes más largo.
+                                x: -2px;
+                                width: parent.width + 4px;
+                                height: parent.height;
+                                text: option.name;
+                                color: option.chosen ? Theme.primary-foreground : option-touch.has-hover ? Theme.accent-foreground : Theme.foreground;
+                                font-size: Theme.text-sm;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            FocusRing {
+                                active: pick-focus.has-focus && root.keyboard-focus && i == picker.cursor;
+                                radius: option.border-radius;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    grid-focus := FocusScope {
+        width: 0;
+        height: 0;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; } }
+        key-pressed(event) => {
+            if root.view != 0 {
+                return reject;
+            }
+            root.keyboard-focus = true;
+            let day = root.visible-focus();
+            let column = Math.mod(CalendarMath.weekday(day.year, day.month, day.day) - root.week-start, 7);
+            if event.text == Key.LeftArrow { root.move-focus(CalendarMath.add-days(day, -1)); return accept; }
+            if event.text == Key.RightArrow { root.move-focus(CalendarMath.add-days(day, 1)); return accept; }
+            if event.text == Key.UpArrow { root.move-focus(CalendarMath.add-days(day, -7)); return accept; }
+            if event.text == Key.DownArrow { root.move-focus(CalendarMath.add-days(day, 7)); return accept; }
+            if event.text == Key.Home { root.move-focus(CalendarMath.add-days(day, -column)); return accept; }
+            if event.text == Key.End { root.move-focus(CalendarMath.add-days(day, 6 - column)); return accept; }
+            if event.text == Key.PageUp || event.text == Key.PageDown {
+                // Con Mayús, de año en año.
+                let months = (event.modifiers.shift ? 12 : 1) * (event.text == Key.PageUp ? -1 : 1);
+                let target = CalendarMath.shift-month(day.year, day.month, months);
+                root.move-focus({ year: target.year, month: target.month, day: Math.min(day.day, CalendarMath.days-in-month(target.year, target.month)) });
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space { if !event.repeat { root.choose(day); } return accept; }
+            reject
+        }
+    }
+}

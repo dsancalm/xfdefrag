@@ -1,0 +1,88 @@
+// Retícula de mira para HUDs: cuatro marcas alrededor del centro y un punto central opcional.
+// Cambia `gap` para abrir la mira (retroceso, dispersión); el cambio se anima.
+
+import { Theme } from "../theme/tokens.slint";
+
+// Una marca con su contorno: la raíz es el contorno y el hijo, el trazo.
+component ReticleMark inherits Rectangle {
+    in property <color> mark-color;
+    in property <color> outline-color;
+
+    background: outline-color;
+    border-radius: 1px;
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        background: root.mark-color;
+    }
+}
+
+export component Reticle {
+    /// Distancia del centro al inicio de cada marca.
+    in property <length> gap: 6px;
+    /// Largo de cada marca.
+    in property <length> tick-length: 8px;
+    /// Grosor de las marcas y lado del punto central.
+    in property <length> thickness: 2px;
+    /// Muestra el punto central.
+    in property <bool> show-dot: true;
+    /// Dibuja un contorno de 1px para que la mira se vea sobre cualquier fondo.
+    in property <bool> outlined: true;
+    in property <color> color: Theme.foreground;
+
+    property <length> spread: gap;
+    animate spread { duration: Theme.duration-fast; easing: ease-out; }
+    property <length> o: outlined ? 1px : 0;
+    property <color> outline-color: outlined ? Theme.background.transparentize(30%) : transparent;
+    property <length> c: self.width / 2;
+
+    width: 2 * (spread + tick-length + o);
+    height: self.width;
+    accessible-role: none;
+
+    // Arriba, abajo, izquierda y derecha.
+    ReticleMark {
+        x: root.c - root.thickness / 2 - root.o;
+        y: root.c - root.spread - root.tick-length - root.o;
+        width: root.thickness + 2 * root.o;
+        height: root.tick-length + 2 * root.o;
+        mark-color: root.color;
+        outline-color: root.outline-color;
+    }
+    ReticleMark {
+        x: root.c - root.thickness / 2 - root.o;
+        y: root.c + root.spread - root.o;
+        width: root.thickness + 2 * root.o;
+        height: root.tick-length + 2 * root.o;
+        mark-color: root.color;
+        outline-color: root.outline-color;
+    }
+    ReticleMark {
+        x: root.c - root.spread - root.tick-length - root.o;
+        y: root.c - root.thickness / 2 - root.o;
+        width: root.tick-length + 2 * root.o;
+        height: root.thickness + 2 * root.o;
+        mark-color: root.color;
+        outline-color: root.outline-color;
+    }
+    ReticleMark {
+        x: root.c + root.spread - root.o;
+        y: root.c - root.thickness / 2 - root.o;
+        width: root.tick-length + 2 * root.o;
+        height: root.thickness + 2 * root.o;
+        mark-color: root.color;
+        outline-color: root.outline-color;
+    }
+
+    if root.show-dot: ReticleMark {
+        x: root.c - root.thickness / 2 - root.o;
+        y: root.c - root.thickness / 2 - root.o;
+        width: root.thickness + 2 * root.o;
+        height: root.thickness + 2 * root.o;
+        mark-color: root.color;
+        outline-color: root.outline-color;
+    }
+}

@@ -1,0 +1,68 @@
+// Tarjeta de diálogo sin capa ni montaje: título, descripción, contenido, pie y botón X.
+// Para un modal completo usa Dialog; esta pieza es para quien monte su propia capa.
+
+import { Theme } from "../theme/tokens.slint";
+import { CloseButton } from "popup-helpers.slint";
+
+export component DialogPanel inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    /// Muestra la X de cierre en la esquina superior derecha.
+    in property <bool> show-close-button: true;
+    /// Nombre accesible de la X.
+    in property <string> close-label: "Close";
+    /// Se pulsó la X.
+    callback close-requested();
+
+    preferred-width: 512px;
+    background: Theme.background;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius-lg;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: Theme.overlay.transparentize(80%);
+    accessible-role: groupbox;
+    accessible-label: title;
+    accessible-description: description;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        if root.title != "" || root.description != "": VerticalLayout {
+            spacing: 8px;
+            // Deja sitio a la X para que el título no pase por debajo.
+            padding-right: root.show-close-button ? 24px : 0;
+
+            if root.title != "": Text {
+                text: root.title;
+                color: Theme.foreground;
+                font-size: Theme.text-lg;
+                font-weight: Theme.font-semibold;
+                wrap: word-wrap;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-sm;
+                wrap: word-wrap;
+            }
+        }
+
+        @children
+    }
+
+    if root.show-close-button: CloseButton {
+        x: parent.width - self.width - 16px;
+        y: 16px;
+        label: root.close-label;
+        clicked => { root.close-requested(); }
+    }
+}
+
+// Pie del diálogo: acciones alineadas a la derecha con 8px entre ellas.
+export component DialogFooter inherits HorizontalLayout {
+    alignment: end;
+    spacing: 8px;
+}

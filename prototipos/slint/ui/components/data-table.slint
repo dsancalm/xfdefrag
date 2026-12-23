@@ -1,0 +1,199 @@
+// Tabla de datos: Table con borde, ordenación por cabecera y paginación en el cliente o en el servidor.
+// Slint no ordena modelos desde .slint: el componente lleva el estado de orden y tú reordenas los datos en `sort-changed`.
+// Tus hijos van encima de la tabla (filtros, acciones).
+
+import { Theme } from "../theme/tokens.slint";
+import { Table, TableColumn, TableCellData, BadgeVariant, MenuOption } from "table.slint";
+import { Pagination } from "pagination.slint";
+
+export { TableColumn, TableCellData, BadgeVariant, MenuOption }
+
+export component DataTable inherits VerticalLayout {
+    in-out property <[TableColumn]> columns;
+    /// Filas ya ordenadas, una lista de textos por fila en el orden de `columns`.
+    in property <[[string]]> rows;
+    /// Filas con avatar, badge, icono o segunda línea. Úsalo en lugar de `rows`.
+    in property <[[TableCellData]]> cells;
+    /// Número de filas cuando las da `row-at` en lugar de `rows` o `cells` (-1 = no).
+    in property <int> row-count: -1;
+    /// Celdas de la fila `row`; solo se pide para las filas que se pintan. Necesita `row-count`.
+    pure callback row-at(row: int) -> [TableCellData];
+    /// Fila de pie opcional (totales). Admite saltos de línea.
+    in property <[string]> footer;
+    /// Filas por página (0 = sin paginar).
+    in property <int> page-size: 10;
+    /// Paginación en el servidor: número de páginas; los datos son solo los de la página actual (0 = en el cliente).
+    in property <int> page-count;
+    /// Página visible, empezando en 1.
+    in-out property <int> current-page: 1;
+    /// Columna de orden (-1 = ninguna). Cambia al pulsar una cabecera `sortable`.
+    in-out property <int> sort-column: -1;
+    in-out property <bool> sort-ascending: true;
+    /// Fila elegida (índice en los datos, -1 = ninguna).
+    in-out property <int> current-row: -1;
+    /// Añade una casilla por fila y otra en la cabecera.
+    in property <bool> multi-select;
+    /// Todas las filas están marcadas, salvo las de `toggled-rows`.
+    in-out property <bool> all-selected;
+    /// Índices de las filas marcadas; con `all-selected`, los de las desmarcadas. Se vacía al cambiar el orden; si quitas o filtras filas, vacíalo tú.
+    in-out property <[int]> toggled-rows: [];
+    out property <int> selected-count: table.selected-count;
+    in property <string> select-label: "Select";
+    in property <string> select-all-label: "Select all";
+    /// Alto de 28px por fila en lugar de 36px.
+    in property <bool> dense;
+    /// Alto de cada fila de datos.
+    in property <length> row-height: dense ? 28px : 36px;
+    /// Fondo alterno en las filas pares.
+    in property <bool> striped;
+    /// Líneas verticales entre columnas.
+    in property <bool> bordered;
+    /// Líneas horizontales entre filas.
+    in property <bool> row-lines: true;
+    /// Borde alrededor de la tabla. Quítalo si la metes en una Card.
+    in property <bool> framed: true;
+    /// Deja cambiar el ancho de las columnas arrastrando el borde de la cabecera o con las flechas.
+    in property <bool> resizable;
+    in property <string> resize-label: "Width of";
+    /// Alto del cuerpo (0 = todas las filas). Con un valor, se desplazan bajo la cabecera y solo se crean las visibles.
+    in property <length> body-height;
+    /// Muestra Skeleton en lugar de las filas.
+    in property <bool> loading;
+    /// Descripción accesible mientras carga.
+    in property <string> loading-label: "loading";
+    in property <int> loading-rows: 5;
+    /// Menú de cada fila, en una columna al final.
+    in property <[MenuOption]> row-actions;
+    in property <string> actions-label: "Actions for";
+    /// Texto a la izquierda de la paginación, p. ej. «3 de 20 filas».
+    in property <string> summary;
+    /// Mensaje cuando no hay filas.
+    in property <string> empty-text: "No results.";
+    in property <string> previous-text: "Previous";
+    in property <string> next-text: "Next";
+    /// Nombres accesibles de los botones de página anterior y siguiente.
+    in property <string> previous-label: "Go to previous page";
+    in property <string> next-label: "Go to next page";
+    /// Nombre accesible de la paginación y descripción de su página activa.
+    in property <string> pagination-label: "pagination";
+    in property <string> current-label: "page";
+    /// Descripción accesible de la cabecera por la que se ordena.
+    in property <string> ascending-label: "ascending";
+    in property <string> descending-label: "descending";
+    out property <int> total-rows: table.total-rows;
+    out property <int> total-pages: page-count > 0 ? page-count : page-size <= 0 ? 1 : Math.max(1, Math.ceil(table.total-rows / page-size));
+    /// El usuario pide otro orden: reordena los datos según `column` y `ascending`.
+    callback sort-changed(column: int, ascending: bool);
+    /// Se pulsa o se activa con Enter una fila.
+    callback row-clicked(row: int);
+    /// Se eligió la opción `index` de `row-actions` en la fila `row`.
+    callback row-action(row: int, index: int);
+    callback selection-changed();
+    /// Con `body-height`, se llegó a la última fila: carga más.
+    callback end-reached();
+    callback page-changed(page: int);
+
+    // Los índices marcados son posiciones: si cambian las filas, dejan de valer.
+    function clear-toggled() {
+        if toggled-rows.length > 0 {
+            all-selected = false;
+            toggled-rows = [];
+            selection-changed();
+        }
+    }
+
+    spacing: 16px;
+
+    @children
+
+    Rectangle {
+        border-width: root.framed ? 1px : 0;
+        border-color: Theme.border;
+        border-radius: Theme.radius-md;
+        clip: true;
+
+        VerticalLayout {
+            padding: root.framed ? 1px : 0;
+            table := Table {
+                columns <=> root.columns;
+                rows: root.rows;
+                cells: root.cells;
+                row-count: root.row-count;
+                row-at(row) => { root.row-at(row) }
+                footer: root.footer;
+                selectable: true;
+                current-row <=> root.current-row;
+                first-row: root.page-size <= 0 || root.page-count > 0 ? 0 : (root.current-page - 1) * root.page-size;
+                row-limit: root.page-size <= 0 || root.page-count > 0 ? -1 : root.page-size;
+                sort-column: root.sort-column;
+                sort-ascending: root.sort-ascending;
+                ascending-label: root.ascending-label;
+                descending-label: root.descending-label;
+                multi-select: root.multi-select;
+                all-selected <=> root.all-selected;
+                toggled-rows <=> root.toggled-rows;
+                select-label: root.select-label;
+                select-all-label: root.select-all-label;
+                dense: root.dense;
+                row-height: root.row-height;
+                striped: root.striped;
+                bordered: root.bordered;
+                row-lines: root.row-lines;
+                resizable: root.resizable;
+                resize-label: root.resize-label;
+                body-height: root.body-height;
+                loading: root.loading;
+                loading-label: root.loading-label;
+                loading-rows: root.loading-rows;
+                row-actions: root.row-actions;
+                actions-label: root.actions-label;
+                header-clicked(column) => {
+                    root.sort-ascending = column == root.sort-column ? !root.sort-ascending : true;
+                    root.sort-column = column;
+                    root.current-page = 1;
+                    root.clear-toggled();
+                    root.sort-changed(column, root.sort-ascending);
+                }
+                row-clicked(row) => { root.row-clicked(row); }
+                row-action(row, index) => { root.row-action(row, index); }
+                selection-changed => { root.selection-changed(); }
+                end-reached => { root.end-reached(); }
+            }
+            if root.total-rows == 0 && !root.loading: Text {
+                height: 96px;
+                text: root.empty-text;
+                color: Theme.muted-foreground;
+                font-size: Theme.text-sm;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if root.summary != "" || root.page-size > 0: HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: root.summary;
+            color: Theme.muted-foreground;
+            font-size: Theme.text-sm;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.page-size > 0: Pagination {
+            horizontal-stretch: 0;
+            total-pages: root.total-pages;
+            current-page <=> root.current-page;
+            previous-text: root.previous-text;
+            next-text: root.next-text;
+            previous-label: root.previous-label;
+            next-label: root.next-label;
+            label: root.pagination-label;
+            current-label: root.current-label;
+            page-changed(page) => {
+                if root.page-count > 0 { root.clear-toggled(); }
+                root.page-changed(page);
+            }
+        }
+    }
+}

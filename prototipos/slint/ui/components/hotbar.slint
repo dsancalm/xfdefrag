@@ -1,0 +1,126 @@
+// Barra rápida de juego: una tira horizontal de SlotTile con una casilla seleccionada.
+// Con el foco, las flechas, Inicio/Fin, la rueda del ratón y las teclas 1…9 y 0 cambian la selección.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { SlotTile, SlotTileState } from "slot-tile.slint";
+
+export struct HotbarItem {
+    /// Trazo de IconPaths; vacío deja la casilla vacía.
+    icon: string,
+    /// Nombre accesible del objeto o la habilidad.
+    label: string,
+    /// Cantidad; solo se muestra si es mayor que 1.
+    count: int,
+}
+
+export component Hotbar inherits Rectangle {
+    in property <[HotbarItem]> items;
+    /// Casilla seleccionada.
+    in-out property <int> current-index: 0;
+    /// Muestra la tecla numérica (1…9, 0) en las diez primeras casillas.
+    in property <bool> show-keys: true;
+    /// Lado de cada casilla.
+    in property <length> slot-size: 48px;
+    in property <bool> enabled: true;
+    /// La selección ha cambiado (clic, teclado o rueda).
+    callback selected(index: int);
+    /// Se ha usado la casilla seleccionada (Enter, Espacio o doble clic).
+    callback activated(index: int);
+
+    property <bool> keyboard-focus;
+
+    function select(index: int) {
+        if index >= 0 && index < root.items.length && index != root.current-index {
+            root.current-index = index;
+            root.selected(index);
+        }
+    }
+    // Avanza o retrocede con vuelta al principio, como la rueda en los juegos.
+    function step(delta: int) {
+        if root.items.length > 0 {
+            root.select(Math.mod(root.current-index + delta + root.items.length, root.items.length));
+        }
+    }
+
+    border-radius: Theme.radius-lg;
+    background: Theme.background.transparentize(30%);
+    border-width: 1px;
+    border-color: Theme.border;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: list;
+    accessible-enabled: enabled;
+    accessible-value: items[current-index].label;
+    accessible-item-count: items.length;
+    accessible-action-default => { activated(current-index); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; } }
+        key-pressed(event) => {
+            if event.text == Key.RightArrow { root.step(1); return accept; }
+            if event.text == Key.LeftArrow { root.step(-1); return accept; }
+            if event.text == Key.Home { root.select(0); return accept; }
+            if event.text == Key.End { root.select(root.items.length - 1); return accept; }
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.activated(root.current-index); }
+                return accept;
+            }
+            // 1…9 eligen las casillas 0…8 y 0 la décima.
+            if event.text.character-count == 1 && event.text.is-float() {
+                root.select(event.text == "0" ? 9 : event.text.to-float() - 1);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        scroll-event(event) => {
+            if event.delta-y == 0 { return reject; }
+            root.step(event.delta-y < 0 ? 1 : -1);
+            accept
+        }
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        spacing: 4px;
+
+        for item[i] in root.items: Rectangle {
+            width: root.slot-size;
+            height: root.slot-size;
+
+            SlotTile {
+                size: root.slot-size;
+                state: i == root.current-index ? SlotTileState.selected
+                    : item.icon == "" ? SlotTileState.empty
+                    : SlotTileState.filled;
+                hint: root.show-keys && i < 10 ? (i == 9 ? "0" : "\{i + 1}") : "";
+                badge: item.count > 1 ? "×\{item.count}" : "";
+                accessible-label: item.label;
+                accessible-item-index: i;
+
+                if item.icon != "": Icon {
+                    source: item.icon;
+                    size: root.slot-size / 2;
+                }
+            }
+
+            TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                // Toma el foco para que las teclas funcionen después del clic.
+                clicked => { focus.focus(); root.select(i); }
+                double-clicked => { root.select(i); root.activated(i); }
+            }
+
+            FocusRing {
+                active: focus.has-focus && root.keyboard-focus && i == root.current-index;
+                radius: Theme.radius-md;
+            }
+        }
+    }
+}

@@ -1,0 +1,575 @@
+// Barra lateral plegable con cabecera, buscador opcional, grupos plegables y elementos con icono,
+// subelementos y menú de fila. Plegada (`open: false`) queda en modo solo iconos, con el nombre emergente;
+// `SidebarTrigger` la abre y la cierra. Tus hijos van al pie.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing } from "focus-ring.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { Button, ButtonVariant, ButtonSize } from "button.slint";
+import { DropdownMenu, MenuOption, OverlayAlign, OverlaySide } from "dropdown-menu.slint";
+import { Tooltip } from "tooltip.slint";
+import { Input } from "input.slint";
+import { Skeleton } from "skeleton.slint";
+
+export { MenuOption }
+
+export struct SidebarSubItem {
+    text: string,
+    badge: string,
+}
+
+export struct SidebarItem {
+    text: string,
+    /// Trazo de IconPaths; es lo único que se ve con la barra plegada.
+    icon: string,
+    /// Texto corto a la derecha (contador, «Nuevo»…).
+    badge: string,
+    /// Menú de la fila: si tiene opciones, aparece un botón «…» al pasar el ratón.
+    actions: [MenuOption],
+    /// Subelementos: al pulsar la fila se despliegan.
+    items: [SidebarSubItem],
+    /// Subelementos desplegados al empezar.
+    open: bool,
+}
+
+export struct SidebarGroup {
+    label: string,
+    items: [SidebarItem],
+    /// El título del grupo lo pliega y lo despliega.
+    collapsible: bool,
+    /// Grupo plegable que empieza cerrado.
+    closed: bool,
+}
+
+/// Botón fantasma que pliega y despliega la barra: `clicked => { sidebar.open = !sidebar.open; }`.
+export component SidebarTrigger inherits Button {
+    /// Nombre accesible del botón.
+    in property <string> label: "Toggle Sidebar";
+    icon: IconPaths.panel-left;
+    variant: ButtonVariant.ghost;
+    size: ButtonSize.icon-sm;
+    width: self.height;
+    accessible-label: label;
+}
+
+// Fila pulsable de la barra (elemento del menú o subelemento).
+component SidebarMenuButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> badge;
+    in property <bool> active;
+    /// Descripción accesible de la entrada activa.
+    in property <string> current-label: "page";
+    in property <bool> collapsed;
+    in property <bool> enabled: true;
+    /// Subelemento: fila de 28px.
+    in property <bool> small;
+    in property <bool> expandable;
+    in property <bool> expanded;
+    in property <[MenuOption]> actions;
+    in property <string> actions-label;
+    callback clicked();
+    /// Flecha derecha (true) o izquierda (false) en una fila desplegable.
+    callback expand(open: bool);
+    callback action(index: int);
+    /// En modo solo iconos: el puntero o el foco han entrado (true) o salido (false).
+    callback hint(shown: bool);
+    /// La fila ha recibido el foco del teclado.
+    callback focused();
+
+    property <bool> keyboard-focus;
+    property <bool> has-actions: actions.length > 0 && !collapsed;
+    property <bool> hovered;
+    property <bool> highlighted: active || hovered;
+    property <color> fg: highlighted ? Theme.sidebar-accent-foreground : Theme.sidebar-foreground;
+    property <bool> hinting: collapsed && (touch.has-hover || (focus.has-focus && keyboard-focus));
+
+    changed hinting => { root.hint(hinting); }
+
+    height: small ? 28px : 32px;
+    border-radius: Theme.radius-md;
+    background: highlighted ? Theme.sidebar-accent : transparent;
+    accessible-role: button;
+    accessible-label: badge == "" ? text : text + ", " + badge;
+    accessible-description: active ? current-label : "";
+    accessible-enabled: enabled;
+    accessible-expandable: expandable;
+    accessible-expanded: expanded;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => {
+            if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+            if root.keyboard-focus { root.focused(); }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                if !event.repeat { root.clicked(); }
+                return accept;
+            }
+            if root.expandable && (event.text == Key.RightArrow || event.text == Key.LeftArrow) {
+                root.expand(event.text == Key.RightArrow);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hovered = self.has-hover; }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        padding-top: root.small ? 4px : 8px;
+        padding-bottom: self.padding-top;
+        padding-right: root.has-actions ? 32px : 8px;
+        spacing: 8px;
+        if root.icon != "": Icon {
+            source: root.icon;
+            color: root.fg;
+        }
+        if !root.collapsed: Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-sm;
+            font-weight: root.active ? Theme.font-medium : Theme.font-normal;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if !root.collapsed && root.badge != "": Text {
+            text: root.badge;
+            color: root.fg;
+            font-size: Theme.text-xs;
+            font-weight: Theme.font-medium;
+            vertical-alignment: center;
+        }
+        if !root.collapsed && root.expandable: Icon {
+            source: root.expanded ? IconPaths.chevron-down : IconPaths.chevron-right;
+            color: root.fg;
+        }
+    }
+
+    if root.has-actions: more := Rectangle {
+        property <bool> keyboard-focus;
+        x: root.width - self.width - 4px;
+        y: (root.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        border-radius: Theme.radius-sm;
+        // Se ve al pasar el ratón por la fila, con el foco o con el menú abierto.
+        opacity: root.hovered || more-touch.has-hover || more-focus.has-focus || (focus.has-focus && root.keyboard-focus) || menu.open ? 1 : 0;
+        accessible-role: button;
+        accessible-label: root.actions-label + " " + root.text;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { menu.open = true; }
+
+        more-focus := FocusScope {
+            enabled: root.enabled;
+            focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { more.keyboard-focus = reason == FocusReason.tab-navigation; } }
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == Key.Space {
+                    if !event.repeat { menu.open = true; }
+                    return accept;
+                }
+                reject
+            }
+        }
+        more-touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { menu.open = true; }
+        }
+        Icon {
+            source: IconPaths.more-horizontal;
+            color: root.fg;
+        }
+        menu := DropdownMenu {
+            items: root.actions;
+            side: OverlaySide.right;
+            align: OverlayAlign.start;
+            selected(index) => { root.action(index); }
+        }
+        FocusRing {
+            active: more-focus.has-focus && more.keyboard-focus;
+            radius: more.border-radius;
+        }
+    }
+
+    FocusRing {
+        active: focus.has-focus && root.keyboard-focus;
+        radius: root.border-radius;
+    }
+}
+
+// Título de un grupo; si es plegable, se pulsa para abrirlo o cerrarlo.
+component SidebarGroupLabel inherits Rectangle {
+    in property <string> text;
+    in property <bool> collapsible;
+    in property <bool> expanded;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    property <bool> keyboard-focus;
+    property <color> fg: Theme.sidebar-foreground.transparentize(30%);
+
+    height: 32px;
+    border-radius: Theme.radius-md;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: Theme.text-xs;
+            font-weight: Theme.font-medium;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.collapsible: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.expanded ? IconPaths.chevron-down : IconPaths.chevron-right;
+                color: root.fg;
+            }
+        }
+    }
+
+    if root.collapsible: Rectangle {
+        accessible-role: button;
+        accessible-label: root.text;
+        accessible-enabled: root.enabled;
+        accessible-expandable: true;
+        accessible-expanded: root.expanded;
+        accessible-action-default => { root.toggled(); }
+
+        focus := FocusScope {
+            enabled: root.enabled;
+            focus-gained(reason) => { if reason != FocusReason.window-activation && reason != FocusReason.popup-activation { root.keyboard-focus = reason == FocusReason.tab-navigation; } }
+            key-pressed(event) => {
+                if event.text == Key.Return || event.text == Key.Space {
+                    if !event.repeat { root.toggled(); }
+                    return accept;
+                }
+                reject
+            }
+        }
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.toggled(); }
+        }
+        FocusRing {
+            active: focus.has-focus && root.keyboard-focus;
+            radius: root.border-radius;
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[SidebarGroup]> groups;
+    /// Desplegada (true) o plegada en modo solo iconos (false).
+    in-out property <bool> open: true;
+    /// Grupo del elemento activo.
+    in-out property <int> current-group: 0;
+    /// Elemento activo dentro de `current-group` (-1 = ninguno).
+    in-out property <int> current-item: 0;
+    /// Subelemento activo dentro de `current-item` (-1 = ninguno).
+    in-out property <int> current-sub-item: -1;
+    /// Título de la cabecera (nombre de la app o del equipo); vacío = sin cabecera.
+    in property <string> title;
+    /// Línea secundaria bajo el título.
+    in property <string> subtitle;
+    /// Icono del cuadro de la cabecera.
+    in property <string> logo: IconPaths.chart;
+    /// Nombre accesible del landmark de navegación.
+    in property <string> label: "Sidebar";
+    /// Desactiva los elementos de la barra (sin clic ni foco) y la atenúa entera, pie incluido;
+    /// los controles que pongas en el pie siguen dependiendo de su propio `enabled`.
+    in property <bool> enabled: true;
+    /// Muestra un buscador bajo la cabecera. La barra no filtra: cambia `groups` en `search-edited`.
+    in property <bool> searchable;
+    in-out property <string> search-text;
+    in property <string> search-placeholder: "Search…";
+    /// Filas de carga en lugar de los grupos.
+    in property <bool> loading;
+    /// Nombre accesible de las filas de carga.
+    in property <string> loading-label: "Loading";
+    /// Descripción accesible de la entrada activa.
+    in property <string> current-label: "page";
+    /// Texto de un grupo sin elementos (o de una barra sin grupos).
+    in property <string> empty-text;
+    /// Nombre accesible del botón «…», seguido del texto de la fila.
+    in property <string> actions-label: "Actions for";
+    /// Se pulsa un elemento; ya es el activo cuando se emite.
+    callback selected(group-index: int, item-index: int);
+    callback sub-selected(group-index: int, item-index: int, sub-index: int);
+    /// Se elige una opción del menú de una fila.
+    callback action-selected(group-index: int, item-index: int, action-index: int);
+    callback search-edited(text: string);
+
+    // Nombre emergente del modo solo iconos, con la altura de su fila.
+    property <string> tip;
+    property <length> tip-y;
+
+    function hint(shown: bool, text: string, y: length) {
+        if shown {
+            root.tip = text;
+            root.tip-y = y - root.absolute-position.y;
+        } else if root.tip == text {
+            root.tip = "";
+        }
+    }
+
+    // Lleva a la vista la fila que recibe el foco, con hueco para su anillo.
+    function reveal(y: length, height: length) {
+        let top = y - viewport.absolute-position.y - 3px;
+        if top < 0 {
+            flick.content-y -= top;
+        } else if top + height + 6px > viewport.height {
+            flick.content-y -= top + height + 6px - viewport.height;
+        }
+    }
+
+    width: open ? 256px : 48px;
+    animate width { duration: Theme.duration-normal; easing: ease-out; }
+    background: Theme.sidebar;
+    // Plegada no recorta, para que se vea el nombre emergente; `z` lo pone sobre el contenido vecino.
+    clip: self.width > 48px;
+    z: 1;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: navigation;
+    accessible-label: label;
+
+    VerticalLayout {
+        if root.title != "": VerticalLayout {
+            padding: 8px;
+            Rectangle {
+                height: 48px;
+                border-radius: Theme.radius-md;
+                HorizontalLayout {
+                    padding: root.open ? 8px : 0;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.radius-lg;
+                        background: Theme.sidebar-primary;
+                        Icon {
+                            source: root.logo;
+                            color: Theme.sidebar-primary-foreground;
+                        }
+                    }
+                    if root.open: VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: root.title;
+                            color: Theme.sidebar-foreground;
+                            font-size: Theme.text-sm;
+                            font-weight: Theme.font-semibold;
+                            overflow: elide;
+                        }
+                        if root.subtitle != "": Text {
+                            text: root.subtitle;
+                            color: Theme.sidebar-foreground;
+                            font-size: Theme.text-xs;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.searchable: VerticalLayout {
+            padding: 8px;
+            padding-bottom: 0;
+            if root.open: Input {
+                height: 32px;
+                enabled: root.enabled;
+                text <=> root.search-text;
+                placeholder: root.search-placeholder;
+                edited(text) => { root.search-edited(text); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape && root.search-text != "" {
+                        root.search-text = "";
+                        root.search-edited("");
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            if !root.open: SidebarMenuButton {
+                text: root.search-placeholder;
+                icon: IconPaths.search;
+                collapsed: true;
+                enabled: root.enabled;
+                clicked => { root.open = true; }
+                hint(shown) => { root.hint(shown, self.text, self.absolute-position.y); }
+            }
+        }
+
+        // Los grupos se desplazan cuando no caben.
+        viewport := Rectangle {
+            vertical-stretch: 1;
+            min-height: 0;
+            preferred-height: list.preferred-height;
+
+            flick := Flickable {
+                content-height: list.preferred-height;
+
+                list := VerticalLayout {
+                    alignment: start;
+
+                    if root.loading: VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: root.loading-label;
+                        for part in [0.7, 0.5, 0.8, 0.6, 0.45]: HorizontalLayout {
+                            height: 32px;
+                            padding: 8px;
+                            spacing: 8px;
+                            Skeleton { width: 16px; }
+                            if root.open: Rectangle {
+                                Skeleton { x: 0; width: parent.width * part; }
+                            }
+                        }
+                    }
+
+                    if !root.loading && root.groups.length == 0 && root.open && root.empty-text != "": Text {
+                        text: root.empty-text;
+                        color: Theme.muted-foreground;
+                        font-size: Theme.text-sm;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    for group[g] in root.loading ? [] : root.groups: section := VerticalLayout {
+                        property <bool> expanded: !group.closed;
+
+                        padding: 8px;
+                        spacing: 4px;
+
+                        if root.open && group.label != "": SidebarGroupLabel {
+                            text: group.label;
+                            collapsible: group.collapsible;
+                            expanded: section.expanded;
+                            enabled: root.enabled;
+                            toggled => { section.expanded = !section.expanded; }
+                        }
+                        if group.items.length == 0 && root.open && root.empty-text != "": Text {
+                            text: root.empty-text;
+                            color: Theme.muted-foreground;
+                            font-size: Theme.text-sm;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        // Plegada la barra, se ven todos los iconos aunque el grupo esté cerrado.
+                        if section.expanded || !root.open || !group.collapsible: VerticalLayout {
+                            spacing: 4px;
+                            for item[i] in group.items: entry := VerticalLayout {
+                                property <bool> unfolded: item.open;
+
+                                spacing: 4px;
+                                row := SidebarMenuButton {
+                                    text: item.text;
+                                    icon: item.icon;
+                                    badge: item.badge;
+                                    collapsed: !root.open;
+                                    enabled: root.enabled;
+                                    expandable: item.items.length > 0;
+                                    expanded: entry.unfolded && root.open;
+                                    actions: item.actions;
+                                    actions-label: root.actions-label;
+                                    current-label: root.current-label;
+                                    active: g == root.current-group && i == root.current-item
+                                        && (root.current-sub-item < 0 || !self.expanded);
+                                    clicked => {
+                                        if self.expandable {
+                                            entry.unfolded = !root.open || !entry.unfolded;
+                                            root.open = true;
+                                        } else {
+                                            root.current-group = g;
+                                            root.current-item = i;
+                                            root.current-sub-item = -1;
+                                            root.selected(g, i);
+                                        }
+                                    }
+                                    expand(open) => { entry.unfolded = open; }
+                                    action(index) => { root.action-selected(g, i, index); }
+                                    hint(shown) => { root.hint(shown, item.text, self.absolute-position.y); }
+                                    focused => { root.reveal(self.absolute-position.y, self.height); }
+                                }
+                                if row.expanded: HorizontalLayout {
+                                    padding-left: 15px;
+                                    spacing: 7px;
+                                    Rectangle {
+                                        width: 1px;
+                                        background: Theme.sidebar-border;
+                                    }
+                                    VerticalLayout {
+                                        spacing: 4px;
+                                        for sub[s] in item.items: SidebarMenuButton {
+                                            small: true;
+                                            text: sub.text;
+                                            badge: sub.badge;
+                                            current-label: root.current-label;
+                                            enabled: root.enabled;
+                                            active: g == root.current-group && i == root.current-item && s == root.current-sub-item;
+                                            clicked => {
+                                                root.current-group = g;
+                                                root.current-item = i;
+                                                root.current-sub-item = s;
+                                                root.sub-selected(g, i, s);
+                                            }
+                                            focused => { root.reveal(self.absolute-position.y, self.height); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 8px;
+            @children
+        }
+    }
+
+    // Borde derecho (border-r en shadcn).
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.sidebar-border;
+    }
+
+    // Sin ancho: solo sirve de ancla al globo y no tapa la fila.
+    if !root.open && root.tip != "": Tooltip {
+        x: 40px;
+        y: root.tip-y;
+        width: 0;
+        height: 32px;
+        side: OverlaySide.right;
+        side-offset: 6px;
+        text: root.tip;
+        open: true;
+    }
+}
