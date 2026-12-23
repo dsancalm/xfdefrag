@@ -2,7 +2,7 @@
 
 Objetivo: el motor de XFDefrag (`src/`, C) en Rust (`rust/engine`), dentro de
 la app, sin CLI publicado, igual que la v1.3.0 según `rust/eq` (ADR-004).
-Decisiones: `DECISIONS.md` (ADR-001…024). Términos: `GLOSSARY.md`. Reglas:
+Decisiones: `DECISIONS.md` (ADR-001…027). Términos: `GLOSSARY.md`. Reglas:
 `RULES.md`. Estado al día para una sesión nueva: `HANDOFF.md`.
 
 ## Unidades
@@ -21,7 +21,7 @@ unidad para no pisarse.
 | 2 | U5 Desfragmentar | defrag.c | `rust/engine/src/defrag.rs` | done 2026-12-18: gate en verde (fmt, clippy, check macOS ×2, test); planificador igual al C en 3000 volúmenes (ver «Pruebas de cada unidad») |
 | 2 | U6 Copiar | copy.c | `rust/engine/src/copy.rs` | done 2026-12-18: fmt, clippy `-D warnings`, `cargo test` (13 pruebas de copy, 1 `#[ignore]` hasta U2) y `cargo check` macOS arm64/x86_64 en verde; `rust/eq` pendiente de U7 |
 | 3 | U7 Integración y `rust/eq` al 100 % | — | todo `rust/` | done 2026-12-19: gate en verde (fmt, clippy 1.100 `-D warnings`, check macOS ×2, test); `eq.py` 299/299 y `eq_more.py` 4233/4233 iguales, sin ningún cambio en el motor (ver «Resultado de U7») |
-| 4 | U8 App: motor dentro de Tauri, sin sidecar ni pkexec | — | `gui/src-tauri/` | done (v1.4.0-rc.1) |
+| 4 | U8 App: motor dentro de Tauri, sin sidecar ni pkexec | — | `gui/src-tauri/` (desde la v1.7, `gui/src/`: ADR-027) | done (v1.4.0-rc.1) |
 | 4 | U9 CI, release y pruebas de extremo a extremo | — | `.github/workflows/`, `tests/` | done (v1.4.0-rc.1) |
 | 4 | U10 Corte: quitar C, documentación | — | `src/`, `Makefile`, `README.md`, `CONTRIBUTING.md`, `docs/` | done (v1.4.0-rc.1) |
 | — | U11 Web: CLI obsoleto con enlaces a v1.3.0 | — | `web/`, `.github/pages/` | done (v1.4.0-rc.1) |
