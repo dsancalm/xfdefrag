@@ -868,3 +868,20 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     b.settle();
     assert!(b.sys().quits.get());
 }
+
+/// Their width never changes: the screen says it once, as the window is made,
+/// before there is anyone to hear it.
+#[test]
+fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
+    let b = Bench::unopened();
+    let painted = || {
+        b.screen();
+        let map = b.win.global::<crate::Map>();
+        let both = [map.get_demo_before(), map.get_demo_after()];
+        both.map(|image| image.size().width)
+    };
+    assert_eq!(painted(), [288, 288]);
+    b.open_image("usb.img");
+    b.go(|a| async move { a.back_to_drives().await });
+    assert_eq!(painted(), [288, 288]);
+}

@@ -155,6 +155,13 @@ pub struct Bench {
 impl Bench {
     /// The app with the image of `check` chosen and read.
     pub fn new() -> Rc<Self> {
+        let b = Self::unopened();
+        b.open_image("usb.img");
+        b
+    }
+
+    /// The app as it opens, with the list of drives.
+    pub fn unopened() -> Rc<Self> {
         thread_local!(static READY: () = init_no_event_loop());
         READY.with(|_| {});
         let app = App::new(Fake {
@@ -176,7 +183,6 @@ impl Bench {
         View::new(app.clone(), &win, MapPanel::new(&win));
         let b = Rc::new(Self { app, win });
         b.settle();
-        b.open_image("usb.img");
         b
     }
 
