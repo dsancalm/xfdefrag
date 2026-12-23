@@ -5424,6 +5424,7 @@ dependencies = [
  "async-channel",
  "core-foundation-sys",
  "libc",
+ "png",
  "rfd",
  "serde",
  "serde_json",

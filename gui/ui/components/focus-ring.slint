@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+// The one focus ring, for a focus that came from the keyboard: 2 px, solid,
+// 2 px away from the control. The last child of the control, out of layouts.
+import { Theme } from "../theme/tokens.slint";
+
+/// What the user touched last: a focus set by the app shows its ring only
+/// after the keyboard.
+export global Input { in-out property <bool> keyboard; }
+
+export component FocusRing {
+    in property <bool> active;
+    /// Of the control it goes round.
+    in property <length> radius: 9.6px;
+    /// Negative: inside the control.
+    in property <length> offset: 2px;
+
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: -root.offset - 2px;
+        y: self.x;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 2 * self.y;
+        border-radius: root.radius + root.offset + 2px;
+        border-width: 2px;
+        border-color: Theme.ring;
+        visible: root.active;
+    }
+}
+
+/// The keyboard side of a control: focus, Return and Space.
+export component Keys inherits FocusScope {
+    /// The focus came from the keyboard.
+    out property <bool> ring: self.has-focus && by-keyboard;
+    callback activated();
+    /// Gets the other keys.
+    callback other-key(string) -> bool;
+    property <bool> by-keyboard;
+
+    focus-gained(reason) => {
+        if reason == FocusReason.tab-navigation { Input.keyboard = true; }
+        if reason == FocusReason.pointer-click { Input.keyboard = false; }
+        if reason != FocusReason.window-activation { root.by-keyboard = Input.keyboard; }
+    }
+    key-pressed(event) => {
+        if event.modifiers.control || event.modifiers.meta || event.modifiers.alt { return reject; }
+        if event.text == Key.Return || event.text == Key.Space {
+            Input.keyboard = true;
+            if !event.repeat { root.activated(); }
+            return accept;
+        }
+        if root.other-key(event.text) {
+            Input.keyboard = true;
+            root.by-keyboard = true;
+            return accept;
+        }
+        reject
+    }
+}

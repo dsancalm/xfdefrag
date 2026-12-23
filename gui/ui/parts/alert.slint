@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+// Boxed notices (the Alert of shadcn/ui) and lines of small print.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { Fault, Fmt, Glyph, Notice, Note, Tone } from "../state.slint";
+import { Icon, Icons } from "../components/icon.slint";
+import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
+import { Body, Small, Lead } from "../components/text.slint";
+import { ScrollArea } from "../components/scroll.slint";
+
+component Box inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.foreground;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.card;
+
+    if root.icon != "": Icon { x: 15px; y: 14px; source: root.icon; color: root.tint; }
+    VerticalLayout {
+        padding: 13px;
+        padding-left: root.icon == "" ? 15px : 41px;
+        padding-right: 15px;
+        spacing: 2px;
+        @children
+    }
+}
+
+export component NoticeBox inherits Box {
+    in property <Notice> notice;
+    icon: Icons.glyph(notice.icon);
+    tint: notice.warning ? Theme.warning-foreground : notice.destructive ? Theme.destructive : Theme.foreground;
+    border-color: notice.warning ? transparent : notice.destructive ? Theme.destructive.transparentize(65%) : Theme.border;
+    background: notice.warning ? Theme.warning : notice.destructive ? Theme.destructive.mix(Theme.card, 0.06) : Theme.card;
+    accessible-role: groupbox;
+    accessible-label: notice.title;
+    accessible-description: notice.text;
+    accessible-live-region: notice.warning || notice.destructive ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+
+    Body { text: root.notice.title; font-weight: 600; color: root.tint; }
+    if root.notice.text != "": Small { text: root.notice.text; color: root.notice.destructive ? Theme.foreground : root.tint; }
+}
+
+/// A problem, with the system's own words folded below.
+export component FaultBox inherits Box {
+    in property <Fault> fault;
+    /// It stands where the heading was: it takes the focus.
+    in property <bool> grab;
+    property <bool> unfolded;
+
+    icon: Icons.warning;
+    tint: Theme.destructive;
+    border-color: Theme.destructive.transparentize(65%);
+    background: Theme.destructive.mix(Theme.card, 0.06);
+    accessible-role: groupbox;
+    accessible-label: fault.title;
+    accessible-description: fault.text;
+    accessible-live-region: assertive;
+    forward-focus: scope;
+    init => { if grab { scope.focus(); } }
+
+    Rectangle {
+        scope := FocusScope { focus-on-tab-navigation: false; focus-on-click: false; }
+        VerticalLayout { Body { text: root.fault.title; font-weight: 600; color: Theme.destructive; } }
+    }
+    Small { text: root.fault.text; color: Theme.foreground; }
+    if root.fault.details != "" && root.fault.details != root.fault.text: VerticalLayout {
+        padding-top: 8px - 2px;
+        HorizontalLayout {
+            alignment: start;
+            summary := Rectangle {
+                accessible-role: button;
+                accessible-label: Fmt.t("error.details");
+                accessible-expandable: true;
+                accessible-expanded: root.unfolded;
+                accessible-action-default => { root.unfolded = !root.unfolded; }
+                keys := Keys { activated => { root.unfolded = !root.unfolded; } }
+                TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.unfolded = !root.unfolded; } }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Path { // the marker of a <summary>
+                        width: 8px;
+                        viewbox-width: 8; viewbox-height: 18;
+                        fill: Theme.muted-foreground;
+                        commands: root.unfolded ? "M0 6h8L4 13z" : "M1 5v8L8 9z";
+                    }
+                    Small { text: Fmt.t("error.details"); wrap: no-wrap; accessible-role: none; }
+                }
+                FocusRing { active: keys.ring; radius: 0px; }
+            }
+        }
+        if root.unfolded: VerticalLayout {
+            padding-top: 4px;
+            ScrollArea {
+                height: min(160px, details.preferred-height);
+                details := TextInput {
+                    text: root.fault.details;
+                    read-only: true;
+                    single-line: false;
+                    wrap: word-wrap;
+                    font-family: Theme.font-mono;
+                    font-size: 12px;
+                    line-height-factor: 18 / 15.6;
+                    color: Theme.muted-foreground;
+                    selection-background-color: Theme.selection;
+                    selection-foreground-color: Theme.muted-foreground;
+                    accessible-role: text-input;
+                    accessible-label: Fmt.t("error.details");
+                    accessible-value: self.text;
+                    accessible-read-only: true;
+                }
+            }
+        }
+    }
+}
+
+export component NoteLine inherits Rectangle {
+    in property <Note> note;
+    in property <int> strong-weight: 500;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: note.strong == "" ? note.text : note.strong + " " + note.text;
+    // what comes after a line break starts its own line
+    property <bool> below: note.text.starts-with("\n");
+
+    Icon {
+        x: 0; y: 1px;
+        source: Icons.glyph(root.note.icon);
+        color: root.note.tone == Tone.primary ? Theme.primary : root.note.tone == Tone.destructive ? Theme.destructive
+            : root.note.tone == Tone.muted ? Theme.muted-foreground : Theme.foreground;
+    }
+    VerticalLayout {
+        padding-left: 26px;
+        if root.note.strong == "": Small { text: root.note.text; accessible-role: none; }
+        if root.note.strong != "": Lead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
+        if root.below: Lead { text: root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
+    }
+}
