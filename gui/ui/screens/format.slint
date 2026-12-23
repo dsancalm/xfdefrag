@@ -6,7 +6,7 @@ import { FocusRing } from "../components/focus-ring.slint";
 import { Progress } from "../components/progress.slint";
 import { RadioCards } from "../components/radio.slint";
 import { Select } from "../components/select.slint";
-import { Body, Heading, Lead, Muted, Small, Tiny } from "../components/text.slint";
+import { Bare, Body, Heading, Lead, Muted, Small, Tiny } from "../components/text.slint";
 import { FaultBox } from "../parts/alert.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -20,7 +20,7 @@ component Choice inherits VerticalLayout {
         padding-top: 10px;
         padding-bottom: 10px;
         Body { text: root.title; font-weight: 500; }
-        Small { text: root.text; }
+        Small { text: root.text; leading: 20px; }
     }
 }
 
@@ -97,17 +97,17 @@ export component FormatSide inherits Side {
                 spacing: 16px;
                 VerticalLayout {
                     spacing: 6px;
-                    Body { text: Fmt.t("format.fs"); font-weight: 500; accessible-role: none; }
+                    Bare { text: Fmt.t("format.fs"); font-weight: 500; }
                     RadioCards { label: Fmt.t("format.fs"); options: State.fs-options; chosen: State.fs-chosen; enabled: !State.formatting; picked(i) => { Act.set-fs(i); } }
                 }
                 VerticalLayout {
                     spacing: 6px;
-                    Body { text: Fmt.t("format.unit"); font-weight: 500; accessible-role: none; }
+                    Bare { text: Fmt.t("format.unit"); font-weight: 500; }
                     Select { label: Fmt.t("format.unit"); options: State.units; chosen: State.unit-chosen; enabled: !State.formatting; max-list-height: 320px; picked(i) => { Act.set-unit(i); } }
                 }
                 VerticalLayout {
                     spacing: 6px;
-                    Body { text: Fmt.t("format.label"); font-weight: 500; accessible-role: none; }
+                    Bare { text: Fmt.t("format.label"); font-weight: 500; }
                     NameField { }
                     Tiny { text: State.label-help; color: State.label-ok ? Theme.muted-foreground : Theme.destructive; }
                 }

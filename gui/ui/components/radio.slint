@@ -4,7 +4,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FsOption } from "../state.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { Body, Tiny } from "text.slint";
+import { Bare, BareTiny } from "text.slint";
 
 export component RadioCards inherits Rectangle {
     in property <[FsOption]> options;
@@ -56,13 +56,13 @@ export component RadioCards inherits Rectangle {
                 opacity: parent.on ? 1 : 0.5;
                 animate background, width, height { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
                 VerticalLayout {
-                    padding: 9px;
+                    padding: 8px;
                     padding-left: 13px;
                     padding-right: 13px;
                     spacing: 2px;
                     alignment: start;
-                    Body { text: option.name; font-weight: 600; accessible-role: none; }
-                    Tiny { text: option.note; accessible-role: none; }
+                    Bare { text: option.name; font-weight: 600; }
+                    BareTiny { text: option.note; }
                 }
             }
         }

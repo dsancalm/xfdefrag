@@ -63,6 +63,7 @@ export component Recover inherits Page {
         order: 4;
         Rectangle { height: 12px; }
         for step[i] in State.steps: Rectangle {
+            min-height: State.steps-numbered ? 45px : 0px;
             Rectangle { y: 0; height: 1px; background: Theme.border; }
             if State.steps-numbered: Rectangle {
                 x: 0; y: 11px;
@@ -77,13 +78,13 @@ export component Recover inherits Page {
                 padding-bottom: 10px;
                 padding-left: State.steps-numbered ? 40px : 0;
                 Body { text: step.title; font-weight: 500; }
-                if step.command == "" && step.text != "": Small { text: step.text; }
+                if step.command == "" && step.text != "": Small { text: step.text; leading: 20px; }
                 if step.command != "": FlexboxLayout {
                     flex-wrap: wrap;
                     spacing-horizontal: 4px;
-                    Small { text: step.text; }
+                    Small { text: step.text; leading: 20px; }
                     SelectableLine { text: step.command; max-width: root.width - 96px; }
-                    if step.tail != "": Small { text: step.tail; }
+                    if step.tail != "": Small { text: step.tail; leading: 20px; }
                 }
             }
         }

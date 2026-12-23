@@ -3,8 +3,9 @@
 import { Theme } from "../theme/tokens.slint";
 import { Fmt } from "../state.slint";
 
-/// 14 px on a line of 20.
-export component Body inherits Text {
+/// 14 px on a line of 20. The Bare ones are for what a control says in its
+/// own label: screen readers do not find them.
+export component Bare inherits Text {
     in property <length> leading: 20px;
     font-size: 14px;
     color: Theme.foreground;
@@ -13,12 +14,18 @@ export component Body inherits Text {
     letter-spacing: self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
     // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
     line-height-factor: root.leading / (root.font-size * 1.3);
+    accessible-role: none;
 }
-export component Muted inherits Body { color: Theme.muted-foreground; }
+export component BareMuted inherits Bare { color: Theme.muted-foreground; }
 /// 13 px on 18: notes and helps.
-export component Small inherits Muted { font-size: 13px; leading: 18px; }
+export component BareSmall inherits BareMuted { font-size: 13px; leading: 18px; }
 /// 12 px on 16.
-export component Tiny inherits Muted { font-size: 12px; leading: 16px; }
+export component BareTiny inherits BareMuted { font-size: 12px; leading: 16px; }
+
+export component Body inherits Bare { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Muted inherits BareMuted { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Small inherits BareSmall { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Tiny inherits BareTiny { accessible-role: AccessibleRole.text; accessible-label: self.text; }
 
 /// The heading of a screen. It takes the focus when what had it goes away
 /// with the screen before, so that Tab and screen readers carry on from here.
@@ -38,13 +45,12 @@ export component Heading inherits Rectangle {
         focus-on-click: false;
     }
     VerticalLayout {
-        Body {
+        Bare {
             text: root.text;
             font-size: root.large ? 30px : 22px;
             leading: root.large ? 36px : 28px;
             letter-spacing: root.large ? -0.54px : -0.264px;
             font-weight: 600;
-            accessible-role: none;
         }
     }
 }
@@ -66,20 +72,18 @@ export component Lead inherits Rectangle {
         // a space in this font, less what each word is rounded up
         spacing-horizontal: root.font-size * 0.28 - 0.6px;
         alignment: start;
-        for word in Fmt.words(root.strong): Body {
+        for word in Fmt.words(root.strong): Bare {
             text: word;
             font-size: root.font-size;
             leading: root.leading;
             font-weight: root.strong-weight;
-            max-width: root.width;
-            accessible-role: none;
+            width: min(self.preferred-width, root.width);
         }
-        for word in Fmt.words(root.text): Muted {
+        for word in Fmt.words(root.text): BareMuted {
             text: word;
             font-size: root.font-size;
             leading: root.leading;
-            max-width: root.width;
-            accessible-role: none;
+            width: min(self.preferred-width, root.width);
         }
     }
 }

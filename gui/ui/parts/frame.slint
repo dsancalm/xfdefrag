@@ -5,7 +5,7 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Icons } from "../components/icon.slint";
-import { Body, Muted, Tiny } from "../components/text.slint";
+import { Bare, BareMuted, Body, Muted, Tiny } from "../components/text.slint";
 import { Panel } from "../components/panel.slint";
 import { ScrollArea } from "../components/scroll.slint";
 import { NoticeBox } from "alert.slint";
@@ -18,7 +18,7 @@ export component SelectableLine inherits Rectangle {
     property <bool> fits: whole.preferred-width <= self.width;
     preferred-width: whole.preferred-width;
     min-width: 0;
-    height: 18px;
+    height: 20px;
     accessible-role: AccessibleRole.text;
     accessible-label: text;
     whole := StyledText {
@@ -33,7 +33,7 @@ export component SelectableLine inherits Rectangle {
         selection-foreground-color: root.ink;
         accessible-role: none;
     }
-    if !root.fits: Body {
+    if !root.fits: Bare {
         width: 100%;
         text: root.text;
         font-family: Theme.font-mono;
@@ -42,7 +42,6 @@ export component SelectableLine inherits Rectangle {
         wrap: no-wrap;
         overflow: elide;
         vertical-alignment: center;
-        accessible-role: none;
     }
 }
 
@@ -58,7 +57,8 @@ export component TopBar inherits Rectangle {
         Button {
             variant: ButtonVariant.ghost;
             size: ButtonSize.sm;
-            pad-start: 8px;
+            pad-start: 9px;
+            pad-end: 13px;
             icon: Icons.chevron-left;
             text: State.back-label;
             enabled: State.back-enabled;
@@ -89,10 +89,10 @@ component Facts inherits Rectangle {
             width: root.unit * (i == 0 ? 1 : i == 1 ? 0.75 : i == 2 ? 1.1 : 1.3);
             Rectangle { y: 0; height: 1px; background: Theme.border; }
             VerticalLayout {
-                padding-top: 13px;
+                padding-top: 12px;
                 alignment: start;
                 Tiny { text: fact.title; }
-                Rectangle { height: 4px; }
+                Rectangle { height: 3px; }
                 Body { text: fact.value; font-size: 16px; leading: 24px; font-weight: 600; }
                 Tiny { text: fact.note; }
             }
@@ -145,7 +145,8 @@ export component MapPanel inherits ScrollArea {
                 // with the mouse only: the screen that lets choose has buttons that do the same
                 TouchArea {
                     mouse-cursor: Map.pointer ? pointer : default;
-                    moved => { Map.moved(self.mouse-x, self.mouse-y); }
+                    // `moved` comes only with the button down
+                    pointer-event(e) => { if e.kind == PointerEventKind.move { Map.moved(self.mouse-x, self.mouse-y); } }
                     changed has-hover => { Map.moved(self.mouse-x, self.mouse-y); }
                     clicked => { Map.clicked(self.mouse-x, self.mouse-y); }
                 }
@@ -154,11 +155,11 @@ export component MapPanel inherits ScrollArea {
                 width: empty.preferred-width + 32px;
                 height: 32px;
                 radius: 16px;
-                empty := Muted { text: State.map-empty; wrap: no-wrap; accessible-role: none; }
+                empty := BareMuted { text: State.map-empty; wrap: no-wrap; }
             }
         }
         if State.legend.length > 0: FlexboxLayout {
-            padding-top: 10px;
+            padding-top: 9px;
             spacing-horizontal: 20px;
             spacing-vertical: 6px;
             flex-wrap: wrap;

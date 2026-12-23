@@ -4,12 +4,15 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Fault, Fmt, Glyph, Notice, Note, Tone } from "../state.slint";
 import { Icon, Icons } from "../components/icon.slint";
 import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
-import { Body, Small, Lead } from "../components/text.slint";
+import { BareSmall, Body, Lead, Small } from "../components/text.slint";
 import { ScrollArea } from "../components/scroll.slint";
 
 component Box inherits Rectangle {
+    // 6 % of the red in the card's colour, as CSS mixes it in oklch
+    out property <color> wash: Theme.is-dark ? #26211A : #F5F0E8;
     in property <string> icon;
     in property <color> tint: Theme.foreground;
+    vertical-stretch: 0;
     border-radius: 12px;
     border-width: 1px;
     border-color: Theme.border;
@@ -30,7 +33,7 @@ export component NoticeBox inherits Box {
     icon: Icons.glyph(notice.icon);
     tint: notice.warning ? Theme.warning-foreground : notice.destructive ? Theme.destructive : Theme.foreground;
     border-color: notice.warning ? transparent : notice.destructive ? Theme.destructive.transparentize(65%) : Theme.border;
-    background: notice.warning ? Theme.warning : notice.destructive ? Theme.destructive.mix(Theme.card, 0.06) : Theme.card;
+    background: notice.warning ? Theme.warning : notice.destructive ? self.wash : Theme.card;
     accessible-role: groupbox;
     accessible-label: notice.title;
     accessible-description: notice.text;
@@ -50,7 +53,7 @@ export component FaultBox inherits Box {
     icon: Icons.warning;
     tint: Theme.destructive;
     border-color: Theme.destructive.transparentize(65%);
-    background: Theme.destructive.mix(Theme.card, 0.06);
+    background: self.wash;
     accessible-role: groupbox;
     accessible-label: fault.title;
     accessible-description: fault.text;
@@ -78,12 +81,14 @@ export component FaultBox inherits Box {
                 HorizontalLayout {
                     spacing: 5px;
                     Path { // the marker of a <summary>
-                        width: 8px;
-                        viewbox-width: 8; viewbox-height: 18;
+                        width: root.unfolded ? 12px : 10px;
+                        height: 18px;
+                        viewbox-width: root.unfolded ? 12 : 10;
+                        viewbox-height: 18;
                         fill: Theme.muted-foreground;
-                        commands: root.unfolded ? "M0 6h8L4 13z" : "M1 5v8L8 9z";
+                        commands: root.unfolded ? "M0 4h12L6 14z" : "M0 3v12L10 9z";
                     }
-                    Small { text: Fmt.t("error.details"); wrap: no-wrap; accessible-role: none; }
+                    BareSmall { text: Fmt.t("error.details"); wrap: no-wrap; }
                 }
                 FocusRing { active: keys.ring; radius: 0px; }
             }
@@ -117,8 +122,6 @@ export component NoteLine inherits Rectangle {
     in property <Note> note;
     in property <int> strong-weight: 500;
 
-    accessible-role: AccessibleRole.text;
-    accessible-label: note.strong == "" ? note.text : note.strong + " " + note.text;
     // what comes after a line break starts its own line
     property <bool> below: note.text.starts-with("\n");
 
@@ -130,8 +133,8 @@ export component NoteLine inherits Rectangle {
     }
     VerticalLayout {
         padding-left: 26px;
-        if root.note.strong == "": Small { text: root.note.text; accessible-role: none; }
-        if root.note.strong != "": Lead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
-        if root.below: Lead { text: root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
+        if root.note.strong == "": Small { text: root.note.text; }
+        if root.note.strong != "": Lead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; }
+        if root.below: Lead { text: root.note.text; font-size: 13px; leading: 18px; }
     }
 }
