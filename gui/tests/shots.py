@@ -557,6 +557,7 @@ def main():
                 break
             time.sleep(0.1)
         expect(e.calls() == ["open rw flags=128 %s" % nol], e.calls())  # not mounted: no unmount
+        time.sleep(1)  # the analysis comes and goes
         s.wait(lambda: "PENDRIVE" in s.text() and tx("No se pudo leer la unidad", "The drive could not be read") not in s.text(), 30)
 
         # Analysis: 02
