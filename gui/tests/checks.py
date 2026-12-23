@@ -28,7 +28,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "tests")]
 import a11y  # noqa: E402
 import fsinspect  # noqa: E402
 import shots  # noqa: E402
-from shots import close_window, expect, focus, percent  # noqa: E402
+from shots import close_window, copy_now, expect, focus, percent  # noqa: E402
 
 MKIMG = os.path.join(HERE, "..", "..", "rust", "eq", "mkimg.py")
 
@@ -144,13 +144,11 @@ def short(e):
     expect(in_pieces(img) == 0, "%d files are still in pieces" % in_pieces(img))
     src = os.path.join(e.tmp, "copy me.bin")
     with open(src, "wb") as f:
-        f.write(os.urandom(1_500_001))
+        f.write(os.urandom(200_001))
     s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     e.pick(src)
     s.click(tx("Elegir archivos", "Choose files"))
-    copy = tx("Copiar en una pieza", "Copy in one piece")
-    s.wait(lambda: s.find(copy))
-    s.click(copy)
+    copy_now(s, tx)
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"))
     whole(img, {**before, "/copy me.bin": hashlib.sha256(open(src, "rb").read()).hexdigest()})
     s.click(tx("Unidades", "Drives"))
@@ -447,7 +445,7 @@ def odd_names(e):
     s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(names[0])
     e.shot(s, "odd-6-queue")
-    s.click(tx("Copiar en una pieza", "Copy in one piece"))
+    copy_now(s, tx)
     s.wait_text(tx("El nombre no vale en FAT ni exFAT", "The name isn’t valid"), 60)
     e.shot(s, "odd-7-copied")
     s.click(tx("Analizar otra vez", "Analyze again"))
@@ -507,6 +505,31 @@ def unplugged(e):
     whole(img, before)
 
 
+def without_udisks(e):
+    """The system does not mount the drive again; udisks2 is not there, and then it is."""
+    tx = e.tx
+    d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
+    e.udisks([{**d, "stuck": True}])
+    s = e.app()
+    e.choose(s)
+    s.click(tx("Unidades", "Drives"))
+    s.wait_text(tx("No se pudo volver a montar TESTVOL", "Couldn’t mount TESTVOL again"), 20)
+    e.shot(s, "udisks-1-not-mounted")
+    said = lambda: [s.read(n) for n in s.all("entry")]
+    expect(not said(), "the details show without asking for them: %s" % said())
+    s.click(tx("Detalles", "Details"))
+    s.wait(lambda: "bad superblock" in " ".join(said()), 5, "what the system said: %s" % said())
+    e.shot(s, "udisks-2-details")
+    e.fake.terminate()
+    e.fake.wait()
+    s.wait_text(tx("No se pueden buscar", "Can’t look for"), 20)
+    e.shot(s, "udisks-3-missing")
+    e.fake = None
+    e.udisks([d])
+    s.wait(lambda: s.find("TESTVOL"), 20, "the drive shows once udisks2 is back")
+    e.stop_app(s)
+
+
 def closing(e):
     """The window closed at every moment with work going, and with none."""
     tx = e.tx
@@ -539,10 +562,9 @@ def closing(e):
         s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
         e.pick(src)
         s.click(tx("Elegir archivos", "Choose files"))
-        copy = tx("Copiar en una pieza", "Copy in one piece")
-        s.wait(lambda: s.find(copy))
+        s.wait_text("c.bin")
         e.slow()
-        s.click(copy)
+        copy_now(s, tx)
         s.wait(lambda: percent(s) >= 10)
 
     def working(s):
