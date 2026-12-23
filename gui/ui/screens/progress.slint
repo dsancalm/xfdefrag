@@ -4,6 +4,7 @@ import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Icons } from "../components/icon.slint";
 import { Progress } from "../components/progress.slint";
 import { Bare, BareSmall, Body, Heading, Muted, Small } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
 import { NoticeBox } from "../parts/alert.slint";
 import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
@@ -41,7 +42,7 @@ export component Working inherits Side {
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
                 BareSmall { text: State.phase; }
-                if State.file != "": Bare { text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; }
+                if State.file != "": Bare { text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { Tip { text: State.file-full; } } }
                 if State.file-dir != "": BareSmall { text: State.file-dir; }
             }
         }

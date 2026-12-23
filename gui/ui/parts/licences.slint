@@ -76,7 +76,8 @@ export component Licences inherits Rectangle {
                             focusable: true;
                             radius: 8.6px;
                             ring-offset: 3px;
-                            label: Fmt.t("licenses.title");
+                            accessible-role: region;
+                            accessible-label: Fmt.t("licenses.title");
                             // one list for both: only the rows in view exist
                             for i in State.licences-loading ? 0 : list.own + State.system-licences.length: VerticalLayout {
                                 property <Licence> licence: i < list.own ? State.licences[i] : State.system-licences[i - list.own];

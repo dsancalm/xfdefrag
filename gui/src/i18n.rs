@@ -523,13 +523,63 @@ const TEXTS: &[(&str, &str, &str)] = &[
     // Only in this app: the file chooser is the system's
     ("drives.imageError", "No se pudo abrir la imagen", "Couldn’t open the image"),
     ("err.no_dialog", "No hay con qué mostrar el selector de archivos. Instala xdg-desktop-portal o zenity y prueba otra vez.", "There is nothing to show the file chooser with. Install xdg-desktop-portal or zenity and try again."),
+    // The menu of the right button, in the name of a drive
+    ("edit.cut", "Cortar", "Cut"),
+    ("edit.copy", "Copiar", "Copy"),
+    ("edit.paste", "Pegar", "Paste"),
+    ("edit.all", "Seleccionar todo", "Select all"),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
 ];
 
+/// Where what was typed takes to in a list: the next one after `at` that starts
+/// with it, or whose last part does (folders are whole paths). A letter again
+/// goes on to the one after; an empty text is never chosen. -1: none.
+pub fn seek<S: AsRef<str>>(texts: &[S], typed: &str, at: i32) -> i32 {
+    // the keys that write nothing come as control characters or from the private area
+    let nothing = |c: &char| c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(c);
+    if typed.chars().last().is_some_and(|c| nothing(&c)) {
+        return -1; // an arrow after some letters moves by itself
+    }
+    let typed: Vec<char> = typed.chars().filter(|c| !nothing(c)).collect();
+    let Some(first) = typed.first() else {
+        return -1;
+    };
+    let again = typed.iter().all(|c| c == first);
+    let what: String = typed[..if again { 1 } else { typed.len() }]
+        .iter()
+        .collect();
+    let what = what.to_lowercase();
+    let from = at.max(0) as usize + again as usize;
+    let starts = |i: &usize| {
+        let text = texts[*i].as_ref().to_lowercase();
+        text.starts_with(&what) || text.rsplit('/').next().unwrap().starts_with(&what)
+    };
+    let mut round = (0..texts.len()).map(|i| (from + i) % texts.len());
+    round.find(starts).map_or(-1, |i| i as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typing_goes_to_the_next_one_that_starts_so() {
+        let folders = ["/ (top folder)", "/Books", "/Books/Maps", "/Music", ""];
+        // once and again: each one in turn, round to the first
+        assert_eq!([0, 2, 3].map(|at| seek(&folders, "m", at)), [2, 3, 2]);
+        assert_eq!(seek(&folders, "mm", 2), 3);
+        // more letters stay on the one that still fits
+        assert_eq!([seek(&folders, "mu", 3), seek(&folders, "/bo", 0)], [3, 1]);
+        // Shift, an arrow and a letter that starts none move nothing
+        assert_eq!(
+            ["\u{10}", "\u{f701}", "z", ""].map(|k| seek(&folders, k, 1)),
+            [-1; 4]
+        );
+        assert_eq!(seek(&folders, "m\u{f729}", 0), -1);
+        assert_eq!(seek(&["64 KB", "128 KB"], "\u{10}1", 0), 1);
+        assert_eq!(seek::<&str>(&[], "a", 0), -1);
+    }
 
     /// What Intl.NumberFormat wrote in the app before this one, value by value.
     #[test]

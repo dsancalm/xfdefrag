@@ -11,7 +11,7 @@ mod i18n;
 #[path = "../src/map.rs"]
 mod map;
 
-use i18n::{bytes, num, t, tn, tv};
+use i18n::{bytes, num, seek, t, tn, tv};
 use map::{MapPanel, Shown};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -465,6 +465,7 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     "file number 32 with a long name.dat"
                 }));
                 st.set_file_dir(s("/DEEP/a/b"));
+                st.set_file_full(s(format!("/DEEP/a/b/{LONG}")));
             }
             let of = |a: f64, b: f64| tv("progress.ofN", &[("a", num(a)), ("b", num(b))]);
             st.set_figures(list(vec![
@@ -903,6 +904,10 @@ fn main() {
     fmt.on_num(|n| num(n.into()).into());
     fmt.on_bytes(|n| bytes(n.into()).into());
     fmt.on_words(|x| list(x.split_whitespace().map(SharedString::from).collect()));
+    fmt.on_seek(|options, typed, at| {
+        let text = |o: SelectOption| if o.enabled { o.text } else { "".into() };
+        seek(&options.iter().map(text).collect::<Vec<_>>(), &typed, at)
+    });
     answer(&app);
     let maps = MapPanel::new(&app);
     let m = maps.clone();
@@ -986,16 +991,19 @@ fn main() {
                 window.dispatch_event(WindowEvent::KeyReleased { text });
                 run(32);
             }
-            // click, hover, down
+            // click, right, hover, down
             _ => {
                 let (x, y) = arg.split_once(',').unwrap();
                 let position = LogicalPosition::new(x.parse().unwrap(), y.parse().unwrap());
-                let button = PointerEventButton::Left;
+                let button = match what {
+                    "right" => PointerEventButton::Right,
+                    _ => PointerEventButton::Left,
+                };
                 window.dispatch_event(WindowEvent::PointerMoved { position });
                 if what != "hover" {
                     window.dispatch_event(WindowEvent::PointerPressed { position, button });
                 }
-                if what == "click" {
+                if what == "click" || what == "right" {
                     window.dispatch_event(WindowEvent::PointerReleased { position, button });
                 }
                 run(32);

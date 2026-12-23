@@ -2,7 +2,7 @@
 // The select of shadcn/ui: a button that opens a list below, or above when
 // there is no room.
 import { Theme, Motion, Area } from "../theme/tokens.slint";
-import { SelectOption } from "../state.slint";
+import { Fmt, SelectOption } from "../state.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
 import { Icon, Icons } from "icon.slint";
 import { Bare, BareTiny } from "text.slint";
@@ -114,6 +114,12 @@ export component Select inherits Rectangle {
             init => { k = 1; go(root.at); }
             changed open => { k = self.open ? 1 : 0; }
             focus-on-tab-navigation: false;
+            property <string> typed;
+            typing := Timer { interval: 1s; running: false; triggered => { self.stop(); typed = ""; } }
+            // the keyboard stays here: screen readers are told that it is on the option lit up
+            accessible-role: AccessibleRole.list;
+            accessible-label: root.label;
+            accessible-delegate-focus: root.at;
 
             function go(to: int) {
                 let next = clamp(to, 0, root.options.length - 1);
@@ -133,6 +139,13 @@ export component Select inherits Rectangle {
                 if event.text == Key.End { go(root.options.length - 1); }
                 if event.text == Key.Return || event.text == Key.Space { root.pick(root.at); }
                 if event.text == Key.Escape || event.text == Key.Tab { root.hide(); }
+                if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+                    typed += event.text;
+                    typing.stop();
+                    typing.start();
+                    let found = Fmt.seek(root.options, typed, root.at);
+                    if found >= 0 { go(found); }
+                }
                 accept
             }
 
