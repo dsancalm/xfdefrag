@@ -114,6 +114,10 @@ class Env:
     def calls(self):
         return open(self.log).read().split("\n")[:-1]
 
+    def looks(self):
+        """How many times the drives were asked for."""
+        return len(open(self.log + ".looks").readlines())
+
     def awake(self):
         """What keeps the computer from sleeping (flags=4: not the screen)."""
         return [w.split(" ", 1)[1] for w in open(self.log + ".awake").read().splitlines()]
@@ -554,6 +558,9 @@ def main():
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
         expect(NO_MOVING_PARTS[es] not in s.js("return document.body.innerText"), "no-moving-parts notice on a loop device")
         shot(s, args.out, "02-analisis" + suffix)
+        n = e.looks()
+        time.sleep(4)
+        expect(e.looks() == n, "it looks for drives with one chosen")
 
         # Copy into a gap chosen on the map: 07c
         pick_gap(e, s, args, tx, suffix, pen)
@@ -755,6 +762,20 @@ def main():
         s = e.app()
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
         shot(s, args.out, "01b-unidades-vacio" + suffix, 2)
+        # plugged in, then pulled out, with nobody touching the window (the
+        # stand-in is another process each time: udisks2 restarted, too)
+        plugged = [{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}]
+        e.udisks(plugged)
+        s.wait_text("SD_CAMARA", 10)
+        # a look finds nothing new: the row is the same, not drawn again
+        s.js("window.row = document.querySelector('main ul li')")
+        time.sleep(4)
+        expect(s.js("return window.row.isConnected"), "the list is drawn again at every look")
+        s.js("document.querySelector('main ul button').focus()")
+        e.udisks([])
+        s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 10)
+        # Tab and screen readers carry on from the heading, not from nowhere
+        s.wait("return document.activeElement.tagName === 'H1'", 5)
         e.stop_app(s)
         print("udisks calls ok; screenshots in", args.out)
     except Exception:

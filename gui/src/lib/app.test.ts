@@ -64,6 +64,10 @@ const check: Run = (_, send) => {
 	return 0;
 };
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Lets the promises under way go on, also with the clock stopped. */
+const settled = () => new Promise((r) => setImmediate(r));
+
 async function openDrive(path = 'usb.img') {
 	app.choose({ device: path, fs: '', label: '', mounted_at: '', size: 1, removable: true, image: true });
 	while (app.busy) await new Promise((r) => setTimeout(r, 5));
@@ -166,6 +170,7 @@ test('a file dialog left open does not take the user out of the work begun meanw
 });
 
 test('going back shows the list at once, and reads it when the drive is mounted again', async () => {
+	await app.refresh(); // read once already, as in use
 	await choose();
 	const did: string[] = [];
 	let mounted!: () => void;
@@ -174,10 +179,92 @@ test('going back shows the list at once, and reads it when the drive is mounted 
 	const back = app.backToDrives();
 	assert.equal(app.screen, 'drives');
 	assert.match(await screen(), /Buscando unidades/);
-	await new Promise((r) => setTimeout(r, 20));
+	const unwatch = app.watchDrives();
+	await pause(20);
 	mounted();
 	await back;
+	await pause(20);
+	unwatch();
 	assert.deepEqual(did, ['mounted', 'listed']);
+});
+
+test('a drive plugged in shows up by itself, and one pulled out goes', async (t) => {
+	let plugged = [usb];
+	let asked = 0;
+	system.list_drives = () => (asked++, plugged);
+	await app.backToDrives();
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const names = () => app.drives.map((d: { label: string }) => d.label);
+	const unwatch = app.watchDrives();
+	await settled();
+	assert.deepEqual(names(), ['USB']);
+	plugged = [usb, { ...usb, device: '/dev/sdc1', label: 'FOTOS' }];
+	t.mock.timers.tick(2999);
+	await settled();
+	assert.equal(asked, 1);
+	t.mock.timers.tick(1);
+	await settled();
+	assert.deepEqual(names(), ['USB', 'FOTOS']);
+	plugged = [];
+	t.mock.timers.tick(3000);
+	await settled();
+	assert.match(await screen(), /No hay ninguna unidad/);
+	// off the list, a drive is being worked on: nothing looks for others
+	unwatch();
+	t.mock.timers.tick(30_000);
+	await settled();
+	assert.equal(asked, 3);
+});
+
+test('a search that takes long is waited for, not piled up', async (t) => {
+	let asked = 0;
+	let answer!: (d: unknown) => void;
+	system.list_drives = () => (asked++, new Promise((r) => (answer = r)));
+	await app.backToDrives();
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const unwatch = app.watchDrives();
+	await settled();
+	t.mock.timers.tick(30_000);
+	await settled();
+	assert.equal(asked, 1);
+	answer([usb]);
+	await settled();
+	// left while a search was under way: that one is the last
+	t.mock.timers.tick(3000);
+	await settled();
+	assert.equal(asked, 2);
+	unwatch();
+	answer([]);
+	await settled();
+	t.mock.timers.tick(30_000);
+	await settled();
+	assert.equal(asked, 2);
+});
+
+test('looking again hides nothing on the screen; udisks2 back, the drives are back', async () => {
+	system.list_drives = () => [usb];
+	await app.backToDrives();
+	await app.refresh();
+	let answer!: () => void;
+	system.list_drives = () => new Promise((_, no) => (answer = () => no('no_udisks')));
+	const again = app.refresh();
+	await settled();
+	const during = await screen();
+	assert.match(during, /USB/);
+	assert.match(during, /Escaneando/);
+	assert.doesNotMatch(during, /Buscando unidades/);
+	answer();
+	await again;
+	system.list_drives = () => new Promise((r) => (answer = () => r([usb])));
+	const back = app.refresh();
+	await settled();
+	// the reason stays until there is something else to say
+	assert.match(await screen(), /No se pueden buscar unidades/);
+	answer();
+	await back;
+	const said = await screen();
+	assert.match(said, /USB/);
+	assert.doesNotMatch(said, /No se pueden buscar/);
 });
 
 test('a drive that the system does not mount again is said, not left to be found out', async () => {
@@ -186,9 +273,67 @@ test('a drive that the system does not mount again is said, not left to be found
 	await choose();
 	const name = app.driveName;
 	await app.backToDrives();
-	assert.match(await screen(), new RegExp(`No se pudo volver a montar ${name}`));
 	await app.refresh();
-	assert.doesNotMatch(await screen(), /No se pudo volver a montar/);
+	const said = new RegExp(`No se pudo volver a montar ${name}`);
+	assert.match(await screen(), said);
+	// it is there until it is no longer so, not until the next look
+	await app.refresh();
+	assert.match(await screen(), said);
+	system.list_drives = () => Promise.reject('no_udisks');
+	await app.refresh();
+	assert.match(await screen(), said);
+	system.list_drives = () => [{ ...usb, mounted_at: '/media/USB' }];
+	await app.refresh();
+	assert.doesNotMatch(await screen(), said);
+	// and unplugged, there is nothing to mount
+	system.list_drives = () => [];
+	await choose();
+	await app.backToDrives();
+	await app.refresh();
+	assert.doesNotMatch(await screen(), said);
+});
+
+test('a drive left unmounted is still said after hiding internal disks, or using another drive', async () => {
+	const inside = { ...usb, device: '/dev/sda3', label: 'DATOS', removable: false };
+	system.list_drives = () => (app.showAll ? [inside, usb] : [usb]);
+	system.release_drive = () => Promise.reject('remount_failed: no');
+	await app.toggleAll(true);
+	app.choose(inside);
+	while (app.busy) await pause(5);
+	const said = new RegExp(`No se pudo volver a montar ${app.driveName}`);
+	await app.backToDrives();
+	await app.refresh();
+	assert.match(await screen(), said);
+	await app.toggleAll(false);
+	assert.match(await screen(), said);
+	system.release_drive = () => null;
+	await choose();
+	const back = app.backToDrives();
+	// not above a list still to be read: it may be mounted by now
+	assert.doesNotMatch(await screen(), said);
+	await back;
+	await app.refresh();
+	assert.match(await screen(), said);
+	app.choose(inside);
+	while (app.busy) await pause(5);
+	await app.backToDrives();
+	await app.toggleAll(true);
+	assert.doesNotMatch(await screen(), said);
+	await app.toggleAll(false);
+});
+
+test('a look under way does not undo what the switch asked for', async () => {
+	let late!: (d: unknown) => void;
+	system.list_drives = () => new Promise((r) => (late = r));
+	const look = app.refresh();
+	await settled();
+	const first = late;
+	system.list_drives = () => [usb, { ...usb, device: '/dev/sda3', removable: false }];
+	await app.toggleAll(true);
+	first([usb]);
+	await look;
+	assert.equal(app.drives.length, 2);
+	await app.toggleAll(false);
 });
 
 test('a password not given goes back to the list; a system that refuses says why', async () => {

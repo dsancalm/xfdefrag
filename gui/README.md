@@ -57,6 +57,9 @@ Con `XFD_ENGINE` (la ruta de `xfdefrag-json`) y `XFD_IMAGE` (una imagen de
   lista. La app solo la suelta antes (sin montarla) cuando el volumen está sucio y
   hay que repararlo con las herramientas del sistema. Al volver a
   analizarlo, pide permiso otra vez.
+- **La lista se refresca sola**: mientras está en pantalla se lee cada 3 segundos, contados desde
+  que acaba la lectura anterior (`watchDrives` en `src/lib/app.svelte.ts`, ADR-026). No hay botón
+  de actualizar.
 - **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
   app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
   la contraseña con polkit).

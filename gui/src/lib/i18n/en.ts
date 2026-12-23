@@ -4,7 +4,7 @@ import type { es } from './es';
 export const en: Record<keyof typeof es, string> = {
 	'drives.title': 'Choose a drive',
 	'drives.lead': 'USB sticks, SD cards and external disks with FAT32 or exFAT.',
-	'drives.refresh': 'Refresh',
+	'drives.scanning': 'Scanning…',
 	'drives.noName': 'No name',
 	'drives.mountedAt': 'mounted at {a}',
 	'drives.notMounted': 'not mounted',
@@ -14,7 +14,7 @@ export const en: Record<keyof typeof es, string> = {
 	'drives.password': 'When you choose a drive, the system will ask once for permission to use it.',
 	'drives.empty.title': 'No FAT or exFAT drive is connected',
 	'drives.empty.body':
-		'Connect a USB stick or an SD card and press Refresh. For an internal disk, turn on “Also show non-removable disks”.',
+		'Connect a USB stick or an SD card and it will show up here in a few seconds. For an internal disk, turn on “Also show non-removable disks”.',
 	'drives.noUdisks.title': 'Can’t look for drives',
 	'drives.noUdisks.body': 'The app uses udisks2 to find drives and ask for permission to open them, and it isn’t answering. If you don’t have it, install the udisks2 package; if you do, restart it. You can also open a disk image.',
 	'drives.github': 'View the source on GitHub',

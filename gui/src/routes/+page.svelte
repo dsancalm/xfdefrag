@@ -20,8 +20,11 @@
 
 	// The button that changed the screen goes away with it and the focus is lost:
 	// it moves to the new heading, where Tab and screen readers carry on.
+	// So does a row of the drive list that goes when its drive is unplugged.
+	const listed = $derived(app.drives.map((d) => d.device).join());
 	$effect(() => {
 		void app.screen;
+		void listed;
 		void app.busy;
 		void app.stopping;
 		void app.copyQueue.length;

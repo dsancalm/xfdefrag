@@ -21,6 +21,8 @@
 	import { t, bytes } from '$lib/i18n/index.svelte';
 	import { openRepo, type Drive } from '$lib/api';
 
+	onMount(() => app.watchDrives());
+
 	const isSd = (d: Drive) => /mmcblk|sdcard|sd[-_ ]?card/i.test(d.device + ' ' + d.label);
 	// FAT12/16: the engine refuses them ("old_fat") but formats them. Only
 	// udisks2 (Linux) tells them apart before a check; on macOS the check says so.
@@ -59,12 +61,18 @@
 				<h1 class="text-display font-semibold">{t('drives.title')}</h1>
 				<p class="mt-1 text-muted-foreground">{t('drives.lead')}</p>
 			</div>
-			<Button variant="outline" size="sm" disabled={app.drivesLoading} onclick={() => app.refresh()}>
-				<RefreshCw class="size-3.5 {app.drivesLoading ? 'animate-spin motion-reduce:animate-none' : ''}" />{t('drives.refresh')}
-			</Button>
+			<!-- in steps: a smooth turn costs three times the CPU, and this one never ends -->
+			<p class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+				<RefreshCw class="size-3.5 animate-[spin_3s_steps(24)_infinite]" />{t('drives.scanning')}
+			</p>
 		</div>
 
-		{#if app.notMounted}
+		<!-- for screen readers: the list changes without anyone asking -->
+		<p class="sr-only" aria-live="polite">
+			{#if !app.drivesLoading && !app.drivesProblem}{app.drives.map((d) => d.label || t('drives.noName')).join(', ') || t('drives.empty.title')}{/if}
+		</p>
+
+		{#if app.notMounted && !app.drivesLoading}
 			{@const { name, problem } = app.notMounted}
 			<div class="mb-4"><ErrorAlert title={t('drives.notMountedAgain', { a: name })} {problem} details={problem.message} /></div>
 		{/if}

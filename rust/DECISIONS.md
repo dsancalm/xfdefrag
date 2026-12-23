@@ -375,3 +375,22 @@ sigue con muchos pequeños en un disco que tarda en abrir cada uno. Al copiar un
 pasa hasta que empieza a releerlo si la unidad lee mucho más deprisa de lo que escribe, y si
 antes tarda en vaciar su caché se dispara unos segundos. El porcentaje sigue siendo de bytes,
 como el texto que lleva al lado. `rust/eq` no compara `progress`.
+
+## ADR-026: La lista de unidades se lee sola cada 3 segundos (v1.6.9)
+Status: accepted (2026-12-22)
+Context: Al conectar una unidad había que pulsar «Actualizar» para verla, y una ya
+desconectada seguía en la lista.
+Decision: Mientras la lista está en pantalla, la app la lee al entrar y luego 3 segundos
+después de acabar cada lectura, así que una lectura lenta no se junta con la siguiente.
+`App.watchDrives` es el único sitio que la pone en marcha, y la pantalla la para al irse:
+con una unidad elegida no empieza ninguna lectura. Una lectura no toca lo que se ve hasta tener
+respuesta. El aviso de que una unidad no se pudo volver a montar se quita cuando ya está
+montada o desconectada, no en la lectura siguiente. Los lectores de pantalla oyen la lista
+cada vez que cambia. El botón desaparece; en su sitio, el
+icono gira con «Escaneando…» (quieto si el sistema pide menos movimiento), a 8 pasos por
+segundo: con un giro continuo la ventana gastaba un 14 % de un núcleo y así un 4 % (medido
+con `/proc` bajo Xvfb, sin GPU; leer la lista no llega al 0,5 %). Se descartó escuchar las
+señales de udisks2 y de DiskArbitration: serían dos mecanismos, uno por sistema, para ganar menos
+de 3 segundos, y leer la lista no toca las unidades.
+Consequences: Una unidad tarda hasta 3 segundos en aparecer o en irse. Si udisks2 deja de
+responder y vuelve, la lista se recupera sola.
