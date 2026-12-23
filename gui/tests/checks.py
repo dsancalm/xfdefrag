@@ -438,7 +438,7 @@ def odd_names(e):
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
     for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):
-        seen |= {n.name for n in s.nodes()}
+        seen |= {name for name in names if any("/" + name + ", " in n.name for n in s.nodes())}  # a row: path, pieces, size
         if i % 6 == 0:
             e.shot(s, "odd-2-analysis-%d" % (i // 6), 0)
     expect(not names - seen, "not in the list: %s" % (names - seen))
