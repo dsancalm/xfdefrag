@@ -269,18 +269,30 @@ def copy_queue(e, s, tx, args, suffix, copied):
     file} and the paths that must not be there."""
     took_away = tx("Quitar ", "Remove "), tx(" de la cola", " from the queue")
 
+    def rows():
+        """The queue from the top to the end: where it is out of sight, it is not in the tree."""
+        seen = s.all("button", took_away[1])
+        return s.down(seen[len(seen) // 2]) if seen else ()  # the first one may be half out of the list
+
     def queue():
-        return [n.name[len(took_away[0]):-len(took_away[1])] for n in s.all("button", took_away[1])]
+        names = {}
+        for _ in rows():
+            names.update((n.name[len(took_away[0]):-len(took_away[1])], 1) for n in s.all("button", took_away[1]))
+        return list(names)
 
     def remove(name):
+        any(s.find(took_away[0] + name + took_away[1]) for _ in rows())
         s.click(took_away[0] + name + took_away[1])
+
+    def top():
+        next(iter(rows()))
+        s.mouse(4, 4)
 
     def pick(path, *names):
         more = bool(queue())
         e.pick(*sorted(os.path.join(path, f) for f in os.listdir(path) if os.path.isfile(path + f)) if path.endswith("/") else [path])
         s.click(tx("Añadir más archivos", "Add more files") if more else tx("Elegir archivos", "Choose files"))
-        for n in names:
-            s.wait_text(n, 30)
+        s.wait(lambda: not set(names) - set(queue()), 30, "%s in the queue" % (names,))
 
     def ready():
         return any(n.name == tx("Copiar en una pieza", "Copy in one piece") and n.has(a11y.ENABLED) for n in s.all("button"))
@@ -293,7 +305,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
             f.write(os.urandom(size))
     s.click(tx("Copiar más archivos", "Copy more files"))
     pick(folder, big, mid, small, iso)
-    expect(queue() == [big, iso, mid, small], queue())  # largest first
+    s.wait(lambda: queue() == [big, iso, mid, small], 10, "largest first")
     s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each one in one piece"))
     # the same name from another folder would replace the first one
     other = os.path.join(folder, "otra")
@@ -301,11 +313,13 @@ def copy_queue(e, s, tx, args, suffix, copied):
     with open(os.path.join(other, small.upper()), "wb") as f:
         f.write(b"x")
     pick(os.path.join(other, small.upper()), small.upper())
-    s.wait_text(tx("Se llama igual que otro de la cola", "Same name as another file in the queue"))
+    s.wait_text(tx("se llama igual que otro de la cola", "it has the same name as another file in the queue"))
+    expect(any(tx("Se llama igual que otro de la cola", "Same name as another file in the queue") in s.text() for _ in rows()), s.nodes())
     expect(not ready(), "two files of the same name can be copied")
+    top()
     shot(s, args.out, "07d-cola-repetido" + suffix)
     remove(small.upper())
-    s.wait(lambda: queue() == [big, iso, mid, small] and ready(), 5, "%s still in the queue" % small.upper())
+    s.wait(lambda: queue() == [big, iso, mid, small] and ready(), 15, "%s still in the queue" % small.upper())
     # more than fits: one that fits alone, but not with the others
     with open(os.path.join(other, "z.img"), "wb") as f:
         f.truncate(80_000_000)
@@ -313,6 +327,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
     expect(not ready(), "a queue that does not fit can be copied")
     remove("z.img")
+    top()
     shot(s, args.out, "07e-cola" + suffix)
 
     # iso is on the drive already: skipped, and the ones after it are copied
@@ -336,7 +351,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("Ya hay algo con ese nombre", "There’s already something with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
-    expect(queue() == [iso], queue())
+    s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
     s.click(tx("Copiar en una pieza", "Copy in one piece"))
     s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
     expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
@@ -365,7 +380,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("Copiados 1 de 3 archivos", "Copied 1 of 3 files"))
     shot(s, args.out, "07h-cola-detenida" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
-    expect(queue() == parts[1:], queue())
+    s.wait(lambda: queue() == parts[1:], 10, "the ones not copied are still in the queue")
 
     # the drive fails in the second of three: the repair screen says that the
     # first was copied, and after the repair the rest are still in the queue
@@ -388,7 +403,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.wait_text(tx("Unidad reparada", "Drive repaired"), 120)
     s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     s.wait_text(cut)
-    expect(queue() == parts[1:], queue())
+    s.wait(lambda: queue() == parts[1:], 10, "the ones not copied are still in the queue")
     on_drive = {"/" + n: folder + n for n in (big, iso, mid, small)}
     for n in ("a.bin", "d.bin"):
         on_drive["/" + n] = os.path.join(other, n)

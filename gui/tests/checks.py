@@ -144,7 +144,7 @@ def short(e):
     expect(in_pieces(img) == 0, "%d files are still in pieces" % in_pieces(img))
     src = os.path.join(e.tmp, "copy me.bin")
     with open(src, "wb") as f:
-        f.write(os.urandom(1_500_001))
+        f.write(os.urandom(200_001))
     s.click(tx("Copiar archivos en una pieza", "Copy files in one piece"))
     e.pick(src)
     s.click(tx("Elegir archivos", "Choose files"))
@@ -505,6 +505,31 @@ def unplugged(e):
     s.wait_text(tx("Unidad reparada", "Drive repaired"))
     e.stop_app(s)
     whole(img, before)
+
+
+def without_udisks(e):
+    """The system does not mount the drive again; udisks2 is not there, and then it is."""
+    tx = e.tx
+    d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
+    e.udisks([{**d, "stuck": True}])
+    s = e.app()
+    e.choose(s)
+    s.click(tx("Unidades", "Drives"))
+    s.wait_text(tx("No se pudo volver a montar TESTVOL", "Couldn’t mount TESTVOL again"), 20)
+    e.shot(s, "udisks-1-not-mounted")
+    said = lambda: [s.read(n) for n in s.all("entry")]
+    expect(not said(), "the details show without asking for them: %s" % said())
+    s.click(tx("Detalles", "Details"))
+    s.wait(lambda: "bad superblock" in " ".join(said()), 5, "what the system said: %s" % said())
+    e.shot(s, "udisks-2-details")
+    e.fake.terminate()
+    e.fake.wait()
+    s.wait_text(tx("No se pueden buscar", "Can’t look for"), 20)
+    e.shot(s, "udisks-3-missing")
+    e.fake = None
+    e.udisks([d])
+    s.wait(lambda: s.find("TESTVOL"), 20, "the drive shows once udisks2 is back")
+    e.stop_app(s)
 
 
 def closing(e):

@@ -13,7 +13,7 @@ import dbus
 
 # org.a11y.atspi.Accessible roles and states used here (atspi-constants.h)
 ROLES = {2: "alert", 7: "checkbox", 11: "combobox", 16: "dialog", 23: "window", 27: "image", 29: "text",
-         31: "list", 32: "item", 42: "progress", 43: "button", 44: "radio", 61: "entry", 79: "entry",
+         31: "list", 32: "item", 42: "progress", 43: "button", 44: "radio", 61: "entry", 62: "switch", 79: "entry",
          83: "heading", 98: "group", 99: "group"}
 CHECKED, ENABLED, EXPANDED, FOCUSED, SELECTED = 4, 8, 10, 12, 23
 
@@ -112,8 +112,12 @@ class Window:
 
     def click(self, name, role="button"):
         """The action of the first one that is on, as a screen reader asks for it."""
-        n = self.wait(lambda: self.find(name, role), 10, "no %s with %r" % (role, name))
-        self.act(n)
+        def still():  # while a screen changes, what is going can be found too
+            n = self.find(name, role)
+            time.sleep(0.15)
+            again = self.find(name, role)
+            return n and again and n.path == again.path and n
+        self.act(self.wait(still, 10, "no %s with %r" % (role, name)))
 
     def act(self, node):
         if not self.call(node.path, "org.a11y.atspi.Action", "DoAction", dbus.Int32(0)):
@@ -145,6 +149,21 @@ class Window:
 
     def mouse(self, x, y, *then):
         self.xdotool("mousemove", "--window", self.id, str(round(x)), str(round(y)), *then)
+
+    def down(self, node):
+        """Turns the wheel over `node` from the top to the end, a notch each
+        time: what is scrolled out of sight is not in the tree."""
+        x, y, w, h = self.box(node)
+        self.mouse(x + w / 2, y + h / 2, "click", "--repeat", "40", "--delay", "5", "4")
+        last = None
+        while True:
+            time.sleep(0.25)
+            now = [(n.path, self.box(n)) for n in self.all("button")]
+            if now == last:
+                return
+            last = now
+            yield
+            self.xdotool("click", "5")
 
     def pointer(self):
         """The shape of the mouse pointer, to compare it with another."""
