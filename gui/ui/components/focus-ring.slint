@@ -51,6 +51,8 @@ export component Keys inherits FocusScope {
     /// Gets the other keys.
     callback other-key(string) -> bool;
     property <bool> by-keyboard;
+    // it would keep the first press from the TouchArea of the control, which gives it the focus
+    focus-on-click: false;
 
     focus-gained(reason) => {
         if reason == FocusReason.tab-navigation { Input.keyboard = true; }

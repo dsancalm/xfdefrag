@@ -30,6 +30,7 @@ component ScrollBase inherits Rectangle {
 
     keys := Keys {
         enabled: root.focusable && root.overflows;
+        focus-on-click: true;
         activated => { root.scroll-by(flick.height); }
         other-key(key) => {
             if key == Key.DownArrow { root.scroll-by(40px); return true; }
