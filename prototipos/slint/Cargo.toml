@@ -54,5 +54,6 @@ minimum-system-version = "11.0"
 signing-identity = "-"
 
 [package.metadata.packager.appimage]
-# winit las abre con dlopen: ldd no las ve, y sin ellas la app no arranca en X11
-libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0", "libXcursor.so.1", "libXi.so.6"]
+# winit las abre con dlopen: ldd no las ve, y sin ellas la app no arranca en X11. Con `libs` en ARM quedan
+# en usr/lib/aarch64-linux-gnu, donde el lanzador no mira: se ponen a mano en usr/lib.
+files = { "embalar" = "usr/lib" }

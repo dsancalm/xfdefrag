@@ -94,16 +94,16 @@ jobs:
           gunzip usb.img.gz; mkdir -p salida
           PROTO_IMAGE=$PWD/usb.img SLINT_BACKEND=winit-software xvfb-run -s "-screen 0 1100x720x24" sh -c 'prototipos/slint/target/release/xfdefrag-gui & sleep 5; import -window root salida/linux.png; kill $!'
       - name: Empaquetar
-        continue-on-error: true
         working-directory: prototipos/slint
         run: |
           cargo install cargo-packager --locked --quiet
+          mkdir -p embalar; for l in libxkbcommon-x11.so.0 libxkbcommon.so.0 libXcursor.so.1 libXi.so.6; do cp -L $(find -L /usr/lib/*-linux-gnu -maxdepth 1 -name $l) embalar/; done
           # cargo-packager baja AppRun con permisos 0744 y el appimagetool de ahora lo rechaza
           cargo packager --release --formats appimage || { chmod -v 755 $(find ~/.cache -name 'AppRun-*'); cargo packager --release --formats appimage; }
           ls -l target/paquete
           cd target/paquete && chmod +x *.AppImage && ./*.AppImage --appimage-extract >/dev/null && find squashfs-root -type f | head -40
           sudo dpkg --remove --force-depends libxkbcommon-x11-0; ! ldconfig -p | grep xkbcommon-x11
-          cd $GITHUB_WORKSPACE; PROTO_IMAGE=$PWD/usb.img SLINT_BACKEND=winit-software xvfb-run -s "-screen 0 1100x720x24" sh -c './prototipos/slint/target/paquete/*.AppImage & sleep 5; import -window root salida/appimage.png; kill $!'
+          cd $GITHUB_WORKSPACE; PROTO_IMAGE=$PWD/usb.img SLINT_BACKEND=winit-software xvfb-run -s "-screen 0 1100x720x24" sh -c './prototipos/slint/target/paquete/*.AppImage & sleep 5; import -window root salida/appimage.png; kill $!' # kill falla si la app se cayó
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: '${{ matrix.os }}', path: salida }

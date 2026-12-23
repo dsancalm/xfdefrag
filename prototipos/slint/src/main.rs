@@ -325,6 +325,15 @@ fn main() {
         slint::CloseRequestResponse::HideWindow
     });
     let s = st.clone();
+    app.on_ask_quit(move || {
+        if s.job.running() {
+            ui().app.unwrap().set_close_asked(true);
+            eprintln!("Cmd+Q: pregunta");
+        } else {
+            slint::quit_event_loop().unwrap();
+        }
+    });
+    let s = st.clone();
     app.on_stop_and_close(move || {
         let s = s.clone();
         std::thread::spawn(move || {

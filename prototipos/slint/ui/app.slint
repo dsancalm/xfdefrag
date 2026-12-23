@@ -64,7 +64,8 @@ export component App inherits Window {
     in property <float> pct; in property <string> of; in property <string> phase; in property <string> path; in property <string> dir;
     in-out property <bool> consolidate; in-out property <bool> close-asked;
     out property <length> map-width: root.width - 432px;
-    callback choose(int); callback open-image(); callback back(); callback analyze(); callback defrag(); callback stop(); callback stop-and-close();
+    callback choose(int); callback open-image(); callback back(); callback analyze(); callback defrag(); callback stop(); callback stop-and-close(); callback ask-quit();
+    // MENU
 
     if screen == 0: VerticalLayout {
         padding: 48px; spacing: 8px; alignment: start;

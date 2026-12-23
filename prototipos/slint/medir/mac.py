@@ -41,6 +41,9 @@ if kind == "slint":
     p.terminate(); p.wait()
     p = start(PROTO_IMAGE=img, PROTO_AUTO="10", PROTO_TRACE="1"); time.sleep(4); measure(p.pid, "analisis", 5)
     time.sleep(5); measure(p.pid, "trabajo", 12)
+    osa(f'tell application "System Events" to tell (first process whose unix id is {p.pid})\nset frontmost to true\ndelay 0.5\nkeystroke "q" using command down\nend tell')
+    time.sleep(1.5); print("Cmd+Q a mitad de trabajo:", "sigue abierta" if p.poll() is None else f"se cerró, código {p.returncode}", flush=True)
+    sh("screencapture", "-x", f"{out}/cmd-q.png")
     # salir como desde el Dock, a mitad de trabajo
     t0 = time.time()
     r = sh("swift", "-e", f"import AppKit; print(NSRunningApplication(processIdentifier: {p.pid})?.terminate() ?? false)")
