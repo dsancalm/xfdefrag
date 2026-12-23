@@ -3,7 +3,7 @@ import { Theme } from "../theme/tokens.slint";
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { Body, Heading, Muted, Tiny } from "../components/text.slint";
+import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
 import { FaultBox, NoticeBox } from "../parts/alert.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -31,7 +31,7 @@ export component Analysis inherits Side {
         if State.files.length > 0: Rise {
             order: min(4, 3 + State.notices.length);
             for file[i] in State.files: Rectangle {
-                height: i == 0 ? 52px : 53px;
+                height: i == 0 ? 56px : 57px;
                 accessible-role: AccessibleRole.text;
                 accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
                 if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
@@ -40,14 +40,18 @@ export component Analysis inherits Side {
                     padding-bottom: 8px;
                     spacing: 12px;
                     VerticalLayout {
+                        alignment: start;
                         horizontal-stretch: 1;
                         min-width: 0;
-                        Body { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; accessible-role: none; }
-                        Tiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; accessible-role: none; }
+                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; }
+                        Rectangle { height: 1.5px; }
+                        BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
                     }
                     VerticalLayout {
-                        Body { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; accessible-role: none; }
-                        Tiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; accessible-role: none; }
+                        alignment: start;
+                        Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
+                        Rectangle { height: 3px; }
+                        BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
                     }
                 }
             }

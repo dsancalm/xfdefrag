@@ -46,8 +46,11 @@ export component Icon inherits Path {
 
     width: size;
     height: size;
-    viewbox-width: 24;
-    viewbox-height: 24;
+    // Path keeps the whole line inside: less room, less viewbox, same size
+    viewbox-x: weight / 2;
+    viewbox-y: weight / 2;
+    viewbox-width: 24 - weight;
+    viewbox-height: 24 - weight;
     commands: source;
     stroke: color;
     stroke-width: size * weight / 24;
@@ -59,8 +62,8 @@ export component Icon inherits Path {
 export component DrawnIcon inherits Icon {
     property <float> left: 1; // of the line still to draw
     // The array has to be a literal: the offset hides what is still to draw.
-    stroke-dash-array: [64px, 64px];
-    stroke-dash-offset: left > 0 ? 64px - (1 - left) * root.size * 64 / 24 : 0px;
+    stroke-dash-array: [96px, 96px];
+    stroke-dash-offset: left > 0 ? 96px - (1 - left) * root.size * 64 / 24 : 0px;
     animate left { delay: 160ms; duration: 620ms; easing: Motion.settle; enabled: Motion.on; }
     init => { left = 0; }
 }
@@ -77,8 +80,10 @@ export component TurningIcon inherits Path {
 
     width: 14px;
     height: 14px;
-    viewbox-width: 24;
-    viewbox-height: 24;
+    viewbox-x: 1;
+    viewbox-y: 1;
+    viewbox-width: 22;
+    viewbox-height: 22;
     stroke: color;
     stroke-width: self.width / 12;
     stroke-line-cap: round;
