@@ -1091,6 +1091,32 @@ fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
     assert!(!b.app.data().stopping);
 }
 
+/// What gets the keys is over the box: it kept the first click for itself.
+#[test]
+fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
+    let click = |b: &Bench, label: &str| {
+        b.screen();
+        let control = ElementHandle::find_by_accessible_label(&b.win, label).next();
+        let at = control.unwrap().absolute_position();
+        let position = LogicalPosition::new(at.x + 8.0, at.y + 10.0);
+        let button = PointerEventButton::Left;
+        let window = b.win.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        b.settle();
+    };
+    let b = Bench::unopened();
+    click(&b, "Mostrar también discos no extraíbles");
+    assert!(b.app.data().show_all);
+    let b = Bench::new();
+    click(&b, "Agrupar también el espacio libre");
+    assert!(b.app.data().consolidate);
+    b.win.global::<Act>().invoke_open_copy();
+    click(&b, "Reemplazar si ya existe");
+    assert!(b.app.data().copy_overwrite);
+}
+
 #[test]
 fn a_press_soon_after_coming_to_the_copy_starts_it() {
     let b = Bench::new();
