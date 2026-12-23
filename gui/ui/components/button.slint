@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// The button of shadcn/ui, with the variants and sizes the app uses.
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FocusRing, Keys, Input } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Body } from "text.slint";
+
+export enum ButtonVariant { default, outline, ghost, destructive, link }
+export enum ButtonSize { default, sm, lg, icon }
+
+export component Button inherits Rectangle {
+    in property <ButtonVariant> variant;
+    in property <ButtonSize> size;
+    in property <string> text;
+    in property <string> icon;
+    in property <length> icon-size: 16px;
+    in property <color> icon-color: fg;
+    /// Of the whole button, inside a dialog that grows.
+    in property <float> zoom: 1;
+    /// The name, when there is no text.
+    in property <string> label: text;
+    in property <bool> enabled: true;
+    /// Looks off and does nothing, but keeps the focus.
+    in property <bool> idle;
+    in property <bool> align-start;
+    in property <length> pad-start: size == ButtonSize.sm ? 12px : size == ButtonSize.lg ? 24px : size == ButtonSize.icon || variant == ButtonVariant.link ? 0px : 16px;
+    in property <length> pad-end: pad-start;
+    in property <length> font-size: size == ButtonSize.lg ? 15px : 14px;
+    in property <int> font-weight: 500;
+    in property <color> fg: variant == ButtonVariant.default ? Theme.primary-foreground
+        : variant == ButtonVariant.destructive ? Theme.destructive-foreground : Theme.foreground;
+    callback clicked();
+    out property <bool> hover: touch.has-hover && enabled && !idle;
+
+    property <bool> filled: variant == ButtonVariant.default || variant == ButtonVariant.destructive;
+    property <bool> down: touch.pressed && touch.has-hover && !idle;
+    property <color> base: variant == ButtonVariant.default ? Theme.primary
+        : variant == ButtonVariant.destructive ? Theme.destructive
+        : variant == ButtonVariant.link ? transparent
+        : hover ? Theme.accent
+        : variant == ButtonVariant.outline ? Theme.background : Theme.accent.transparentize(100%);
+    // brightness(1.1) and brightness(0.9)
+    property <brush> face: down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
+    property <float> press: down ? 0.98 : 1;
+    property <float> scale: press * zoom;
+    animate face { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
+    animate press { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
+
+    height: size == ButtonSize.sm ? 32px : size == ButtonSize.lg ? 44px : size == ButtonSize.icon ? 36px : variant == ButtonVariant.link ? 24px : 36px;
+    min-width: size == ButtonSize.icon ? self.height : row.preferred-width;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    forward-focus: keys;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled && !idle;
+    accessible-action-default => { if root.enabled && !root.idle { root.clicked(); } }
+
+    keys := Keys {
+        enabled: root.enabled;
+        activated => { if !root.idle { root.clicked(); } }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            Input.keyboard = false;
+            keys.focus();
+            if !root.idle { root.clicked(); }
+        }
+    }
+
+    Rectangle {
+        width: parent.width * root.scale;
+        height: parent.height * root.scale;
+        opacity: root.enabled && !root.idle ? 1 : 0.5;
+
+        Rectangle {
+            border-radius: 9.6px;
+            background: root.face;
+            border-width: root.variant == ButtonVariant.outline ? 1px : 0;
+            border-color: Theme.input;
+            drop-shadow-offset-y: root.filled ? 1px : 0;
+            drop-shadow-blur: root.filled ? 2px : 0;
+            drop-shadow-color: !root.filled ? transparent : Theme.is-dark ? #00000080 : #1C1B1938;
+        }
+        // light from above, inside the edge
+        if root.filled: Rectangle {
+            x: 1px; y: 1px;
+            width: parent.width - 2px; height: parent.height - 2px;
+            border-radius: 8.6px;
+            background: #ffffff.transparentize(Theme.is-dark ? 72% : 84%);
+            Rectangle { y: 1px; height: parent.height - 1px; border-radius: 8.6px; background: root.face; }
+        }
+        row := HorizontalLayout {
+            padding-left: root.pad-start;
+            padding-right: root.pad-end;
+            spacing: root.size == ButtonSize.sm ? 6px : 8px;
+            alignment: root.align-start ? start : center;
+            cross-axis-alignment: center;
+            if root.icon != "": Icon { source: root.icon; size: root.icon-size; color: root.icon-color; }
+            if root.text != "": Body {
+                text: root.text;
+                color: root.fg;
+                font-size: root.font-size * root.scale;
+                font-weight: root.font-weight;
+                vertical-alignment: center;
+                wrap: no-wrap;
+                accessible-role: none;
+            }
+            @children
+        }
+        if root.variant == ButtonVariant.link: Rectangle {
+            y: parent.height / 2 + 8px;
+            height: 1px;
+            background: root.hover ? Theme.foreground : Theme.input;
+            animate background { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+        }
+    }
+    FocusRing { active: keys.ring; }
+}
