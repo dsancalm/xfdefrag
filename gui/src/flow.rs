@@ -279,9 +279,9 @@ impl FormatFs {
 
 /// The rules the engine applies to a label (rust/engine/src/format.rs), so
 /// that the window can say what is wrong before asking: FAT32 up to 11
-/// characters of printable ASCII (made upper case) without " * + , . / : ; < =
-/// > ? [ \ ] |, not starting with a space; exFAT up to 11 UTF-16 characters
-/// without control characters or " * / : < > ? \ |.
+/// characters of printable ASCII (made upper case) without
+/// `"*+,./:;<=>?[\]|`, not starting with a space; exFAT up to 11 UTF-16
+/// characters without control characters or `"*/:<>?\|`.
 pub fn label_ok(fs: FormatFs, label: &str) -> bool {
     match fs {
         FormatFs::Fat32 => {
