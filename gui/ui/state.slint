@@ -45,6 +45,9 @@ export global Map {
     in-out property <length> width;
     /// The pointer is over a cell that can be chosen.
     in property <bool> pointer;
+    /// Something moves: the window calls `frame` each time the screen draws.
+    in property <bool> moving;
+    callback frame();
     callback resized();
     callback moved(length, length);
     callback clicked(length, length);

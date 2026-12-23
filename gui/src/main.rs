@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+mod map;
 slint::include_modules!();
 
 fn main() {
