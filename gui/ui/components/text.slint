@@ -54,6 +54,38 @@ export component Heading inherits Rectangle {
     }
 }
 
+component Word inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size;
+    in property <length> leading;
+    in property <int> font-weight: 400;
+    in property <color> ink: Theme.muted-foreground;
+    in property <length> room; // a longer one is cut
+    width: min(large.preferred-width / 16, root.room);
+    height: word.preferred-height;
+    word := Bare {
+        width: 100%;
+        text: root.text;
+        font-size: root.font-size;
+        leading: root.leading;
+        font-weight: root.font-weight;
+        color: root.ink;
+        wrap: root.width < root.room ? no-wrap : word-wrap;
+    }
+    // in a Flickable: what it holds takes no room in the layout
+    Flickable {
+        visible: false;
+        interactive: false;
+        large := Text {
+            text: root.text;
+            font-size: root.font-size * 16;
+            font-weight: root.font-weight;
+            letter-spacing: word.letter-spacing * 16;
+            accessible-role: none;
+        }
+    }
+}
+
 /// Two texts that run on in one paragraph: the first one stands out.
 export component Lead inherits Rectangle {
     in property <string> strong;
@@ -65,24 +97,14 @@ export component Lead inherits Rectangle {
     accessible-role: AccessibleRole.text;
     accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
 
-    // word by word: a Text has one weight
+    // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
+    // whole pixel, which made the spaces uneven: it is measured 16 times as large.
     box := FlexboxLayout {
         flex-wrap: wrap;
-        // a space in this font, less what each word is rounded up
-        spacing-horizontal: root.font-size * 0.28 - 0.6px;
+        // a space in this font
+        spacing-horizontal: root.font-size * 0.28;
         alignment: start;
-        for word in Fmt.words(root.strong): Bare {
-            text: word;
-            font-size: root.font-size;
-            leading: root.leading;
-            font-weight: root.strong-weight;
-            width: min(self.preferred-width, root.width);
-        }
-        for word in Fmt.words(root.text): BareMuted {
-            text: word;
-            font-size: root.font-size;
-            leading: root.leading;
-            width: min(self.preferred-width, root.width);
-        }
+        for word in Fmt.words(root.strong): Word { text: word; font-size: root.font-size; leading: root.leading; font-weight: root.strong-weight; room: root.width; ink: Theme.foreground; }
+        for word in Fmt.words(root.text): Word { text: word; font-size: root.font-size; leading: root.leading; room: root.width; }
     }
 }
