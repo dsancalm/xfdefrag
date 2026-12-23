@@ -1,0 +1,44 @@
+# Temporal: la app nueva en un Mac de verdad. No va a main.
+name: Prueba Mac
+on:
+  push:
+    branches: [claude/project-thread-hvviue]
+permissions:
+  contents: read
+concurrency: { group: prueba-mac, cancel-in-progress: true }
+jobs:
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y exfatprogs && python3 rust/eq/mkimg.py usb.img exfat 256 32 7 0.7 && gzip usb.img
+      - uses: actions/upload-artifact@v4
+        with: { name: imagen, path: usb.img.gz }
+  mac:
+    needs: imagen
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with: { toolchain: stable, targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - uses: actions/download-artifact@v8
+        with: { name: imagen }
+      - run: cd gui && cargo build --release --locked --target aarch64-apple-darwin
+        env: { MACOSX_DEPLOYMENT_TARGET: '11.0' }
+      - name: Usar y medir
+        run: |
+          gunzip usb.img.gz; brew install cliclick
+          cc -dynamiclib -arch arm64 -arch arm64e -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c || cc -dynamiclib -arch arm64 -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c
+          defaults write -g AppleLanguages -array es-ES
+          (cd rust/xfdefrag-json && cargo build --release --quiet); export MOTOR=$(find rust -name xfdefrag-json -type f -perm +111 | head -1)
+          M=.github/prueba-mac/mac.py; V="DYLD_INSERT_LIBRARIES=/tmp/lento.dylib XFDEFRAG_SLOW_US=1500"
+          python3 $M slint gui/target/aarch64-apple-darwin/release/xfdefrag-gui usb.img salida/nueva $V || true
+          python3 $M slint gui/target/aarch64-apple-darwin/release/xfdefrag-gui usb.img salida/software SLINT_BACKEND=winit-software $V || true
+          curl -fsSLo app.dmg https://github.com/dsancalm/xfdefrag/releases/download/v1.6.9/xfdefrag-gui-macos-universal.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg app.dmg >/dev/null; cp -R /tmp/dmg/XFDefrag.app /tmp/; hdiutil detach /tmp/dmg
+          python3 $M tauri /tmp/XFDefrag.app/Contents/MacOS/xfdefrag-gui usb.img salida/v169 $V || true
+          cat salida/*/err.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: salida }
