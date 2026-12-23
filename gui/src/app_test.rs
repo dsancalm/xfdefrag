@@ -1082,3 +1082,23 @@ fn a_letter_too_many_in_the_middle_of_the_name_does_not_push_out_the_last() {
     assert_eq!(typed("ABCDEFGHIJ", "A😀BCDEFGHIJ"), "ABCDEFGHIJ");
     assert_eq!(typed("AB", "AXB"), "AXB");
 }
+
+/// The map moved on for ever behind the repair screen, with nothing painted.
+#[test]
+fn a_screen_without_a_map_asks_for_no_frames_an_open_window_must_not_use_the_processor() {
+    let b = Bench::new();
+    let moving = || b.win.global::<crate::Map>().get_moving();
+    assert!(moving(), "the map comes in");
+    b.engine(|args, send| {
+        send(warning("journal"));
+        check(args, send)
+    });
+    b.choose(usb());
+    assert_eq!(b.app.data().screen, Screen::Recover);
+    b.screen();
+    assert!(!moving());
+    b.engine(check);
+    b.choose(usb());
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    assert!(moving());
+}
