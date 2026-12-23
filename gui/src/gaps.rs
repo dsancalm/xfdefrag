@@ -14,7 +14,9 @@ pub struct Gap {
 
 /// The gaps in the engine's list: start, length, start, length…
 pub fn from_runs(runs: &[u64]) -> Vec<Gap> {
-    runs.chunks_exact(2)
+    runs.as_chunks::<2>()
+        .0
+        .iter()
         .map(|r| Gap {
             start: r[0],
             len: r[1],
