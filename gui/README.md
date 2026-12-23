@@ -54,7 +54,9 @@ se hace uniendo dos compilaciones con `lipo`; las órdenes están en
   `src/i18n.rs`.
 - **Tema**: claro u oscuro según el sistema. Los colores están en
   `ui/theme/tokens.slint` y son los de la web (`web/css/tokens.css`). Si cambias uno, cambia el
-  otro: el CI comprueba que no difieren.
+  otro: el CI comprueba que no difieren (`.github/pages/tokens.py`). Las letras son Atkinson
+  Hyperlegible Next y Mono (licencia OFL); la primera, modificada: sus cifras son las tabulares, todas
+  del mismo ancho.
 - **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
   (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
   ventana. Cada ejecución del motor la recibe con `--fd` y trabaja con una
@@ -102,18 +104,21 @@ se hace uniendo dos compilaciones con `lipo`; las órdenes están en
 
 ## Pruebas de extremo a extremo
 
-`tests/shots.py` abre la app de verdad (compilación de depuración) bajo Xvfb,
-la maneja con WebDriver por todas las pantallas, comprueba qué se pidió a
-udisks2 y guarda capturas al doble de resolución. Las unidades son
-dispositivos loop sobre imágenes creadas con `rust/eq/mkimg.py`, y udisks2 es
-una imitación (`tests/fake_udisks.py`) en un bus D-Bus privado. Necesita root
-(losetup), Xvfb, xdotool, WebKitWebDriver, `cargo install tauri-driver` y
-python3 con los módulos `dbus` y `gi`. IMÁGENES es la carpeta con las
-imágenes de prueba; qué archivos lleva está al principio de `shots.py`.
+Las dos pruebas abren la app de verdad bajo Xvfb y la manejan por AT-SPI, la interfaz de los lectores de
+pantalla, así que también comprueban lo que oiría quien usa uno. Las unidades son dispositivos loop
+sobre imágenes creadas con `rust/eq/mkimg.py`, y udisks2 es una imitación (`tests/fake_udisks.py`) en
+un bus D-Bus privado. Necesitan root (losetup) y los paquetes que instala
+`.github/workflows/gui.yml`.
+
+`tests/checks.py` recorre la app (analizar, desfragmentar, detener, copiar, formatear) y comprueba el
+resultado en la unidad; con `short` es la que pasa el CI. `tests/shots.py` pasa por todas las
+pantallas, comprueba qué se pidió a udisks2 y guarda capturas al doble de resolución. IMÁGENES es la
+carpeta con las imágenes de prueba; qué archivos lleva está al principio de `shots.py`.
 
 ```sh
-pnpm tauri build --debug --no-bundle
-sudo python3 tests/shots.py src-tauri/target/debug/xfdefrag-gui IMÁGENES SALIDA --lang es --theme light
+cargo build
+sudo /usr/bin/python3 tests/checks.py target/debug/xfdefrag-gui SALIDA short
+sudo /usr/bin/python3 tests/shots.py target/debug/xfdefrag-gui IMÁGENES SALIDA --lang es --theme light
 ```
 
 `tests/slow_writes.c` frena las escrituras de la app (las del motor) para

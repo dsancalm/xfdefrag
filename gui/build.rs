@@ -46,7 +46,10 @@ fn notices(os: &str) -> Vec<(Vec<String>, String)> {
     let mut packages = crates(os);
     packages.extend(rust_std());
     for (name, file) in [
-        ("Atkinson Hyperlegible Next", "fonts/OFL-atkinson-next.txt"),
+        (
+            "Atkinson Hyperlegible Next, with tabular figures",
+            "fonts/OFL-atkinson-next.txt",
+        ),
         ("Atkinson Hyperlegible Mono", "fonts/OFL-atkinson-mono.txt"),
         ("Inter (Slint's fallback font)", "licenses/inter.txt"),
         ("Octicons (mark-github)", "licenses/octicons.txt"),
