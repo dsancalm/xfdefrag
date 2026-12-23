@@ -6,6 +6,7 @@ import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
 import { GithubMark, Icon, Icons, TurningIcon } from "../components/icon.slint";
 import { Bare, BareMuted, Body, Heading, Lead, Muted, Tiny } from "../components/text.slint";
+import { Tip } from "../components/tip.slint";
 import { Panel } from "../components/panel.slint";
 import { ScrollArea } from "../components/scroll.slint";
 import { Switch } from "../components/switch.slint";
@@ -59,6 +60,7 @@ component DriveRow inherits Rectangle {
             font-size: 13px;
             wrap: no-wrap;
             overflow: elide;
+            Tooltip { Tip { text: root.drive.device; } }
         }
         Bare {
             x: 72px; y: 12.7px;
@@ -77,7 +79,16 @@ component DriveRow inherits Rectangle {
             spacing: 12px;
             BareMuted { width: 44px; text: root.drive.fs; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
             BareMuted { width: 56px; text: root.drive.size; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
-            BareMuted { text: root.drive.place; font-size: 13px; leading: 18.57px; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; min-width: 0; }
+            BareMuted {
+                text: root.drive.place;
+                font-size: 13px;
+                leading: 18.57px;
+                wrap: no-wrap;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0;
+                if root.drive.place-full != "": Tooltip { Tip { text: root.drive.place-full; } }
+            }
         }
         Icon {
             x: parent.width - 32px + (root.hover ? 2px : 0px);
@@ -228,12 +239,16 @@ export component Drives inherits Rectangle {
                 }
                 HorizontalLayout {
                     padding-right: -10px;
-                    Button {
-                        variant: ButtonVariant.ghost; size: ButtonSize.icon;
+                    Rectangle {
                         width: 32px; height: 32px;
-                        label: Fmt.t("drives.github");
-                        clicked => { Act.open-repo(); }
-                        GithubMark { }
+                        Button {
+                            variant: ButtonVariant.ghost; size: ButtonSize.icon;
+                            width: 32px; height: 32px;
+                            label: Fmt.t("drives.github");
+                            clicked => { Act.open-repo(); }
+                            GithubMark { }
+                        }
+                        Tooltip { Tip { text: Fmt.t("drives.github"); } }
                     }
                 }
             }

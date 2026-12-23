@@ -14,7 +14,7 @@ use crate::flow::{
     Info, Kind, Problem, RecoverKind, System,
 };
 use crate::gaps::cell_of;
-use crate::i18n::{block_size, bytes, duration, num, percent, roughly, t, tn, tv};
+use crate::i18n::{block_size, bytes, duration, num, percent, roughly, seek, t, tn, tv};
 use crate::map::{parse_cells, MapPanel, Shown, Swatch};
 use crate::queue::Obstacle;
 use crate::{
@@ -178,6 +178,10 @@ impl<S: System> View<S> {
         fmt.on_words(|s| {
             let words = s.split_whitespace().map(SharedString::from);
             ModelRc::new(VecModel::from_iter(words))
+        });
+        fmt.on_seek(|options, typed, at| {
+            let text = |o: SelectOption| if o.enabled { o.text } else { "".into() };
+            seek(&options.iter().map(text).collect::<Vec<_>>(), &typed, at)
         });
         view.own_lists(&win.global::<State>());
         view.listen(&win.global::<Act>());
