@@ -175,7 +175,11 @@ plan): en ese modo no se escribe nada.
 5. Si cambias el comportamiento visible, actualiza el [README](README.md) y los textos de la
    app. Si cambian los eventos del motor, actualiza su documentación (`rust/engine/src/lib.rs`)
    y `gui/src/engine.rs`.
-6. Abre el PR explicando:
+6. Si cambias las dependencias de la app (`gui/Cargo.lock`), vuelve a escribir
+   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) desde `gui/`, con
+   `UPDATE_NOTICES=1 cargo test --test third_party`. No lo cambies a mano.
+7. Abre el PR con un título `tipo: resumen` (p. ej. `fix: cadena final en FAT32`). El tipo es
+   `feat`, `fix`, `docs`, `refactor`, `test`, `ci` o `chore`. Explica:
    - qué problema resuelve y cómo (enlaza el *issue* si existe),
    - en qué sistemas lo has probado (Linux, macOS, ambos) y con qué sistemas de archivos,
    - qué pruebas has ejecutado y su resultado.

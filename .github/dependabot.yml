@@ -7,6 +7,8 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    commit-message:
+      prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
       actions:
         patterns: ["*"]
@@ -17,6 +19,8 @@ updates:
     directories: ["/gui", "/rust"]
     schedule:
       interval: "monthly"
+    commit-message:
+      prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
       crates:
         patterns: ["*"]
