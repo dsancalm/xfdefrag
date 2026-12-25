@@ -452,3 +452,17 @@ lo que sabía de si se puede montar (`gui/src/engine.rs`).
 Consequences: La espera pasa a ser la del trozo en curso y, en FAT32, la de contar los clústeres ya
 leídos. Lo prueban `a_stop_ends_the_first_reading_at_once…` y `a_stop_at_any_read_of_a_defragmentation…`
 (`vol.rs`), que paran en cada una de las lecturas.
+
+## ADR-029: La app comprueba que la unidad es la que se eligió antes de tocarla (v1.7.1)
+Status: accepted (2026-12-25)
+Context: El sistema da los nombres de dispositivo (`/dev/sdb1`, `disk4s1`) por orden de conexión: si se
+desconecta una unidad y se conecta otra, la segunda puede quedarse con el nombre de la primera. La app
+abría lo que hubiera con ese nombre: con el laboratorio, una unidad recién conectada se podía formatear
+tras una pregunta que nombraba a la anterior.
+Decision: `Identity` (`gui/src/flow.rs`): el tamaño y el número de serie del volumen, que pone quien lo
+formatea; sin FAT ni exFAT, el primer sector entero. Se lee del mismo descriptor con el que va a
+trabajar el motor (`identity` en `gui/src/system.rs`) cada vez que se abre la unidad. Si no coincide,
+la app la suelta sin escribir y lo dice. Tras un formateo que termina bien solo cuenta el tamaño, porque
+el número es nuevo. La cola de copia guarda de qué unidad era y se vacía si se abre otra.
+Consequences: Dos copias exactas (clonadas) no se distinguen. Un formateo ya confirmado no se repite
+solo si la unidad se desconecta: hay que volver a confirmarlo.
