@@ -1440,6 +1440,31 @@ fn a_file_that_grew_in_the_queue_counts_from_the_start() {
     b.go(|a| async move { a.copy().await });
 }
 
+// From a disk that was asleep, or over the network: the file was copied whole,
+// and with «Replace» in the place of the one there was, after having said Stop.
+#[test]
+fn stop_before_the_first_file_answers_copies_nothing() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |_| Ok(3));
+    let copied = Rc::new(Cell::new(false));
+    let seen = copied.clone();
+    b.engine(move |args, send| {
+        seen.set(seen.get() || args[0] == "copy");
+        check(args, send)
+    });
+    let (answer, slow) = later();
+    let slow = RefCell::new(Some(slow));
+    *b.sys().measure.borrow_mut() = Rc::new(move |_| slow.take().unwrap_or_else(|| now(())));
+    b.go(|a| async move { a.copy().await });
+    assert_eq!(b.app.data().screen, Screen::Progress);
+    b.app.stop();
+    answer.try_send(()).unwrap();
+    b.settle();
+    assert!(!copied.get());
+    says(&b.screen(), "Copia detenida");
+    assert_eq!(b.app.data().copy_queue.len(), 1);
+}
+
 #[test]
 fn a_repair_under_way_says_not_to_unplug_the_drive() {
     let b = Bench::new();

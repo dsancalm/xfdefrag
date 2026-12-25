@@ -54,6 +54,8 @@ pub struct Fake {
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
+    /// What it takes to know the size of a file.
+    pub measure: Part<(), ()>,
     /// The image is no longer there.
     pub gone: Cell<bool>,
     pub quits: Cell<u32>,
@@ -128,6 +130,8 @@ impl System for Fake {
         self.stops.set(self.stops.get() + 1);
     }
     async fn file_size(&self, path: &str, _: Option<&str>) -> Result<u64, String> {
+        let measured = (self.measure.borrow().clone())(());
+        measured.await;
         Ok(self.sizes.borrow().get(path).copied().unwrap_or(1))
     }
     async fn is_device(&self, _: &str) -> bool {
@@ -207,6 +211,7 @@ impl Bench {
             pick: part(|_| Ok(vec![])),
             state: Cell::new(Released::None),
             sizes: RefCell::default(),
+            measure: part(|_| ()),
             gone: Cell::new(false),
             quits: Cell::new(0),
             stops: Cell::new(0),

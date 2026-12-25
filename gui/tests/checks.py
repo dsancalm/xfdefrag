@@ -247,6 +247,7 @@ def keyboard(e):
     s.key("Return")
     s.wait_text("TESTVOL")
     reach("TESTVOL")
+    time.sleep(0.5)  # the same
     s.key("Return")
     e.analyzed(s)
     # copy: the file, the folder with the arrows, the gap with its buttons
@@ -313,6 +314,7 @@ def keyboard(e):
     s.key("Escape")
     s.wait(lambda: tx("¿Borrar todo", "Erase everything") not in s.text(), 5, "Escape closes the question")
     reach(tx("Formatear…", "Format…"))
+    time.sleep(0.5)  # sooner it is the second half of a double click (view.rs, double)
     s.key("Return")
     s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
     time.sleep(0.3)

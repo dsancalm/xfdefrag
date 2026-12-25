@@ -106,7 +106,7 @@ sola pieza.
   corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
   conectas a otro ordenador. Recupera también los cortes de la v1.3.
 - **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
-  relee toda la unidad para ver que es coherente.
+  revisa la estructura de la unidad.
 - **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
 - **Espacio libre agrupado** en menos huecos y más grandes, si lo pides.
 - **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda

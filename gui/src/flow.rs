@@ -1998,6 +1998,19 @@ impl<S: System> App<S> {
         let mut total: u64 = files.iter().map(|f| f.size).sum(); // and of them all
         let mut end = None; // the run that says how the work ended
         for (i, f) in files.iter().enumerate() {
+            if i == 0 && stopped() {
+                // while they were measured, with no run to stop yet
+                out.left.clone_from(&files);
+                end = Some(Collected {
+                    exit: 3,
+                    log: String::new(),
+                    done: true,
+                    events: vec![],
+                    errors: vec![],
+                    warnings: vec![],
+                });
+                break;
+            }
             self.set(|d| {
                 d.copy_at = i;
                 d.copy_name = f.name.clone();
