@@ -832,6 +832,17 @@ impl Data {
         self.fail(c.problem(), &c.log, during_work);
     }
 
+    /// The files a copy did not take. A yes to replacing is for one copy,
+    /// however it ended: the next one asks again.
+    fn back_to_queue(&mut self, mut left: Vec<CopySource>) {
+        for f in &mut left {
+            if std::mem::take(&mut f.replace) && f.problem.is_none() {
+                f.problem = Some(problem_of("exists")); // it did not get to its turn
+            }
+        }
+        self.copy_queue = left;
+    }
+
     /// Something the last errors may have depended on is different now.
     fn forget_copy_problems(&mut self) {
         for f in &mut self.copy_queue {
@@ -1780,12 +1791,6 @@ impl<S: System> App<S> {
             d.copy_problem = None;
             d.copy_overwrite = false;
             d.replace_ask = false;
-            // a yes is for one copy: after a Stop it asks again
-            for f in &mut d.copy_queue {
-                if std::mem::take(&mut f.replace) && f.problem.is_none() {
-                    f.problem = Some(problem_of("exists")); // stopped before its turn
-                }
-            }
             d.copy_pick = None;
             let there = |a: &Rc<Analysis>| a.folders.contains(&d.copy_dest);
             if !d.analysis.as_ref().is_some_and(there) {
@@ -2054,8 +2059,8 @@ impl<S: System> App<S> {
                 Err(p) => {
                     return self.set(|d| {
                         d.copy_cut = cut(&out.copied);
-                        d.copy_queue = out.left;
-                        d.copy_queue.extend_from_slice(&files[i..]);
+                        out.left.extend_from_slice(&files[i..]);
+                        d.back_to_queue(out.left);
                         d.copy_problem = Some(p);
                         d.screen = Screen::Copy;
                     })
@@ -2100,7 +2105,7 @@ impl<S: System> App<S> {
                 end = Some(c);
             }
         }
-        self.set(|d| d.copy_queue = out.left.clone());
+        self.set(|d| d.back_to_queue(out.left.clone()));
         // INFALLIBLE: there is a file at least, and until one is copied each
         // that ends sets it
         self.after_work(Kind::Copy, end.unwrap(), before, false, out)

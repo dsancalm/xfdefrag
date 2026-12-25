@@ -1963,6 +1963,37 @@ fn a_replacement_that_was_stopped_is_asked_about_again() {
     says(&b.screen(), "Reemplazar y copiar"); // and it is known to be there
 }
 
+// The yes stayed in the queue: pressing the button again after a failure wrote
+// over the file, with the screen saying nothing about it.
+#[test]
+fn a_replacement_that_failed_is_asked_about_again() {
+    for code in ["gap_taken", "source_io", "io", "no_space", "not_open"] {
+        let b = Bench::new();
+        copy(&b, &[("/a", 1000)], |send| {
+            send(error("exists"));
+            Ok(1)
+        });
+        let runs = Rc::new(RefCell::new(vec![]));
+        let seen = runs.clone();
+        b.engine(move |args, send| match &*args[0] {
+            "copy" => {
+                seen.borrow_mut().push(args.to_vec());
+                send(error(code));
+                Ok(1)
+            }
+            _ => check(args, send),
+        });
+        b.go(|a| async move { a.copy_replacing().await });
+        b.go(|a| async move { a.copy().await }); // whatever screen it left
+        let runs = runs.borrow();
+        let over = |r: &Vec<String>| r.contains(&"--overwrite".into());
+        assert!(over(&runs[0]), "{code}");
+        assert!(runs.len() > 1 && !over(runs.last().unwrap()), "{code}");
+        b.app.open_copy();
+        assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
+    }
+}
+
 // It blamed the file of the computer, which was where it always was.
 #[test]
 fn a_destination_that_is_gone_is_not_a_missing_file() {
@@ -2280,6 +2311,31 @@ fn a_space_in_the_name_typed_does_not_choose_the_folder() {
     b.win
         .window()
         .dispatch_event(WindowEvent::KeyPressed { text });
+    b.settle();
+    assert_eq!(b.app.data().copy_dest, "/Disco uno");
+}
+
+// The arrow counted as something typed, and the space as part of the name.
+#[test]
+fn a_space_right_after_an_arrow_chooses_the_option() {
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        send(json!({ "event": "folder", "path": "/Disco uno" }));
+        check(args, send)
+    });
+    b.open_image("usb.img");
+    b.app.open_copy();
+    b.screen();
+    let label = "Carpeta de destino en USB: / (carpeta principal)";
+    let select = ElementHandle::find_by_accessible_label(&b.win, label).next();
+    select.unwrap().invoke_accessible_expand_action();
+    b.screen();
+    for text in [slint::platform::Key::DownArrow.into(), " ".into()] {
+        let text: slint::SharedString = text;
+        let window = b.win.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
     b.settle();
     assert_eq!(b.app.data().copy_dest, "/Disco uno");
 }

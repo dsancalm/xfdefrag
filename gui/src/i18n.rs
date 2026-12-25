@@ -611,12 +611,13 @@ const TEXTS: &[(&str, &str, &str)] = &[
 
 /// Where what was typed takes to in a list: the next one after `at` that starts
 /// with it, or whose last part does (folders are whole paths). A letter again
-/// goes on to the one after; an empty text is never chosen. -1: none.
+/// goes on to the one after; an empty text is never chosen. -1: none;
+/// -2: none, and the last key writes nothing.
 pub fn seek<S: AsRef<str>>(texts: &[S], typed: &str, at: i32) -> i32 {
     // the keys that write nothing come as control characters or from the private area
     let nothing = |c: &char| c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(c);
     if typed.chars().last().is_some_and(|c| nothing(&c)) {
-        return -1; // an arrow after some letters moves by itself
+        return -2; // an arrow after some letters moves by itself
     }
     let typed: Vec<char> = typed.chars().filter(|c| !nothing(c)).collect();
     let Some(first) = typed.first() else {
@@ -651,9 +652,9 @@ mod tests {
         // Shift, an arrow and a letter that starts none move nothing
         assert_eq!(
             ["\u{10}", "\u{f701}", "z", ""].map(|k| seek(&folders, k, 1)),
-            [-1; 4]
+            [-2, -2, -1, -1]
         );
-        assert_eq!(seek(&folders, "m\u{f729}", 0), -1);
+        assert_eq!(seek(&folders, "m\u{f729}", 0), -2);
         assert_eq!(seek(&["64 KB", "128 KB"], "\u{10}1", 0), 1);
         assert_eq!(seek::<&str>(&[], "a", 0), -1);
     }

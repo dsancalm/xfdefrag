@@ -37,7 +37,8 @@ export global Fmt {
     pure callback percent(float) -> string;
     /// The text cut at its spaces: for a paragraph with two weights.
     pure callback words(string) -> [string];
-    /// The next option that what was typed takes to, from `at`; -1: none.
+    /// The next option that what was typed takes to, from `at`; -1: none;
+    /// -2: none, and the last key writes nothing.
     pure callback seek([PickerOption], string, int) -> int;
 }
 

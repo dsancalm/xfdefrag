@@ -103,7 +103,7 @@ sola pieza.
   no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
 - **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
   hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
-  corta, los archivos quedan intactos y **Recuperar** deja la unidad limpia, también si la
+  corta, los archivos quedan intactos y **Reparar ahora** deja la unidad limpia, también si la
   conectas a otro ordenador. Recupera también los cortes de la v1.3.
 - **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
   revisa la estructura de la unidad.
@@ -166,7 +166,7 @@ agrupa más abajo los archivos contiguos para juntarlo en huecos más grandes (c
 
 La unidad se marca como *sucia* durante todo el trabajo. Si se corta (se va la luz, se
 desconecta la unidad, se cierra la app a la fuerza), al volver a abrir esa unidad la app te
-ofrece **Recuperar**, que:
+ofrece **Reparar ahora**, que:
 
 1. deshace el último *commit* si quedó a medio escribir,
 2. libera los clústeres del diario que ya no son de ningún archivo,
@@ -185,19 +185,19 @@ El diario se guarda en dos sitios, con el mismo formato que la v1.3:
 - **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Las versiones anteriores
   a la 1.2 lo guardaban en `~/.local/state/xfdefrag` (o `$XDG_STATE_HOME/xfdefrag`) en Linux y en
   `~/Library/Application Support/xfdefrag` en macOS; si un corte de esas versiones dejó allí su
-  diario, Recuperar lo sigue encontrando y lo borra al terminar.
+  diario, **Reparar ahora** lo sigue encontrando y lo borra al terminar.
 
 - **En la unidad**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (al menos
   256 KiB; hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como mucho, en
   volúmenes de clústeres grandes). Se crea al empezar, en el hueco libre más cercano al final del
   volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si la
-  unidad se desconecta a mitad y la conectas a otro ordenador, Recuperar usa esta copia. No se
+  unidad se desconecta a mitad y la conectas a otro ordenador, **Reparar ahora** usa esta copia. No se
   crea si no hay espacio libre suficiente, ni si ya hay en
   la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo queda el diario del
   ordenador.
 
   Si un trabajo con esta copia se recuperó en otro ordenador y la unidad volvió a quedar
-  interrumpida después, el diario que quedó en el primer ordenador es antiguo: Recuperar no lo
+  interrumpida después, el diario que quedó en el primer ordenador es antiguo: **Reparar ahora** no lo
   aplica y pide reparar la unidad (o recuperarla en el ordenador del último trabajo).
 
 ## Estructura del proyecto
