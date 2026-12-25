@@ -100,7 +100,7 @@ code, kbd { font-family: var(--mono); font-size: 0.92em; }
 }
 
 .skip {
-  position: absolute; left: 12px; top: -60px; z-index: 50;
+  position: absolute; left: 12px; top: -5em; z-index: 50;
   padding: 10px 16px; border-radius: var(--r-control);
   background: var(--foreground); color: var(--background); font-weight: 600; text-decoration: none;
 }
@@ -261,8 +261,8 @@ html:not(.js) .theme { display: none; }
 .actions .btn { justify-content: center; gap: 10px; min-height: 56px; padding: 8px 21px; border-radius: 10px; white-space: nowrap; }
 .actions .btn-outline { border-color: color-mix(in srgb, var(--input) 45%, var(--border)); }
 .actions .btn-primary { box-shadow: 0 3px 5px rgb(0 0 0 / 0.07); }
-.pitch .get-note { max-width: none; margin-top: 14px; font-size: 15px; }
-.pitch .get-note:empty { margin: 0; }
+/* Its line is kept while it is empty: filling it must not move the cover. */
+.pitch .get-note { max-width: none; min-height: 1.52em; margin-top: 10px; font-size: 15px; }
 .pitch > small { gap: 8px; margin-top: 17px; font-size: 15px; color: var(--muted-foreground); }
 .pitch > small svg { width: 17px; color: var(--primary); }
 .art { position: relative; pointer-events: none; }
@@ -291,7 +291,7 @@ html:not(.js) #demo { display: none; }
 .controls li:nth-child(5)::before { background: var(--map-write); }
 #demo canvas { width: 100%; height: 132px; }
 /* On the dark card a free cell hardly shows without a rim. */
-.dark #demo canvas { --map-rim: var(--input); }
+.dark #demo canvas, .dark .tile-map { --map-rim: var(--input); }
 #simulate {
   justify-content: center; gap: 9px; min-width: 244px; height: 40px; padding: 0 15px; border-radius: 9px;
   border: 1px solid color-mix(in srgb, var(--primary) 33%, transparent);
@@ -304,10 +304,9 @@ html:not(.js) #demo { display: none; }
 }
 /* The percentage has its own width, so the word beside it keeps still. */
 #simulate span:last-child:not(:empty) { width: 3em; text-align: right; }
-/* Its sign: play, pause, and the square that starts over. */
+/* Its sign: play (again, at the end) or pause. */
 #simulate span:first-child { border-left: 10px solid currentColor; border-block: 6px solid transparent; }
 #simulate.running span:first-child { width: 10px; height: 12px; border: 0; border-inline: 3px solid currentColor; }
-#simulate.done span:first-child { width: 11px; height: 11px; border: 0; background: currentColor; }
 
 @media (max-width: 1050px) {
   .actions { gap: 8px; }
@@ -377,10 +376,10 @@ html:not(.js) #demo { display: none; }
 
 figure { margin: 0; }
 .zoom { position: relative; display: block; border-radius: var(--r-window); cursor: zoom-in; }
-/* The sign that it can be enlarged, two corners pulling apart, where the app
- * has nothing drawn. */
+/* The sign that it can be enlarged, two corners pulling apart: under the
+ * screenshot, at the end of its caption, so that it covers nothing of the app. */
 .zoom::after {
-  content: ""; position: absolute; left: 10px; bottom: 10px; width: 32px; height: 32px;
+  content: ""; position: absolute; right: 0; top: calc(100% + 8px); width: 32px; height: 32px;
   border: 1px solid var(--border); border-radius: 8px;
   background:
     linear-gradient(currentColor, currentColor) right 8px top 8px / 8px 2px no-repeat,
@@ -394,7 +393,7 @@ figure { margin: 0; }
 @media (hover: hover) {
   .zoom:hover .window img, .zoom:focus-visible .window img { transform: scale(1.025); }
 }
-figcaption { margin-top: 12px; font-size: 0.9375rem; color: var(--muted-foreground); }
+figcaption { min-height: 28px; margin-top: 12px; padding-right: 44px; font-size: 0.9375rem; color: var(--muted-foreground); }
 figcaption strong { color: var(--foreground); font-weight: 600; }
 
 /* How it works: the heading and the list of steps stay put on the left while
@@ -414,14 +413,14 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
 /* Each step is a cell of the map: grey until it is the one on screen, then
  * the green the app uses for what it writes. */
 .work-index a::before {
-  content: ""; width: 12px; height: 12px; flex: none; background: var(--map-free);
-  transition: background-color 250ms var(--ease-out), transform 250ms var(--ease-out);
+  content: ""; width: 12px; height: 12px; flex: none; border: 1px solid var(--input); background: var(--map-free);
+  transition: background-color 250ms var(--ease-out), border-color 250ms var(--ease-out), transform 250ms var(--ease-out);
 }
 @media (hover: hover) {
   .work-index a:hover { color: var(--foreground); }
 }
 .work-index a[aria-current] { color: var(--foreground); }
-.work-index a[aria-current]::before { background: var(--map-write); transform: scale(1.15); }
+.work-index a[aria-current]::before { border-color: var(--map-write); background: var(--map-write); transform: scale(1.15); }
 
 .work-steps { margin: 0; padding: 0; list-style: none; }
 .work-steps > li + li { margin-top: clamp(72px, 9vw, 136px); }
@@ -572,7 +571,7 @@ html:not(.js) .tile-map, html:not(.js) .closing-art { display: none; }
 .chain-row { display: grid; grid-template-columns: repeat(6, 22px); gap: 12px; }
 .chain-row i { position: relative; height: 22px; border-radius: 3px; background: var(--map-used); }
 .chain-row i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--map-read); opacity: 0; }
-.chain-fat i + i::before { content: ""; position: absolute; right: 100%; top: 50%; width: 12px; height: 2px; margin-top: -1px; background: var(--map-free); }
+.chain-fat i + i::before { content: ""; position: absolute; right: 100%; top: 50%; width: 12px; height: 2px; margin-top: -1px; background: var(--input); }
 .chain-run { gap: 0; grid-template-columns: repeat(6, 1fr); width: 192px; }
 .chain-run i { border-radius: 0; }
 .chain-run i:first-child { border-radius: 3px 0 0 3px; }
@@ -609,6 +608,7 @@ html:not(.js) .tile-map, html:not(.js) .closing-art { display: none; }
 }
 .faq details p { padding: 0 56px 0 0; max-width: 42em; color: var(--muted-foreground); }
 .faq details a { color: var(--foreground); }
+@media (max-width: 540px) { .faq details p { padding-right: 0; } }
 /* The answer unfolds and folds back. Its lower margin is inside the text, so
  * that it folds down to nothing. */
 .faq details p::after { content: ""; display: block; height: 26px; }
@@ -682,6 +682,8 @@ html:not(.dark) .closing-art canvas {
 .first-run dl > div { display: grid; grid-template-columns: 26% minmax(0, 1fr); padding: 18px 0; border-top: 1px solid var(--border); }
 .first-run dt { padding-right: 20px; font-weight: 600; }
 .first-run dd { margin: 0; max-width: 46em; }
+/* An option such as --appimage-extract-and-run is not split at its hyphens. */
+.first-run dd code:last-child { white-space: nowrap; }
 .made-with { display: inline-block; margin-top: 20px; }
 @media (max-width: 640px) {
   .first-run dl > div { display: block; padding: 14px 0; }
@@ -796,8 +798,10 @@ html:not(.dark) .closing-art canvas {
 
 /* -------------------------------------------------------------------- dialog */
 
+/* As wide as lets the whole screenshot (1040 x 680) fit in the window with its
+ * caption under it. */
 .viewer {
-  width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 32px);
+  width: min(1100px, 100vw - 32px, (100vh - 98px) * 1040 / 680); max-height: calc(100vh - 32px);
   padding: 0; border: 0; border-radius: var(--r-window);
   background: var(--card); color: var(--foreground);
   box-shadow: 0 32px 80px -20px rgb(0 0 0 / 0.5);
@@ -811,8 +815,10 @@ html:not(.dark) .closing-art canvas {
   display: inline-flex; align-items: center; justify-content: center;
   border: 0; border-radius: var(--r-control); background: var(--secondary); color: var(--foreground); cursor: pointer;
 }
-/* On a phone the screenshot keeps a size that can be read, and is dragged. */
-@media (max-width: 760px) {
+/* On a phone, also on its side, the screenshot keeps a size that can be read,
+ * and is dragged. */
+@media (max-width: 760px), (max-height: 540px) {
+  .viewer { width: min(1040px, 100vw - 32px); }
   .viewer-img { max-height: 70dvh; overflow: auto; overscroll-behavior: contain; }
   .viewer img { width: 1040px; max-width: none; }
 }
@@ -856,9 +862,10 @@ html:not(.dark) .closing-art canvas {
 @keyframes page-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes header-lift { from { opacity: 0; } to { opacity: 1; } }
 
-/* The hero arrives once, in reading order. */
+/* The hero arrives once, in reading order; not when the page itself fades in
+ * from the other language (theme.js sets .arrived). */
 @media (prefers-reduced-motion: no-preference) {
-  .hero h1, .pitch > p, .actions, .pitch > small, .art { animation: rise-in 500ms var(--ease-out) backwards; }
+  html:not(.arrived) :is(.hero h1, .pitch > p, .actions, .pitch > small, .art) { animation: rise-in 500ms var(--ease-out) backwards; }
   .pitch > p { animation-delay: 40ms; }
   .actions { animation-delay: 80ms; }
   .pitch > small { animation-delay: 120ms; }
@@ -960,16 +967,30 @@ html:not(.dark) .closing-art canvas {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
 }
 
+/* ------------------------------------------------------------ high contrast */
+
+/* In these the colour is the figure: Windows' contrast themes would erase it. */
+@media (forced-colors: active) {
+  .controls li::before, .zoom::after, .key, .bar i, .work-index a::before, .flow > li::before, .units-scale i, .chain-row i, .chain-row i::before, .chain-row i::after { forced-color-adjust: none; }
+}
+
 /* --------------------------------------------------------------------- print */
 
+/* Dark ink on white paper: theme.js drops the dark theme while it prints. */
 @media print {
-  .top, .tile-map, .closing-art, .copy { display: none; }
-  .closing { background: none; color: inherit; }
+  .top, #demo, .tile-map, .closing-art, .code .copy, .zoom::after { display: none; }
+  .closing { --on: var(--foreground); --on-soft: var(--muted-foreground); --on-line: var(--border); background: none; }
+  .btn.btn-primary { border-color: var(--input); background: none; color: var(--foreground); box-shadow: none; }
+  .code pre { border: 1px solid var(--border); background: none; color: inherit; }
+  .bar i, .key, .flow > li::before, .units-scale i, .chain-row i { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .faq details::details-content { display: block; content-visibility: visible; }
+  .zoom, .tile, .faq details, tr, .flow > li { break-inside: avoid; }
 }
 
 /* ----------------------------------------------------------------------- 404 */
 
-.not-found { display: grid; gap: 20px; justify-items: start; max-width: 40em; }
+.not-found { display: grid; gap: 20px; justify-items: start; }
+.not-found > * { max-width: 36em; }
 .not-found h1 { font-size: clamp(2rem, 1.4rem + 2.4vw, 3rem); line-height: 1.08; letter-spacing: -0.02em; }
 .not-found h2 { margin-top: 32px; font-size: 1.3125rem; }
 .not-found p { color: var(--muted-foreground); }
