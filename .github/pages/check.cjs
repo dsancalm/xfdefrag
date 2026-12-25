@@ -9,12 +9,13 @@
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
 //   - both download buttons, the cover's and the last section's, offer the
 //     right file for each system, and on a Mac the cover's explains the first run;
-//   - the version on the cover is the one of the app (gui/Cargo.toml);
 //   - the cover's simulation gets to its end and starts again;
 //   - an enlarged screenshot and its close button fit in a laptop's window,
 //     and a page in the dark theme prints in the light one;
 //   - the page restored by the browser's back button has its menu shut and the
 //     theme last chosen;
+//   - with a script blocked, with fonts that never arrive or without storage the
+//     page still works;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
@@ -208,6 +209,31 @@ async function comeBack(browser, base) {
   await context.close();
 }
 
+// What can go wrong on the way: a script that a blocker stops must leave no dead
+// button, the map must not wait for the fonts, and without storage the theme
+// chosen by hand reaches the screenshots too.
+async function trouble(browser, base) {
+  const open = async (block, how) => {
+    const page = await (await browser.newContext({ colorScheme: 'light' })).newPage();
+    if (block) await page.route(block, how);
+    else await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    return page;
+  };
+  for (const script of ['main.js', 'clustermap.js']) {
+    const page = await open('**/' + script, (route) => route.abort());
+    const dead = await page.evaluate(() => ['#simulate', '#theme', '.copy'].filter((s) => document.querySelector(s).offsetParent));
+    if (dead.length) fail(`${script} blocked: still shows ${dead}`); else ok(`${script} blocked: no dead buttons`);
+  }
+  let page = await open('**/*.woff2', () => {});
+  if (await page.evaluate(() => document.querySelector('#demo canvas').width === 300)) fail('fonts that never arrive: no map on the cover');
+  else ok('fonts that never arrive: the map is drawn');
+  page = await open();
+  await page.click('#theme');
+  const media = await page.waitForFunction(() => document.documentElement.classList.contains('dark') && document.querySelector('picture[data-themed] source').media).then((m) => m.jsonValue());
+  if (media !== 'all') fail(`without storage: the dark theme leaves the screenshots on "${media}"`); else ok('without storage: the theme reaches the screenshots');
+}
+
 // A phone is not a narrow desktop: the page has to fit across, every control
 // outside running text to be 44 px tall (a thumb, not a cursor), and a command
 // to read inside its block instead of scrolling off the edge.
@@ -224,7 +250,7 @@ async function fit(browser, base) {
       const page = await context.newPage();
       await page.goto(url, { waitUntil: 'networkidle' });
       await page.evaluate(() => document.fonts.ready);
-      const got = await page.evaluate((CONTROLS) => {
+      const got = await page.evaluate(({ CONTROLS, width }) => {
         const small = [];
         for (const sel of Object.keys(CONTROLS)) {
           document.querySelectorAll(sel).forEach((el) => {
@@ -234,11 +260,12 @@ async function fit(browser, base) {
           });
         }
         return {
-          wide: document.documentElement.scrollWidth - innerWidth,
+          // Not innerWidth: on a phone it grows with what sticks out.
+          wide: document.documentElement.scrollWidth - width,
           small: [...new Set(small)],
           code: Array.from(document.querySelectorAll('.code pre')).filter((p) => p.scrollWidth > p.clientWidth).length,
         };
-      }, CONTROLS);
+      }, { CONTROLS, width });
       if (got.wide > 0) fail(`${lang} at ${width}px: the page is ${got.wide}px wider than the screen`);
       else if (got.small.length) fail(`${lang} at ${width}px: controls under 44px: ${got.small.join(', ')}`);
       else if (got.code) fail(`${lang} at ${width}px: ${got.code} block(s) of commands scroll sideways`);
@@ -295,6 +322,7 @@ async function main() {
   await cover(browser, pages);
   await viewer(browser, base);
   await comeBack(browser, base);
+  await trouble(browser, base);
   await fit(browser, base);
 
   // Without JavaScript.

@@ -88,14 +88,13 @@
 <section class="hero" aria-labelledby="titulo">
   <div class="wrap intro">
     <div class="pitch">
-      <a class="release" href="https://github.com/dsancalm/xfdefrag/releases/latest">Latest version<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
       <h1 id="titulo">Defragment<br><em>your drives.</em></h1>
       <p>Keep files in one piece on <strong>exFAT</strong> and <strong>FAT32</strong> USB drives, SD cards and external disks on <strong>macOS</strong> and <strong>Linux</strong>.</p>
       <div class="actions" data-get>
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download XFDefrag</a>
-        <a class="btn btn-outline" href="#como-funciona"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1"/></svg>How it works</a>
+        <a class="btn btn-outline" href="#como-funciona">How it works</a>
       </div>
-      <small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m9 12 2 2 4-4"/></svg>Free and open source <b>·</b> MIT License</small>
+      <small>Free and open source · MIT License · <a href="https://github.com/dsancalm/xfdefrag/releases/latest">Latest version</a></small>
       <p class="get-note" id="get-hint" role="status"></p>
     </div>
     <div class="art"><picture><source type="image/avif" srcset="../img/unidad.avif 724w, ../img/unidad-2x.avif 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)"><img src="../img/unidad.webp" srcset="../img/unidad.webp 724w, ../img/unidad-2x.webp 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)" width="1448" height="1086" alt="" fetchpriority="high"></picture></div>
@@ -389,7 +388,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
           <li>With <code>-n</code> it shows what it would do without touching anything; with <code>-c</code> it also packs the free space together; with <code>-f</code> it defragments only the files or folders you name.</li>
           <li><code>xfdefrag copy</code> copies a file to the drive in one piece, and <code>xfdefrag recover</code> recovers a drive after a cut.</li>
           <li>With <code>--json</code> it reports what it does in lines other programs can read.</li>
-          <li>On Linux, writing to the drive needs <code>sudo</code> or membership of the <code>disk</code> group.</li>
+          <li>If it needs permission to open the drive, it asks for it. You can also run it with <code>sudo</code>.</li>
           <li>If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code class="cmd">sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
