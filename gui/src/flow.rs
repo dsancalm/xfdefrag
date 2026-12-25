@@ -943,6 +943,9 @@ impl<S: System> App<S> {
     /// Asks the system for the drive.
     async fn ask_for(&self, dev: &str) -> Result<(), String> {
         let asks = !self.sys.holds(dev).await;
+        if asks && self.leaving_it() {
+            return Err("cancelled".into()); // pressed before there was anything to stop
+        }
         let name = self.set(|d| {
             d.opening = asks;
             d.drive_name().to_string()
@@ -1015,13 +1018,13 @@ impl<S: System> App<S> {
             .run_engine(args.clone(), &dev, false, &mut hear)
             .await
             .map_err(Problem::from);
-        if end.as_ref().is_err_and(|e| e.code == "not_open") && !wipes && !self.closing() {
+        if end.as_ref().is_err_and(|e| e.code == "not_open") && !wipes && !self.leaving_it() {
             // the wait for the password is not part of the reading
             let reading = self.set(|d| d.reading_since.take()).is_some();
             self.ask_for(&dev).await?;
             let now = self.sys.now();
             self.set(|d| d.reading_since = reading.then_some(now));
-            if !self.closing() {
+            if !self.leaving_it() {
                 end = self
                     .sys
                     .run_engine(args, &dev, true, &mut hear)
@@ -1983,8 +1986,15 @@ impl<S: System> App<S> {
             (d.copy_at, d.copy_name) = (0, files[0].name.clone());
         });
         self.start_progress(Kind::Copy, work(&files));
+        let stopped = || {
+            let d = self.data();
+            d.stopping || d.closing
+        };
         // one may have grown in the queue: known late, the percentage went back
         for f in &mut files {
+            if stopped() {
+                break;
+            }
             f.size = self.sys.file_size(&f.path, None).await.unwrap_or(f.size);
         }
         self.set(|d| d.remaining = Remaining::new(work(&files)));
@@ -1992,10 +2002,6 @@ impl<S: System> App<S> {
         let mut out = Copied {
             dest: self.data().copy_dest.clone(),
             ..Copied::default()
-        };
-        let stopped = || {
-            let d = self.data();
-            d.stopping || d.closing
         };
         let cut = |copied: &[CopySource]| {
             let some = !copied.is_empty();

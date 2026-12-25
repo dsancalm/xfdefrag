@@ -466,5 +466,6 @@ formatea; sin FAT ni exFAT, el primer sector entero. Se lee del mismo descriptor
 trabajar el motor (`identity` en `gui/src/system.rs`) cada vez que se abre la unidad. Si no coincide,
 la app la suelta sin escribir y lo dice. Tras un formateo que termina bien solo cuenta el tamaño, porque
 el número es nuevo. La cola de copia guarda de qué unidad era y se vacía si se abre otra.
-Consequences: Dos copias exactas (clonadas) no se distinguen. Un formateo ya confirmado no se repite
+Consequences: Una unidad formateada fuera de la app tampoco se reconoce: hay que volver a la lista y
+elegirla. Dos copias exactas (clonadas) no se distinguen. Un formateo ya confirmado no se repite
 solo si la unidad se desconecta: hay que volver a confirmarlo.

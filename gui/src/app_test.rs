@@ -530,6 +530,54 @@ fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
     }
 }
 
+// The drive before it was still being mounted: the password was asked for
+// after the Cancel, and the drive unmounted.
+#[test]
+fn a_reading_cancelled_before_the_drive_is_opened_does_not_open_it() {
+    let b = Bench::unopened();
+    b.choose(usb());
+    let (mounted, letting) = later();
+    let letting = RefCell::new(Some(letting));
+    *b.sys().release.borrow_mut() = Rc::new(move |_| letting.take().unwrap_or_else(|| now(Ok(()))));
+    b.go(|a| async move { a.back_to_drives().await });
+    let opened = Rc::new(Cell::new(false));
+    let was = opened.clone();
+    *b.sys().open.borrow_mut() = Rc::new(move |_| {
+        was.set(true);
+        now(Ok(()))
+    });
+    b.go(|a| async move { a.choose(usb()).await });
+    assert!(b.app.data().busy);
+    b.app.cancel_reading();
+    mounted.try_send(Ok(())).unwrap();
+    b.settle();
+    assert!(!opened.get());
+    let d = b.app.data();
+    assert_eq!((d.screen, d.busy), (Screen::Drives, false));
+    assert!(d.drive.is_none() && d.problem.is_none());
+}
+
+// Unplugged and plugged in again as it was cancelled: it asked for the password.
+#[test]
+fn a_reading_cancelled_as_the_drive_goes_does_not_open_it_again() {
+    let b = Bench::new();
+    let opened = Rc::new(Cell::new(false));
+    let was = opened.clone();
+    *b.sys().open.borrow_mut() = Rc::new(move |_| {
+        was.set(true);
+        now(Ok(()))
+    });
+    let me = b.clone();
+    b.engine(move |_, _| {
+        me.app.cancel_reading();
+        Err("not_open".into())
+    });
+    b.go(|a| async move { a.make_plan().await });
+    assert!(!opened.get());
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    assert!(b.app.data().problem.is_none());
+}
+
 // The way out of a long reading has to be seen, next to how long it has taken.
 #[test]
 fn a_drive_being_read_can_be_cancelled_from_the_window() {
@@ -1493,6 +1541,28 @@ fn stop_before_the_first_file_answers_copies_nothing() {
     assert!(!copied.get());
     says(&b.screen(), "Copia detenida");
     assert_eq!(b.app.data().copy_queue.len(), 1);
+}
+
+// Fifty files on a slow share: Stop waited for all of them to be opened.
+#[test]
+fn stop_does_not_wait_for_the_files_not_measured_yet() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000), ("/b", 1000), ("/c", 1000)], |_| Ok(3));
+    let (answer, slow) = later();
+    let slow = RefCell::new(Some(slow));
+    let asked = Rc::new(Cell::new(0));
+    let n = asked.clone();
+    *b.sys().measure.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        slow.take().unwrap_or_else(|| now(()))
+    });
+    b.go(|a| async move { a.copy().await });
+    b.app.stop();
+    answer.try_send(()).unwrap();
+    b.settle();
+    assert_eq!(asked.get(), 1);
+    says(&b.screen(), "Copia detenida");
+    assert_eq!(b.app.data().copy_queue.len(), 3);
 }
 
 // It said «Archivo 3 de 2», with the last file of the copy before this one.
