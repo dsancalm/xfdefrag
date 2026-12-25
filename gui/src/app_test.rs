@@ -1488,6 +1488,68 @@ fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
     assert!(b.app.data().copy_overwrite);
 }
 
+// From the copy the second click fell on "Drives": it let the drive go, and
+// the password and the whole reading had to be gone through again.
+#[test]
+fn a_double_click_on_back_goes_back_one_screen() {
+    let b = Bench::new();
+    b.choose(usb());
+    b.app.open_copy();
+    b.settle();
+    let act = b.win.global::<Act>();
+    act.invoke_back();
+    b.settle();
+    act.invoke_back();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    b.advance(1.0);
+    act.invoke_back();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Drives);
+}
+
+// A small file is copied between the two clicks: the second one took the user
+// to an empty queue, without a word about the file.
+#[test]
+fn a_double_click_on_copy_ends_on_what_was_copied() {
+    let b = Bench::new();
+    b.sys().sizes.borrow_mut().insert("/a".into(), 1000);
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/a".into()])));
+    b.app.open_copy();
+    b.go(|a| async move { a.pick_copy_sources().await });
+    let act = b.win.global::<Act>();
+    act.invoke_go();
+    b.settle();
+    act.invoke_go();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Result);
+}
+
+// It asked for a box that was out of sight, under "It fits in one piece".
+#[test]
+fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("exists"));
+        send(json!({ "event": "done", "exit": 1 }));
+        Ok(1)
+    });
+    b.app.open_copy();
+    let said = b.screen();
+    says(&said, "Reemplazar y copiar");
+    never_says(&said, "Cabe en una pieza");
+    let asked = Rc::new(RefCell::new(vec![]));
+    let seen = asked.clone();
+    b.engine(move |args, send| {
+        seen.borrow_mut().extend_from_slice(args);
+        check(args, send)
+    });
+    b.advance(1.0);
+    b.win.global::<Act>().invoke_go();
+    b.settle();
+    assert!(asked.borrow().iter().any(|a| a == "--overwrite"));
+}
+
 #[test]
 fn a_press_soon_after_coming_to_the_copy_starts_it() {
     let b = Bench::new();

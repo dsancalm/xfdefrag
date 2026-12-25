@@ -323,12 +323,12 @@ def keyboard(e):
     reach(tx("Unidades", "Drives"))
     s.key("Return")
     s.wait_text(tx("Elige una unidad", "Choose a drive"))
-    reach(tx("Licencias", "Licences"))
+    reach(tx("Licencias", "Licenses"))
     s.key("Return")
     s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
     s.key("Escape")
     s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5, "Escape closes the licences")
-    s.wait(lambda: focus(s) == tx("Licencias", "Licences"), 5, "the keyboard goes back to the button: %s" % s.focused())
+    s.wait(lambda: focus(s) == tx("Licencias", "Licenses"), 5, "the keyboard goes back to the button: %s" % s.focused())
     e.stop_app(s)
 
 
@@ -349,7 +349,7 @@ def tour(e, s, tag, size=None):
 
     s.wait_text("TESTVOL")
     look("1-list")
-    s.click(tx("Licencias", "Licences"))
+    s.click(tx("Licencias", "Licenses"))
     s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
     look("2-licences")
     s.click(tx("Cerrar", "Close"))
@@ -414,7 +414,7 @@ def mouse(e):
             time.sleep(0.3)
 
     toggles(tx("discos no extraíbles", "non-removable disks"), "switch")
-    s.press(tx("Licencias", "Licences"))
+    s.press(tx("Licencias", "Licenses"))
     s.wait_text(tx("Licencias de terceros", "Third-party licences"), 5)
     s.press(tx("Cerrar", "Close"))
     s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5)

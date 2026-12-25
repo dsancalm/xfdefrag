@@ -544,6 +544,8 @@ pub struct Data {
     pub format_fat32: Option<FormatSizesEv>,
     pub format_fs: FormatFs,
     pub format_unit: u64,
+    /// the user chose it: it stays, if it fits, when the format changes
+    pub format_unit_chosen: bool,
     pub format_label: String,
     /// the confirmation dialog
     pub format_ask: bool,
@@ -613,6 +615,7 @@ impl Default for Data {
             format_fat32: None,
             format_fs: FormatFs::ExFat,
             format_unit: DEFAULT_UNIT,
+            format_unit_chosen: false,
             format_label: String::new(),
             format_ask: false,
             formatting: false,
@@ -749,13 +752,20 @@ impl Data {
         self.format_sizes(fs).is_some_and(|s| s.default.is_some())
     }
 
+    /// Some file of the queue is on the drive already, and can take its place.
+    pub fn copy_replaces(&self) -> bool {
+        let exists = |f: &CopySource| f.problem.as_ref().is_some_and(|p| p.code == "exists");
+        !self.copy_overwrite && self.copy_queue.iter().any(exists)
+    }
+
     /// The size to start with for `fs`: the one chosen if it fits, else the
     /// engine's default (64 KB, or the largest below it that fits).
     fn unit_for(&self, fs: FormatFs) -> u64 {
         let Some(s) = self.format_sizes(fs) else {
             return DEFAULT_UNIT;
         };
-        if s.sizes.iter().any(|x| x.ok && x.unit == self.format_unit) {
+        let fits = |x: &FormatSize| x.ok && x.unit == self.format_unit;
+        if self.format_unit_chosen && s.sizes.iter().any(fits) {
             return self.format_unit;
         }
         s.default.unwrap_or(DEFAULT_UNIT)
@@ -1863,13 +1873,20 @@ impl<S: System> App<S> {
                 d.copy_at = i;
                 d.copy_name = f.name.clone();
                 d.samples = vec![]; // one that failed half-way counts as a whole one
+                if let Some(p) = &mut d.progress {
+                    p.phase = "copy".into(); // not that of the one before
+                }
             });
             let waited = self.sys.now() - t0;
+            let size = Cell::new(f.size); // it may have grown since it was chosen
             let hear = |e: &Value| {
                 if e["event"] != "progress" {
                     return;
                 }
                 if let Ok(mut p) = ProgressEv::deserialize(e) {
+                    if p.bytes_total > 0 {
+                        size.set(p.bytes_total);
+                    }
                     p.bytes_copied += offset;
                     p.bytes_verified += offset;
                     p.bytes_total = total;
@@ -1907,7 +1924,10 @@ impl<S: System> App<S> {
                 self.set(|d| d.remaining.jump()); // the rest of it was not copied
             }
             if c.exit == 0 {
-                out.copied.push(f.clone());
+                out.copied.push(CopySource {
+                    size: size.get(),
+                    ..f.clone()
+                });
             } else if c.done && queue::only_that_file(&c.errors) {
                 out.left.push(CopySource {
                     problem: Some(c.problem()),
@@ -1951,7 +1971,7 @@ impl<S: System> App<S> {
     }
 
     pub fn set_format_unit(&self, unit: u64) {
-        self.set(|d| d.format_unit = unit);
+        self.set(|d| (d.format_unit, d.format_unit_chosen) = (unit, true));
     }
 
     pub fn set_format_label(&self, label: String) {
@@ -2018,6 +2038,7 @@ impl<S: System> App<S> {
                 .unwrap_or(FormatFs::Fat32);
             let sizes = d.format_sizes(d.format_fs);
             d.format_unit = sizes.and_then(|s| s.default).unwrap_or(DEFAULT_UNIT);
+            d.format_unit_chosen = false;
             d.format_label = d.label().into();
             if d.format_fs == FormatFs::Fat32 {
                 d.format_label = d.format_label.to_uppercase();

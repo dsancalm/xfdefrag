@@ -338,7 +338,7 @@ impl<S: System> View<S> {
     }
 
     fn back(&self) {
-        if !self.offers(|s| s.get_back_enabled()) {
+        if self.double() || !self.offers(|s| s.get_back_enabled()) {
             return;
         }
         if self.app.data().busy {
@@ -360,18 +360,20 @@ impl<S: System> View<S> {
         }
     }
 
+    /// Whether this is the second half of a double click: the first one may
+    /// have changed what the button says.
+    fn double(&self) -> bool {
+        let now = self.app.sys.now();
+        now - self.pressed.replace(now) < DOUBLE_CLICK
+    }
+
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
-        let now = self.app.sys.now();
-        let double = now - self.pressed.replace(now) < DOUBLE_CLICK;
-        if !self.offers(|s| s.get_go_enabled()) {
+        if self.double() || !self.offers(|s| s.get_go_enabled()) {
             return;
         }
         if self.app.data().reading() {
-            // the second half of a double click on the button that began it
-            return if !double {
-                self.app.cancel_reading()
-            };
+            return self.app.cancel_reading();
         }
         let (screen, again) = {
             let d = self.app.data();
@@ -405,9 +407,12 @@ impl<S: System> View<S> {
                 }
             }
             Screen::Recover => self.run(|a| async move { a.recover().await }),
-            // a double click on "Back to the queue" ends here, on the same spot
-            Screen::Copy if double => {}
-            Screen::Copy => self.run(|a| async move { a.copy().await }),
+            Screen::Copy => {
+                if self.app.data().copy_replaces() {
+                    self.app.set_copy_overwrite(true);
+                }
+                self.run(|a| async move { a.copy().await });
+            }
             Screen::Format => self.app.ask_format(true),
             Screen::Drives => {}
         }
@@ -646,8 +651,12 @@ impl<S: System> View<S> {
             back_enabled: !d.busy || d.reading(),
             can_reanalyze: a.is_some() && !d.busy,
             map: Some(MapState {
-                empty: t(if d.busy { "map.reading" } else { "map.noData" }),
-                scan: d.busy,
+                empty: t(match d.busy {
+                    true if d.opening => "analysis.asking",
+                    true => "map.reading",
+                    false => "map.noData",
+                }),
+                scan: d.busy && !d.opening,
                 ..MapState::default()
             }),
             facts: facts(d),
@@ -668,7 +677,12 @@ impl<S: System> View<S> {
                 false => "error.read",
             });
             p.fault = fault(d, title.into(), problem, &d.details);
-            p.remarks = remarks([cut_note(d), released_note(d.released).into()]);
+            // with a bad connection it is not the drive that has something wrong
+            let kept = match &*problem.code {
+                "io" | "not_open" => "",
+                _ => released_note(d.released),
+            };
+            p.remarks = remarks([cut_note(d), kept.into()]);
             if old_fat(d) {
                 // to read it again says the same
                 p.go = t("analysis.format").into();
@@ -956,7 +970,11 @@ impl<S: System> View<S> {
             facts: facts(d),
             title: t("copy.title").into(),
             lead: t("copy.lead").into(),
-            go: t("copy.go").into(),
+            go: t(match d.copy_replaces() {
+                true => "copy.goReplace",
+                false => "copy.go",
+            })
+            .into(),
             go_enabled: ready,
             ..Panel::default()
         };
@@ -1060,7 +1078,11 @@ impl<S: System> View<S> {
                 None => "top.drives",
             },
             back_enabled: !d.busy,
-            title: t("format.title").into(),
+            title: t(match d.formatting {
+                true => "format.going",
+                false => "format.title",
+            })
+            .into(),
             lead: t(if d.format_half {
                 "format.half"
             } else if d.formatting {
@@ -1197,23 +1219,29 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
         s.set_plan_note(note.join(" ").into());
     }
     let image = d.drive.as_ref().is_some_and(|d| d.image);
-    let unmount = t(if image {
-        "plan.imageNote"
-    } else {
-        "plan.unmount"
-    });
+    let mounted = |d: &FlowDrive| !d.mounted_at.is_empty();
+    let unmount = match d.drive.as_ref() {
+        _ if image => t("plan.imageNote"),
+        Some(d) if mounted(d) => t("plan.unmount"),
+        _ => "",
+    };
     p.notes = vec![
         // what the user has to do goes before what the app does
         note(
             Glyph::Warning,
             Tone::Plain,
-            t("plan.unplug"),
+            t(if image {
+                "plan.imageKeep"
+            } else {
+                "plan.unplug"
+            }),
             t("plan.unplugRest").into(),
         ),
         note(Glyph::Disk, Tone::Plain, "", unmount.into()),
         note(Glyph::Check, Tone::Plain, "", t("plan.verify").into()),
         note(Glyph::Hand, Tone::Plain, "", t("plan.stop").into()),
     ];
+    p.notes.retain(|n| !n.text.is_empty());
     let solid = d.analysis.as_ref().is_some_and(|a| a.info.media == "solid");
     if !solid && r.is_some_and(|r| r.bytes_copied >= LONG) {
         let long = t("plan.long").into();
@@ -1277,8 +1305,16 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_percent((pct / 100.0) as f32);
     s.set_percent_text(running_percent(pct / 100.0).into());
     s.set_of_text(if total > 0 {
+        // the percentage is of both, and the figure alone would contradict it
+        let (key, done) = match p {
+            Some(p) if copying && p.bytes_verified > 0 && done >= total => {
+                ("progress.verified", p.bytes_verified)
+            }
+            _ if copying => ("progress.copied", done),
+            _ => ("progress.of", done),
+        };
         let vars = [("a", bytes(done as f64)), ("b", bytes(total as f64))];
-        tv("progress.of", &vars).into()
+        tv(key, &vars).into()
     } else {
         SharedString::default()
     });
@@ -1566,8 +1602,13 @@ fn close(d: &Data, s: &State) {
             "close.formatting"
         } else if repairing {
             "close.repairing"
+        } else if d.opening {
+            "close.asking"
         } else if d.screen == Screen::Progress && !d.finishing {
-            "close.body"
+            match d.kind {
+                Kind::Copy => "close.copying",
+                _ => "close.body",
+            }
         } else {
             "close.reading"
         })
@@ -1794,6 +1835,13 @@ fn for_shell(path: &str) -> String {
 /// the first file that cannot go, and why.
 fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     let queue = &d.copy_queue;
+    if stop.is_none() && d.copy_replaces() {
+        let text = t("copy.existsRest").into();
+        return note(Glyph::Warning, Tone::Plain, t("copy.exists"), text);
+    }
+    if stop.is_none() && queue.iter().any(|f| f.problem.is_some()) {
+        return Note::default(); // to say that it fits would hide what it did not do
+    }
     let Some((i, no)) = stop else {
         let (strong, text) = match queue.len() {
             0 => return Note::default(),
