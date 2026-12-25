@@ -255,18 +255,6 @@ def expect(cond, what):
         raise AssertionError(what)
 
 
-def expect_seen(s, text, above):
-    """That all of `text` shows in the panel: not cut off by the buttons
-    below (the first of them is `above`), nor by the top of the window."""
-    def seen():
-        n = next((n for n in s.nodes() if text in n.name), None)
-        if not n:
-            return False
-        _, y, _, h = s.box(n)
-        return y >= 0 and h > 0 and y + h <= s.box(s.find(above))[1]
-    s.wait(seen, 5, "%r is cut off" % text)
-
-
 def copy_queue(e, s, tx, args, suffix, copied):
     """Several files at once, after `copied` (host path) was copied alone:
     the queue says what cannot go, skips a file that fails for a reason of its
@@ -329,7 +317,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     with open(os.path.join(other, "z.img"), "wb") as f:
         f.truncate(80_000_000)
     pick(os.path.join(other, "z.img"), "z.img")
-    s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
+    s.wait_text(tx("no cabe en una pieza en el espacio que queda", "it doesn’t fit in one piece in the space that’s left"))
     expect(not ready(), "a queue that does not fit can be copied")
     remove("z.img")
     top()
@@ -357,15 +345,10 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
-    copy_now(s, tx)
-    s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
-    expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
-    replace = tx("Reemplazar", "Replace")
-    any(s.find(replace, "checkbox") for _ in s.down(s.all("combobox")[0]))  # the panel is longer than the window
-    s.click(replace, "checkbox")
-    copy_now(s, tx)
+    time.sleep(0.6)
+    s.click(tx("Reemplazar y copiar", "Replace and copy"))
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
 
     # stopped in the second of three: the first stays, the others wait

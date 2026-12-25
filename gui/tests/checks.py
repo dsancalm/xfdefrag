@@ -65,7 +65,7 @@ class Run(shots.Env):
         self.analyzed(s)
 
     def analyzed(self, s):
-        s.wait(lambda: s.find(self.tx("Desfragmentar…", "Defragment…")), 60, "the analysis")
+        s.wait(lambda: s.find(self.tx("Copiar archivos en una pieza", "Copy files in one piece")), 60, "the analysis")  # an empty drive has no «Desfragmentar…»
 
     def defragment(self, s, gather=False):
         if gather:
@@ -234,6 +234,7 @@ def keyboard(e):
     go = tx("Desfragmentar ahora", "Defragment now")
     s.wait(lambda: s.find(go))
     reach(go)
+    time.sleep(0.6)  # as copy_now: its first half second takes no key either
     s.key("Return")
     s.wait(lambda: percent(s) >= 5)
     e.slow()
@@ -404,7 +405,7 @@ def mouse(e):
 
     def toggles(name, role):
         def on():
-            n = s.find(name, role)
+            n = s.wait(lambda: s.find(name, role), 3)
             return n.has(a11y.CHECKED) or n.has(a11y.PRESSED)  # a switch is «pressed»
         for dx in (10, None):  # the mark, the text
             was = on()
