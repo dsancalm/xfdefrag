@@ -7,7 +7,10 @@
 // missing path) and checks, in Chromium:
 //   - no console errors, CSP violations or failed requests, also from file://;
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
-//   - the download button offers the right file for each system;
+//   - both download buttons, the cover's and the last section's, offer the
+//     right file for each system, and on a Mac the cover's explains the first run;
+//   - the version on the cover is the one of the app (gui/Cargo.toml);
+//   - the cover's simulation gets to its end and starts again;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
@@ -25,6 +28,7 @@ const { AxeBuilder } = require('@axe-core/playwright');
 
 const WEB = path.resolve(__dirname, '..', '..', 'web');
 const SHOTS = process.argv[2];
+const VERSION = fs.readFileSync(path.resolve(WEB, '..', 'gui', 'Cargo.toml'), 'utf8').match(/^version = "(.+)"/m)[1];
 const REL = 'https://github.com/dsancalm/xfdefrag/releases/latest/download/';
 // v1.3.0 is the last release with the CLI: its links stay pinned to it.
 const CLI_REL = 'https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/';
@@ -121,17 +125,51 @@ async function downloads(browser, base) {
     await page.goto(base, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!document.querySelector('[data-get] .get-links, [data-get] .get-note'));
     const got = await page.evaluate(() => ({
-      href: document.querySelector('[data-get] .btn').getAttribute('href'),
+      cover: document.querySelector('.hero [data-get] .btn').getAttribute('href'),
+      words: document.querySelector('.hero [data-get] .btn').textContent.trim(),
+      coverHint: !!document.querySelector('#get-hint a'),
+      href: document.querySelector('.dl-primary .btn').getAttribute('href'),
       hint: !!document.querySelector('[data-get] .get-note a'),
       mine: Array.from(document.querySelectorAll('#archivos tr.mine')).map((r) => r.dataset.os),
       note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
     }));
     const want = c.file ? REL + c.file : '#archivos';
+    const system = !c.file ? 'Ver las descargas' : c.name === 'macOS' ? 'Descargar para macOS' : 'Descargar para Linux';
     if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
+    else if (got.cover !== (c.file ? want : '#descargar')) fail(`download for ${c.name} on the cover: ${got.cover}`);
+    else if (!got.words.startsWith(system)) fail(`download for ${c.name} on the cover: says "${got.words}", expected "${system}"`);
+    else if (got.coverHint !== !!c.hint) fail(`download for ${c.name} on the cover: ARM hint ${got.coverHint ? 'shown' : 'missing'}`);
     else if (c.hint !== undefined && got.hint !== c.hint) fail(`download for ${c.name}: ARM hint ${got.hint ? 'shown' : 'missing'}`);
     else if (c.note && got.note !== c.note) fail(`download for ${c.name}: note ${got.note}, expected ${c.note}`);
     else if (!c.file && got.mine.length) fail(`download for ${c.name}: marks ${got.mine} as the visitor's system`);
     else ok(`download for ${c.name}: ${c.file || 'all downloads'}${got.hint ? ' (with the ARM hint)' : ''}`);
+    if (c.name === 'macOS') {
+      await page.evaluate(() => document.querySelector('.hero [data-get] .btn').addEventListener('click', (e) => e.preventDefault()));
+      await page.click('.hero [data-get] .btn');
+      const to = await page.evaluate(() => { const a = document.querySelector('#get-hint a'); return !!a && !!document.querySelector(a.hash); });
+      if (to) ok('macOS: the cover explains the first run after the download'); else fail('macOS: no first-run link on the cover after the download');
+    }
+    await context.close();
+  }
+}
+
+// The version is written by hand on each page, twice: words and link.
+// Under reduced motion the simulation shows its end with one press.
+async function cover(browser, pages) {
+  for (const [lang, url] of pages) {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.fonts.ready);
+    const [words, href] = await page.evaluate(() => { const a = document.querySelector('.release'); return [a.textContent, a.href]; });
+    if (!words.startsWith(`v${VERSION} `) || !href.endsWith(`/v${VERSION}`)) fail(`${lang}: the cover says "${words}" (${href}) and gui/Cargo.toml ${VERSION}`);
+    else ok(`${lang}: the cover has the version of the app, ${VERSION}`);
+    const label = () => page.evaluate(() => document.querySelector('#simulate').innerText.trim());
+    const said = [await label()];
+    for (let i = 0; i < 2; i++) { await page.click('#simulate'); said.push(await label()); }
+    const status = await page.evaluate(() => document.querySelector('#demo-status').textContent);
+    if (said[0] === said[1] || said[0] !== said[2] || !status) fail(`${lang}: simulation: ${said.join(' > ')}, "${status}"`);
+    else ok(`${lang}: the simulation ends and starts again`);
     await context.close();
   }
 }
@@ -220,6 +258,7 @@ async function main() {
   }
 
   await downloads(browser, base);
+  await cover(browser, pages);
   await fit(browser, base);
 
   // Without JavaScript.
