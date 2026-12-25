@@ -49,6 +49,7 @@ slint::include_modules!();
 struct Events {
     st: Arc<AppState>,
     /// set once the window is made, which comes after the backend
+    #[cfg(target_os = "linux")]
     map: Rc<OnceCell<map::MapPanel>>,
     /// the system's settings may have changed while another app was in front
     #[cfg(target_os = "macos")]
@@ -78,6 +79,7 @@ impl CustomApplicationHandler for Events {
         _: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {
+        #[cfg(target_os = "linux")]
         if let (winit::event::WindowEvent::RedrawRequested, Some(map)) = (event, self.map.get()) {
             map.drawn();
         }
@@ -167,11 +169,13 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     } else {
         i18n::Lang::En
     });
+    #[cfg(target_os = "linux")]
     let panel = Rc::<OnceCell<_>>::default();
     #[cfg(target_os = "macos")]
     let shown = Rc::<OnceCell<_>>::default();
     let events = Events {
         st: st.clone(),
+        #[cfg(target_os = "linux")]
         map: panel.clone(),
         #[cfg(target_os = "macos")]
         win: shown.clone(),
@@ -204,7 +208,19 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     }
 
     let map = map::MapPanel::new(&win);
+    #[cfg(target_os = "linux")]
     let _ = panel.set(map.clone());
+    // From macOS 14 on, Slint draws from the display link, with no
+    // RedrawRequested. The software renderer has no notifier: Linux needs it.
+    #[cfg(target_os = "macos")]
+    {
+        let map = map.clone();
+        let _ = win.window().set_rendering_notifier(move |state, _| {
+            if let slint::RenderingState::AfterRendering = state {
+                map.drawn();
+            }
+        });
+    }
     let app = flow::App::new(Desktop::new(st, win.as_weak()));
     let view = view::View::new(app.clone(), &win, map.clone());
 

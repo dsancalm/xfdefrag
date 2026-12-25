@@ -157,6 +157,7 @@ pub fn usb() -> Drive {
 pub struct Bench {
     pub app: Rc<App<Fake>>,
     pub win: AppWindow,
+    pub map: MapPanel,
 }
 
 impl Bench {
@@ -187,8 +188,9 @@ impl Bench {
         // all of it in view: what is scrolled out of it is not said
         win.window().set_size(LogicalSize::new(1400.0, 4000.0));
         win.show().unwrap();
-        View::new(app.clone(), &win, MapPanel::new(&win));
-        let b = Rc::new(Self { app, win });
+        let map = MapPanel::new(&win);
+        View::new(app.clone(), &win, map.clone());
+        let b = Rc::new(Self { app, win, map });
         b.settle();
         b
     }

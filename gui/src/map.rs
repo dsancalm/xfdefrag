@@ -679,6 +679,8 @@ struct Panel {
     /// The window has not yet drawn what was last painted: until it does, a
     /// frame more is work for nothing. None: it does not tell (tests).
     undrawn: Cell<Option<bool>>,
+    /// when it was painted
+    painted: Cell<f64>,
     gather: Timer,
     pick: RefCell<Box<dyn Fn(usize)>>,
 }
@@ -700,6 +702,7 @@ impl MapPanel {
             home: Cell::new(false),
             away: Cell::new(false),
             undrawn: Cell::new(None),
+            painted: Cell::new(0.),
             gather: Timer::default(),
             pick: RefCell::new(Box::new(|_| {})),
         }));
@@ -707,7 +710,7 @@ impl MapPanel {
         g.set_rows(ModelRc::from(panel.0.rows.clone()));
         let p = panel.clone();
         g.on_frame(move || {
-            if p.0.undrawn.get() != Some(true) {
+            if !p.waits() {
                 p.paint();
             }
         });
@@ -733,9 +736,15 @@ impl MapPanel {
         *self.0.pick.borrow_mut() = Box::new(f);
     }
 
-    /// The window is about to draw.
+    /// The window draws.
     pub fn drawn(&self) {
         self.0.undrawn.set(Some(false));
+    }
+
+    /// The last frame is still to be drawn. Not for ever: the map must not stop
+    /// half-way if the window draws and does not tell.
+    fn waits(&self) -> bool {
+        self.0.undrawn.get() == Some(true) && self.now() - self.0.painted.get() < 100.
     }
 
     /// A screen without a map.
@@ -777,7 +786,7 @@ impl MapPanel {
         drop(map);
         // the engine tells more often than the window draws
         let coming = live && self.app().global::<Map>().get_moving();
-        if !coming || self.0.undrawn.get() != Some(true) {
+        if !coming || !self.waits() {
             self.paint();
         }
     }
@@ -849,6 +858,7 @@ impl MapPanel {
         }
         if self.0.undrawn.get().is_some() {
             self.0.undrawn.set(Some(true));
+            self.0.painted.set(self.now());
         }
         let app = self.app();
         let g = app.global::<Map>();

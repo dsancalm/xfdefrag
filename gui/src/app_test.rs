@@ -889,6 +889,23 @@ fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
     assert_eq!(painted(), [288, 288]);
 }
 
+/// On macOS 14 the window draws without telling it the way it does elsewhere:
+/// the map stayed at its first frame, with nothing on it, and never moved.
+#[test]
+fn the_map_gets_to_its_end_even_if_the_window_does_not_tell_that_it_draws() {
+    let b = Bench::unopened();
+    b.map.drawn(); // once, and never again
+    b.open_image("usb.img");
+    let moving = || b.win.global::<crate::Map>().get_moving();
+    assert!(moving(), "the cells do not come in one after another");
+    let start = std::time::Instant::now();
+    while moving() {
+        assert!(start.elapsed().as_secs() < 5, "the map stopped half-way");
+        std::thread::sleep(Duration::from_millis(16));
+        mock_elapsed_time(Duration::from_millis(16));
+    }
+}
+
 /// Does it twice with nothing in between, as a double click may, and lets it
 /// go on: what the engine was asked for.
 fn twice(b: &Bench, act: impl Fn(&Act)) -> Vec<String> {
