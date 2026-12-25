@@ -12,6 +12,8 @@ on:
   pull_request:
     paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
   workflow_call:    # the Release workflow runs the tests before publishing
+    inputs:
+      ref: { type: string, required: true }    # the commit about to be published
 
 permissions:
   contents: read
@@ -28,6 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - run: |
           sudo apt-get update
@@ -54,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Linux libraries
         if: runner.os == 'Linux'

@@ -11,6 +11,8 @@ on:
   pull_request:
     paths: ['rust/**', '!rust/**/*.md', 'tests/**', '.github/workflows/ci.yml']
   workflow_call:    # the Release workflow runs the tests before publishing
+    inputs:
+      ref: { type: string, required: true }    # the commit about to be published
 
 permissions:
   contents: read
@@ -33,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
@@ -68,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # images, runs and diffs (eq.py --dir), and where ref.sh puts its binary
       - name: Work directory
@@ -121,6 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install filesystem tools
         run: |
@@ -147,6 +152,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
