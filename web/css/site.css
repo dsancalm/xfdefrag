@@ -496,6 +496,7 @@ html:not(.dark) .closing-art canvas {
 .first-run dl > div { display: grid; grid-template-columns: 26% minmax(0, 1fr); padding: 18px 0; border-top: 1px solid var(--border); }
 .first-run dt { padding-right: 20px; font-weight: 600; }
 .first-run dd { margin: 0; max-width: 46em; }
+.made-with { display: inline-block; margin-top: 20px; }
 @media (max-width: 640px) {
   .first-run dl > div { display: block; padding: 14px 0; }
   .first-run dd { margin-top: 4px; }
