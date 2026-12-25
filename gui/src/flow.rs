@@ -2264,9 +2264,6 @@ impl<S: System> App<S> {
                 d.format_problem = Some(c.problem());
                 // said just before writing: what was on the drive may be gone
                 d.format_half |= made.is_some();
-                if let (true, Some(id)) = (d.format_half, &mut d.identity) {
-                    id.volume.clear(); // it may have the new serial number
-                }
                 if d.format_half {
                     d.analysis = None;
                 }

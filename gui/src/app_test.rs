@@ -213,12 +213,11 @@ fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
         send(error("io"));
         Ok(2)
     });
-    plug(&b, 1);
     b.choose(usb());
     b.go(|a| async move { a.open_format().await });
     b.go(|a| async move { a.format().await });
     went.set(true);
-    plug(&b, 2); // the serial number was written, and its descriptor is dead
+    b.sys().held.set(false); // its descriptor is dead
     let asked = Rc::new(Cell::new(0));
     let n = asked.clone();
     *b.sys().open.borrow_mut() = Rc::new(move |_| {
@@ -2340,6 +2339,36 @@ fn another_drive_under_the_same_name_is_not_touched() {
     // the first one again: it goes on
     plug(&b, 1);
     b.go(|a| async move { a.analyze().await });
+    assert!(b.app.data().analysis.is_some());
+}
+
+// Cut off when the new serial number was written, it cannot be told from
+// another drive of its size: it has to be chosen from the list, where it says
+// which one it is.
+#[test]
+fn after_a_format_cut_off_a_drive_with_another_number_is_not_formatted() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.choose(usb());
+    let formats = Rc::new(Cell::new(0));
+    let n = formats.clone();
+    b.engine(move |args, send| {
+        if args[0] != "format" || args[1] == "-n" {
+            return check(args, send);
+        }
+        n.set(n.get() + 1);
+        send(json!({ "event": "format", "fs": "exFAT", "label": "", "cluster_size": 1000 }));
+        send(error("io"));
+        Ok(2)
+    });
+    b.go(|a| async move { a.open_format().await });
+    b.go(|a| async move { a.format().await });
+    plug(&b, 2);
+    b.go(|a| async move { a.format().await });
+    assert_eq!(formats.get(), 1);
+    says(&b.screen(), "vuelve a la lista y elige esta");
+    back(&b);
+    b.choose(usb());
     assert!(b.app.data().analysis.is_some());
 }
 
