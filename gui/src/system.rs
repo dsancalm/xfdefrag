@@ -109,6 +109,7 @@ impl System for Desktop {
             mounted_at: d.mounted_at,
             size: d.size,
             removable: d.removable,
+            media_removable: d.media_removable,
             image: false,
         });
         Ok(shown.collect())
@@ -229,6 +230,41 @@ impl System for Desktop {
             st.let_go();
             let _ = slint::quit_event_loop(); // an error: it has ended already
         });
+    }
+}
+
+/// The program that keeps a drive from being unmounted, in what diskutil says:
+/// "Volume X on disk2s1 failed to unmount: dissented by PID 257 (/…/mds_stores)"
+/// (diskutil unmount) or "Unmount was dissented by PID 257 (/…/mds_stores)"
+/// (unmountDisk). Its manual does not say so: these are the texts people report
+/// (github.com/elfmz/far2l/issues/956, github.com/ITzTravelInTime/TINU/issues/22),
+/// also without the name (github.com/hypriot/flash/issues/174). Some(""): in use,
+/// by nobody knows what.
+#[cfg(any(test, target_os = "macos"))]
+fn dissenter(said: &str) -> Option<&str> {
+    let (_, who) = said.split_once("dissented by PID ")?;
+    let who = who.lines().next().unwrap_or("");
+    let path = who.split_once('(').and_then(|(_, p)| p.rsplit_once(')'));
+    Some(path.map_or("", |(p, _)| crate::flow::base(p)))
+}
+
+/// Unmounts with `unmount`, up to three times if the drive is in use, with
+/// `wait` in between: what looks at a drive just plugged in (Spotlight) lets go
+/// of it soon. Never by force: that could cut a write.
+#[cfg(any(test, target_os = "macos"))]
+pub fn unmount_patiently(
+    mut unmount: impl FnMut() -> Result<(), String>,
+    wait: Duration,
+) -> Result<(), String> {
+    let mut tries = 1;
+    loop {
+        let Err(said) = unmount() else { return Ok(()) };
+        match dissenter(&said) {
+            Some(_) if tries < 3 => std::thread::sleep(wait),
+            None | Some("") => return Err(format!("unmount_failed: {said}")),
+            Some(program) => return Err(format!("in_use: {program}: {said}")),
+        }
+        tries += 1;
     }
 }
 
@@ -396,6 +432,42 @@ mod tests {
             on_fat("/nonexistent/xfdefrag/x.img"),
             Err("no_such_file".to_string())
         );
+    }
+
+    // Spotlight reads a drive just plugged in and lets go of it in seconds:
+    // the user should not have to press Retry for that. If it goes on, they
+    // need to know which program to close.
+    #[test]
+    fn a_drive_in_use_is_tried_again_and_then_the_program_is_named() {
+        let mds = "Unmount of disk2 failed: at least one volume could not be unmounted\n\
+            Unmount was dissented by PID 257 (/System/Library/Frameworks/CoreServices.framework/\
+            Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores)\n\
+            Dissenter parent PPID 1 (/sbin/launchd)";
+        let far = "Volume AM32G on disk2s1 failed to unmount: dissented by PID 50539 \
+            (/Applications/far2l (old).app/Contents/MacOS/far2l)\n\
+            Dissenter parent PPID 1 (/sbin/launchd)";
+        let nameless = "Unmount was dissented by PID 24954";
+        let gone = "Unable to find disk for /dev/disk9s1";
+        let tries = |said: &str, busy: u32| {
+            let mut n = 0;
+            let end = unmount_patiently(
+                || {
+                    n += 1;
+                    if n > busy {
+                        return Ok(());
+                    }
+                    Err(said.to_string())
+                },
+                Duration::ZERO,
+            );
+            (n, end.map_err(|e| e.replace(said, "…")))
+        };
+        assert_eq!(tries(mds, 2), (3, Ok(())));
+        assert_eq!(tries(mds, 9), (3, Err("in_use: mds_stores: …".into())));
+        assert_eq!(tries(far, 9), (3, Err("in_use: far2l: …".into())));
+        // nothing to name, or nothing to wait for
+        assert_eq!(tries(nameless, 9), (3, Err("unmount_failed: …".into())));
+        assert_eq!(tries(gone, 9), (1, Err("unmount_failed: …".into())));
     }
 
     // A window that is slow to paint (or hidden for hours) must not gather

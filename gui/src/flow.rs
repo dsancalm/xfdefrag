@@ -85,6 +85,10 @@ pub struct Drive {
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
+    /// a card or a USB stick, not an external hard disk, which is `removable`
+    /// too; false for an image
+    #[allow(dead_code)] // until view.rs chooses the icon with it
+    pub media_removable: bool,
     /// a disk image file opened by the user (not from udisks2/list)
     pub image: bool,
 }
@@ -497,14 +501,16 @@ pub struct Data {
     pub cells: String,
     pub stopping: bool,
     pub finishing: bool,
+    /// bytes a second copied; in phase "verify", read back
     pub speed: f64,
     /// seconds that the work will still take; None while that is not known
     pub left: Option<f64>,
-    /// when the work began and when it last copied something (System::now)
+    /// when the work began and when it last copied something, or read back
+    /// something of a copy (System::now)
     pub started_at: f64,
     pub copied_at: f64,
     remaining: Remaining,
-    /// time and bytes copied, of the last seconds
+    /// time and bytes copied (phase "verify": read back), of the last seconds
     samples: Vec<(f64, u64)>,
 
     // 5 · result
@@ -672,7 +678,10 @@ impl Data {
     /// The problem in words: ours for its code, else the engine's.
     pub fn problem_text(&self, p: &Problem) -> String {
         let key = format!("err.{}", p.code);
-        let s = tv(&key, &[("a", self.drive_name().into())]);
+        // "in_use: PROGRAM: what the system said"
+        let program = p.message.split(": ").nth(1).unwrap_or("");
+        let vars = [("a", self.drive_name().into()), ("b", program.into())];
+        let s = tv(&key, &vars);
         if s != key {
             s
         } else if p.message.is_empty() {
@@ -692,10 +701,11 @@ impl Data {
     }
 
     /// How many clusters the file to copy takes; 0 with several, which go
-    /// where the engine puts them: the gap is chosen only for one.
+    /// where the engine puts them: the gap is chosen only for one. 0 also for
+    /// one that cannot go (too large for FAT32): it has no gap to choose.
     pub fn copy_clusters(&self) -> u64 {
-        match (&self.copy_queue[..], &self.analysis) {
-            ([f], Some(a)) => f.size.div_ceil(a.info.cluster_size),
+        match &self.copy_places()[..] {
+            [one] if one.obstacle.is_none() => one.len,
             _ => 0,
         }
     }
@@ -1098,6 +1108,7 @@ impl<S: System> App<S> {
             mounted_at: String::new(),
             size,
             removable: true,
+            media_removable: false,
             image,
             device: path,
         })
@@ -1395,8 +1406,20 @@ impl<S: System> App<S> {
                 d.cells.clone_from(&p.cells);
             }
             d.stopping |= p.stopping;
-            let (t, b) = (p.elapsed, p.bytes_copied);
-            d.progress = Some(p);
+            // a copy is read back at the end: from then on, the speed is that of
+            // the reading
+            let verify = p.phase == "verify";
+            let t = p.elapsed;
+            let b = if verify {
+                p.bytes_verified
+            } else {
+                p.bytes_copied
+            };
+            let before = d.progress.replace(p);
+            if before.is_some_and(|q| (q.phase == "verify") != verify) {
+                d.samples.clear();
+                d.speed = 0.0;
+            }
             // speed over the last ~3 s; while a piece is read back nothing is copied
             if d.samples.last().is_some_and(|s| s.1 == b) {
                 return;
@@ -1737,14 +1760,20 @@ impl<S: System> App<S> {
         });
     }
 
-    /// Chooses the gap at map cell `cell`; the smallest the file fits in, if
-    /// the cell reaches several.
+    /// Chooses the gap at map cell `cell`. If the cell reaches several, the
+    /// smallest the file fits in, and the next one with each click more.
     pub fn pick_gap_at(&self, cell: usize) {
         self.set(|d| {
             let Some(a) = &d.analysis else { return };
             let Some(map) = &a.map else { return };
             let within = gaps::clusters_of(cell, map.per);
-            if let Some(g) = gaps::smallest_gap(&a.gaps, d.copy_clusters(), within) {
+            let here = gaps::gaps_for(&a.gaps, d.copy_clusters(), within.clone());
+            let now = d.copy_gap();
+            let next = match here.iter().position(|g| Some(*g) == now) {
+                Some(i) => Some(here[(i + 1) % here.len()]),
+                None => gaps::smallest_gap(&here, d.copy_clusters(), within),
+            };
+            if let Some(g) = next {
                 d.copy_pick = Some(g.start);
             }
         });

@@ -48,7 +48,10 @@
 //!
 //! Since v1.7.1, with `RunOpts::stop_reading`, a stop also cuts the first
 //! reading of the volume, while nothing has been written (ADR-028): the run
-//! ends with 3 and no `info`; `defrag` still sends its `result`.
+//! ends with 3 and no `info`; `defrag` still sends its `result`. Also since
+//! v1.7.1, the `volume` events of `list` have `media_removable`: whether the
+//! system says that the media comes out of the drive (a card, a USB stick), as
+//! it does not say of an external hard disk; `removable` is true for both.
 
 pub mod args;
 pub mod commands;

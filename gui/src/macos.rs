@@ -95,7 +95,9 @@ fn diskutil(verb: &str, bsd: &str) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        // whichever of the two it says why on
+        let said = [out.stderr, out.stdout].concat();
+        Err(String::from_utf8_lossy(&said).trim().to_string())
     }
 }
 
@@ -364,10 +366,11 @@ impl Held {
             } else {
                 "unmount"
             };
-            if let Err(e) = diskutil(verb, &bsd) {
+            let wait = std::time::Duration::from_secs(2);
+            if let Err(e) = crate::system::unmount_patiently(|| diskutil(verb, &bsd), wait) {
                 // unmountDisk can fail halfway: mount again what did go
                 let _ = mount_again(&vols);
-                return Err(format!("unmount_failed: {e}"));
+                return Err(e);
             }
             self.ours.lock().unwrap().insert(bsd.clone(), vols.clone());
         }

@@ -824,6 +824,7 @@ fn cmd_list(o: &Opts) -> i32 {
             .u64("size", x.size)
             .bool("removable", x.removable)
             .bool("internal", x.internal)
+            .bool("media_removable", x.media_removable)
             .emit();
     }
     msg!(
