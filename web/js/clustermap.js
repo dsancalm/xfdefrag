@@ -332,7 +332,5 @@
     }
   }
 
-  // Fonts change the layout, so wait for them before measuring.
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(init);
-  else init();
+  init();
 })();

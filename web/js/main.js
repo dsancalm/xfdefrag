@@ -18,6 +18,7 @@
 
   // ------------------------------------------------------------------ theme
 
+  var saved = store('xfdefrag-tema');
   var themeButton = document.getElementById('theme');
   var systemDark = matchMedia('(prefers-color-scheme: dark)');
 
@@ -26,7 +27,6 @@
   // visitor picks a theme by hand, force them on or off.
   function syncTheme() {
     var dark = root.classList.contains('dark');
-    var saved = store('xfdefrag-tema');
     document.querySelectorAll('picture[data-themed] source[media]').forEach(function (s) {
       s.media = saved ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
     });
@@ -42,7 +42,8 @@
       var dark = !root.classList.contains('dark');
       var apply = function () {
         root.classList.toggle('dark', dark);
-        store('xfdefrag-tema', dark ? 'oscuro' : 'claro');
+        saved = dark ? 'oscuro' : 'claro';
+        store('xfdefrag-tema', saved);
         syncTheme();
       };
       // The other theme cross-fades in, header and all, where the browser has
@@ -54,7 +55,7 @@
     });
   }
   var onSystemTheme = function (e) {
-    if (store('xfdefrag-tema')) return;
+    if (saved) return;
     root.classList.toggle('dark', e.matches);
     syncTheme();
   };
@@ -83,7 +84,17 @@
     if (nav.classList.contains('open')) { toggleMenu(false); menu.focus(); }
     if (languages.open) { languages.open = false; languages.querySelector('summary').focus(); }
   });
-  matchMedia('(max-width:920px)').addEventListener('change', () => toggleMenu(false));
+
+  // Back from the other language, the browser may bring the page as it was
+  // left: with its menu open, and in the theme it had then.
+  window.addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    toggleMenu(false);
+    languages.open = false;
+    saved = store('xfdefrag-tema') || saved;
+    root.classList.toggle('dark', saved ? saved === 'oscuro' : systemDark.matches);
+    syncTheme();
+  });
 
   // --------------------------------------------------------------- download
 
@@ -146,7 +157,7 @@
 
   // ------------------------------------------------------------------ header
   // Hidden while the reader scrolls down, back on the first scroll up, and
-  // always there while something in it has the focus.
+  // always there while a menu of it is open or the keyboard is in it.
 
   var header = document.querySelector('.top');
   if (header) {
@@ -157,7 +168,7 @@
       requestAnimationFrame(function () {
         var y = window.scrollY;
         if (Math.abs(y - lastY) > 4) {
-          header.classList.toggle('away', y > lastY && y > 320 && !header.contains(document.activeElement));
+          header.classList.toggle('away', y > lastY && y > 320 && !header.querySelector(':focus-visible, [open], .open'));
           lastY = y;
         }
         ticking = false;

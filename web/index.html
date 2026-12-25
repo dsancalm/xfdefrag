@@ -88,14 +88,13 @@
 <section class="hero" aria-labelledby="titulo">
   <div class="wrap intro">
     <div class="pitch">
-      <a class="release" href="https://github.com/dsancalm/xfdefrag/releases/latest">Última versión<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
       <h1 id="titulo">Desfragmenta<br><em>tus unidades.</em></h1>
-      <p>Organiza los archivos de tus pendrives, tarjetas SD y discos externos <strong>exFAT</strong> y <strong>FAT32</strong> en <strong>macOS</strong> y <strong>Linux</strong>.</p>
+      <p>Deja en una pieza los archivos de tus pendrives, tarjetas SD y discos externos <strong>exFAT</strong> y <strong>FAT32</strong>, en <strong>macOS</strong> y <strong>Linux</strong>.</p>
       <div class="actions" data-get>
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Descargar XFDefrag</a>
-        <a class="btn btn-outline" href="#como-funciona"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1"/></svg>Cómo funciona</a>
+        <a class="btn btn-outline" href="#como-funciona">Cómo funciona</a>
       </div>
-      <small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m9 12 2 2 4-4"/></svg>Gratis y de código abierto <b>·</b> Licencia MIT</small>
+      <small>Gratis y de código abierto · Licencia MIT · <a href="https://github.com/dsancalm/xfdefrag/releases/latest">Última versión</a></small>
       <p class="get-note" id="get-hint" role="status"></p>
     </div>
     <div class="art"><picture><source type="image/avif" srcset="img/unidad.avif 724w, img/unidad-2x.avif 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)"><img src="img/unidad.webp" srcset="img/unidad.webp 724w, img/unidad-2x.webp 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)" width="1448" height="1086" alt="" fetchpriority="high"></picture></div>
@@ -117,7 +116,7 @@
   <div class="wrap work">
     <div class="work-head">
       <h2 id="como-titulo">Cómo funciona</h2>
-      <p>Lee el sistema de archivos directamente de la unidad y mueve cada archivo con una operación que no puede quedarse a medias.</p>
+      <p>Con el uso, los archivos acaban repartidos en trozos por la unidad. XFDefrag mueve cada uno a un hueco donde quepa entero, con una operación que no puede quedarse a medias.</p>
       <ol class="work-index">
         <li><a href="#paso-unidad">Elige la unidad</a></li>
         <li><a href="#paso-plan">Revisa el plan y empieza</a></li>
@@ -132,7 +131,7 @@
       </li>
       <li id="paso-plan">
         <h3>Revisa el plan y empieza</h3>
-        <p>Analiza la unidad sin cambiar nada y te enseña el mapa y los archivos más troceados. Después calcula el plan, también sin escribir. Mientras trabaja, ves cuánto tiempo lleva y cuánto le queda. La unidad queda desmontada y puedes detenerlo cuando quieras: deshace el movimiento en curso y los archivos quedan enteros.</p>
+        <p>Analiza la unidad sin cambiar nada y te enseña el mapa y los archivos más troceados. Después calcula el plan, también sin escribir. Mientras trabaja, ves cuánto tiempo lleva y cuánto le queda. La unidad queda desmontada, así que no la verás en el explorador de archivos ni en el Finder. Puedes detenerlo cuando quieras: deshace el movimiento en curso y los archivos quedan enteros.</p>
         <figure><a class="zoom" href="img/app-analisis-claro.png"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="img/app-analisis-oscuro.avif 1040w, img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="img/app-analisis-oscuro.webp 1040w, img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="img/app-analisis-claro.avif 1040w, img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-analisis-claro.webp 1040w, img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-analisis-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="La app de XFDefrag tras analizar un pendrive exFAT de 268 MB: a la izquierda, el mapa de la unidad con las zonas en piezas en rojo; a la derecha, el total de 115 archivos en piezas, los más troceados y el botón Desfragmentar."></picture></span></a><figcaption>Análisis de una unidad exFAT con 115 archivos fragmentados.</figcaption></figure>
         <figure><a class="zoom" href="img/app-progreso-oscuro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-progreso-oscuro.avif 1040w, img/app-progreso-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-progreso-oscuro.webp 1040w, img/app-progreso-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progreso al 54 %: el mapa de la unidad mientras agrupa el espacio libre; a la derecha, archivos, pasos, velocidad, tiempo transcurrido y tiempo restante, y el botón Detener."></picture></span></a><figcaption>Al 54 %, agrupando el espacio libre. Quedan 10 segundos.</figcaption></figure>
       </li>
@@ -189,7 +188,7 @@
   <div class="wrap cuts">
     <div>
       <h2 id="cortes-titulo">Si se va la luz a mitad</h2>
-      <p class="cuts-intro">Hasta que cambia la entrada, el archivo sigue apuntando a sus datos originales. Después apunta a la copia, que ya está comprobada. Un corte en cualquier momento deja todos los archivos enteros.</p>
+      <p class="cuts-intro">XFDefrag copia el archivo a su sitio nuevo y comprueba la copia antes de cambiar la entrada que dice dónde está. Hasta ese cambio vale el sitio de siempre; después, el nuevo. Por eso un corte en cualquier momento deja todos los archivos enteros. <a href="https://github.com/dsancalm/xfdefrag/blob/main/README.md#pruebas">Las pruebas</a> simulan cortes en mitad de una escritura.</p>
       <ol class="flow">
         <li class="flow-log">
           <h3>Apunta antes de mover</h3>
@@ -201,7 +200,7 @@
         </li>
         <li class="flow-cut">
           <h3>Se corta</h3>
-          <p>Un apagón, el cable que se suelta o la unidad que alguien desconecta. El volumen queda marcado como sucio.</p>
+          <p>Un apagón, el cable que se suelta o la unidad que alguien desconecta. El volumen queda marcado como sucio, es decir, pendiente de revisar.</p>
         </li>
         <li class="flow-fix">
           <h3>Recupera</h3>
@@ -214,7 +213,7 @@
         </li>
       </ol>
     </div>
-    <figure class="cuts-shot"><a class="zoom" href="img/app-recuperar-oscuro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif 1040w, img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 600px, 92vw"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp 1040w, img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 600px, 92vw"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption>Una unidad tras un corte, lista para repararla.</figcaption></figure>
+    <figure class="cuts-shot"><a class="zoom" href="img/app-recuperar-oscuro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif 1040w, img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 640px, 92vw"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp 1040w, img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 640px, 92vw"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption>Una unidad tras un corte, lista para repararla.</figcaption></figure>
   </div>
 </section>
 
@@ -275,6 +274,10 @@
         <p>En un disco duro se nota en la velocidad: con un archivo troceado, el cabezal tiene que saltar de una pieza a otra. La fragmentación no hace más lenta una tarjeta SD ni un SSD. Ahí sirve cuando necesitas que un archivo quede en una sola pieza, como una imagen de disco para un emulador o un aparato que lo exija.</p>
       </details>
       <details>
+        <summary>¿Cómo sé si mi disco sirve?</summary>
+        <p>Conéctalo y abre la app: en la lista solo salen las unidades FAT y exFAT, cada una con su formato. Los discos APFS o Mac OS Plus de un Mac, los NTFS de Windows y los ext4 de Linux no salen, y XFDefrag no los toca.</p>
+      </details>
+      <details>
         <summary>¿Funciona en Windows?</summary>
         <p>No. XFDefrag funciona en macOS y en Linux de 64 bits (x86_64 y ARM).</p>
       </details>
@@ -318,8 +321,8 @@
       <thead><tr><th scope="col">Sistema</th><th scope="col">Archivo</th><th scope="col">Necesita</th></tr></thead>
       <tbody>
         <tr data-os="mac"><th scope="row"><span data-mine="Tu sistema">macOS</span><small>Apple Silicon e Intel</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Necesita">macOS 11 o posterior</td></tr>
-        <tr data-os="linux-x64"><th scope="row"><span data-mine="Tu sistema">Linux</span><small>x86_64 (Intel y AMD)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Necesita">glibc 2.35 o posterior (Ubuntu 22.04, Debian 12)</td></tr>
-        <tr data-os="linux-arm64"><th scope="row"><span data-mine="Tu sistema">Linux</span><small>ARM de 64 bits (aarch64)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Necesita">glibc 2.35 o posterior (Ubuntu 22.04, Debian 12)</td></tr>
+        <tr data-os="linux-x64"><th scope="row"><span data-mine="Tu sistema">Linux</span><small>x86_64 (Intel y AMD)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Necesita">glibc 2.35 o posterior (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
+        <tr data-os="linux-arm64"><th scope="row"><span data-mine="Tu sistema">Linux</span><small>ARM de 64 bits (aarch64)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Necesita">glibc 2.35 o posterior (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
       </tbody>
     </table>
     <ul class="sums">
@@ -385,7 +388,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
           <li>Con <code>-n</code> enseña lo que haría sin tocar nada; con <code>-c</code> agrupa además el espacio libre; con <code>-f</code> desfragmenta solo los archivos o carpetas que indiques.</li>
           <li><code>xfdefrag copy</code> copia un archivo a la unidad en una pieza, y <code>xfdefrag recover</code> recupera una unidad tras un corte.</li>
           <li>Con <code>--json</code> cuenta lo que hace en líneas que otros programas pueden leer.</li>
-          <li>En Linux, escribir en la unidad pide <code>sudo</code> o pertenecer al grupo <code>disk</code>. Los mensajes están en inglés.</li>
+          <li>Si hace falta permiso para abrir la unidad, lo pide él mismo. También puedes ejecutarlo con <code>sudo</code>. Los mensajes están en inglés.</li>
           <li>Si macOS bloquea el programa descargado con el navegador, quítale la marca de cuarentena: <code class="cmd">sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
@@ -447,7 +450,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>Ver las descargas<small>App para macOS y Linux</small></span>
   </a>
-  <p class="get-note">XFDefrag funciona en macOS y Linux. Desde este dispositivo puedes ver los archivos, pero tendrás que usarlo en un Mac o en un equipo con Linux.</p>
+  <p class="get-note">La app funciona en macOS y Linux, no en este dispositivo. Para descargarla y usarla, abre esta página en un Mac o en un equipo con Linux.</p>
 </template>
 
 <dialog class="viewer" id="viewer" aria-label="Captura ampliada">
