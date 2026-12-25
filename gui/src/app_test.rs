@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::flow::{Drive, Released};
 use crate::testing::{check, later, never_says, now, says, usb, Bench};
-use crate::{Act, Screen, State};
+use crate::{Act, DriveKind, Screen, State};
 
 type Send<'a> = &'a mut dyn FnMut(Value);
 
@@ -479,6 +479,42 @@ fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
     }
 }
 
+// The way out of a long reading has to be seen, next to how long it has taken.
+#[test]
+fn a_drive_being_read_can_be_cancelled_from_the_window() {
+    let b = Bench::new();
+    let seen = Rc::new(Cell::new(false));
+    let was = seen.clone();
+    reads_until_stopped(&b, move |b| {
+        b.sys().clock.set(107.0);
+        b.app.set(|_| {});
+        let s = b.win.global::<State>();
+        assert_eq!(s.get_go_label(), "Cancelar");
+        assert!(s.get_go_enabled() && s.get_back_enabled());
+        says(&b.screen(), "0:07");
+        b.win.global::<Act>().invoke_go();
+        was.set(b.app.data().cancelling);
+    });
+    b.go(|a| async move { a.make_plan().await });
+    assert!(seen.get());
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+}
+
+#[test]
+fn an_external_hard_disk_is_not_drawn_as_a_usb_stick() {
+    let b = Bench::new();
+    let disk = Drive {
+        media_removable: false,
+        device: "/dev/sdc1".into(),
+        ..usb()
+    };
+    lists(&b, vec![usb(), disk]);
+    back(&b);
+    let rows = b.win.global::<State>().get_drives();
+    let kinds: Vec<_> = rows.iter().map(|r| r.kind).collect();
+    assert_eq!(kinds, [DriveKind::Usb, DriveKind::Disk]);
+}
+
 #[test]
 fn a_plan_cancelled_goes_back_to_the_analysis_as_it_was() {
     let b = Bench::new();
@@ -504,16 +540,17 @@ fn a_plan_cancelled_goes_back_to_the_analysis_as_it_was() {
 #[test]
 fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
     let b = Bench::unopened();
-    let wait_for_the_password = || {
-        let (answer, open) = later();
-        let open = RefCell::new(Some(open));
-        *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
-        b.go(|a| async move { a.choose(usb()).await });
+    let (answer, open) = later();
+    let open = RefCell::new(Some(open));
+    *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
+    b.go(|a| async move { a.choose(usb()).await });
+    {
         let d = b.app.data();
         assert_eq!((d.busy, d.opening, d.reading_since), (true, true, None));
-        answer
-    };
-    let answer = wait_for_the_password();
+    }
+    says(&b.screen(), "Esperando tu permiso");
+    // the window of the password has its own Cancel
+    assert!(!b.win.global::<State>().get_go_enabled());
     assert_eq!(*b.sys().asked_for.borrow(), "USB");
     b.advance(60.0);
     let (app, seen) = (b.app.clone(), Rc::new(Cell::new((true, None))));
@@ -533,14 +570,6 @@ fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
     assert!(!b.app.data().opening);
     answer.try_send(Ok(())).unwrap();
     b.settle();
-    back(&b);
-    // cancelled before there is a run to stop: none starts
-    let answer = wait_for_the_password();
-    b.engine(|_, _| panic!("it was cancelled"));
-    b.app.cancel_reading();
-    answer.try_send(Ok(())).unwrap();
-    b.settle();
-    assert_eq!(b.app.data().screen, Screen::Drives);
 }
 
 // The run cut short by closing says nothing of the drive: an error would flash

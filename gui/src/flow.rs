@@ -87,7 +87,6 @@ pub struct Drive {
     pub removable: bool,
     /// a card or a USB stick, not an external hard disk, which is `removable`
     /// too; false for an image
-    #[allow(dead_code)] // until view.rs chooses the icon with it
     pub media_removable: bool,
     /// a disk image file opened by the user (not from udisks2/list)
     pub image: bool,
@@ -631,7 +630,10 @@ impl Default for Data {
 impl Data {
     /// A drive is being read, for an analysis or a plan, and it can be cancelled.
     pub fn reading(&self) -> bool {
-        self.busy && !self.cancelling && matches!(self.screen, Screen::Analysis | Screen::Plan)
+        self.busy
+            && !self.opening
+            && !self.cancelling
+            && matches!(self.screen, Screen::Analysis | Screen::Plan)
     }
 
     /// Something is running that closing the window would cut.
@@ -844,7 +846,7 @@ impl<S: System> App<S> {
         self.data.borrow()
     }
 
-    fn set<R>(&self, f: impl FnOnce(&mut Data) -> R) -> R {
+    pub fn set<R>(&self, f: impl FnOnce(&mut Data) -> R) -> R {
         let r = {
             let mut d = self.data.borrow_mut();
             let r = f(&mut d);

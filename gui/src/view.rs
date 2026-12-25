@@ -1678,7 +1678,7 @@ fn drive_row(d: &FlowDrive) -> Drive {
     let sd = ["mmcblk", "sdcard", "sd-card", "sd_card", "sd card"];
     let kind = if sd.iter().any(|s| about.contains(s)) {
         DriveKind::Sd
-    } else if d.removable {
+    } else if d.media_removable {
         DriveKind::Usb
     } else {
         DriveKind::Disk
