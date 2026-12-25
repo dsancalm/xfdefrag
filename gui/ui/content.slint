@@ -2,7 +2,7 @@
 // Everything inside the window, the same on every system.
 import { Area } from "theme/tokens.slint";
 import { Act, Fmt, Screen, State } from "state.slint";
-import { Ask } from "components/modal.slint";
+import { AlertDialog, ButtonVariant } from "components/alert-dialog.slint";
 import { MapPanel, TopBar } from "parts/frame.slint";
 import { Licences } from "parts/licences.slint";
 import { Drives } from "screens/drives.slint";
@@ -45,23 +45,25 @@ export component Content inherits Rectangle {
     if screen == Screen.format: FormatSide { x: root.left; width: 364px; }
 
     licences := Licences { }
-    Ask {
+    AlertDialog {
         open: State.format-ask;
         title: State.ask-title;
-        mono: State.ask-drive;
-        body: State.ask-body;
-        keep: Fmt.t("format.askKeep");
-        go: State.ask-go;
-        destructive: true;
-        answered(yes) => { Act.answer-format(yes); }
+        subject: State.ask-drive;
+        description: State.ask-body;
+        cancel-text: Fmt.t("format.askKeep");
+        action-text: State.ask-go;
+        action-variant: ButtonVariant.destructive;
+        cancelled => { Act.answer-format(false); }
+        confirmed => { Act.answer-format(true); }
     }
-    Ask {
+    AlertDialog {
         open: State.close-ask;
         title: State.close-title;
-        body: State.close-body;
-        keep: State.close-keep;
-        go: State.close-go;
+        description: State.close-body;
+        cancel-text: State.close-keep;
+        action-text: State.close-go;
         busy: State.closing;
-        answered(yes) => { Act.answer-close(yes); }
+        cancelled => { Act.answer-close(false); }
+        confirmed => { Act.answer-close(true); }
     }
 }

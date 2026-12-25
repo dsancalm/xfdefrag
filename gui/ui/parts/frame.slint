@@ -4,12 +4,13 @@
 import { Area, Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
-import { Icons } from "../components/icon.slint";
-import { Bare, BareMuted, Body, Muted, Tiny } from "../components/text.slint";
-import { Tip } from "../components/tip.slint";
-import { Panel } from "../components/panel.slint";
-import { ScrollArea } from "../components/scroll.slint";
-import { NoticeBox } from "alert.slint";
+import { IconPaths } from "../components/icon.slint";
+import { Typography, TypographyVariant } from "../components/text.slint";
+import { TooltipContent } from "../components/tooltip.slint";
+import { Card, Surface } from "../components/card.slint";
+import { Separator, SeparatorOrientation } from "../components/separator.slint";
+import { ScrollArea } from "../components/scroll-area.slint";
+import { NoticeBox } from "notices.slint";
 import { Rise } from "rise.slint";
 
 /// One line that a user may want to copy, cut with an ellipsis if it is too long.
@@ -34,7 +35,8 @@ export component SelectableLine inherits Rectangle {
         selection-foreground-color: root.ink;
         accessible-role: none;
     }
-    if !root.fits: Bare {
+    if !root.fits: Typography {
+        accessible-role: none;
         width: 100%;
         text: root.text;
         font-family: Theme.font-mono;
@@ -60,21 +62,21 @@ export component TopBar inherits Rectangle {
             size: ButtonSize.sm;
             pad-start: 9px;
             pad-end: 13px;
-            icon: Icons.chevron-left;
+            icon: IconPaths.chevron-left;
             text: State.back-label;
             enabled: State.back-enabled;
             clicked => { Act.back(); }
         }
-        Rectangle { width: 1px; height: 20px; background: Theme.border; }
+        Separator { orientation: SeparatorOrientation.vertical; height: 20px; }
         // the last one takes what is left
-        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { Tip { text: State.name; } } }
-        if State.fs != "": Muted { text: State.fs; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
-        if State.size != "": Muted { text: State.size; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
-        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; Tooltip { Tip { text: State.device; } } }
+        Typography { variant: TypographyVariant.large; text: State.name; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { TooltipContent { text: State.name; } } }
+        if State.fs != "": Typography { variant: TypographyVariant.small; text: State.fs; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
+        if State.size != "": Typography { variant: TypographyVariant.small; text: State.size; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
+        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; Tooltip { TooltipContent { text: State.device; } } }
         if State.can-reanalyze: Button {
             variant: ButtonVariant.ghost;
             size: ButtonSize.sm;
-            icon: Icons.refresh;
+            icon: IconPaths.refresh;
             icon-size: 14px;
             text: Fmt.t("top.reanalyze");
             clicked => { Act.reanalyze(); }
@@ -88,14 +90,14 @@ component Facts inherits Rectangle {
         spacing: 12px;
         for fact[i] in State.facts: Rectangle {
             width: root.unit * (i == 0 ? 1 : i == 1 ? 0.75 : i == 2 ? 1.1 : 1.3);
-            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            Separator { y: 0; height: 1px; }
             VerticalLayout {
                 padding-top: 12px;
                 alignment: start;
-                Tiny { text: fact.title; }
+                Typography { variant: TypographyVariant.xs; text: fact.title; }
                 Rectangle { height: 3px; }
-                Body { text: fact.value; font-size: 16px; leading: 24px; font-weight: 600; }
-                Tiny { text: fact.note; }
+                Typography { variant: TypographyVariant.large; text: fact.value; }
+                Typography { variant: TypographyVariant.xs; text: fact.note; }
             }
         }
     }
@@ -110,12 +112,12 @@ export component MapPanel inherits ScrollArea {
 
         HorizontalLayout {
             padding-bottom: 10px;
-            Body { text: Fmt.t("map.title"); font-weight: 600; horizontal-stretch: 1; }
-            Tiny { text: State.cell-note; vertical-alignment: center; wrap: no-wrap; }
+            Typography { text: Fmt.t("map.title"); font-weight: 600; horizontal-stretch: 1; }
+            Typography { variant: TypographyVariant.xs; text: State.cell-note; vertical-alignment: center; wrap: no-wrap; }
         }
         well := Rectangle {
             height: 24px + Map.width / Map.cols * Map.rows.length;
-            border-radius: 16.8px;
+            border-radius: Theme.radius-xl;
             background: Theme.map-well;
             border-width: 1px;
             border-color: Theme.foreground.transparentize(95%);
@@ -173,7 +175,7 @@ export component MapPanel inherits ScrollArea {
                     pointer-event(e) => { if e.kind == PointerEventKind.move { Map.moved(self.mouse-x, self.mouse-y); } }
                     changed has-hover => { Map.moved(self.mouse-x, self.mouse-y); }
                     clicked => { Map.clicked(self.mouse-x, self.mouse-y); }
-                    if touch.has-hover && Map.hint != "": Tip {
+                    if touch.has-hover && Map.hint != "": TooltipContent {
                         x: clamp(parent.mouse-x - self.width / 2, 0px, parent.width - self.width);
                         y: parent.mouse-y < self.height + 10px ? parent.mouse-y + 22px : parent.mouse-y - self.height - 10px;
                         width: self.preferred-width;
@@ -182,11 +184,11 @@ export component MapPanel inherits ScrollArea {
                     }
                 }
             }
-            if State.map-empty != "": Panel {
+            if State.map-empty != "": Surface {
                 width: empty.preferred-width + 32px;
                 height: 32px;
-                radius: 16px;
-                empty := BareMuted { text: State.map-empty; wrap: no-wrap; }
+                border-radius: 16px;
+                empty := Typography { variant: TypographyVariant.muted; accessible-role: none; text: State.map-empty; wrap: no-wrap; }
             }
         }
         if State.legend.length > 0: Rise {
@@ -202,7 +204,7 @@ export component MapPanel inherits ScrollArea {
                         alignment: center;
                         Image { source: item.image; width: item.image.width * 1phx; height: item.image.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
                     }
-                    Tiny { text: item.label; wrap: no-wrap; }
+                    Typography { variant: TypographyVariant.xs; text: item.label; wrap: no-wrap; }
                 }
             }
         }
@@ -215,10 +217,12 @@ export component MapPanel inherits ScrollArea {
 /// scrolls; its actions (SideActions) stay at the bottom, always in view.
 export component Side inherits Rectangle {
     accessible-role: complementary;
-    Panel {
+    Card {
         x: 0; y: 12px;
         width: parent.width - 12px;
         height: parent.height - 24px;
+        top-space: 0;
+        bottom-space: 0;
         VerticalLayout { @children }
     }
 }
@@ -227,8 +231,8 @@ export component SideText inherits ScrollArea {
     min-height: 0;
     preferred-height: 0;
     focusable: true;
-    radius: 16.8px;
-    label: State.title;
+    border-radius: Theme.radius-xl;
+    accessible-label: State.title;
     VerticalLayout {
         padding: 24px;
         alignment: start;
@@ -237,7 +241,7 @@ export component SideText inherits ScrollArea {
 }
 export component SideActions inherits Rectangle {
     vertical-stretch: 0;
-    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    Separator { y: 0; height: 1px; }
     Rise {
         order: 2;
         VerticalLayout {

@@ -21,7 +21,7 @@ use crate::map::{parse_cells, MapPanel, Shown, Swatch};
 use crate::queue::Obstacle;
 use crate::{
     Act, AppWindow, CopyRow, Drive, DriveKind, Fact, Fault, Figure, FigureKind, FileRow, Fmt,
-    FsOption, Glyph, Note, Notice, RecoverStep, Screen, SelectOption, State, Tone,
+    FsOption, Glyph, Note, Notice, PickerOption, RecoverStep, Screen, State, Tone,
 };
 
 /// How often the clock of the progress screen moves (seconds).
@@ -47,9 +47,9 @@ struct Lists {
     files: Rc<VecModel<FileRow>>,
     steps: Rc<VecModel<RecoverStep>>,
     queue: Rc<VecModel<CopyRow>>,
-    folders: Rc<VecModel<SelectOption>>,
+    folders: Rc<VecModel<PickerOption>>,
     fs_options: Rc<VecModel<FsOption>>,
-    units: Rc<VecModel<SelectOption>>,
+    units: Rc<VecModel<PickerOption>>,
 }
 
 /// Makes `list` hold `rows`. A row that `same` tells is another one is put in
@@ -191,7 +191,7 @@ impl<S: System> View<S> {
             ModelRc::new(VecModel::from_iter(words))
         });
         fmt.on_seek(|options, typed, at| {
-            let text = |o: SelectOption| if o.enabled { o.text } else { "".into() };
+            let text = |o: PickerOption| if o.disabled { "".into() } else { o.label };
             seek(&options.iter().map(text).collect::<Vec<_>>(), &typed, at)
         });
         view.own_lists(&win.global::<State>());
@@ -898,10 +898,9 @@ impl<S: System> View<S> {
         let folders = folders(d);
         let dest = folders.iter().position(|f| *f == d.copy_dest);
         s.set_dest_label(tv("copy.dest", &[("a", d.drive_name().into())]).into());
-        let options = folders.iter().map(|f| SelectOption {
-            text: if f == "/" { t("copy.root") } else { f }.into(),
-            why: SharedString::default(),
-            enabled: true,
+        let options = folders.iter().map(|f| PickerOption {
+            label: if f == "/" { t("copy.root") } else { f }.into(),
+            ..PickerOption::default()
         });
         update_in_place(&self.lists.folders, options.collect());
         s.set_dest(dest.unwrap_or(0) as i32);
@@ -1000,10 +999,10 @@ impl<S: System> View<S> {
             if Some(x.unit) == best {
                 text = format!("{text} ({})", t("format.recommended"));
             }
-            SelectOption {
-                text: text.into(),
-                why: if x.ok { "" } else { why_not(d.format_fs, x) }.into(),
-                enabled: x.ok,
+            PickerOption {
+                label: text.into(),
+                description: if x.ok { "" } else { why_not(d.format_fs, x) }.into(),
+                disabled: !x.ok,
             }
         });
         update_in_place(&self.lists.units, options.collect());

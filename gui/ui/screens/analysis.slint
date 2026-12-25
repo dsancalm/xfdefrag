@@ -3,9 +3,11 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
-import { Tip } from "../components/tip.slint";
-import { FaultBox, NoticeBox } from "../parts/alert.slint";
+import { ItemContent, ItemDescription, ItemTitle } from "../components/item.slint";
+import { Separator } from "../components/separator.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { TooltipContent } from "../components/tooltip.slint";
+import { FaultBox, NoticeBox } from "../parts/notices.slint";
 import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -14,16 +16,16 @@ export component Analysis inherits Side {
     // each state comes in as a screen of its own, and takes the focus
     if State.fault.title != "": SideText {
         Rise { FaultBox { fault: State.fault; grab: true; } }
-        for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Muted { text: remark; } }
+        for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
     }
     if State.fault.title == "" && !State.analysis-ready: SideText {
         Rise { Heading { text: State.title; grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
         if State.figures.length > 0: Rise { Rectangle { height: 20px; } Figures { rows: State.figures; } }
     }
     if State.fault.title == "" && State.analysis-ready: panel := SideText {
         Rise { Heading { text: State.title; grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
         for notice[i] in State.notices: Rise { order: 2 + i; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
         if State.files.length > 0: Rise {
             order: min(4, 2 + State.notices.length);
@@ -31,7 +33,7 @@ export component Analysis inherits Side {
             HorizontalLayout {
                 spacing: 12px;
                 cross-axis-alignment: center;
-                Body { text: Fmt.t("analysis.top"); font-weight: 600; horizontal-stretch: 1; }
+                Typography { text: Fmt.t("analysis.top"); font-weight: 600; horizontal-stretch: 1; }
                 if State.more-label != "": Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } }
             }
             Rectangle { height: 8px; }
@@ -52,30 +54,28 @@ export component Analysis inherits Side {
                         height: i == 0 ? 56px : 57px;
                         accessible-role: AccessibleRole.text;
                         accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
-                        if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+                        if i > 0: Separator { y: 0; height: 1px; }
                         HorizontalLayout {
                             padding-top: i == 0 ? 8px : 9px;
                             padding-bottom: 8px;
                             spacing: 12px;
-                            VerticalLayout {
+                            ItemContent {
                                 alignment: start;
-                                horizontal-stretch: 1;
                                 min-width: 0;
-                                Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
-                                Rectangle { height: 1.5px; }
-                                BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
+                                ItemTitle { text: file.name; Tooltip { TooltipContent { text: file.path; } } }
+                                ItemDescription { accessible-role: none; text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
                             }
-                            VerticalLayout {
+                            ItemContent {
                                 alignment: start;
-                                Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
-                                Rectangle { height: 3px; }
-                                BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+                                horizontal-stretch: 0;
+                                ItemTitle { text: file.pieces; font-weight: Theme.font-semibold; color: Theme.destructive; horizontal-alignment: right; min-width: self.preferred-width; }
+                                ItemDescription { accessible-role: none; text: file.size; horizontal-alignment: right; wrap: no-wrap; }
                             }
                         }
                     }
                 }
             }
-            if State.listed-note != "": VerticalLayout { padding-top: 8px; Tiny { text: State.listed-note; } }
+            if State.listed-note != "": VerticalLayout { padding-top: 8px; Typography { variant: TypographyVariant.xs; text: State.listed-note; } }
         }
     }
 
@@ -89,7 +89,7 @@ export component Analysis inherits Side {
     if State.fault.title == "" && State.analysis-ready: SideActions {
         Checkbox {
             text: Fmt.t("analysis.consolidate");
-            help: Fmt.t("analysis.consolidateHelp");
+            description: Fmt.t("analysis.consolidateHelp");
             checked: State.consolidate;
             toggled(on) => { Act.set-consolidate(on); }
         }

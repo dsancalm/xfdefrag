@@ -2,9 +2,9 @@
 import { Theme } from "../theme/tokens.slint";
 import { Act, Glyph, State, Tone } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
-import { DrawnIcon, Icons } from "../components/icon.slint";
-import { Heading, Muted } from "../components/text.slint";
-import { NoteLine } from "../parts/alert.slint";
+import { DrawnIcon, IconPaths } from "../components/icon.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { NoteLine } from "../parts/notices.slint";
 import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
@@ -16,7 +16,7 @@ export component Outcome inherits Side {
                 alignment: start;
                 padding-bottom: 12px;
                 DrawnIcon {
-                    source: Icons.glyph(State.result-icon);
+                    source: IconPaths.glyph(State.result-icon);
                     size: 36px;
                     weight: 1.5;
                     color: State.result-tone == Tone.primary ? Theme.primary : State.result-icon == Glyph.warning ? Theme.warning-foreground : State.result-tone == Tone.muted ? Theme.muted-foreground : Theme.foreground;
@@ -24,7 +24,7 @@ export component Outcome inherits Side {
             }
         }
         Rise { order: 1; Heading { text: State.title; grab: true; } }
-        Rise { order: 2; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        Rise { order: 2; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
         if State.figures.length > 0: Rise { order: 3; Rectangle { height: 20px; } Figures { rows: State.figures; compare: State.figures-compare; } }
         Rise {
             order: 4;

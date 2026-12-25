@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+// The panel of a question, without the layer or the set-up: title, description
+// and the buttons Cancel and Action. For the whole dialog, AlertDialog.
+// From registry/components/alert-dialog-panel.slint of shadcn-slint.
+
+import { Theme } from "../theme/tokens.slint";
+import { Button, ButtonVariant } from "button.slint";
+import { PopoverSurface } from "popup-helpers.slint";
+import { Typography, TypographyVariant } from "text.slint";
+
+export { ButtonVariant }
+
+export component AlertDialogPanel inherits PopoverSurface {
+    in property <string> title;
+    /// What it is about (the drive), above the description, in the font of code.
+    in property <string> subject;
+    in property <string> description;
+    in property <string> cancel-text: "Cancel";
+    in property <string> action-text: "Continue";
+    /// Of the action's button; `destructive` for what erases.
+    in property <ButtonVariant> action-variant: ButtonVariant.default;
+    /// Both buttons off.
+    in property <bool> busy;
+    callback cancelled();
+    callback confirmed();
+
+    preferred-width: 384px;
+    accessible-role: groupbox;
+    accessible-label: title;
+    accessible-description: subject == "" ? description : subject + ". " + description;
+
+    // the one that does nothing has the focus
+    forward-focus: cancel;
+    init => { self.focus(); }
+
+    VerticalLayout {
+        padding: 24px;
+
+        VerticalLayout {
+            spacing: 6px;
+            alignment: start;
+
+            Typography {
+                text: root.title;
+                variant: TypographyVariant.large;
+            }
+
+            if root.subject != "": Typography {
+                text: root.subject;
+                variant: TypographyVariant.small;
+                color: Theme.foreground;
+                font-family: Theme.font-mono;
+            }
+
+            Typography {
+                text: root.description;
+                variant: TypographyVariant.small;
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 20px;
+            alignment: end;
+            spacing: 8px;
+
+            cancel := Button {
+                text: root.cancel-text;
+                variant: ButtonVariant.outline;
+                enabled: !root.busy;
+                clicked => { root.cancelled(); }
+            }
+            Button {
+                text: root.action-text;
+                variant: root.action-variant;
+                enabled: !root.busy;
+                clicked => { root.confirmed(); }
+            }
+        }
+    }
+}

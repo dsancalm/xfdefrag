@@ -3,16 +3,19 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, CopyRow, Fmt, Glyph, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
-import { Icon, Icons } from "../components/icon.slint";
+import { Field, FieldLabel } from "../components/field.slint";
+import { FocusRing, Keys, Focus } from "../components/focus-ring.slint";
+import { Icon, IconPaths } from "../components/icon.slint";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemSize, ItemTitle } from "../components/item.slint";
 import { Select } from "../components/select.slint";
-import { ScrollArea } from "../components/scroll.slint";
-import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
-import { FaultBox, NoteLine, NoticeBox } from "../parts/alert.slint";
+import { ScrollArea } from "../components/scroll-area.slint";
+import { Separator } from "../components/separator.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { FaultBox, NoteLine, NoticeBox } from "../parts/notices.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
-import { Reveal } from "../parts/reveal.slint";
+import { CollapsibleContent } from "../components/collapsible.slint";
 import { Rise } from "../parts/rise.slint";
-import { Tip } from "../components/tip.slint";
+import { TooltipContent } from "../components/tooltip.slint";
 
 component QueueRow inherits Rectangle {
     in property <CopyRow> file;
@@ -46,22 +49,25 @@ component QueueRow inherits Rectangle {
             border-top-right-radius: root.first ? 8.6px : 0;
             border-bottom-left-radius: root.last ? 8.6px : 0;
             border-bottom-right-radius: root.last ? 8.6px : 0;
-            if !root.first: Rectangle { y: 0; height: 1px; background: Theme.border; }
-            Icon { x: 12px; y: 12px; source: Icons.file; color: Theme.muted-foreground; }
+            if !root.first: Separator { y: 0; height: 1px; }
             VerticalLayout {
-                padding: 10px;
-                padding-left: 38px;
-                padding-right: 38px;
-                spacing: 2px;
-                Bare { text: root.file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: root.file.name; } } }
-                Tiny { text: root.file.place; }
-                if root.file.why != "": Tiny { text: root.file.why; color: Theme.destructive; }
+                Item {
+                    size: ItemSize.sm;
+                    ItemMedia { icon: IconPaths.file; }
+                    ItemContent {
+                        min-width: 0;
+                        ItemTitle { text: root.file.name; Tooltip { TooltipContent { text: root.file.name; } } }
+                        ItemDescription { text: root.file.place; }
+                        if root.file.why != "": ItemDescription { text: root.file.why; color: Theme.destructive; }
+                    }
+                    ItemActions { width: 16px; } // the room of the button to remove it
+                }
             }
             Rectangle {
                 x: parent.width - 32px; y: 6px;
                 width: 24px; height: 24px;
-                touch := TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.removed(); } }
-                Icon { source: Icons.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.removed(); } }
+                Icon { source: IconPaths.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
                 FocusRing { active: keys.ring; radius: 3px; }
             }
         }
@@ -80,7 +86,7 @@ export component CopyFiles inherits Side {
 
     text := SideText {
         Rise { title := Heading { text: Fmt.t("copy.title"); grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: Fmt.t("copy.lead"); } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: Fmt.t("copy.lead"); } }
         // first: under the form it could be out of view
         if State.fault.title != "": Rise {
             order: 2;
@@ -89,14 +95,14 @@ export component CopyFiles inherits Side {
             FaultBox { fault: State.fault; }
         }
         for notice in State.notices: Rise { order: 2; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
-        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Muted { text: remark; } }
+        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
 
         Rise {
             order: 3;
             Rectangle { height: 20px; }
             VerticalLayout {
                 VerticalLayout {
-                    Body { text: Fmt.t("copy.file"); font-weight: 500; }
+                    FieldLabel { text: Fmt.t("copy.file"); }
                     Rectangle { height: 6px; }
                     Rectangle {
                         height: root.empty ? 36px : min(192px, 2px + rows.preferred-height);
@@ -107,7 +113,7 @@ export component CopyFiles inherits Side {
                             init => { if root.removing { self.focus(); } root.removing = false; }
                             variant: ButtonVariant.outline;
                             align-start: true;
-                            icon: Icons.file;
+                            icon: IconPaths.file;
                             icon-color: Theme.muted-foreground;
                             text: Fmt.t("copy.pick");
                             clicked => { Act.pick-files(); }
@@ -139,7 +145,7 @@ export component CopyFiles inherits Side {
                             }
                         }
                     }
-                    Reveal {
+                    CollapsibleContent {
                         open: !root.empty;
                         HorizontalLayout {
                             padding-top: 6px;
@@ -149,19 +155,17 @@ export component CopyFiles inherits Side {
                     }
                 }
 
-                VerticalLayout {
+                Field {
                     padding-top: 16px;
-                    spacing: 6px;
-                    Bare { text: State.dest-label; font-weight: 500; }
-                    Select { icon: Icons.folder; label: State.dest-label; options: State.folders; chosen: State.dest; picked(i) => { Act.set-dest(i); } }
+                    FieldLabel { text: State.dest-label; accessible-role: none; }
+                    Select { icon: IconPaths.folder; label: State.dest-label; items: State.folders; current-index: State.dest; selected(i) => { Act.set-dest(i); } }
                 }
 
-                Reveal {
+                CollapsibleContent {
                     open: State.gap-text != "";
-                    VerticalLayout {
+                    Field {
                         padding-top: 16px;
-                        spacing: 6px;
-                        Body { text: Fmt.t("copy.gap"); font-weight: 500; }
+                        FieldLabel { text: Fmt.t("copy.gap"); }
                         HorizontalLayout {
                             spacing: 8px;
                             cross-axis-alignment: center;
@@ -170,15 +174,15 @@ export component CopyFiles inherits Side {
                                 accessible-role: AccessibleRole.text;
                                 accessible-label: State.gap-text + ". " + State.gap-nth;
                                 accessible-live-region: polite;
-                                Bare { text: State.gap-text; }
-                                BareTiny { text: State.gap-nth; }
+                                Typography { accessible-role: none; text: State.gap-text; }
+                                Typography { variant: TypographyVariant.xs; accessible-role: none; text: State.gap-nth; }
                             }
-                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-left; label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
-                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-right; label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
+                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
+                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
                         }
                         if State.gap-several: Rectangle {
                             height: max(24px, auto.preferred-height); // of the two: nothing below moves
-                            auto := Tiny { x: 0; y: 0; width: parent.width; visible: State.gap-auto; text: Fmt.t("copy.gapAuto"); }
+                            auto := Typography { variant: TypographyVariant.xs; x: 0; y: 0; width: parent.width; visible: State.gap-auto; text: Fmt.t("copy.gapAuto"); }
                             if !State.gap-auto: Button { x: 0; y: 0; width: self.preferred-width; variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
                         }
                     }
@@ -191,7 +195,7 @@ export component CopyFiles inherits Side {
     }
 
     SideActions {
-        Reveal {
+        CollapsibleContent {
             open: State.verdict.text != "" || State.verdict.strong != "";
             VerticalLayout { padding-bottom: 8px; NoteLine { note: State.verdict; } }
         }

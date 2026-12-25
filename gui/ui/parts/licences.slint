@@ -1,119 +1,81 @@
 // SPDX-License-Identifier: MIT
 // The third-party notices: the licence texts of what the app carries inside
 // and, in the AppImage, of the system libraries next to it.
-import { Theme, Motion } from "../theme/tokens.slint";
+import { Theme } from "../theme/tokens.slint";
 import { Act, Fmt, Licence, State } from "../state.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
-import { Body, Small, Tiny } from "../components/text.slint";
-import { Input } from "../components/focus-ring.slint";
-import { Panel } from "../components/panel.slint";
-import { ListView } from "../components/scroll.slint";
+import { Dialog, DialogFooter } from "../components/dialog.slint";
+import { ListView } from "../components/scroll-area.slint";
+import { Separator } from "../components/separator.slint";
+import { Typography, TypographyVariant } from "../components/text.slint";
 
-export component Licences inherits Rectangle {
-    property <bool> open;
+component LicenceList inherits ListView {
+    property <int> own: State.licences.length;
+
+    focusable: true;
+    init => { self.focus(); }
+    border-radius: 8.6px;
+    ring-offset: 3px;
+    accessible-role: region;
+    accessible-label: Fmt.t("licenses.title");
+    // one list for both: only the rows in view exist
+    for i in State.licences-loading ? 0 : root.own + State.system-licences.length: VerticalLayout {
+        property <Licence> licence: i < root.own ? State.licences[i] : State.system-licences[i - root.own];
+        width: root.width;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: i == 0 ? 16px : 0;
+        padding-bottom: i == root.own - 1 || i == root.own + State.system-licences.length - 1 ? 16px : 20px;
+        if i == root.own: VerticalLayout {
+            padding-top: 16px;
+            padding-bottom: 16px;
+            spacing: 4px;
+            Typography { text: Fmt.t("licenses.system"); leading: 16px; font-weight: 600; }
+            Typography { variant: TypographyVariant.xs; text: Fmt.t("licenses.systemBody"); }
+        }
+        if i > 0 && i != root.own: Rectangle { height: 17px; Separator { y: 0; height: 1px; } }
+        Typography { variant: TypographyVariant.xs; text: licence.names; color: Theme.foreground; }
+        Rectangle { height: 8px; }
+        StyledText {
+            text: @markdown("\{licence.text}");
+            default-font-family: Theme.font-mono;
+            default-font-size: 11px;
+            default-color: Theme.muted-foreground;
+            selectable: true;
+            selection-background-color: Theme.selection;
+            selection-foreground-color: Theme.muted-foreground;
+        }
+    }
+}
+
+export component Licences inherits Dialog {
     public function show() {
         Act.load-licences();
-        close.stop();
         root.open = true;
-        Input.modal = true;
-        popup.show();
     }
-    function hide() { if root.open { root.open = false; close.start(); } }
-    close := Timer { interval: Motion.on ? 150ms : 1ms; running: false; triggered => { self.stop(); popup.close(); Input.modal = false; } }
 
-    popup := PopupWindow {
-        width: root.width;
-        height: root.height;
-        close-policy: no-auto-close;
-        forward-focus: list;
+    title: Fmt.t("licenses.title");
+    description: Fmt.t("licenses.body");
+    max-panel-width: 672px;
 
-        FocusScope {
-            property <bool> open: root.open;
-            property <float> k;
-            property <float> rise: 1;
-            animate k { duration: root.open ? 250ms : 150ms; easing: Motion.settle; enabled: Motion.on; }
-            animate rise { duration: 250ms; easing: Motion.settle; enabled: Motion.on; }
-            init => { k = 1; rise = 0; }
-            changed open => { k = self.open ? 1 : 0; }
-            focus-on-tab-navigation: false;
-            focus-on-click: false;
-            key-pressed(event) => {
-                if event.text == Key.Tab || event.text == Key.Backtab { return reject; }
-                if event.text == Key.Escape { root.hide(); }
-                accept
-            }
-
-            Rectangle { background: Theme.is-dark ? #00000099 : #00000066; opacity: parent.k; TouchArea { clicked => { root.hide(); } } }
-            Panel {
-                y: (parent.height - self.height) / 2 + 12px * parent.rise;
-                width: min(672px, parent.width - 64px);
-                height: parent.height - 64px;
-                opacity: parent.k;
-                face: Theme.popover;
-                accessible-role: groupbox;
-                accessible-label: Fmt.t("licenses.title");
-                TouchArea { }
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 12px;
-                    Body { text: Fmt.t("licenses.title"); font-size: 16px; leading: 24px; font-weight: 600; }
-                    Small { text: Fmt.t("licenses.body"); }
-                    Rectangle {
-                        vertical-stretch: 1;
-                        border-radius: 9.6px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        background: Theme.card;
-                        if State.licences-loading || State.licences.length == 0: Tiny {
-                            x: 17px; y: 17px;
-                            text: Fmt.t(State.licences-loading ? "licenses.loading" : "licenses.dev");
-                        }
-                        list := ListView {
-                            property <int> own: State.licences.length;
-                            x: 1px; y: 1px;
-                            width: parent.width - 2px;
-                            height: parent.height - 2px;
-                            focusable: true;
-                            radius: 8.6px;
-                            ring-offset: 3px;
-                            accessible-role: region;
-                            accessible-label: Fmt.t("licenses.title");
-                            // one list for both: only the rows in view exist
-                            for i in State.licences-loading ? 0 : list.own + State.system-licences.length: VerticalLayout {
-                                property <Licence> licence: i < list.own ? State.licences[i] : State.system-licences[i - list.own];
-                                width: list.width;
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                padding-top: i == 0 ? 16px : 0;
-                                padding-bottom: i == list.own - 1 || i == list.own + State.system-licences.length - 1 ? 16px : 20px;
-                                if i == list.own: VerticalLayout {
-                                    padding-top: 16px;
-                                    padding-bottom: 16px;
-                                    spacing: 4px;
-                                    Body { text: Fmt.t("licenses.system"); leading: 16px; font-weight: 600; }
-                                    Tiny { text: Fmt.t("licenses.systemBody"); }
-                                }
-                                if i > 0 && i != list.own: Rectangle { height: 17px; Rectangle { y: 0; height: 1px; background: Theme.border; } }
-                                Tiny { text: licence.names; color: Theme.foreground; }
-                                Rectangle { height: 8px; }
-                                StyledText {
-                                    text: @markdown("\{licence.text}");
-                                    default-font-family: Theme.font-mono;
-                                    default-font-size: 11px;
-                                    default-color: Theme.muted-foreground;
-                                    selectable: true;
-                                    selection-background-color: Theme.selection;
-                                    selection-foreground-color: Theme.muted-foreground;
-                                }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: end;
-                        Button { variant: ButtonVariant.outline; text: Fmt.t("licenses.close"); clicked => { root.hide(); } }
-                    }
-                }
-            }
+    Rectangle {
+        vertical-stretch: 1;
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.card;
+        if State.licences-loading || State.licences.length == 0: Typography {
+            variant: TypographyVariant.xs;
+            x: 17px; y: 17px;
+            text: Fmt.t(State.licences-loading ? "licenses.loading" : "licenses.dev");
         }
+        LicenceList {
+            x: 1px; y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+        }
+    }
+    DialogFooter {
+        Button { variant: ButtonVariant.outline; text: Fmt.t("licenses.close"); clicked => { root.open = false; } }
     }
 }

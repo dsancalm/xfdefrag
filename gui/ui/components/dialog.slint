@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// A dialog (shadcn Dialog): a dark layer, a panel in the middle and the focus kept inside.
+// Escape or a click outside closes it. Put it last in the window, as large as it.
+// From registry/components/dialog.slint of shadcn-slint. The app's: the panel
+// is as tall as the window lets it, as what it holds is long and scrolls.
+
+import { Modal } from "popup-helpers.slint";
+import { DialogPanel, DialogFooter } from "dialog-panel.slint";
+
+export { DialogPanel, DialogFooter }
+
+export component Dialog inherits Rectangle {
+    /// The dialog sets it to false when it is closed.
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> description;
+    /// Of the panel; it is never wider than the window less 64 px.
+    in property <length> max-panel-width: 512px;
+
+    Modal {
+        open: root.open;
+        dismissed => { root.open = false; }
+
+        // Takes the clicks on the panel, so that they do not get to the layer.
+        TouchArea {
+            width: min(root.max-panel-width, root.width - 64px);
+            height: root.height - 64px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            DialogPanel {
+                title: root.title;
+                description: root.description;
+
+                VerticalLayout {
+                    spacing: 12px;
+                    @children
+                }
+            }
+        }
+    }
+}

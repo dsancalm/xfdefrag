@@ -24,8 +24,8 @@ export struct Swatch { image: image, label: string }
 export struct RecoverStep { title: string, text: string, command: string, tail: string }
 export struct CopyRow { path: string, name: string, place: string, why: string, remove-label: string }
 export struct FsOption { name: string, note: string, enabled: bool }
-/// `why`: small, below; the reason of one that cannot be chosen.
-export struct SelectOption { text: string, why: string, enabled: bool }
+/// `description`: small, below; the reason of one that cannot be chosen.
+export struct PickerOption { label: string, description: string, disabled: bool }
 export struct Licence { names: string, text: string }
 
 /// Texts and numbers in the window's language (src/i18n.rs), fixed for the whole run.
@@ -38,7 +38,7 @@ export global Fmt {
     /// The text cut at its spaces: for a paragraph with two weights.
     pure callback words(string) -> [string];
     /// The next option that what was typed takes to, from `at`; -1: none.
-    pure callback seek([SelectOption], string, int) -> int;
+    pure callback seek([PickerOption], string, int) -> int;
 }
 
 /// The map: src/map.rs paints it.
@@ -162,7 +162,7 @@ export global State {
     // ---- copy
     in property <[CopyRow]> queue;
     in property <string> dest-label;
-    in property <[SelectOption]> folders;
+    in property <[PickerOption]> folders;
     in property <int> dest;
     in property <string> gap-text; // empty: no gap to choose
     in property <string> gap-nth;
@@ -178,7 +178,7 @@ export global State {
     in property <bool> formatting;
     in property <[FsOption]> fs-options;
     in property <int> fs-chosen;
-    in property <[SelectOption]> units;
+    in property <[PickerOption]> units;
     in property <int> unit-chosen;
     in property <string> label;
     in property <bool> label-ok;

@@ -3,10 +3,11 @@
 // `compare` asks for two columns.
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Figure, FigureKind, Fmt } from "../state.slint";
-import { Bare, BareMuted, BareTiny, Body, Muted, Tiny } from "../components/text.slint";
+import { Separator } from "../components/separator.slint";
+import { Typography, TypographyVariant } from "../components/text.slint";
 
 /// A figure that runs to its value. Screen readers get only the value.
-component Count inherits Body {
+component Count inherits Typography {
     in property <Figure> figure;
     property <float> to: figure.to;
     property <float> shown: figure.from;
@@ -33,17 +34,17 @@ export component Figures inherits VerticalLayout {
         padding-bottom: 6px;
         alignment: end;
         spacing: 12px;
-        Tiny { width: root.was; text: Fmt.t("result.before"); horizontal-alignment: right; }
-        Tiny { width: root.now; text: Fmt.t("result.now"); horizontal-alignment: right; }
+        Typography { variant: TypographyVariant.xs; width: root.was; text: Fmt.t("result.before"); horizontal-alignment: right; }
+        Typography { variant: TypographyVariant.xs; width: root.now; text: Fmt.t("result.now"); horizontal-alignment: right; }
     }
     for row[i] in root.rows: Rectangle {
-        if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+        if i > 0: Separator { y: 0; height: 1px; }
         HorizontalLayout {
             padding-top: i > 0 ? 9px : 8px;
             padding-bottom: 8px;
             spacing: 12px;
-            Muted { text: row.label; font-size: 13px; leading: 18.57px; horizontal-stretch: 1; vertical-alignment: center; }
-            if root.compare: Muted { width: root.was; text: row.was; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
+            Typography { variant: TypographyVariant.small; text: row.label; leading: 18.57px; horizontal-stretch: 1; vertical-alignment: center; }
+            if root.compare: Typography { variant: TypographyVariant.muted; width: root.was; text: row.was; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
             Count { width: root.compare ? root.now : self.preferred-width; figure: row; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
         }
     }
@@ -51,10 +52,10 @@ export component Figures inherits VerticalLayout {
     Rectangle {
         height: 0;
         visible: false;
-        was-head := BareTiny { x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
-        now-head := BareTiny { x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
-        labels := VerticalLayout { x: 0; for row in root.rows: BareMuted { text: row.label; font-size: 13px; wrap: no-wrap; } }
-        was-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.was; wrap: no-wrap; } }
-        now-col := VerticalLayout { x: 0; for row in root.rows: Bare { text: row.value; font-weight: 500; wrap: no-wrap; } }
+        was-head := Typography { variant: TypographyVariant.xs; accessible-role: none; x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
+        now-head := Typography { variant: TypographyVariant.xs; accessible-role: none; x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
+        labels := VerticalLayout { x: 0; for row in root.rows: Typography { variant: TypographyVariant.small; accessible-role: none; text: row.label; wrap: no-wrap; } }
+        was-col := VerticalLayout { x: 0; for row in root.rows: Typography { accessible-role: none; text: row.was; wrap: no-wrap; } }
+        now-col := VerticalLayout { x: 0; for row in root.rows: Typography { accessible-role: none; text: row.value; font-weight: 500; wrap: no-wrap; } }
     }
 }

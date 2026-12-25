@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// A row (Item): media, title, description and actions.
+// From registry/components/item.slint of shadcn-slint. The app's: an `outline`
+// one is a raised surface that shrinks when it is pressed.
+
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FocusRing, Keys, Focus } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Surface } from "card.slint";
+import { Typography, TypographyVariant } from "text.slint";
+
+export enum ItemVariant { default, outline }
+
+export enum ItemSize { default, sm }
+
+export enum ItemMediaVariant { default, icon }
+
+export component Item inherits Rectangle {
+    in property <ItemVariant> variant: ItemVariant.default;
+    in property <ItemSize> size: ItemSize.default;
+    /// It can be pressed: focus, cursor and `clicked`.
+    /// Slint wants a constant accessible role: then set `accessible-role: button` too.
+    in property <bool> clickable;
+    out property <bool> hovered: touch.has-hover && clickable;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    property <float> scale: touch.pressed && hovered ? 0.99 : 1;
+    animate scale { duration: touch.pressed ? 75ms : 200ms; easing: Motion.settle; enabled: Motion.on; }
+
+    border-radius: variant == ItemVariant.outline ? Theme.radius-xl : 0;
+    min-height: row.preferred-height;
+    vertical-stretch: 0;
+
+    accessible-role: none;
+    accessible-action-default => { if clickable { clicked(); } }
+
+    forward-focus: focus;
+    focus := Keys {
+        enabled: root.clickable;
+        activated => { root.clicked(); }
+    }
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => {
+            Focus.keyboard = false;
+            root.clicked();
+        }
+    }
+
+    // What shrinks when it is pressed.
+    Rectangle {
+        width: parent.width * root.scale;
+        height: parent.height * root.scale;
+
+        if root.variant == ItemVariant.outline: Surface {
+            border-radius: root.border-radius;
+        }
+
+        row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: root.size == ItemSize.sm ? 12px : 16px;
+            padding-top: root.size == ItemSize.sm ? 10px : 12px;
+            padding-bottom: self.padding-top;
+            spacing: root.size == ItemSize.sm ? 10px : 16px;
+
+            @children
+        }
+    }
+
+    FocusRing {
+        active: focus.ring;
+        radius: root.border-radius;
+    }
+}
+
+// The icon at the start of the item.
+export component ItemMedia inherits Rectangle {
+    in property <ItemMediaVariant> variant: ItemMediaVariant.default;
+    /// One of IconPaths: 16 px by the first line in `default`, 24 px in a box in `icon`.
+    in property <string> icon;
+    /// The box lights up: the pointer is over the item.
+    in property <bool> active;
+
+    property <bool> boxed: variant == ItemMediaVariant.icon;
+
+    horizontal-stretch: 0;
+    width: boxed ? 44px : 16px;
+
+    Rectangle {
+        y: root.boxed ? (parent.height - self.height) / 2 : 2px;
+        height: self.width;
+        border-radius: Theme.radius-lg;
+        background: !root.boxed ? transparent : root.active ? Theme.primary : Theme.muted;
+        animate background { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+
+        Icon {
+            source: root.icon;
+            size: root.boxed ? 24px : 16px;
+            weight: root.boxed ? 1.5 : 2;
+            color: root.active ? Theme.primary-foreground : Theme.muted-foreground;
+            animate color { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+        }
+    }
+}
+
+// The column of the title and the description; it takes the room left (`horizontal-stretch: 0` in a second one).
+export component ItemContent inherits VerticalLayout {
+    spacing: 2px;
+    alignment: center;
+    horizontal-stretch: 1;
+
+    @children
+}
+
+// Silent: the item, or its button, says it in its own name.
+export component ItemTitle inherits Typography {
+    min-width: 0;
+    font-weight: Theme.font-medium;
+    wrap: no-wrap;
+    overflow: elide;
+    accessible-role: none;
+}
+
+export component ItemDescription inherits Typography {
+    variant: TypographyVariant.xs;
+}
+
+// Buttons or icons at the end of the item.
+export component ItemActions inherits HorizontalLayout {
+    spacing: 16px;
+    alignment: end;
+    cross-axis-alignment: center;
+    horizontal-stretch: 0;
+
+    @children
+}

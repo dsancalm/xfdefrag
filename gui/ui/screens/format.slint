@@ -2,12 +2,14 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
-import { FocusRing } from "../components/focus-ring.slint";
+import { Field, FieldDescription, FieldLabel } from "../components/field.slint";
+import { Input } from "../components/input.slint";
 import { Progress } from "../components/progress.slint";
-import { RadioCards } from "../components/radio.slint";
+import { RadioGroup } from "../components/radio-group.slint";
 import { Select } from "../components/select.slint";
-import { Bare, Body, Heading, Lead, Muted, Small, Tiny } from "../components/text.slint";
-import { FaultBox } from "../parts/alert.slint";
+import { Separator } from "../components/separator.slint";
+import { Heading, Lead, Typography, TypographyVariant } from "../components/text.slint";
+import { FaultBox } from "../parts/notices.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
 import { Page } from "recover.slint";
@@ -15,12 +17,12 @@ import { Page } from "recover.slint";
 component Choice inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
-    Rectangle { height: 1px; background: Theme.border; }
+    Separator { }
     VerticalLayout {
         padding-top: 10px;
         padding-bottom: 10px;
-        Body { text: root.title; font-weight: 500; }
-        Small { text: root.text; leading: 20px; }
+        Typography { text: root.title; font-weight: 500; }
+        Typography { variant: TypographyVariant.small; text: root.text; leading: 20px; }
     }
 }
 
@@ -31,8 +33,8 @@ export component Format inherits Page {
     property <bool> busy: State.busy;
     changed busy => { self.focus-title(); }
 
-    Rise { order: 2; Rectangle { height: 12px; } Muted { text: Fmt.t("format.p1"); font-size: 16px; leading: 24px; } }
-    Rise { order: 3; Rectangle { height: 28px; } Body { text: Fmt.t("format.which"); font-weight: 600; } Rectangle { height: 8px; } }
+    Rise { order: 2; Rectangle { height: 12px; } Typography { variant: TypographyVariant.lead; text: Fmt.t("format.p1"); } }
+    Rise { order: 3; Rectangle { height: 28px; } Typography { text: Fmt.t("format.which"); font-weight: 600; } Rectangle { height: 8px; } }
     Rise {
         order: 4;
         Choice { title: "exFAT"; text: Fmt.t("format.exfat"); }
@@ -41,97 +43,59 @@ export component Format inherits Page {
     }
 }
 
-component NameField inherits Rectangle {
-    // later: when the menu closes it gives the focus back to what had it
-    property <int> used;
-    changed used => { input.focus(); }
-    property <bool> selected: input.anchor-position-byte-offset != input.cursor-position-byte-offset;
-    height: 36px;
-    border-radius: 9.6px;
-    border-width: 1px;
-    border-color: State.label-ok ? Theme.input : Theme.destructive;
-    background: Theme.background;
-    ContextMenuArea {
-        enabled: !State.formatting;
-        Menu {
-            MenuItem { title: Fmt.t("edit.cut"); enabled: root.selected; activated => { input.cut(); root.used += 1; } }
-            MenuItem { title: Fmt.t("edit.copy"); enabled: root.selected; activated => { input.copy(); root.used += 1; } }
-            MenuItem { title: Fmt.t("edit.paste"); activated => { input.paste(); root.used += 1; } }
-            MenuSeparator { }
-            MenuItem { title: Fmt.t("edit.all"); enabled: input.text != ""; activated => { input.select-all(); root.used += 1; } }
-        }
-        TouchArea { enabled: !State.formatting; mouse-cursor: text; clicked => { input.focus(); } }
-        input := TextInput {
-            x: 13px;
-            width: parent.width - 26px;
-            height: 20px;
-            text: State.label;
-            enabled: !State.formatting;
-            font-size: 14px;
-            color: Theme.foreground;
-            vertical-alignment: center;
-            selection-background-color: Theme.selection;
-            selection-foreground-color: Theme.foreground;
-            property <string> asked: State.label;
-            changed asked => { if self.text != asked { self.text = asked; } }
-            edited => { root.take(self.text); }
-            accessible-role: text-input;
-            accessible-label: Fmt.t("format.label");
-            accessible-description: State.label-help;
-            accessible-value: self.text;
-            accessible-enabled: self.enabled;
-            accessible-action-set-value(v) => { self.text = v; root.take(v); }
-        }
-    }
+component NameField inherits Input {
+    text: State.label;
+    enabled: !State.formatting;
+    invalid: !State.label-ok;
+    accessible-label: Fmt.t("format.label");
+    accessible-description: State.label-help;
+    property <string> asked: State.label;
+    changed asked => { if self.text != asked { self.text = asked; } }
     // 11 at most, as the web's field: what goes over is dropped as it is typed
-    function take(text: string) {
+    edited(text) => {
         Act.set-label(text);
-        if input.text != State.label { input.text = State.label; }
+        if self.text != State.label { self.text = State.label; }
     }
-    FocusRing { active: input.has-focus; }
 }
 
 export component FormatSide inherits Side {
     text := SideText {
         Rise { Heading { text: State.title; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
         if State.fault.title != "": Rise {
             order: 2;
             init => { text.content-y = 0; }
             Rectangle { height: 16px; }
             FaultBox { fault: State.fault; }
         }
-        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Muted { text: remark; } }
+        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
 
         if State.format-ready: Rise {
             order: 2;
             Rectangle { height: 20px; }
             VerticalLayout {
                 spacing: 16px;
-                VerticalLayout {
-                    spacing: 6px;
-                    Bare { text: Fmt.t("format.fs"); font-weight: 500; }
-                    RadioCards { label: Fmt.t("format.fs"); options: State.fs-options; chosen: State.fs-chosen; enabled: !State.formatting; picked(i) => { Act.set-fs(i); } }
+                Field {
+                    FieldLabel { text: Fmt.t("format.fs"); accessible-role: none; }
+                    RadioGroup { accessible-label: Fmt.t("format.fs"); options: State.fs-options; current-index: State.fs-chosen; enabled: !State.formatting; selected(i) => { Act.set-fs(i); } }
                 }
-                VerticalLayout {
-                    spacing: 6px;
-                    Bare { text: Fmt.t("format.unit"); font-weight: 500; }
-                    Select { label: Fmt.t("format.unit"); options: State.units; chosen: State.unit-chosen; enabled: !State.formatting; max-list-height: 320px; picked(i) => { Act.set-unit(i); } }
+                Field {
+                    FieldLabel { text: Fmt.t("format.unit"); accessible-role: none; }
+                    Select { label: Fmt.t("format.unit"); items: State.units; current-index: State.unit-chosen; enabled: !State.formatting; max-list-height: 320px; selected(i) => { Act.set-unit(i); } }
                 }
-                VerticalLayout {
-                    spacing: 6px;
-                    Bare { text: Fmt.t("format.label"); font-weight: 500; }
+                Field {
+                    FieldLabel { text: Fmt.t("format.label"); accessible-role: none; }
                     NameField { }
-                    Tiny { text: State.label-help; color: State.label-ok ? Theme.muted-foreground : Theme.destructive; }
+                    FieldDescription { text: State.label-help; invalid: !State.label-ok; }
                 }
             }
         }
         if State.formatting: Rise {
             order: 3;
             Rectangle { height: 20px; }
-            Progress { value: State.percent; label: Fmt.t("format.going"); }
+            Progress { value: State.percent; max: 1; accessible-label: Fmt.t("format.going"); }
             Rectangle { height: 8px; }
-            Muted { text: State.format-progress; font-size: 13px; leading: 18.57px; }
+            Typography { variant: TypographyVariant.small; text: State.format-progress; leading: 18.57px; }
         }
     }
     SideActions {

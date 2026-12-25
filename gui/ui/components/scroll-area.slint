@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: MIT
+// An area that scrolls: with the wheel, with its own thin bar (it can be
+// dragged) and, when `focusable`, with the keyboard.
+// From registry/components/scroll-area.slint of shadcn-slint, only up and down.
+// The app's: ListView, for long lists, and the bar, thinner until the pointer
+// is over it.
+
+import { Theme } from "../theme/tokens.slint";
+import { FocusRing, Keys } from "focus-ring.slint";
+
+// The bar: a track of 10 px with a round thumb that can be dragged.
+component ScrollBar inherits Rectangle {
+    /// How much is seen and how much there is.
+    in property <length> visible-size;
+    in property <length> content-size;
+    /// 0 or negative, as Flickable.content-y.
+    in property <length> offset;
+    callback scrolled(offset: length);
+
+    property <length> track: self.height - 14px;
+    property <length> range: max(0, content-size - visible-size);
+    property <length> thumb: content-size > 0 ? max(track * visible-size / content-size, 24px) : track;
+    property <length> thumb-pos: range > 0 ? 7px + (-offset / range) * (track - thumb) : 7px;
+    property <length> grab;
+    property <bool> held: touch.has-hover || touch.pressed;
+
+    function scroll-to(pos: length) {
+        root.scrolled(-clamp(pos - 7px, 0, root.track - root.thumb) / max(1px, root.track - root.thumb) * root.range);
+    }
+
+    Rectangle {
+        x: parent.width - self.width - 3px;
+        y: root.thumb-pos;
+        width: root.held ? 6px : 3px;
+        height: root.thumb;
+        border-radius: self.width / 2;
+        background: Theme.foreground.transparentize(root.held ? 60% : 78%);
+    }
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                // Out of the thumb, it jumps to the pointer.
+                let at = self.mouse-y;
+                if (at >= root.thumb-pos) && (at <= root.thumb-pos + root.thumb) {
+                    root.grab = at - root.thumb-pos;
+                } else {
+                    root.grab = root.thumb / 2;
+                    root.scroll-to(at - root.grab);
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.scroll-to(self.mouse-y - root.grab);
+            }
+        }
+    }
+}
+
+component ScrollBase inherits Rectangle {
+    /// The keyboard gets to it, when there is something to scroll.
+    in property <bool> focusable;
+    in property <length> ring-offset: -2px;
+    /// 0 or negative, to read it or to move it from outside.
+    in-out property <length> content-y <=> flick.content-y;
+    in-out property <length> content-width <=> flick.content-width;
+    in-out property <length> content-height <=> flick.content-height;
+    out property <length> visible-width <=> flick.width;
+    out property <length> visible-height <=> flick.height;
+
+    property <bool> overflows: flick.content-height > flick.height + 0.5px;
+    property <length> range: flick.content-height - flick.height;
+    property <length> line: 40px;
+
+    // the length of a long list is a guess until its last rows are made
+    property <bool> to-end;
+    changed range => { if to-end { flick.content-y = -max(0px, root.range); } }
+
+    function scroll-by(dy: length) {
+        root.to-end = false;
+        flick.content-y = clamp(flick.content-y - dy, min(0px, -root.range), 0px);
+    }
+
+    forward-focus: focus;
+    focus := Keys {
+        enabled: root.focusable && root.overflows;
+        focus-on-click: true;
+        activated => { root.scroll-by(flick.height); }
+        other-key(key) => {
+            if key == Key.DownArrow { root.scroll-by(root.line); return true; }
+            if key == Key.UpArrow { root.scroll-by(-root.line); return true; }
+            if key == Key.PageDown { root.scroll-by(flick.height); return true; }
+            if key == Key.PageUp { root.scroll-by(-flick.height); return true; }
+            if key == Key.Home { root.scroll-by(-flick.content-height); return true; }
+            if key == Key.End { root.scroll-by(flick.content-height); root.to-end = true; return true; }
+            false
+        }
+
+        flick := Flickable {
+            mouse-drag-pan-enabled: false;
+            flicked => { root.to-end = false; }
+            @children
+        }
+    }
+
+    if root.overflows: ScrollBar {
+        x: parent.width - self.width;
+        width: 10px;
+        visible-size: flick.height;
+        content-size: flick.content-height;
+        offset: flick.content-y;
+        scrolled(offset) => { flick.content-y = offset; }
+    }
+
+    FocusRing {
+        active: focus.ring;
+        radius: root.border-radius;
+        offset: root.ring-offset;
+    }
+}
+
+/// What it holds is a column, at least as tall as the area.
+export component ScrollArea inherits ScrollBase {
+    accessible-role: region;
+
+    content-width: self.width;
+    content-height: max(self.height, inner.preferred-height);
+
+    inner := VerticalLayout {
+        width: root.width;
+        height: root.content-height;
+        @children
+    }
+}
+
+/// Slint makes only the rows in view when a component of this name holds one `for`.
+/// Silent: whoever uses it says what it is.
+export component ListView inherits ScrollBase { @children }

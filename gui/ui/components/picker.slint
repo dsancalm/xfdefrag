@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+// The list of Select: its rows, the tick of the chosen one and the keys.
+// From registry/components/picker.slint of shadcn-slint. The app's: what is
+// typed takes to its option, and a long list makes only the rows in view.
+
+import { Theme } from "../theme/tokens.slint";
+import { Fmt, PickerOption } from "../state.slint";
+import { Icon, IconPaths } from "icon.slint";
+import { ItemContent, ItemDescription, ItemTitle } from "item.slint";
+import { PopoverSurface } from "popup-helpers.slint";
+import { ListView } from "scroll-area.slint";
+
+component PickerRow inherits Rectangle {
+    in property <PickerOption> option;
+
+    HorizontalLayout {
+        padding: 4px;
+        padding-left: 8px;
+        padding-right: 32px;
+
+        ItemContent {
+            spacing: 0;
+            ItemTitle { text: root.option.label; font-weight: Theme.font-normal; }
+            if root.option.description != "": ItemDescription { text: root.option.description; accessible-role: none; }
+        }
+    }
+}
+
+// Only to measure: its `preferred-height` is that of the list with all its options in view.
+export component PickerMeasure inherits Rectangle {
+    in property <[PickerOption]> items;
+
+    height: 0;
+    visible: false;
+    preferred-height: 8px + rows.preferred-height;
+
+    rows := VerticalLayout {
+        x: 0;
+        for option in root.items: PickerRow {
+            option: option;
+            width: root.width - 8px;
+        }
+    }
+}
+
+export component PickerList inherits PopoverSurface {
+    in property <[PickerOption]> items;
+    in property <int> current-index;
+    /// The option lit up.
+    in-out property <int> highlight: -1;
+    callback chosen(index: int);
+
+    property <int> count: items.length;
+    property <string> typed;
+
+    typing := Timer {
+        interval: 1s;
+        running: false;
+        triggered => {
+            self.stop();
+            root.typed = "";
+        }
+    }
+
+    function move(to: int) {
+        let next = clamp(to, 0, root.count - 1);
+        // those that cannot be chosen are at the ends
+        if root.items[next].disabled {
+            return;
+        }
+        root.highlight = next;
+        // Keeps the option lit up in view.
+        let top = next * list.content-height / max(1, root.count);
+        if top + list.content-y < 0 {
+            list.content-y = -top;
+        } else if top + 28px + list.content-y > list.height {
+            list.content-y = list.height - top - 28px;
+        }
+    }
+
+    function choose(index: int) {
+        if !root.items[index].disabled {
+            root.chosen(index);
+        }
+    }
+
+    public function handle-key(event: KeyEvent) {
+        if event.text == Key.DownArrow {
+            move(root.highlight + 1);
+        } else if event.text == Key.UpArrow {
+            move(root.highlight - 1);
+        } else if event.text == Key.PageDown {
+            move(root.highlight + 8);
+        } else if event.text == Key.PageUp {
+            move(root.highlight - 8);
+        } else if event.text == Key.Home {
+            move(0);
+        } else if event.text == Key.End {
+            move(root.count - 1);
+        } else if event.text == Key.Return || event.text == Key.Space {
+            choose(root.highlight);
+        }
+        if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
+            root.typed += event.text;
+            typing.stop();
+            typing.start();
+            let found = Fmt.seek(root.items, root.typed, root.highlight);
+            if found >= 0 {
+                move(found);
+            }
+        }
+    }
+
+    init => { move(self.highlight); }
+
+    border-radius: Theme.radius-lg;
+
+    list := ListView {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+
+        for option[i] in root.items: PickerRow {
+            property <bool> checked: i == root.current-index;
+
+            option: option;
+            width: list.width;
+            border-radius: Theme.radius-sm;
+            background: i == root.highlight && !option.disabled ? Theme.accent : transparent;
+            opacity: option.disabled ? 0.5 : 1;
+            accessible-role: list-item;
+            accessible-label: option.description == "" ? option.label : option.label + ". " + option.description;
+            accessible-enabled: !option.disabled;
+            accessible-item-selectable: true;
+            accessible-item-selected: self.checked;
+            accessible-item-index: i;
+            accessible-item-count: root.count;
+            accessible-action-default => { root.choose(i); }
+
+            TouchArea {
+                mouse-cursor: option.disabled ? default : pointer;
+                changed has-hover => {
+                    if self.has-hover {
+                        root.highlight = i;
+                    }
+                }
+                clicked => { root.choose(i); }
+            }
+
+            if self.checked: Icon {
+                x: parent.width - 24px;
+                source: IconPaths.check;
+            }
+        }
+    }
+}

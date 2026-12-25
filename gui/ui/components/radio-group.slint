@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// A group of options of which one is chosen, as cards in a row; the edge of the
+// chosen one slides from one to the other.
+// It is one stop of Tab: the arrows move the choice.
+// From registry/components/radio-group.slint of shadcn-slint, without its
+// loose pieces (RadioGroupItem): a mark that goes from one card to another
+// belongs to the group, as here the focus and the keys do.
+
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FsOption } from "../state.slint";
+import { FocusRing, Keys, Focus } from "focus-ring.slint";
+import { Typography, TypographyVariant } from "text.slint";
+
+// An option of the list `options`; the group has the focus and the keys.
+component RadioOption inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    in property <bool> checked;
+    in property <bool> enabled;
+    in property <int> index;
+    in property <int> count;
+    callback clicked();
+
+    accessible-role: radio-button;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-label: text + ". " + description;
+    accessible-enabled: enabled;
+    accessible-item-index: index;
+    accessible-item-count: count;
+    accessible-action-default => { clicked(); }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        width: parent.width * (touch.pressed ? 0.98 : 1);
+        height: parent.height * (touch.pressed ? 0.98 : 1);
+        border-radius: Theme.radius-md;
+        border-width: 1px;
+        border-color: root.enabled ? Theme.input : Theme.border;
+        background: !root.enabled ? Theme.card : touch.has-hover ? Theme.accent : Theme.background;
+        animate background, width, height { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+
+        VerticalLayout {
+            padding: 8px;
+            padding-left: 13px;
+            padding-right: 13px;
+            spacing: 2px;
+            alignment: start;
+
+            Typography {
+                text: root.text;
+                color: root.enabled ? Theme.foreground : Theme.muted-foreground;
+                font-weight: Theme.font-semibold;
+                accessible-role: none;
+            }
+            Typography {
+                text: root.description;
+                variant: TypographyVariant.xs;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+export component RadioGroup inherits Rectangle {
+    in property <[FsOption]> options;
+    /// The chosen one; only the app's state changes it.
+    in property <int> current-index: -1;
+    in property <bool> enabled: true;
+    /// The user chose another option.
+    callback selected(index: int);
+
+    property <length> card: (self.width - 8px) / 2;
+
+    function select(index: int) {
+        if !root.enabled || index == root.current-index || !root.options[index].enabled {
+            return;
+        }
+        root.selected(index);
+    }
+
+    function step(delta: int) {
+        root.select(Math.mod(root.current-index + delta + root.options.length, root.options.length));
+    }
+
+    accessible-role: radio-group;
+    accessible-orientation: horizontal;
+    accessible-enabled: enabled;
+
+    forward-focus: focus;
+    focus := Keys {
+        enabled: root.enabled;
+        other-key(key) => {
+            if key == Key.DownArrow || key == Key.RightArrow {
+                root.step(1);
+                return true;
+            }
+            if key == Key.UpArrow || key == Key.LeftArrow {
+                root.step(-1);
+                return true;
+            }
+            false
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        for option[i] in root.options: RadioOption {
+            width: root.card;
+            text: option.name;
+            description: option.note;
+            checked: i == root.current-index;
+            enabled: root.enabled && option.enabled;
+            index: i;
+            count: root.options.length;
+            clicked => {
+                Focus.keyboard = false;
+                focus.focus();
+                root.select(i);
+            }
+        }
+    }
+
+    // The mark of the chosen one.
+    Rectangle {
+        x: root.current-index * (root.card + 8px);
+        width: root.card;
+        border-radius: Theme.radius-md;
+        border-width: 2px;
+        border-color: Theme.primary;
+        animate x { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
+
+        FocusRing {
+            active: focus.ring;
+            radius: parent.border-radius;
+        }
+    }
+}

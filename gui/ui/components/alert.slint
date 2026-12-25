@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// A boxed notice: icon, title and description, in three variants.
+// What you put inside goes below the description.
+// From registry/components/alert.slint of shadcn-slint. The app's: `grab`, the
+// colours, and that a screen reader is interrupted only by what is not `default`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Landing } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Typography, TypographyVariant } from "text.slint";
+
+export enum AlertVariant { default, destructive, warning }
+
+export component Alert inherits Rectangle {
+    /// To the left (one of IconPaths). Empty: none.
+    in property <string> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <AlertVariant> variant: AlertVariant.default;
+    /// It stands where the heading was: it takes the focus.
+    in property <bool> grab;
+
+    property <bool> destructive: variant == AlertVariant.destructive;
+    property <bool> warning: variant == AlertVariant.warning;
+    property <color> fg: destructive ? Theme.destructive : warning ? Theme.warning-foreground : Theme.foreground;
+
+    vertical-stretch: 0;
+    // 6 % of the red in the card's colour, as CSS mixes it in oklch
+    background: destructive ? (Theme.is-dark ? #26211A : #F5F0E8) : warning ? Theme.warning : Theme.card;
+    border-radius: Theme.radius-lg;
+    border-width: 1px;
+    border-color: destructive ? Theme.destructive.transparentize(65%) : warning ? transparent : Theme.border;
+    accessible-role: groupbox;
+    accessible-label: title;
+    accessible-description: description;
+    accessible-live-region: destructive || warning ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+
+    landing := Landing { }
+    init => { if grab { landing.take(); } }
+
+    HorizontalLayout {
+        padding: 13px;
+        padding-left: 15px;
+        padding-right: 15px;
+        spacing: 10px;
+
+        if root.icon != "": VerticalLayout {
+            padding-top: 1px;
+            alignment: start;
+            Icon {
+                source: root.icon;
+                color: root.fg;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: start;
+
+            Typography {
+                text: root.title;
+                color: root.fg;
+                font-weight: Theme.font-semibold;
+            }
+            if root.description != "": Typography {
+                text: root.description;
+                variant: TypographyVariant.small;
+                color: root.destructive ? Theme.foreground : root.fg;
+            }
+
+            @children
+        }
+    }
+}

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// A line of text to write, with its invalid state and its focus ring.
+// The text moves sideways so that the cursor is always in view.
+// From registry/components/input.slint of shadcn-slint. The app's: the menu of
+// the right button, as in every field of the system.
+
+import { Theme } from "../theme/tokens.slint";
+import { Fmt } from "../state.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component Input inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <bool> enabled: true;
+    /// The value is wrong (aria-invalid): the edge and the ring, red.
+    in property <bool> invalid;
+    /// The user changed the text.
+    callback edited(text: string);
+
+    // later: when the menu closes it gives the focus back to what had it
+    property <int> used;
+    changed used => { input.focus(); }
+    property <bool> selected: input.anchor-position-byte-offset != input.cursor-position-byte-offset;
+
+    min-width: 80px;
+    height: 36px;
+    horizontal-stretch: 1;
+    // `focus()` on the Input takes the focus to the text.
+    forward-focus: input;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: invalid ? Theme.destructive : Theme.input;
+    background: Theme.background;
+    opacity: enabled ? 1 : 0.5;
+
+    accessible-role: text-input;
+    accessible-value: text;
+    accessible-enabled: enabled;
+    accessible-action-set-value(text) => {
+        root.text = text;
+        root.edited(text);
+    }
+
+    ContextMenuArea {
+        enabled: root.enabled;
+        Menu {
+            MenuItem { title: Fmt.t("edit.cut"); enabled: root.selected; activated => { input.cut(); root.used += 1; } }
+            MenuItem { title: Fmt.t("edit.copy"); enabled: root.selected; activated => { input.copy(); root.used += 1; } }
+            MenuItem { title: Fmt.t("edit.paste"); activated => { input.paste(); root.used += 1; } }
+            MenuSeparator { }
+            MenuItem { title: Fmt.t("edit.all"); enabled: input.text != ""; activated => { input.select-all(); root.used += 1; } }
+        }
+
+        // A click on the padding takes the focus to the text too.
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+
+        Rectangle {
+            x: 13px;
+            width: root.width - 26px;
+            clip: true;
+
+            input := TextInput {
+                width: max(parent.width, self.preferred-width);
+                height: parent.height;
+                enabled: root.enabled;
+                color: Theme.foreground;
+                font-size: Theme.text-sm;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.foreground;
+                accessible-role: none;
+
+                edited => { root.edited(self.text); }
+
+                // Moves the text so that the cursor does not leave what is in view.
+                cursor-position-changed(pos) => {
+                    if pos.x + self.x < 0 {
+                        self.x = -pos.x;
+                    } else if pos.x + self.x > parent.width - self.text-cursor-width {
+                        self.x = parent.width - self.text-cursor-width - pos.x;
+                    }
+                }
+            }
+        }
+    }
+
+    // In a text field the ring is seen with any focus, after a click too.
+    FocusRing {
+        active: input.has-focus;
+        radius: root.border-radius;
+        color: root.invalid ? Theme.destructive : Theme.ring;
+    }
+}

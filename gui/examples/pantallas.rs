@@ -125,11 +125,11 @@ fn copy_row(name: &str, size: f64, dir: &str, why: &str) -> CopyRow {
         remove_label: s(tv("copy.remove", &[("a", name.into())])),
     }
 }
-fn option(text: &str, why: &str) -> SelectOption {
-    SelectOption {
-        text: s(text),
-        why: s(t(why)),
-        enabled: why.is_empty(),
+fn option(text: &str, why: &str) -> PickerOption {
+    PickerOption {
+        label: s(text),
+        description: s(t(why)),
+        disabled: !why.is_empty(),
     }
 }
 
@@ -905,7 +905,7 @@ fn main() {
     fmt.on_bytes(|n| bytes(n.into()).into());
     fmt.on_words(|x| list(x.split_whitespace().map(SharedString::from).collect()));
     fmt.on_seek(|options, typed, at| {
-        let text = |o: SelectOption| if o.enabled { o.text } else { "".into() };
+        let text = |o: PickerOption| if o.disabled { "".into() } else { o.label };
         seek(&options.iter().map(text).collect::<Vec<_>>(), &typed, at)
     });
     answer(&app);

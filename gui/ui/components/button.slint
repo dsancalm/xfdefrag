@@ -1,80 +1,96 @@
 // SPDX-License-Identifier: MIT
-// The button of shadcn/ui, with the variants and sizes the app uses.
-import { Theme, Motion } from "../theme/tokens.slint";
-import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { Icon } from "icon.slint";
-import { Bare } from "text.slint";
+// A button with the variants and sizes of shadcn/ui that the app uses.
+// From registry/components/button.slint of shadcn-slint. The app's: the light
+// and the shadow of a filled one, the press, and texts that can still be read
+// when it is off.
 
-export enum ButtonVariant { default, outline, ghost, destructive, link }
-export enum ButtonSize { default, sm, lg, icon }
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FocusRing, Keys, Focus } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Typography } from "text.slint";
+
+export enum ButtonVariant { default, destructive, outline, ghost, link }
+
+export enum ButtonSize { default, sm, lg, icon, icon-sm }
 
 export component Button inherits Rectangle {
-    in property <ButtonVariant> variant;
-    in property <ButtonSize> size;
+    /// Empty in the icon sizes: they need an `accessible-label`.
     in property <string> text;
+    /// Before the text (one of IconPaths).
     in property <string> icon;
     in property <length> icon-size: 16px;
     in property <color> icon-color: fg;
-    /// The name, when there is no text.
-    in property <string> label: text;
+    in property <ButtonVariant> variant: ButtonVariant.default;
+    in property <ButtonSize> size: ButtonSize.default;
     in property <bool> enabled: true;
     /// Looks off and does nothing, but keeps the focus.
     in property <bool> idle;
+    /// The text at the start, not in the middle.
     in property <bool> align-start;
-    in property <length> pad-start: size == ButtonSize.sm ? 13px : size == ButtonSize.lg ? 25px : size == ButtonSize.icon || variant == ButtonVariant.link ? 0px : 17px;
+    in property <length> pad-start: icon-only || variant == ButtonVariant.link ? 0 : size == ButtonSize.sm ? 13px : size == ButtonSize.lg ? 25px : 17px;
     in property <length> pad-end: pad-start;
-    in property <length> font-size: size == ButtonSize.lg ? 15px : 14px;
-    in property <int> font-weight: 500;
+    in property <length> font-size: size == ButtonSize.lg ? 15px : Theme.text-sm;
+    in property <int> font-weight: Theme.font-medium;
     in property <color> fg: variant == ButtonVariant.default ? Theme.primary-foreground
-        : variant == ButtonVariant.destructive ? Theme.destructive-foreground : Theme.foreground;
+        : variant == ButtonVariant.destructive ? Theme.destructive-foreground
+        : Theme.foreground;
     callback clicked();
-    out property <bool> hover: touch.has-hover && enabled && !idle;
 
+    property <bool> icon-only: size == ButtonSize.icon || size == ButtonSize.icon-sm;
+    property <length> box: size == ButtonSize.sm || size == ButtonSize.icon-sm ? 32px
+        : size == ButtonSize.lg ? 44px
+        : variant == ButtonVariant.link ? 24px
+        : 36px;
+    property <bool> active: enabled && !idle;
+    property <bool> hovered: touch.has-hover && active;
+    property <bool> down: touch.pressed && hovered;
     property <bool> filled: variant == ButtonVariant.default || variant == ButtonVariant.destructive;
-    property <bool> down: touch.pressed && touch.has-hover && !idle;
     property <color> base: variant == ButtonVariant.default ? Theme.primary
         : variant == ButtonVariant.destructive ? Theme.destructive
         : variant == ButtonVariant.link ? transparent
-        : hover ? Theme.accent
+        : hovered ? Theme.accent
         : variant == ButtonVariant.outline ? Theme.background : Theme.accent.transparentize(100%);
-    // brightness(1.1) and brightness(0.9)
-    property <bool> off: !enabled || idle;
-    // off, a filled one goes grey but its text can still be read
-    property <brush> face: off && filled ? Theme.muted : down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
+    // off, a filled one goes grey; the rest is brightness(0.9) and brightness(1.1)
+    property <brush> face: !active && filled ? Theme.muted : down ? base.darker(0.111) : filled && hovered ? base.brighter(0.1) : base;
     property <float> scale: down ? 0.98 : 1;
-    animate face { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
-    animate scale { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
+    animate face { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+    animate scale { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
 
-    height: size == ButtonSize.sm ? 32px : size == ButtonSize.lg ? 44px : size == ButtonSize.icon ? 36px : variant == ButtonVariant.link ? 24px : 36px;
-    min-width: size == ButtonSize.icon ? self.height : row.preferred-width;
+    min-width: icon-only ? box : row.preferred-width;
     preferred-width: self.min-width;
     horizontal-stretch: 0;
-    forward-focus: keys;
-    accessible-role: button;
-    accessible-label: label;
-    accessible-enabled: enabled && !idle;
-    accessible-action-default => { if root.enabled && !root.idle { root.clicked(); } }
+    height: box;
+    border-radius: Theme.radius-md;
 
-    keys := Keys {
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: active;
+    accessible-action-default => { if active { clicked(); } }
+
+    forward-focus: focus;
+    focus := Keys {
         enabled: root.enabled;
-        activated => { if !root.idle { root.clicked(); } }
+        activated => { if root.active { root.clicked(); } }
     }
+
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.active ? pointer : default;
         clicked => {
-            Input.keyboard = false;
-            keys.focus();
-            if !root.idle { root.clicked(); }
+            Focus.keyboard = false;
+            focus.focus();
+            if root.active { root.clicked(); }
         }
     }
 
+    // What shrinks when it is pressed.
     Rectangle {
         width: parent.width * root.scale;
         height: parent.height * root.scale;
-        opacity: root.off && !root.filled ? 0.5 : 1;
+        opacity: root.active || root.filled ? 1 : 0.5;
 
         Rectangle {
-            border-radius: 9.6px;
+            border-radius: root.border-radius;
             background: root.face;
             border-width: root.variant == ButtonVariant.outline ? 1px : 0;
             border-color: Theme.input;
@@ -83,36 +99,50 @@ export component Button inherits Rectangle {
             drop-shadow-color: !root.filled ? transparent : Theme.is-dark ? #00000080 : #1C1B1938;
         }
         // light from above, inside the edge
-        if root.filled && !root.off: Rectangle {
-            x: 1px; y: 1px;
-            width: parent.width - 2px; height: parent.height - 2px;
-            border-radius: 8.6px;
+        if root.filled && root.active: Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            border-radius: root.border-radius - 1px;
             background: #ffffff.transparentize(Theme.is-dark ? 72% : 84%);
-            Rectangle { y: 1px; height: parent.height - 1px; border-radius: 8.6px; background: root.face; }
+            Rectangle { y: 1px; height: parent.height - 1px; border-radius: root.border-radius - 1px; background: root.face; }
         }
+
         row := HorizontalLayout {
             padding-left: root.pad-start;
             padding-right: root.pad-end;
             spacing: root.size == ButtonSize.sm ? 6px : 8px;
             alignment: root.align-start ? start : center;
             cross-axis-alignment: center;
-            if root.icon != "": Icon { source: root.icon; size: root.icon-size; color: root.icon-color; }
-            if root.text != "": Bare {
+
+            if root.icon != "": Icon {
+                source: root.icon;
+                size: root.icon-size;
+                color: root.icon-color;
+            }
+            if root.text != "": Typography {
                 text: root.text;
-                color: root.off && root.filled ? Theme.muted-foreground : root.fg;
+                color: !root.active && root.filled ? Theme.muted-foreground : root.fg;
                 font-size: root.font-size * root.scale;
                 font-weight: root.font-weight;
                 vertical-alignment: center;
                 wrap: no-wrap;
+                accessible-role: none;
             }
-            @children
         }
+
+        // The line under a link.
         if root.variant == ButtonVariant.link: Rectangle {
             y: parent.height / 2 + 8px;
             height: 1px;
-            background: root.hover ? Theme.foreground : Theme.input;
-            animate background { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+            background: root.hovered ? Theme.foreground : Theme.input;
+            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
         }
     }
-    FocusRing { active: keys.ring; }
+
+    FocusRing {
+        active: focus.ring;
+        radius: root.border-radius;
+    }
 }
