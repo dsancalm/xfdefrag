@@ -123,24 +123,21 @@ export component Drives inherits Rectangle {
             padding-left: 24px;
             padding-right: 32px;
 
-            HorizontalLayout {
+            VerticalLayout {
                 padding-bottom: 20px;
-                spacing: 16px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 4px;
-                    title := Heading { text: Fmt.t("drives.title"); large: true; grab: true; }
-                    Typography { variant: TypographyVariant.muted; text: Fmt.t("drives.lead"); }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 0;
-                    alignment: end;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    title := Heading { text: Fmt.t("drives.title"); large: true; grab: true; horizontal-stretch: 1; }
                     HorizontalLayout {
+                        horizontal-stretch: 0;
+                        padding-top: 9px;
                         spacing: 6px;
                         VerticalLayout { alignment: center; Spinner { hidden: root.covered; } }
-                        Typography { variant: TypographyVariant.small; text: Fmt.t("drives.scanning"); leading: 18.57px; wrap: no-wrap; }
+                        Typography { variant: TypographyVariant.small; text: Fmt.t("drives.scanning"); leading: 18.57px; wrap: no-wrap; vertical-alignment: center; }
                     }
                 }
+                Typography { variant: TypographyVariant.muted; text: Fmt.t("drives.lead"); }
             }
 
             // for screen readers: the list changes without anyone asking

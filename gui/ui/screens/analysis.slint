@@ -91,8 +91,8 @@ export component Analysis inherits Side {
             toggled(on) => { Act.set-consolidate(on); }
         }
         if State.go-label != "": Rectangle { height: 0; }
-        if State.go-label != "": Button { size: ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
-        Button { variant: State.nothing ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
+        if State.go-label != "": Button { size: State.nothing ? ButtonSize.default : ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        Button { size: State.nothing ? ButtonSize.lg : ButtonSize.default; variant: State.nothing ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
         Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
     }
 }

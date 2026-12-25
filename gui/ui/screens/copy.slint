@@ -57,7 +57,7 @@ component QueueRow inherits Rectangle {
                     ItemContent {
                         min-width: 0;
                         ItemTitle { text: root.file.name; Tooltip { TooltipContent { text: root.file.name; } } }
-                        ItemDescription { text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; }
+                        ItemDescription { text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
                         if root.file.why != "": ItemDescription { text: root.file.why; color: Theme.destructive; }
                     }
                     ItemActions { width: 16px; } // the room of the button to remove it

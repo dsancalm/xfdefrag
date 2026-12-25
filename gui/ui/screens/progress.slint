@@ -36,11 +36,13 @@ export component Working inherits Side {
                     font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1;
                 }
                 // on the same baseline
-                VerticalLayout { padding-top: 26.5px; Typography { variant: TypographyVariant.small; text: State.of-text; leading: 18.57px; wrap: no-wrap; } }
+                if !State.of-below: VerticalLayout { padding-top: 26.5px; Typography { variant: TypographyVariant.small; text: State.of-text; leading: 18.57px; wrap: no-wrap; } }
             }
             Rectangle { height: 8px; }
         }
-        Rise { order: 2; Progress { value: State.percent; max: 1; accessible-label: State.title; } }
+        Rise { order: 2; Progress { value: State.percent; max: 1; accessible-label: State.title; }
+            if State.of-below: VerticalLayout { padding-top: 8px; Typography { variant: TypographyVariant.small; text: State.of-text; leading: 18.57px; } }
+        }
         Rise {
             order: 3;
             Rectangle { height: 20px; }
@@ -48,7 +50,7 @@ export component Working inherits Side {
                 accessible-role: AccessibleRole.text;
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
-                Typography { variant: TypographyVariant.small; accessible-role: none; text: State.phase; }
+                if State.phase != "": Typography { variant: TypographyVariant.small; accessible-role: none; text: State.phase; }
                 if State.file != "": Typography { accessible-role: none; text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { TooltipContent { text: State.file-full; } } }
                 if State.file-dir != "": Typography { variant: TypographyVariant.small; accessible-role: none; text: State.file-dir; }
             }

@@ -447,8 +447,13 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
             })));
             st.set_percent(0.58);
             st.set_percent_text(s(i18n::percent(0.58)));
+            st.set_of_below(name == "progress-copy");
             st.set_of_text(s(tv(
-                "progress.of",
+                if name == "progress-copy" {
+                    "progress.verified"
+                } else {
+                    "progress.of"
+                },
                 &[("a", bytes(187e6)), ("b", bytes(322e6))],
             )));
             st.set_stopping(name == "progress-stopping");

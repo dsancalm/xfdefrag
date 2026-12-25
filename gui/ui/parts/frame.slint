@@ -2,7 +2,7 @@
 // The window of every screen after the drive list: the top bar and the map on
 // the left, the task panel on the right.
 import { Area, Theme, Motion } from "../theme/tokens.slint";
-import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
+import { Act, Fact, Fmt, Glyph, Map, Screen, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { IconPaths } from "../components/icon.slint";
 import { Typography, TypographyVariant } from "../components/text.slint";
@@ -196,6 +196,8 @@ export component MapPanel inherits ScrollArea {
             order: 2;
             FlexboxLayout {
                 padding-top: 9px;
+                // the gaps come in once there is a file: in a narrow window, on a second line
+                min-height: State.screen == Screen.copy && Area.width < 960px ? 47px : 0;
                 spacing-horizontal: 20px;
                 spacing-vertical: 6px;
                 flex-wrap: wrap;

@@ -20,7 +20,7 @@ export component Page inherits ScrollArea {
         alignment: start;
         HorizontalLayout {
             // 24 from the edge, as the map; in the middle when there is room
-            padding-left: max(0px, (root.width - 668px) / 2);
+            padding-left: root.width >= 860px ? (root.width - 668px) / 2 : 0px;
             alignment: start;
             VerticalLayout {
                 width: min(620px, root.width);

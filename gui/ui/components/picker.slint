@@ -20,7 +20,7 @@ component PickerRow inherits Rectangle {
 
         ItemContent {
             spacing: 0;
-            ItemTitle { text: root.option.label; font-weight: Theme.font-normal; }
+            ItemTitle { text: root.option.label; font-weight: Theme.font-normal; opacity: root.option.disabled ? 0.5 : 1; }
             if root.option.description != "": ItemDescription { text: root.option.description; accessible-role: none; }
         }
     }
@@ -128,7 +128,6 @@ export component PickerList inherits PopoverSurface {
             width: list.width;
             border-radius: Theme.radius-sm;
             background: i == root.highlight && !option.disabled ? Theme.accent : transparent;
-            opacity: option.disabled ? 0.5 : 1;
             accessible-role: list-item;
             accessible-label: option.description == "" ? option.label : option.label + ". " + option.description;
             accessible-enabled: !option.disabled;

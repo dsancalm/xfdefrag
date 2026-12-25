@@ -299,7 +299,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.click(tx("Copiar más archivos", "Copy more files"))
     pick(folder, big, mid, small, iso)
     s.wait(lambda: queue() == [big, iso, mid, small], 10, "largest first")
-    s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each one in one piece"))
+    s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each in one piece"))
     # the same name from another folder would replace the first one
     other = os.path.join(folder, "otra")
     os.mkdir(other)

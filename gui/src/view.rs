@@ -568,7 +568,13 @@ impl<S: System> View<S> {
         s.set_cell_note(match map {
             Some(m) => {
                 let size = (m.per * m.cluster_size) as f64;
-                tv("map.cell", &[("a", bytes(size))]).into()
+                // of a few clusters, it is said as they are: 64 KB, not 65,5
+                let size = if size < 1048576.0 {
+                    block_size(size)
+                } else {
+                    bytes(size)
+                };
+                tv("map.cell", &[("a", size)]).into()
             }
             None => SharedString::default(),
         });
@@ -1321,12 +1327,11 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     };
     s.set_percent((pct / 100.0) as f32);
     s.set_percent_text(running_percent(pct / 100.0).into());
+    s.set_of_below(copying);
     s.set_of_text(if total > 0 {
         // the percentage is of both, and the figure alone would contradict it
         let (key, done) = match p {
-            Some(p) if copying && p.bytes_verified > 0 && done >= total => {
-                ("progress.verified", p.bytes_verified)
-            }
+            Some(p) if copying && p.bytes_verified > 0 => ("progress.verified", p.bytes_verified),
             _ if copying => ("progress.copied", done),
             _ => ("progress.of", done),
         };
@@ -1466,7 +1471,11 @@ fn result(d: &Data, s: &State) -> Panel {
         go_enabled: true,
         ..Panel::default()
     };
-    let took = duration(w.elapsed);
+    let took = if w.elapsed < 1.0 {
+        t("result.instant").into()
+    } else {
+        duration(w.elapsed)
+    };
     let mount = released_note(w.released).to_string();
     let mut lead = vec![];
     if copy {
@@ -1871,6 +1880,7 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
         let (strong, text) = match queue.len() {
             0 => return Note::default(),
             1 => (t("copy.fits").to_string(), ""),
+            2 => (t("copy.fitBoth").to_string(), t("copy.fitAllRest")),
             n => (
                 tv("copy.fitAll", &[("n", num(n as f64))]),
                 t("copy.fitAllRest"),
