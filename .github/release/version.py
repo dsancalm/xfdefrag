@@ -12,14 +12,15 @@ requests merged since the last version's tag (release.yml).
 
 Titles are "type: summary" (CONTRIBUTING.md): feat raises the minor version,
 and fix the patch one. Run from the root of the repository, with its whole
-history."""
+history; bump asks GitHub for the titles, with gh."""
+import json
 import re
 import subprocess
 import sys
 
 TITLE = re.compile(r"(feat|fix|docs|refactor|test|ci|chore): (\S.*)")
 APP = ["gui", "rust/engine", "rust/Cargo.toml"]    # what the packages are built from
-URL = "https://github.com/dsancalm/xfdefrag/pull/"
+REPO = "dsancalm/xfdefrag"
 TOML = r'(?m)^(version = ")([^"]+)'    # the first one: [package]
 LOCK = r'(name = "%s"\nversion = ")([^"]+)'
 PLACES = [("gui/Cargo.toml", TOML), ("rust/engine/Cargo.toml", TOML),
@@ -56,22 +57,33 @@ def check():
     return version
 
 
+def pull_request(commit):
+    """[number, title] of the pull request that brought the commit to main, or
+    None. Asked to GitHub because a squash or a rebase may not keep the title."""
+    found = subprocess.run(["gh", "api", f"repos/{REPO}/commits/{commit}/pulls"],
+                           check=True, stdout=subprocess.PIPE, text=True).stdout
+    return next(([pr["number"], pr["title"]] for pr in json.loads(found) if pr["merged_at"]), None)
+
+
 def merged(last):
     """(type, line for the changelog) of what changed the app since the tag
-    last, oldest first. A merge commit has the pull request's title in its body."""
-    log = git("log", "--reverse", "--first-parent", "--format=%s%x1f%b%x1e", f"{last}..HEAD", "--", *APP)
-    for commit in log.split("\x1e")[:-1]:
-        title, body = commit.strip("\n").split("\x1f")
-        if re.fullmatch(r"chore: v[\d.]+", title):    # release.yml's own commit
+    last, oldest first: one for each pull request, or commit without one."""
+    log = git("log", "--reverse", "--first-parent", "--format=%H %s", f"{last}..HEAD", "--", *APP)
+    seen = set()
+    for line in log.splitlines():
+        commit, subject = line.split(" ", 1)
+        if re.fullmatch(r"chore: v[\d.]+", subject):    # release.yml's own commit
             continue
-        number = None
-        if merge := re.match(r"Merge pull request #(\d+) ", title):
-            title, number = body.strip().split("\n")[0], merge[1]
-        elif squash := re.fullmatch(r"(.*) \(#(\d+)\)", title):
-            title, number = squash.groups()
+        number, title = pull_request(commit) or (None, subject)
+        if number in seen:    # a rebase leaves its commits one by one
+            continue
+        link = ""
+        if number:
+            seen.add(number)
+            link = f" ([#{number}](https://github.com/{REPO}/pull/{number}))"
         found = TITLE.fullmatch(title)
         kind, text = found.groups() if found else ("chore", title)
-        yield kind, text[:1].upper() + text[1:] + (f" ([#{number}]({URL}{number}))" if number else "")
+        yield kind, text[:1].upper() + text[1:] + link
 
 
 def bump(force):

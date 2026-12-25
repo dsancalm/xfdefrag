@@ -62,6 +62,8 @@ jobs:
         run: python3 .github/release/version.py title "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq .title)"
       - name: Work out the version and, on main, write it
         id: v
+        env:
+          GH_TOKEN: ${{ github.token }}    # version.py asks for the titles
         run: |
           publish=false
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then

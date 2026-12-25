@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 import version
 
@@ -24,6 +25,10 @@ class Version(unittest.TestCase):
         self.start = os.getcwd()
         self.dir = tempfile.mkdtemp()
         self.number = 70
+        self.titles = {}    # what GitHub would answer
+        patch = unittest.mock.patch.object(version, "pull_request", self.titles.get)
+        patch.start()
+        self.addCleanup(patch.stop)
         for path in {path for path, _ in version.PLACES}:
             copy = pathlib.Path(self.dir, path)
             copy.parent.mkdir(parents=True, exist_ok=True)
@@ -41,16 +46,27 @@ class Version(unittest.TestCase):
         os.chdir(self.start)
         shutil.rmtree(self.dir)
 
-    def merge(self, title, path="gui/app.rs"):
-        """As GitHub merges a pull request, with a commit whose message must not count."""
+    def merge(self, title, path="gui/app.rs", how="merge"):
+        """As GitHub merges a pull request, in its three ways. Its commits have
+        another message, which must not count."""
         self.number += 1
         git("checkout", "-qb", "pr")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(title + "\n")
-        git("add", ".")
-        git("commit", "-qm", "feat: a commit inside the pull request")
+        for part in "one", "two":
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(title + part + "\n")
+            git("add", ".")
+            git("commit", "-qm", f"feat: commit {part} of the pull request")
         git("checkout", "-q", "main")
-        git("merge", "-q", "--no-ff", "pr", "-m", f"Merge pull request #{self.number} from x/pr", "-m", title)
+        before = version.git("rev-parse", "HEAD").strip()
+        if how == "merge":
+            git("merge", "-q", "--no-ff", "pr", "-m", f"Merge pull request #{self.number} from x/pr")
+        elif how == "squash":
+            git("merge", "-q", "--squash", "pr")
+            git("commit", "-qm", f"Whatever the commit said (#{self.number})")
+        else:
+            git("merge", "-q", "--ff-only", "pr")
+        for commit in version.git("rev-list", f"{before}..HEAD").split():
+            self.titles[commit] = [self.number, title]
         git("branch", "-qD", "pr")
 
     def section(self):
@@ -104,12 +120,20 @@ class Version(unittest.TestCase):
         self.assertNotIn("1.7.1", version.read("CHANGELOG.md"))
         self.assertIn("Uno", self.section())
 
-    def test_a_squashed_pull_request(self):
+    def test_any_way_to_merge_counts_once_with_its_title(self):
+        for how in "merge", "squash", "rebase":
+            with self.subTest(how):
+                self.merge(f"fix: con {how}", how=how)
+                self.assertEqual(version.bump(False), "1.7.1")
+                self.assertEqual(self.section().count(f"- Con {how} ([#{self.number}]"), 1)
+        self.assertNotIn("ommit", self.section())
+
+    def test_a_commit_without_a_pull_request(self):
         version.write("gui/app.rs", "x")
         git("add", ".")
-        git("commit", "-qm", "fix: tres (#90)")
+        git("commit", "-qm", "fix: tres")
         self.assertEqual(version.bump(False), "1.7.1")
-        self.assertIn("- Tres ([#90]", self.section())
+        self.assertIn("- Tres\n", self.section())
 
     def test_places_that_do_not_agree(self):
         version.write("rust/engine/Cargo.toml", version.read("rust/engine/Cargo.toml").replace("1.7.0", "1.6.9"))
