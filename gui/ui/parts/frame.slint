@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The window of every screen after the drive list: the top bar and the map on
 // the left, the task panel on the right.
-import { Theme, Motion } from "../theme/tokens.slint";
+import { Area, Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fact, Fmt, Glyph, Map, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Icons } from "../components/icon.slint";
@@ -123,8 +123,11 @@ export component MapPanel inherits ScrollArea {
             accessible-label: State.map-empty == "" ? State.map-label : State.map-empty;
 
             property <length> inner: self.width - 24px;
+            // the bar, the title, the legend and the figures take 290
+            property <length> room: Area.height - 290px;
             changed inner => { Map.width = self.inner; Map.resized(); }
-            init => { Map.width = self.inner; Map.resized(); }
+            changed room => { Map.room = self.room; Map.resized(); }
+            init => { Map.width = self.inner; Map.room = self.room; Map.resized(); }
 
             area := Rectangle {
                 x: 12px; y: 12px;

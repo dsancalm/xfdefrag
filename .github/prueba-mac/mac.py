@@ -73,7 +73,7 @@ def main():
     for w, h in ((900, 640), (1500, 950)): ax("size", w, h); shot(f"02-analisis-{w}", 1.5)
     ax("size", 1080, 740)
     v = video("03-copiar", 7); click("Copiar archivos en una pieza"); see("Carpeta de destino"); v.wait(); shot("03-copiar")
-    src = f"{tmp}/pelicula.mkv"; open(src, "wb").write(os.urandom(3_000_000)); click("Elegir archivos"); pick(src)
+    src = f"{tmp}/pelicula.mkv"; open(src, "wb").write(os.urandom(150_000)); click("Elegir archivos"); pick(src)
     v = video("04-huecos", 7); see("cabe", 30); v.wait(); shot("04-huecos")
     m = next(n for n in nodes() if "Mapa de cl" in name(n))["box"]; note("mapa", m)
     v = video("04b-pasar-por-el-mapa", 6)
@@ -83,6 +83,7 @@ def main():
         ax("click", m[0] + m[2] * (.99 - k * .02), m[1] + m[3] * .5); time.sleep(.3)
         if text() != before: break
     note("clics hasta un hueco:", k + 1); shot("04c-otro-hueco", 1)
+    if "mini" in sys.argv: return stop()
     time.sleep(.6); click("Copiar en una pieza"); v = video("05-copiando", 5); v.wait(); see("Copiado en una pieza", 200); shot("05-copiado", 1)
     click("Analizar otra vez"); see("Agrupar también", 60); click("Agrupar también"); shot("06-agrupar", 1); click("Desfragmentar…"); see("Revisa el plan"); shot("06-plan", 1)
     time.sleep(.6); click("Desfragmentar ahora"); time.sleep(3); v = video("07-desfragmentando", 8); v.wait(); shot("07-desfragmentando"); measure("desfragmentando", 10)

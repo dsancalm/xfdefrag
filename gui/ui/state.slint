@@ -44,10 +44,12 @@ export global Fmt {
 export global Map {
     /// One image per row of cells, top to bottom: only the rows that change are drawn again.
     in property <[image]> rows;
-    /// Columns of the map: its height is width / 64 * rows.length.
-    out property <int> cols: 64;
+    /// Columns of the map: its height is width / cols * rows.length.
+    in property <int> cols: 64;
     /// The width of the map on the screen; the window writes it, map.rs fits the images to it.
     in-out property <length> width;
+    /// The height there is for it, whatever the screen has below; the window writes it.
+    in-out property <length> room;
     /// The pointer is over a cell that can be chosen.
     in property <bool> pointer;
     /// Something moves: the window calls `frame` each time the screen draws.

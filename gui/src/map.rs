@@ -113,9 +113,13 @@ fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
         out.push(match shape {
             Shape::Full => boxed([inset, inset, s, s], r),
             Shape::Halves => {
-                let gap = units((u / dpr * 1.5).round().max(1.));
-                let h = (s - gap) / 2.;
-                boxed([inset, inset, h, s], r / 2.) + boxed([inset + h + gap, inset, h, s], r / 2.)
+                // closer to each other than to the next cell, or they would not
+                // look like two of the same; on whole pixels, or like a blur
+                let gap = (s * 0.11).round().max(1.);
+                let h = ((s - gap) / 2.).floor().max(1.);
+                let rest = s - h - gap;
+                boxed([inset, inset, h, s], r / 2.)
+                    + boxed([inset + h + gap, inset, rest, s], r / 2.)
             }
             Shape::Hatch => {
                 let wide = units(1.).max(u * 1.2);
@@ -174,8 +178,8 @@ struct Row {
     /// not made until something moves.
     images: [Option<Pixels>; 2],
     shown: usize,
-    /// the pixels of the targets' outline that fall here
-    outline: Vec<u32>,
+    /// what joins the cells of a target into one block: x, y, width and height
+    joins: Vec<[usize; 4]>,
 }
 
 /// How far the fades that cross the whole map are in a frame, 0 to 1.
@@ -189,7 +193,7 @@ struct Levels {
 #[derive(Clone, Default, PartialEq)]
 pub struct Shown {
     pub cells: Vec<u8>,
-    /// first and last cell of each stretch to outline (copy)
+    /// first and last cell of each stretch where a file goes (copy)
     pub targets: Vec<(usize, usize)>,
     /// cells to mark: 1 (copy: the gaps the file fits in)
     pub marks: Option<Vec<u8>>,
@@ -314,6 +318,13 @@ impl MapView {
         }
     }
 
+    /// As few columns as fit in `room`, the height there is for the map: the
+    /// bigger the cells, the better they are seen.
+    fn columns(&self, width: f64, room: f64) -> usize {
+        let n = self.shown.cells.len() as f64;
+        (width * n / room.max(1.)).sqrt().ceil().clamp(48., 64.) as usize
+    }
+
     /// Fits the images to a width, a scale and a theme; all is painted again.
     fn fit(&mut self, width: f64, dpr: f64, dark: bool) {
         (self.width, self.dpr, self.dark) = (width, dpr, dark);
@@ -333,11 +344,11 @@ impl MapView {
                 high: self.px(r + 1).max(self.px(r) + side) - self.px(r),
                 images: [None, None],
                 shown: 1,
-                outline: vec![],
+                joins: vec![],
             })
             .collect();
         for (a, b) in self.shown.targets.clone() {
-            self.outline(a, b);
+            self.join(a, b);
         }
     }
 
@@ -411,9 +422,9 @@ impl MapView {
             let cells = r * self.cols..((r + 1) * self.cols).min(n);
             let any = cells.clone().any(|i| self.stirs(i, now));
             let row = &mut self.rows[r];
-            // the outline lies across cells: with it, all the row is painted
-            let outlined = !row.outline.is_empty() && (any || fading);
-            if !any && !outlined && !turning && row.images[row.shown].is_some() {
+            // a target lies across cells: with it, all the row is painted
+            let joined = !row.joins.is_empty() && (any || fading);
+            if !any && !joined && !turning && row.images[row.shown].is_some() {
                 continue;
             }
             let (wide, high) = (row.wide, row.high);
@@ -421,7 +432,7 @@ impl MapView {
             row.shown = 1 - last;
             let old = row.images[row.shown].take();
             let old = old.or_else(|| row.images[last].clone());
-            let whole = outlined || turning || old.is_none();
+            let whole = joined || turning || old.is_none();
             if turning && !turns {
                 row.images[last] = None; // painted before the end
             }
@@ -437,8 +448,13 @@ impl MapView {
                 }
             }
             let row = &mut self.rows[r];
-            for &at in row.outline.iter().filter(|_| whole) {
-                over(&mut px[at as usize], col[TARGET], (shown * 256.) as u32);
+            for &[x, y, w, h] in row.joins.iter().filter(|_| whole) {
+                for y in y..y + h {
+                    for px in &mut px[y * wide + x..][..w] {
+                        *px = col[WELL].into();
+                        over(px, col[TARGET], (shown * 256.) as u32);
+                    }
+                }
             }
             each(r, row.images[row.shown].insert(image));
         }
@@ -518,75 +534,28 @@ impl MapView {
         }
     }
 
-    /// Adds the outline of the block from cell a to cell b.
-    fn outline(&mut self, a: usize, b: usize) {
-        let (cols, gap) = (self.cols, self.gap());
-        let pitch = self.width / cols as f64;
-        let edge = |i: usize| i as f64 * pitch - gap / 2.;
-        let (r0, r1) = (a / cols, b / cols);
-        let (x0, x_end) = (edge(a % cols), edge(b % cols + 1));
-        let (top0, top1, bot) = (edge(r0), edge(r0 + 1), edge(r1 + 1));
-        let (left, right) = (edge(0) + 1., edge(cols) - 1.);
-        let rect = |x: f64, y: f64, x1: f64, y1: f64| vec![(x, y), (x1, y), (x1, y1), (x, y1)];
-        let paths = if r1 == r0 {
-            vec![rect(x0, top0, x_end, bot)]
-        } else if r1 == r0 + 1 && x_end <= x0 {
-            // the end of one row and the start of the next: they do not touch
-            vec![rect(x0, top0, right, top1), rect(left, top1, x_end, bot)]
-        } else {
-            let mid = edge(r1);
-            vec![vec![
-                (x0, top0),
-                (right, top0),
-                (right, mid),
-                (x_end, mid),
-                (x_end, bot),
-                (left, bot),
-                (left, top1),
-                (x0, top1),
-            ]]
-        };
-        let tops: Vec<usize> = (0..=self.rows.len()).map(|r| self.px(r)).collect();
-        for path in paths {
-            for [x, y, w, h] in lines(&path, 2.) {
-                // on whole pixels: a line of two halves would look blurred
-                let px = |v: f64| (v * self.dpr).round().max(0.) as usize;
-                let (wide, high) = (
-                    (w * self.dpr).round() as usize,
-                    (h * self.dpr).round() as usize,
-                );
-                for y in px(y)..px(y) + high {
-                    let r = tops.partition_point(|t| *t <= y) - 1;
-                    let Some(row) = self.rows.get_mut(r) else {
-                        continue;
-                    };
-                    let across = row.wide;
-                    let end = (px(x) + wide).min(across);
-                    row.outline
-                        .extend((px(x)..end).map(|x| ((y - tops[r]) * across + x) as u32));
-                }
+    /// Joins the cells from a to b into one block, so that the files next to
+    /// each other can be told apart.
+    fn join(&mut self, a: usize, b: usize) {
+        let (cols, side) = (self.cols, self.masks.side);
+        for i in a..=b.min(self.shown.cells.len().saturating_sub(1)) {
+            let (r, c) = (i / cols, i % cols);
+            let (x, high) = (self.px(c), self.rows[r].high);
+            let (right, below) = (i < b && c + 1 < cols, i + cols <= b);
+            // from the middle of one cell to that of the next: over their corners
+            let wide = if right { self.px(c + 1) - x } else { 0 };
+            if right {
+                self.rows[r].joins.push([x + side / 2, 0, wide, side]);
+            }
+            if below {
+                let across = side + if right { wide - side } else { 0 };
+                self.rows[r]
+                    .joins
+                    .push([x, side / 2, across, high - side / 2]);
+                self.rows[r + 1].joins.push([x, 0, across, side / 2]);
             }
         }
-        // the corners belong to two sides
-        for row in &mut self.rows {
-            row.outline.sort_unstable();
-            row.outline.dedup();
-        }
     }
-}
-
-/// The sides of a closed path of upright and level lines, as boxes.
-fn lines(path: &[(f64, f64)], wide: f64) -> Vec<[f64; 4]> {
-    let side = |(k, &(x0, y0)): (usize, &(f64, f64))| {
-        let (x1, y1) = path[(k + 1) % path.len()];
-        [
-            x0.min(x1) - wide / 2.,
-            y0.min(y1) - wide / 2.,
-            (x1 - x0).abs() + wide,
-            (y1 - y0).abs() + wide,
-        ]
-    };
-    path.iter().enumerate().map(side).collect()
 }
 
 /// What a legend swatch shows: a cell class, the target or a marked cell.
@@ -847,9 +816,10 @@ impl MapPanel {
             self.dark(),
             self.motion(),
         );
-        let fit = |map: &mut MapView, width: f32| {
+        let fit = |map: &mut MapView, width: f32, cols: usize| {
             let width = width as f64;
-            if (map.width, map.dpr, map.dark) != (width, dpr, dark) {
+            if (map.width, map.cols, map.dpr, map.dark) != (width, cols, dpr, dark) {
+                map.cols = cols;
                 map.fit(width, dpr, dark);
             }
             if map.motion && !motion {
@@ -857,9 +827,14 @@ impl MapPanel {
                 map.set(self.now(), shown, false);
             }
         };
-        fit(&mut self.0.map.borrow_mut(), g.get_width());
+        {
+            let mut map = self.0.map.borrow_mut();
+            let cols = map.columns(g.get_width() as f64, g.get_room() as f64);
+            fit(&mut map, g.get_width(), cols);
+            g.set_cols(cols as i32);
+        }
         for map in &mut *self.0.demo.borrow_mut() {
-            fit(map, g.get_demo_width());
+            fit(map, g.get_demo_width(), 32);
         }
         self.paint();
     }
@@ -1214,17 +1189,17 @@ mod tests {
         }
     }
 
-    // The outline runs over several images: painted in one of them only, it
+    // The block runs over several images: painted in one of them only, it
     // would be cut or left behind when it moves on.
     #[test]
-    fn a_target_is_outlined_across_its_rows_and_leaves_nothing_behind() {
+    fn a_target_is_one_block_across_its_rows_and_leaves_nothing_behind() {
         let mut b = bench(full());
         b.set(full(), |s| s.targets = vec![(70, 200)]);
         b.run(5000.);
         let edge = |b: &Bench, r: usize| b.pixels(r).contains(&LIGHT[TARGET]);
         assert_eq!(
             (0..6).map(|r| edge(&b, r)).collect::<Vec<_>>(),
-            [true, true, true, true, false, false]
+            [false, true, true, true, false, false]
         );
         assert!(!b.map.moves());
         b.set(full(), |_| ());

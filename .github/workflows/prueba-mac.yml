@@ -36,16 +36,21 @@ jobs:
       - name: Usar y medir
         run: |
           mkdir -p img salida; tar xzf img.tgz -C img; sw_vers; system_profiler SPDisplaysDataType
-          swift .github/prueba-mac/retina.swift || true
+          defaults read com.apple.universalaccess || true
+          defaults write com.apple.universalaccess reduceMotion -bool false || sudo defaults write /Users/$USER/Library/Preferences/com.apple.universalaccess reduceMotion -bool false || true
+          killall cfprefsd universalaccessd || true; sleep 2
+          swift .github/prueba-mac/pantalla.swift || true
           cc -dynamiclib -arch arm64 -arch arm64e -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c || cc -dynamiclib -arch arm64 -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c
           defaults write -g AppleLanguages -array es-ES; M=.github/prueba-mac/mac.py
           python3 $M gui/target/release/xfdefrag-gui img salida/claro claro || true
           python3 $M gui/target/release/xfdefrag-gui img salida/oscuro oscuro corto || true
-      - name: La v1.6.9, para comparar
+      - name: Las publicadas, para comparar
         run: |
-          curl -fsSLo app.dmg https://github.com/dsancalm/xfdefrag/releases/download/v1.6.9/xfdefrag-gui-macos-universal.dmg
-          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg app.dmg >/dev/null; cp -R /tmp/dmg/XFDefrag.app /tmp/; hdiutil detach /tmp/dmg
-          python3 .github/prueba-mac/mac.py /tmp/XFDefrag.app/Contents/MacOS/xfdefrag-gui img salida/v169 claro corto || true
+          for v in 1.7.0 1.6.9; do
+            curl -fsSLo app.dmg https://github.com/dsancalm/xfdefrag/releases/download/v$v/xfdefrag-gui-macos-universal.dmg
+            hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg app.dmg >/dev/null; mkdir -p /tmp/$v; cp -R /tmp/dmg/XFDefrag.app /tmp/$v/; hdiutil detach /tmp/dmg
+            python3 .github/prueba-mac/mac.py /tmp/$v/XFDefrag.app/Contents/MacOS/xfdefrag-gui img salida/v$v claro $([ $v = 1.7.0 ] && echo mini || echo corto) || true
+          done
           du -sh salida/*
       - uses: actions/upload-artifact@v4
         if: always()

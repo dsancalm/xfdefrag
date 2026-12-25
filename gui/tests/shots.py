@@ -205,9 +205,12 @@ def pick_gap(e, s, args, tx, suffix, dev):
     per = -(-fs.ncl // 2048)
     clickable = [c for c in range(-(-fs.ncl // per)) if any(g[0] < 2 + (c + 1) * per and g[0] + g[1] > 2 + c * per for g in fits)]
     cell = clickable[-1]
-    x, y, w, _ = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
-    x, y, pitch = x + 24, y + 24, (w - 48) / 64  # the frame around it: 12 px at scale 2
-    at = lambda c: (x + (c % 64 + .5) * pitch, y + (c // 64 + .5) * pitch)
+    x, y, w, h = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
+    x, y, w, h = x + 24, y + 24, w - 48, h - 48  # the frame around it: 12 px at scale 2
+    # the window chooses the columns, by its height
+    cols = min(range(48, 65), key=lambda n: abs(w / n * -(-(-(-fs.ncl // per)) // n) - h))
+    pitch = w / cols
+    at = lambda c: (x + (c % cols + .5) * pitch, y + (c // cols + .5) * pitch)
     other = next(c for c in range(cell, -1, -1) if c not in clickable)
     def shape(c):  # it follows from the second movement on
         s.mouse(*at(c))
