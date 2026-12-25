@@ -25,6 +25,7 @@ export component AppWindow inherits Window {
     property <bool> dark: System.color-scheme == ColorScheme.dark;
     init => { Theme.mode = dark ? ThemeMode.dark : ThemeMode.light; }
     changed dark => {
+        Theme.switching = true;
         Theme.mode = dark ? ThemeMode.dark : ThemeMode.light;
         root.look-changed();
     }

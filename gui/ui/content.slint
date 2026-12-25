@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Everything inside the window, the same on every system.
-import { Area } from "theme/tokens.slint";
+import { Area, Theme } from "theme/tokens.slint";
 import { Act, Fmt, Screen, State } from "state.slint";
 import { AlertDialog, ButtonVariant } from "components/alert-dialog.slint";
 import { MapPanel, TopBar } from "parts/frame.slint";
+import { Rise } from "parts/rise.slint";
 import { Licences } from "parts/licences.slint";
 import { Drives } from "screens/drives.slint";
 import { Analysis } from "screens/analysis.slint";
@@ -21,6 +22,8 @@ export component Content inherits Rectangle {
     changed inner-height => { Area.height = root.inner-height; }
     init => { Area.width = root.inner-width; Area.height = root.inner-height; }
 
+    Timer { interval: 60ms; running: Theme.switching; triggered => { Theme.switching = false; } }
+
     property <Screen> screen: State.screen;
     property <length> left: root.width - 364px;
 
@@ -31,7 +34,7 @@ export component Content inherits Rectangle {
         x: 0; y: 60px;
         width: root.left;
         height: root.height - 60px;
-        if screen == Screen.progress: UnplugNotice { }
+        if screen == Screen.progress: Rise { order: 3; UnplugNotice { } }
     }
     if screen == Screen.recover: Recover { x: 0; y: 60px; width: root.left; height: root.height - 60px; }
     if screen == Screen.format: Format { x: 0; y: 60px; width: root.left; height: root.height - 60px; }

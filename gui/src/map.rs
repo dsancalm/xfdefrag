@@ -191,7 +191,8 @@ struct Row {
     images: [Option<Pixels>; 2],
     shown: usize,
     /// what joins the cells of a target into one block: x, y, width and height
-    joins: Vec<[usize; 4]>,
+    /// and whether it was there before the last change
+    joins: Vec<([usize; 4], bool)>,
 }
 
 /// How far the fades that cross the whole map are in a frame, 0 to 1.
@@ -233,6 +234,8 @@ struct MapView {
     /// in how many images of its row (0 to 2) the cell is not yet at rest
     moving: Vec<u8>,
     targets_start: f64,
+    /// those that were there already: they stay as they are
+    kept: Vec<(usize, usize)>,
     /// the targets are not yet painted at rest
     targets_moving: bool,
     /// a gap is being chosen, or the drive read again: the rest of the map
@@ -283,6 +286,7 @@ impl MapView {
             motion: false,
             dark: false,
             targets_start: f64::NEG_INFINITY,
+            kept: vec![],
             targets_moving: false,
             aside: false,
             aside_start: f64::NEG_INFINITY,
@@ -335,6 +339,7 @@ impl MapView {
         if new.targets != old.targets {
             self.targets_start = start;
             self.targets_moving = true;
+            self.kept = old.targets.clone();
             all = true;
         }
         if new.marks != old.marks {
@@ -418,7 +423,8 @@ impl MapView {
         let mut last = None;
         for (a, b) in self.shown.targets.clone() {
             // two that share a cell are still two
-            self.join(if last == Some(a) { a + 1 } else { a }, b);
+            let from = if last == Some(a) { a + 1 } else { a };
+            self.join(from, b, self.kept.contains(&(a, b)));
             last = Some(b);
         }
     }
@@ -521,7 +527,8 @@ impl MapView {
                 }
             }
             let row = &mut self.rows[r];
-            for &[x, y, w, h] in row.joins.iter().filter(|_| whole) {
+            for &([x, y, w, h], kept) in row.joins.iter().filter(|_| whole) {
+                let shown = if kept { 1. } else { shown };
                 for y in y..y + h {
                     for px in &mut px[y * wide + x..][..w] {
                         *px = col[WELL].into();
@@ -554,9 +561,15 @@ impl MapView {
             still
         };
         // these look alike, whatever else a cell holds
-        let target = self.shown.targets.iter().any(|&(a, b)| a <= i && i <= b);
+        let holds = |&(a, b): &(usize, usize)| a <= i && i <= b;
+        let target = self.shown.targets.iter().any(holds);
+        let shown = if self.kept.iter().any(holds) {
+            1.
+        } else {
+            l.shown
+        };
         let marks = self.shown.marks.as_ref().or(self.unmarked.as_ref());
-        let marked = !target && marks.is_some_and(|m| m.get(i) == Some(&1));
+        let marked = (!target || shown < 1.) && marks.is_some_and(|m| m.get(i) == Some(&1));
         let cls = if target || marked && l.marks == 1. {
             0
         } else {
@@ -604,13 +617,13 @@ impl MapView {
             paint(&[(Shape::Full, TARGET)], 0, MARK_ALPHA * l.marks);
         }
         if target {
-            paint(&[(Shape::Full, TARGET)], 0, l.shown);
+            paint(&[(Shape::Full, TARGET)], 0, shown);
         }
     }
 
     /// Joins the cells from a to b into one block, so that the files next to
     /// each other can be told apart.
-    fn join(&mut self, a: usize, b: usize) {
+    fn join(&mut self, a: usize, b: usize, kept: bool) {
         let (cols, side) = (self.cols, self.masks.side);
         for i in a..=b.min(self.shown.cells.len().saturating_sub(1)) {
             let (r, c) = (i / cols, i % cols);
@@ -619,14 +632,18 @@ impl MapView {
             // from the middle of one cell to that of the next: over their corners
             let wide = if right { self.px(c + 1) - x } else { 0 };
             if right {
-                self.rows[r].joins.push([x + side / 2, 0, wide, side]);
+                self.rows[r]
+                    .joins
+                    .push(([x + side / 2, 0, wide, side], kept));
             }
             if below {
                 let across = if right && i + cols < b { wide } else { side };
                 self.rows[r]
                     .joins
-                    .push([x, side / 2, across, high - side / 2]);
-                self.rows[r + 1].joins.push([x, 0, across, side / 2]);
+                    .push(([x, side / 2, across, high - side / 2], kept));
+                self.rows[r + 1]
+                    .joins
+                    .push(([x, 0, across, side / 2], kept));
             }
         }
     }
@@ -1487,6 +1504,30 @@ mod tests {
         b.set(full(), |_| ());
         b.run(5000.);
         assert!(b.all() == rest(full()));
+    }
+
+    // With each file added to the queue all the places turned white and came
+    // back: it looked as if the earlier ones had been lost.
+    #[test]
+    fn another_target_leaves_the_ones_there_as_they_are() {
+        let marks = |s: &mut Shown| s.marks = Some((0..2048).map(|i| (i == 200) as u8).collect());
+        let mut b = bench(full());
+        b.set(full(), |s| {
+            s.targets = vec![(70, 72)];
+            marks(s);
+        });
+        b.run(5000.);
+        let (there, marked) = (b.colour(71), b.colour(200));
+        b.set(full(), |s| {
+            s.targets = vec![(70, 72), (200, 200)];
+            marks(s);
+        });
+        assert_eq!(b.colour(200), marked, "from the gap it was, not from blank");
+        while b.map.moves() {
+            assert_eq!(b.colour(71), there);
+            b.run(16.);
+        }
+        assert_eq!(b.colour(200), there);
     }
 
     // On a 1 TB drive in pieces the gaps are specks among 2,000 loud cells.

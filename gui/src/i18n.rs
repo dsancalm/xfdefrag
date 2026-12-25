@@ -345,6 +345,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("progress.stopHelp", "Se detiene enseguida, deshace el movimiento que esté haciendo y los archivos quedan enteros.", "It stops right away, undoes the move it’s making and the files stay whole."),
     ("progress.stopCopyHelp", "Se detiene enseguida y borra lo que lleva copiado de este archivo. Los demás quedan enteros.", "It stops right away and deletes what it has copied of this file. The others stay whole."),
     ("progress.stoppingHelp", "Deshaciendo el movimiento en curso. No desconectes la unidad todavía.", "Undoing the move in progress. Don’t unplug the drive yet."),
+    ("progress.stoppingCopyHelp", "Borrando lo que llevaba copiado de este archivo. No desconectes la unidad todavía.", "Deleting what was copied of this file. Don’t unplug the drive yet."),
+    ("phase.last", "Último archivo", "Last file"),
     ("progress.finishing", "Comprobando la unidad…", "Checking the drive…"),
     // Screen 5: result
     ("result.instant", "menos de 1 s", "less than 1 s"),

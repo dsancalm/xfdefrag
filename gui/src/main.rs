@@ -237,6 +237,8 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     let act = win.global::<Act>();
     act.on_open_repo(system::open_repo);
     let w = win.as_weak();
+    act.on_pressed_by_name(move || w.unwrap().window().request_redraw());
+    let w = win.as_weak();
     act.on_load_licences(move || load_licences(&w.unwrap()));
     let (a, w) = (app.clone(), win.as_weak());
     act.on_quit(move || close(&a, &w.unwrap()));

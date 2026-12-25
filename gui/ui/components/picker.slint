@@ -4,7 +4,7 @@
 // typed takes to its option, and a long list makes only the rows in view.
 
 import { Theme } from "../theme/tokens.slint";
-import { Fmt, PickerOption } from "../state.slint";
+import { Act, Fmt, PickerOption } from "../state.slint";
 import { Icon, IconPaths } from "icon.slint";
 import { ItemContent, ItemDescription, ItemTitle } from "item.slint";
 import { PopoverSurface } from "popup-helpers.slint";
@@ -135,7 +135,7 @@ export component PickerList inherits PopoverSurface {
             accessible-item-selected: self.checked;
             accessible-item-index: i;
             accessible-item-count: root.count;
-            accessible-action-default => { root.choose(i); }
+            accessible-action-default => { root.choose(i); Act.pressed-by-name(); }
 
             TouchArea {
                 mouse-cursor: option.disabled ? default : pointer;

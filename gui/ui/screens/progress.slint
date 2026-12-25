@@ -30,7 +30,7 @@ export component Working inherits Side {
                 spacing: 12px;
                 Typography {
                     property <float> part: State.percent;
-                    animate part { duration: 200ms; easing: Motion.settle; enabled: Motion.on; }
+                    animate part { duration: 250ms; easing: Motion.settle; enabled: Motion.on; }
                     text: part == State.percent ? State.percent-text : Fmt.percent(part);
                     accessible-label: State.percent-text;
                     font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1;
@@ -50,7 +50,7 @@ export component Working inherits Side {
                 accessible-role: AccessibleRole.text;
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
-                if State.phase != "": Typography { variant: TypographyVariant.small; accessible-role: none; text: State.phase; }
+                Typography { variant: TypographyVariant.small; accessible-role: none; text: State.phase; }
                 if State.file != "": Typography { accessible-role: none; text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { TooltipContent { text: State.file-full; } } }
                 if State.file-dir != "": Typography { variant: TypographyVariant.small; accessible-role: none; text: State.file-dir; }
             }

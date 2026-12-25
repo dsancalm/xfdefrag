@@ -591,8 +591,8 @@ impl<S: System> View<S> {
             let class = |c, key| (Swatch::Class(c), t(key));
             let compact = m.live || !m.targets.is_empty();
             legend.extend([class(1, "cls.1"), class(2, "cls.2"), class(0, "cls.0")]);
-            // of the drive too, not only of this moment: the legend stays still
-            if cells.contains('3') || whole.contains('3') {
+            // while it works, from the start: the legend stays still
+            if m.live || whole.contains('3') {
                 legend.push(class(3, if compact { "cls.3" } else { "cls.3long" }));
             }
             if m.live {
@@ -1358,7 +1358,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_phase(if d.finishing {
         t("progress.finishing").into()
     } else if d.stopping {
-        SharedString::default() // the title and the line below say it
+        t("phase.last").into() // the title and the line below say the rest
     } else {
         t(&format!("phase.{phase}")).into()
     });
@@ -1408,12 +1408,11 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             "progress.title"
         })
         .into(),
-        lead: t(if d.stopping {
-            "progress.stoppingHelp"
-        } else if copying {
-            "progress.stopCopyHelp"
-        } else {
-            "progress.stopHelp"
+        lead: t(match (d.stopping, copying) {
+            (true, true) => "progress.stoppingCopyHelp",
+            (true, false) => "progress.stoppingHelp",
+            (false, true) => "progress.stopCopyHelp",
+            (false, false) => "progress.stopHelp",
         })
         .into(),
         figures,

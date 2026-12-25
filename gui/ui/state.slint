@@ -235,6 +235,8 @@ export global Act {
     callback set-dest(int);
     callback step-gap(int);
     callback reset-gap();
+    /// A screen reader pressed something: unlike a click, that alone does not wake the window up.
+    callback pressed-by-name();
     callback set-overwrite(bool);
 
     callback set-fs(int);

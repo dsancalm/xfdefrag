@@ -64,7 +64,7 @@ export component Switch inherits Rectangle {
             opacity: root.enabled ? 1 : 0.5;
             border-radius: self.height / 2;
             background: root.checked ? Theme.primary : Theme.is-dark ? Theme.input.transparentize(20%) : Theme.input;
-            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
 
             Rectangle {
                 x: root.checked ? parent.width - self.width - 1px : 1px;

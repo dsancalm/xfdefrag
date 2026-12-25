@@ -6,7 +6,7 @@
 // opens above when there is no room below, and comes and goes with a movement.
 
 import { Motion, Area } from "../theme/tokens.slint";
-import { PickerOption } from "../state.slint";
+import { Act, PickerOption } from "../state.slint";
 import { PickerTrigger } from "popup-helpers.slint";
 import { PickerList, PickerMeasure } from "picker.slint";
 
@@ -77,8 +77,8 @@ export component Select inherits Rectangle {
     accessible-enabled: enabled;
     accessible-expandable: true;
     accessible-expanded: open;
-    accessible-action-expand => { show-list(); }
-    accessible-action-default => { show-list(); }
+    accessible-action-expand => { show-list(); Act.pressed-by-name(); }
+    accessible-action-default => { show-list(); Act.pressed-by-name(); }
 
     trigger := PickerTrigger {
         enabled: root.enabled;

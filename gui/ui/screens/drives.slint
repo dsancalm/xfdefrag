@@ -151,9 +151,13 @@ export component Drives inherits Rectangle {
             if State.not-mounted.title != "": VerticalLayout { padding-bottom: 16px; FaultBox { fault: State.not-mounted; } }
 
             Rectangle {
-                // what is below makes room as the rows come and go, the first and the last too
+                // what is below makes room as the rows come and go; not as the first come, all at once
+                property <int> count: State.drives.length;
+                property <bool> had;
+                changed count => { self.had = self.count > 0; }
+                init => { self.had = self.count > 0; }
                 height: State.drives.length > 0 ? State.drives.length * 76px - 8px : otherwise.preferred-height;
-                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on && had && count > 0; }
                 VerticalLayout {
                     y: 0;
                     height: self.preferred-height;

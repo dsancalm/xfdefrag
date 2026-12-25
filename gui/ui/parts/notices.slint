@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What the app has to say: notices and problems, in an Alert, and lines of small print.
 import { Theme } from "../theme/tokens.slint";
-import { Fault, Fmt, Note, Notice, Tone } from "../state.slint";
+import { Act, Fault, Fmt, Note, Notice, Tone } from "../state.slint";
 import { Alert, AlertVariant } from "../components/alert.slint";
 import { CollapsibleContent } from "../components/collapsible.slint";
 import { Icon, IconPaths } from "../components/icon.slint";
@@ -36,7 +36,7 @@ export component FaultBox inherits Alert {
                 accessible-label: Fmt.t("error.details");
                 accessible-expandable: true;
                 accessible-expanded: root.unfolded;
-                accessible-action-default => { root.unfolded = !root.unfolded; }
+                accessible-action-default => { root.unfolded = !root.unfolded; Act.pressed-by-name(); }
                 keys := Keys { activated => { root.unfolded = !root.unfolded; } }
                 TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.unfolded = !root.unfolded; } }
                 HorizontalLayout {

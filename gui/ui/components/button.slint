@@ -5,6 +5,7 @@
 // when it is off.
 
 import { Theme, Motion } from "../theme/tokens.slint";
+import { Act } from "../state.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { Icon } from "icon.slint";
 import { Typography } from "text.slint";
@@ -53,7 +54,7 @@ export component Button inherits Rectangle {
     // off, a filled one goes grey; the rest is brightness(0.9) and brightness(1.1)
     property <brush> face: !active && filled ? Theme.muted : down ? base.darker(0.111) : filled && hovered ? base.brighter(0.1) : base;
     property <float> scale: down ? 0.98 : 1;
-    animate face { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+    animate face { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
     animate scale { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
 
     min-width: icon-only ? box : row.preferred-width;
@@ -65,7 +66,7 @@ export component Button inherits Rectangle {
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: active;
-    accessible-action-default => { if active { clicked(); } }
+    accessible-action-default => { if active { clicked(); Act.pressed-by-name(); } }
 
     forward-focus: focus;
     focus := Keys {
@@ -129,7 +130,7 @@ export component Button inherits Rectangle {
                 vertical-alignment: center;
                 wrap: no-wrap;
                 accessible-role: none;
-                animate color { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+                animate color { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
             }
         }
 
@@ -138,7 +139,7 @@ export component Button inherits Rectangle {
             y: parent.height / 2 + 8px;
             height: 1px;
             background: root.hovered ? Theme.foreground : Theme.input;
-            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
         }
     }
 

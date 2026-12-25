@@ -9,6 +9,8 @@ export enum ThemeMode { light, dark }
 export global Theme {
     in-out property <ThemeMode> mode: ThemeMode.dark;
     out property <bool> is-dark: mode == ThemeMode.dark;
+    /// The other theme has just come: all of it at once, no colour on its way.
+    in-out property <bool> switching;
 
     out property <color> background: is-dark ? #141312 : #F2F0EB;
     out property <color> foreground: is-dark ? #ECE8E1 : #1C1B19;
@@ -56,6 +58,8 @@ export global Theme {
 
 export global Motion {
     out property <bool> on: !State.reduced-motion;
+    /// For the colours.
+    out property <bool> tint: on && !Theme.switching;
     /// Things arrive fast and settle slowly.
     out property <easing> settle: cubic-bezier(0.22, 1, 0.36, 1);
     /// Rows that make room: 1 - (1 - t)³.

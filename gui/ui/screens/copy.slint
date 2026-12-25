@@ -82,7 +82,23 @@ export component CopyFiles inherits Side {
     // what goes away keeps its words until it is gone
     property <string> gap: State.gap-text;
     property <string> gap-said: State.gap-text;
-    changed gap => { if root.gap != "" { root.gap-said = root.gap; } }
+    property <string> nth: State.gap-nth;
+    property <string> nth-said: State.gap-nth;
+    property <bool> several-said: State.gap-several;
+    property <bool> auto-said: State.gap-auto;
+    function keep-gap() {
+        if root.gap != "" {
+            root.gap-said = root.gap;
+            root.nth-said = root.nth;
+            root.several-said = State.gap-several;
+            root.auto-said = State.gap-auto;
+        }
+    }
+    changed gap => { root.keep-gap(); }
+    changed nth => { root.keep-gap(); }
+    property <bool> several: root.gap != "" ? State.gap-several : root.several-said;
+    property <bool> auto: root.gap != "" ? State.gap-auto : root.auto-said;
+    property <string> nth-shown: root.gap != "" ? root.nth : root.nth-said;
     property <string> gap-shown: root.gap != "" ? root.gap : root.gap-said;
     property <Note> verdict: State.verdict;
     property <Note> verdict-said: State.verdict;
@@ -137,8 +153,8 @@ export component CopyFiles inherits Side {
                             ScrollArea {
                                 x: 1px; y: 1px;
                                 width: parent.width - 2px;
-                                // not the box's: while it grows there would be a bar
-                                height: min(190px, rows.preferred-height);
+                                // more than the box while it grows, or there would be a bar
+                                height: max(parent.height - 2px, min(190px, rows.preferred-height)); // while it shrinks, the rows are still on their way
                                 border-radius: 8.6px;
                                 clip: true;
                                 rows := VerticalLayout {
@@ -188,15 +204,15 @@ export component CopyFiles inherits Side {
                                 accessible-label: State.gap-text + ". " + State.gap-nth;
                                 accessible-live-region: polite;
                                 Typography { accessible-role: none; text: root.gap-shown; }
-                                Typography { variant: TypographyVariant.xs; accessible-role: none; text: State.gap-nth; }
+                                Typography { variant: TypographyVariant.xs; accessible-role: none; text: root.nth-shown; }
                             }
-                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
-                            if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
+                            if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
+                            if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
                         }
-                        if State.gap-several: Rectangle {
+                        if root.several: Rectangle {
                             height: max(24px, auto.preferred-height); // of the two: nothing below moves
-                            auto := Typography { variant: TypographyVariant.xs; x: 0; y: 0; width: parent.width; visible: State.gap-auto; text: Fmt.t("copy.gapAuto"); }
-                            if !State.gap-auto: Button { x: 0; y: 0; width: self.preferred-width; variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
+                            auto := Typography { variant: TypographyVariant.xs; x: 0; y: 0; width: parent.width; visible: root.auto; text: Fmt.t("copy.gapAuto"); }
+                            if !root.auto: Button { x: 0; y: 0; width: self.preferred-width; variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
                         }
                     }
                 }

@@ -94,14 +94,14 @@ export component ItemMedia inherits Rectangle {
         height: self.width;
         border-radius: Theme.radius-lg;
         background: !root.boxed ? transparent : root.active ? Theme.primary : Theme.muted;
-        animate background { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+        animate background { duration: 200ms; easing: Motion.std; enabled: Motion.tint; }
 
         Icon {
             source: root.icon;
             size: root.boxed ? 24px : 16px;
             weight: root.boxed ? 1.5 : 2;
             color: root.active ? Theme.primary-foreground : Theme.muted-foreground;
-            animate color { duration: 200ms; easing: Motion.std; enabled: Motion.on; }
+            animate color { duration: 200ms; easing: Motion.std; enabled: Motion.tint; }
         }
     }
 }

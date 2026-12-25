@@ -11,15 +11,15 @@ import { Rise } from "rise.slint";
 /// pressed, if the reading ended just before the click.
 export component Reading inherits SideText {
     // most readings are over sooner: this would only flash
-    Rise { order: 4; Heading { text: State.title; grab: true; } }
-    Rise { order: 5; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
+    Rise { order: 10; Heading { text: State.title; grab: true; } }
+    Rise { order: 11; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
     // its room is there from the start: the button does not move when it comes
     Rectangle {
         height: 64px;
         if State.figures.length > 0: Rise { y: 16px; width: parent.width; height: self.preferred-height; Figures { rows: State.figures; } }
     }
     Rise {
-        order: 6;
+        order: 12;
         HorizontalLayout {
             alignment: start;
             Button { variant: ButtonVariant.outline; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
