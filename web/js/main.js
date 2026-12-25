@@ -255,6 +255,8 @@
         var img = document.createElement('img');
         // The one on the page (light or dark), at twice its size.
         img.src = shot.currentSrc.replace(/(-2x)?\.(avif|webp)$/, '-2x.$2') || link.href;
+        // Until that one arrives, the one already loaded.
+        img.style.background = 'url("' + shot.currentSrc + '") 0 0 / 100% 100%';
         img.alt = shot.alt;
         img.width = 2080;
         img.height = 1360;

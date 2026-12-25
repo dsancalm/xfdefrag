@@ -11,6 +11,8 @@
 //     right file for each system, and on a Mac the cover's explains the first run;
 //   - the version on the cover is the one of the app (gui/Cargo.toml);
 //   - the cover's simulation gets to its end and starts again;
+//   - an enlarged screenshot and its close button fit in a laptop's window,
+//     and a page in the dark theme prints in the light one;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
@@ -169,6 +171,24 @@ async function cover(browser, pages) {
   }
 }
 
+// On a low window (a laptop) the close button must not end up over the
+// screenshot, and light text on white paper cannot be read.
+async function viewer(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 650 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.click('.zoom');
+  const got = await page.evaluate(() => {
+    const box = (s) => document.querySelector('.viewer ' + s).getBoundingClientRect();
+    const print = (e) => { dispatchEvent(new Event(e)); return document.documentElement.classList.contains('dark'); };
+    return { image: box('img').bottom, close: box('.close').top, end: box('.close').bottom, dark: [print('beforeprint'), print('afterprint')] };
+  });
+  if (got.close < got.image || got.end > 650) fail(`enlarged screenshot: ends at ${got.image}px, its close button is at ${got.close}px`);
+  else ok('an enlarged screenshot fits, with its close button under it');
+  if (got.dark[0] || !got.dark[1]) fail(`printing in the dark theme: ${got.dark}`); else ok('the dark theme prints in the light one');
+  await context.close();
+}
+
 // A phone is not a narrow desktop: the page has to fit across, every control
 // outside running text to be 44 px tall (a thumb, not a cursor), and a command
 // to read inside its block instead of scrolling off the edge.
@@ -254,6 +274,7 @@ async function main() {
 
   await downloads(browser, base);
   await cover(browser, pages);
+  await viewer(browser, base);
   await fit(browser, base);
 
   // Without JavaScript.
