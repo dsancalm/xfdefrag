@@ -29,9 +29,8 @@ export component Working inherits Side {
             HorizontalLayout {
                 spacing: 12px;
                 Typography {
-                    // it runs along with the bar
                     property <float> part: State.percent;
-                    animate part { duration: 600ms; easing: Motion.settle; enabled: Motion.on; }
+                    animate part { duration: 200ms; easing: Motion.settle; enabled: Motion.on; }
                     text: part == State.percent ? State.percent-text : Fmt.percent(part);
                     accessible-label: State.percent-text;
                     font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1;
@@ -64,6 +63,6 @@ export component Working inherits Side {
             enabled: State.go-enabled;
             clicked => { Act.go(); }
         }
-        Typography { variant: TypographyVariant.small; text: Fmt.t(State.stopping ? "progress.stoppingHelp" : "progress.stopHelp"); }
+        Typography { variant: TypographyVariant.small; text: State.lead; }
     }
 }

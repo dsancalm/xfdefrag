@@ -8,7 +8,9 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Icon } from "icon.slint";
 
 export component Spinner inherits Icon {
-    property <angle> start: Motion.on ? 360deg * mod(animation-tick(), 3s) / 3s : 0deg;
+    /// Nobody sees it: it does not ask for a new picture on every frame.
+    in property <bool> hidden;
+    property <angle> start: Motion.on && !hidden ? 360deg * mod(animation-tick(), 3s) / 3s : 0deg;
     property <float> s: sin(start);
     property <float> c: cos(start);
 

@@ -192,21 +192,21 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("drives.notMounted", "sin montar", "not mounted"),
     ("drives.oldFat", "solo se puede formatear", "can only be formatted"),
     ("drives.openImage", "Abrir una imagen de disco…", "Open a disk image…"),
-    ("drives.showAll", "Mostrar también discos no extraíbles", "Also show non-removable disks"),
+    ("drives.showAll", "Incluir discos no extraíbles", "Also show non-removable disks"),
     ("drives.password", "Al elegir una unidad, el sistema te pedirá permiso una vez para usarla.", "When you choose a drive, the system will ask once for permission to use it."),
     ("drives.empty.title", "No hay ninguna unidad FAT o exFAT conectada", "No FAT or exFAT drive is connected"),
     ("drives.empty.body", "Conecta un pendrive, una tarjeta SD o un disco externo y aparecerá aquí en unos segundos. Si ya está conectado y no sale, tiene otro formato (APFS, NTFS…); si es interno, activa «Mostrar también discos no extraíbles».", "Connect a USB stick, an SD card or an external disk and it will show up here in a few seconds. If it’s connected and isn’t listed, it has another format (APFS, NTFS…). For an internal disk, turn on “Also show non-removable disks”."),
     ("drives.noUdisks.title", "No se pueden buscar unidades", "Can’t look for drives"),
     ("drives.noUdisks.body", "La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no responde. Si no lo tienes, instala el paquete udisks2; si lo tienes, reinícialo. También puedes abrir una imagen de disco.", "The app uses udisks2 to find drives and ask for permission to open them, and it isn’t answering. If you don’t have it, install the udisks2 package; if you do, restart it. You can also open a disk image."),
     ("drives.github", "Ver el código en GitHub", "View the source on GitHub"),
-    ("licences.open", "Licencias", "Licenses"),
-    ("licences.title", "Licencias de terceros", "Third-party licenses"),
-    ("licences.body", "XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.", "XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licenses."),
-    ("licences.loading", "Cargando…", "Loading…"),
-    ("licences.dev", "La lista se crea al compilar la app.", "The list is made when the app is built."),
-    ("licences.system", "Bibliotecas del sistema", "System libraries"),
-    ("licences.systemBody", "Acompañan a la app dentro del AppImage; casi todas son de Ubuntu. Junto a cada una está la dirección de su código fuente. Los textos completos de las licencias están al final.", "They go with the app inside the AppImage; most come from Ubuntu. The address of its source code is next to each one. The full licence texts are at the end."),
-    ("licences.close", "Cerrar", "Close"),
+    ("licenses.open", "Licencias", "Licenses"),
+    ("licenses.title", "Licencias de terceros", "Third-party licenses"),
+    ("licenses.body", "XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.", "XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licenses."),
+    ("licenses.loading", "Cargando…", "Loading…"),
+    ("licenses.dev", "La lista se crea al compilar la app.", "The list is made when the app is built."),
+    ("licenses.system", "Bibliotecas del sistema", "System libraries"),
+    ("licenses.systemBody", "Acompañan a la app dentro del AppImage; casi todas son de Ubuntu. Junto a cada una está la dirección de su código fuente. Los textos completos de las licencias están al final.", "They go with the app inside the AppImage; most come from Ubuntu. The address of its source code is next to each one. The full licence texts are at the end."),
+    ("licenses.close", "Cerrar", "Close"),
     ("drives.loading", "Buscando unidades…", "Looking for drives…"),
     ("drives.notMountedAgain", "No se pudo volver a montar {a}", "Couldn’t mount {a} again"),
     ("drives.error", "No se pudo leer la lista de unidades", "Couldn’t read the list of drives"),
@@ -710,6 +710,14 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(f) else {
                 continue;
             };
+            // what is asked for by name, even if no text is left of its first part
+            for call in ["Fmt.t(", " t(", "(t("] {
+                let asked = text.split(call).skip(1).filter_map(|s| s.strip_prefix('"'));
+                for key in asked.filter_map(|s| s.split('"').next()) {
+                    let known = TEXTS.iter().any(|t| t.0 == key);
+                    assert!(known, "{key} in {}", f.display());
+                }
+            }
             let imported = |s: &str| s.ends_with(".slint");
             for key in text.split('"').filter(|s| is_key(s) && !imported(s)) {
                 n += 1;

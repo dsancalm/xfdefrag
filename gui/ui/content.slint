@@ -24,7 +24,7 @@ export component Content inherits Rectangle {
     property <Screen> screen: State.screen;
     property <length> left: root.width - 364px;
 
-    if screen == Screen.drives: Drives { licences => { licences.show(); } }
+    if screen == Screen.drives: Drives { covered: licences.open; licences => { licences.show(); } }
 
     if screen != Screen.drives: TopBar { x: 0; y: 0; width: root.left; narrow: root.width <= 960px; }
     if screen != Screen.drives && screen != Screen.recover && screen != Screen.format: MapPanel {

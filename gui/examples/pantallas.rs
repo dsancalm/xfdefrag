@@ -281,6 +281,8 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     map(&[0]);
                     st.set_title(s(t("analysis.reading")));
                     st.set_lead(s(t("analysis.readingLead")));
+                    st.set_go_label(s(t("analysis.cancel")));
+                    st.set_figures(list(vec![figure("progress.elapsed", "0:07".into())]));
                 }
                 "analysis-fault" | "analysis-cut" => {
                     map(&[0]);
@@ -384,7 +386,10 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
             st.set_title(s(t(title)));
             st.set_lead(s(lead));
             match name {
-                "plan-computing" => st.set_busy(true),
+                "plan-computing" => {
+                    st.set_busy(true);
+                    st.set_go_label(s(t("analysis.cancel")));
+                }
                 "plan-nothing" => {
                     st.set_go_label(s(t("analysis.copy")));
                     st.set_go_outline(true);
@@ -447,6 +452,11 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                 &[("a", bytes(187e6)), ("b", bytes(322e6))],
             )));
             st.set_stopping(name == "progress-stopping");
+            st.set_lead(s(t(match name {
+                "progress-stopping" => "progress.stoppingHelp",
+                "progress-copy" => "progress.stopCopyHelp",
+                _ => "progress.stopHelp",
+            })));
             st.set_go_label(s(t(if name == "progress-stopping" {
                 "progress.stopping"
             } else {

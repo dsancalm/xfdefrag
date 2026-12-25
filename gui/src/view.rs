@@ -283,8 +283,22 @@ impl<S: System> View<S> {
         on!(on_other, |v| v.open_format());
         on!(on_set_consolidate, |v, on| v.app.set_consolidate(on));
         on!(on_toggle_files, |v| {
-            v.see_all.set(!v.see_all.get());
+            if v.see_all.get() {
+                // the rows go once it has folded
+                if let Some(win) = v.win.upgrade() {
+                    win.global::<State>().set_folding(true);
+                }
+            } else {
+                v.see_all.set(true);
+                v.refresh();
+            }
+        });
+        on!(on_folded, |v| {
+            v.see_all.set(false);
             v.refresh();
+            if let Some(win) = v.win.upgrade() {
+                win.global::<State>().set_folding(false);
+            }
         });
         // not at once: it is said while the panel is laid out
         on!(on_fit_files, |v, n| {
@@ -451,6 +465,7 @@ impl<S: System> View<S> {
         let new = self.screen.get() != Some(d.screen);
         if new {
             self.see_all.set(false);
+            s.set_folding(false);
             self.since.set(self.app.sys.now());
         }
         let panel = match d.screen {
@@ -731,8 +746,10 @@ impl<S: System> View<S> {
             }
             p.lead = lead.join(" ");
             p.notices = analysis_notices(d);
-            p.go = t("analysis.defrag").into();
-            p.go_enabled = !bare;
+            if !bare {
+                p.go = t("analysis.defrag").into();
+                p.go_enabled = true;
+            }
             let folders = frag.map_or(0, |f| f.folders);
             s.set_nothing(bare || n_files + folders == 0 && !d.consolidate);
 
@@ -765,6 +782,7 @@ impl<S: System> View<S> {
         }
         // by place, not by path: a damaged volume can repeat one
         update_in_place(&self.lists.files, files);
+        s.set_files_few(self.fit.get() as i32);
         s.set_more_label(more.into());
         s.set_listed_note(listed.into());
         p
@@ -1383,6 +1401,14 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             "progress.copyTitle"
         } else {
             "progress.title"
+        })
+        .into(),
+        lead: t(if d.stopping {
+            "progress.stoppingHelp"
+        } else if copying {
+            "progress.stopCopyHelp"
+        } else {
+            "progress.stopHelp"
         })
         .into(),
         figures,

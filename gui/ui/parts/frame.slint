@@ -72,7 +72,8 @@ export component TopBar inherits Rectangle {
         Typography { variant: TypographyVariant.large; text: State.name; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { TooltipContent { text: State.name; } } }
         if State.fs != "": Typography { variant: TypographyVariant.small; text: State.fs; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
         if State.size != "": Typography { variant: TypographyVariant.small; text: State.size; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
-        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; Tooltip { TooltipContent { text: State.device; } } }
+        if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 0; Tooltip { TooltipContent { text: State.device; } } }
+        Rectangle { horizontal-stretch: root.narrow ? 0 : 1; }
         if State.can-reanalyze: Button {
             variant: ButtonVariant.ghost;
             size: ButtonSize.sm;
@@ -125,8 +126,8 @@ export component MapPanel inherits ScrollArea {
             accessible-label: State.map-empty == "" ? State.map-label : State.map-empty;
 
             property <length> inner: self.width - 24px;
-            // the bar, the title, the legend and the figures take 290
-            property <length> room: Area.height - 290px;
+            // the bar, the title, the legend and the figures; the legend in two lines if narrow
+            property <length> room: Area.height - (Area.width < 960px ? 315px : 290px);
             changed inner => { Map.width = self.inner; Map.resized(); }
             changed room => { Map.room = self.room; Map.resized(); }
             init => { Map.width = self.inner; Map.room = self.room; Map.resized(); }

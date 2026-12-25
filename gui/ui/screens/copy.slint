@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { Theme, Motion } from "../theme/tokens.slint";
-import { Act, CopyRow, Fmt, Glyph, State } from "../state.slint";
+import { Act, CopyRow, Fmt, Glyph, Note, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
 import { Field, FieldLabel } from "../components/field.slint";
@@ -42,7 +42,7 @@ component QueueRow inherits Rectangle {
     }
     shown := Rise {
         y: root.at - root.y;
-        order: 3; // those below it have made room by then
+        order: 1;
         Rectangle {
             background: Theme.background; // two names pass over each other
             border-top-left-radius: root.first ? 8.6px : 0;
@@ -79,6 +79,15 @@ export component CopyFiles inherits Side {
     property <string> next-focus;
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
+    // what goes away keeps its words until it is gone
+    property <string> gap: State.gap-text;
+    property <string> gap-said: State.gap-text;
+    changed gap => { if root.gap != "" { root.gap-said = root.gap; } }
+    property <string> gap-shown: root.gap != "" ? root.gap : root.gap-said;
+    property <Note> verdict: State.verdict;
+    property <Note> verdict-said: State.verdict;
+    property <bool> judged: root.verdict.text != "" || root.verdict.strong != "";
+    changed verdict => { if root.judged { root.verdict-said = root.verdict; } }
     // the button that picked the files goes once there are some, and is back when there are none
     changed empty => {
         if !root.empty { title.take(); root.removing = false; }
@@ -124,10 +133,14 @@ export component CopyFiles inherits Side {
                             border-width: 1px;
                             border-color: Theme.input;
                             background: Theme.background;
+                            clip: true;
                             ScrollArea {
                                 x: 1px; y: 1px;
                                 width: parent.width - 2px;
-                                height: parent.height - 2px;
+                                // not the box's: while it grows there would be a bar
+                                height: min(190px, rows.preferred-height);
+                                border-radius: 8.6px;
+                                clip: true;
                                 rows := VerticalLayout {
                                     for file[i] in State.queue: QueueRow {
                                         file: file;
@@ -174,7 +187,7 @@ export component CopyFiles inherits Side {
                                 accessible-role: AccessibleRole.text;
                                 accessible-label: State.gap-text + ". " + State.gap-nth;
                                 accessible-live-region: polite;
-                                Typography { accessible-role: none; text: State.gap-text; }
+                                Typography { accessible-role: none; text: root.gap-shown; }
                                 Typography { variant: TypographyVariant.xs; accessible-role: none; text: State.gap-nth; }
                             }
                             if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
@@ -196,8 +209,18 @@ export component CopyFiles inherits Side {
 
     SideActions {
         CollapsibleContent {
-            open: State.verdict.text != "" || State.verdict.strong != "";
-            VerticalLayout { padding-bottom: 8px; NoteLine { note: State.verdict; } }
+            open: root.judged;
+            Rectangle {
+                height: note.preferred-height;
+                animate height { duration: 180ms; easing: Motion.slide; enabled: Motion.on; }
+                clip: self.height != note.preferred-height;
+                note := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    padding-bottom: 8px;
+                    NoteLine { note: root.judged ? root.verdict : root.verdict-said; }
+                }
+            }
         }
         Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
     }

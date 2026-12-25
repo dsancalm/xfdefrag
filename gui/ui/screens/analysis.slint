@@ -8,8 +8,8 @@ import { Separator } from "../components/separator.slint";
 import { Heading, Typography, TypographyVariant } from "../components/text.slint";
 import { TooltipContent } from "../components/tooltip.slint";
 import { FaultBox, NoticeBox } from "../parts/notices.slint";
-import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Reading } from "../parts/reading.slint";
 import { Rise } from "../parts/rise.slint";
 
 export component Analysis inherits Side {
@@ -18,11 +18,7 @@ export component Analysis inherits Side {
         Rise { FaultBox { fault: State.fault; grab: true; } }
         for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
     }
-    if State.fault.title == "" && !State.analysis-ready: SideText {
-        Rise { Heading { text: State.title; grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
-        if State.figures.length > 0: Rise { Rectangle { height: 20px; } Figures { rows: State.figures; } }
-    }
+    if State.fault.title == "" && !State.analysis-ready: Reading { }
     if State.fault.title == "" && State.analysis-ready: panel := SideText {
         Rise { Heading { text: State.title; grab: true; } }
         Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
@@ -44,9 +40,12 @@ export component Analysis inherits Side {
             changed fit => { Act.fit-files(self.fit); }
             init => { Act.fit-files(self.fit); }
             Rectangle {
-                height: rows.preferred-height;
+                // «see fewer»: it folds first, and then the rows go
+                property <bool> folding: State.folding;
+                height: folding ? 57px * State.files-few - 1px : rows.preferred-height;
                 animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
                 clip: self.height != rows.preferred-height;
+                Timer { interval: Motion.on ? 280ms : 1ms; running: State.folding; triggered => { Act.folded(); } }
                 rows := VerticalLayout {
                     y: 0;
                     height: self.preferred-height;
@@ -83,18 +82,16 @@ export component Analysis inherits Side {
         if State.go-label != "": Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
         if State.other-label != "": Button { variant: ButtonVariant.outline; text: State.other-label; clicked => { Act.other(); } }
     }
-    if State.fault.title == "" && !State.analysis-ready && State.go-label != "": SideActions {
-        Button { size: ButtonSize.lg; variant: ButtonVariant.outline; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
-    }
     if State.fault.title == "" && State.analysis-ready: SideActions {
-        Checkbox {
+        // an empty drive has neither
+        if State.go-label != "": Checkbox {
             text: Fmt.t("analysis.consolidate");
             description: Fmt.t("analysis.consolidateHelp");
             checked: State.consolidate;
             toggled(on) => { Act.set-consolidate(on); }
         }
-        Rectangle { height: 0; }
-        Button { size: ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        if State.go-label != "": Rectangle { height: 0; }
+        if State.go-label != "": Button { size: ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
         Button { variant: State.nothing ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
         Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
     }

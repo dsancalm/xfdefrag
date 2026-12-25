@@ -5,6 +5,7 @@ import { Heading, Typography, TypographyVariant } from "../components/text.slint
 import { NoteLine } from "../parts/notices.slint";
 import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Reading } from "../parts/reading.slint";
 import { Rise } from "../parts/rise.slint";
 
 component Texts inherits VerticalLayout {
@@ -20,11 +21,10 @@ component Texts inherits VerticalLayout {
 }
 
 export component Plan inherits Side {
-    // once while it is worked out and again when it is there
     if !State.busy: SideText { Texts { } }
-    if State.busy: SideText { Texts { } }
+    if State.busy: Reading { }
 
-    if State.go-label != "": SideActions {
+    if !State.busy && State.go-label != "": SideActions {
         Button { size: ButtonSize.lg; variant: State.go-outline ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
     }
 }

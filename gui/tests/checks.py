@@ -325,9 +325,9 @@ def keyboard(e):
     s.wait_text(tx("Elige una unidad", "Choose a drive"))
     reach(tx("Licencias", "Licenses"))
     s.key("Return")
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 10)
     s.key("Escape")
-    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5, "Escape closes the licences")
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licenses") not in s.text(), 5, "Escape closes the licences")
     s.wait(lambda: focus(s) == tx("Licencias", "Licenses"), 5, "the keyboard goes back to the button: %s" % s.focused())
     e.stop_app(s)
 
@@ -350,7 +350,7 @@ def tour(e, s, tag, size=None):
     s.wait_text("TESTVOL")
     look("1-list")
     s.click(tx("Licencias", "Licenses"))
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 10)
     look("2-licences")
     s.click(tx("Cerrar", "Close"))
     e.choose(s)
@@ -415,12 +415,14 @@ def mouse(e):
 
     toggles(tx("discos no extraíbles", "non-removable disks"), "switch")
     s.press(tx("Licencias", "Licenses"))
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 5)
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 5)
     s.press(tx("Cerrar", "Close"))
-    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5)
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licenses") not in s.text(), 5)
     s.press("TESTVOL", dx=10)
     e.analyzed(s)
     toggles(tx("Agrupar también", "Also gather"), "checkbox")
+    s.press(tx("Ver los", "Show all"))  # the few of before all fit: nothing would scroll
+    time.sleep(1)
     row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
     x, y, w, h = was = row()
     s.mouse(x + w / 2, y + h / 2, "click", "1")
@@ -498,8 +500,8 @@ def odd_names(e):
     e.shot(s, "odd-1-list")
     e.choose(s, "Cañón 写真🎮")
     more = tx("Ver los", "Show all")
-    any(s.find(more) for _ in s.down(next(n for n in s.nodes() if "WWWW" in n.name)))  # below what is in sight
-    s.click(more)
+    if s.find(more):  # in a tall window they all fit
+        s.click(more)
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
     for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):

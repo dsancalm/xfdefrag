@@ -130,6 +130,8 @@ export global State {
     in property <[Notice]> notices;
     in property <[FileRow]> files;
     in property <string> more-label; // see all, see fewer; empty: no button
+    in property <int> files-few; // the rows that «see fewer» leaves
+    in property <bool> folding; // on its way to them
     in property <bool> nothing; // to defragment: the copy is the main button
     in property <string> listed-note;
     in property <bool> consolidate;
@@ -221,6 +223,7 @@ export global Act {
 
     callback set-consolidate(bool);
     callback toggle-files();
+    callback folded();
     /// how many of them fit in the panel
     callback fit-files(int);
     callback open-copy();

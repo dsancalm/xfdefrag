@@ -93,13 +93,15 @@ component Demo inherits Rectangle {
     in property <string> label;
     border-radius: 12px;
     background: Theme.map-well;
-    height: 16px + Map.demo-width / 8;
+    height: 16px + root.cells.height * 1phx;
     accessible-role: image;
     accessible-label: label;
     Image { x: 8px; y: 8px; source: root.cells; width: root.cells.width * 1phx; height: root.cells.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
 }
 
 export component Drives inherits Rectangle {
+    /// There is a dialog on top.
+    in property <bool> covered;
     callback licences();
 
     // a row that goes with its drive leaves the focus nowhere: it moves to the heading
@@ -135,7 +137,7 @@ export component Drives inherits Rectangle {
                     alignment: end;
                     HorizontalLayout {
                         spacing: 6px;
-                        VerticalLayout { alignment: center; Spinner { } }
+                        VerticalLayout { alignment: center; Spinner { hidden: root.covered; } }
                         Typography { variant: TypographyVariant.small; text: Fmt.t("drives.scanning"); leading: 18.57px; wrap: no-wrap; }
                     }
                 }
@@ -151,9 +153,9 @@ export component Drives inherits Rectangle {
 
             if State.not-mounted.title != "": VerticalLayout { padding-bottom: 16px; FaultBox { fault: State.not-mounted; } }
 
-            if State.drives.length > 0: Rectangle {
-                // what is below makes room as the rows come and go
-                height: State.drives.length * 76px - 8px;
+            Rectangle {
+                // what is below makes room as the rows come and go, the first and the last too
+                height: State.drives.length > 0 ? State.drives.length * 76px - 8px : otherwise.preferred-height;
                 animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
                 VerticalLayout {
                     y: 0;
@@ -172,27 +174,31 @@ export component Drives inherits Rectangle {
                         }
                     }
                 }
-            }
-            if State.drives.length == 0 && State.drives-loading: Rise {
-                order: 8; // most times the list is there sooner
-                VerticalLayout { padding-top: 40px; padding-bottom: 40px; Typography { variant: TypographyVariant.muted; text: Fmt.t("drives.loading"); } }
-            }
-            if State.drives.length == 0 && !State.drives-loading && State.no-udisks: Rise {
-                Empty {
-                    EmptyHeader {
-                        EmptyMedia { icon: IconPaths.hard-drive; }
-                        EmptyTitle { text: Fmt.t("drives.noUdisks.title"); }
-                        EmptyDescription { text: Fmt.t("drives.noUdisks.body"); }
+                otherwise := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    if State.drives.length == 0 && State.drives-loading: Rise {
+                        order: 8; // most times the list is there sooner
+                        VerticalLayout { padding-top: 40px; padding-bottom: 40px; Typography { variant: TypographyVariant.muted; text: Fmt.t("drives.loading"); } }
                     }
-                }
-            }
-            if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title != "": FaultBox { fault: State.drives-fault; }
-            if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title == "": Rise {
-                Empty {
-                    EmptyHeader {
-                        EmptyMedia { icon: IconPaths.usb; }
-                        EmptyTitle { text: Fmt.t("drives.empty.title"); }
-                        EmptyDescription { text: Fmt.t("drives.empty.body"); }
+                    if State.drives.length == 0 && !State.drives-loading && State.no-udisks: Rise {
+                        Empty {
+                            EmptyHeader {
+                                EmptyMedia { icon: IconPaths.hard-drive; }
+                                EmptyTitle { text: Fmt.t("drives.noUdisks.title"); }
+                                EmptyDescription { text: Fmt.t("drives.noUdisks.body"); }
+                            }
+                        }
+                    }
+                    if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title != "": FaultBox { fault: State.drives-fault; }
+                    if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title == "": Rise {
+                        Empty {
+                            EmptyHeader {
+                                EmptyMedia { icon: IconPaths.usb; }
+                                EmptyTitle { text: Fmt.t("drives.empty.title"); }
+                                EmptyDescription { text: Fmt.t("drives.empty.body"); }
+                            }
+                        }
                     }
                 }
             }
@@ -226,6 +232,7 @@ export component Drives inherits Rectangle {
                     }
                     height: whole.preferred-width <= self.width ? 18.57px : 37.14px;
                 }
+                Rectangle { width: 8px; }
                 Typography { variant: TypographyVariant.xs; text: "XFDefrag " + State.version; wrap: no-wrap; }
                 Button {
                     variant: ButtonVariant.ghost; size: ButtonSize.sm;

@@ -654,7 +654,40 @@ fn an_empty_drive_is_said_to_be_so_and_has_nothing_to_defragment() {
         })
     });
     b.choose(usb());
-    says(&b.screen(), "La unidad está vacía");
+    let said = b.screen();
+    says(&said, "La unidad está vacía");
+    says(&said, "Copiar archivos en una pieza…");
+    // neither off nor on: there is nothing they could do
+    never_says(&said, "Desfragmentar…");
+    never_says(&said, "Agrupar");
+}
+
+// «Ver menos» took the rows away first, and the list then folded over a blank.
+#[test]
+fn seeing_fewer_files_keeps_the_rows_until_the_list_has_folded() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        for i in 0..40 {
+            send(json!({"event": "file", "path": format!("/f{i}"), "size": 9, "pieces": 3, "folder": false}));
+        }
+        check(args, send)
+    });
+    b.win.window().set_size(LogicalSize::new(1040.0, 680.0));
+    b.choose(usb());
+    let s = b.win.global::<State>();
+    let act = b.win.global::<Act>();
+    b.screen();
+    let few = s.get_files().row_count();
+    act.invoke_toggle_files();
+    b.screen();
+    let all = s.get_files().row_count();
+    assert!(all > few, "{all} {few}");
+    act.invoke_toggle_files();
+    b.settle();
+    assert_eq!(s.get_files().row_count(), all);
+    b.screen();
+    assert_eq!(s.get_files().row_count(), few);
+    assert_eq!(s.get_more_label(), "Ver los 40");
 }
 
 #[test]
@@ -1462,6 +1495,47 @@ fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
     assert!(!b.app.data().stopping);
 }
 
+// The reading ends when it likes: a click meant for «Cancelar» could start the
+// defragmentation, or open the screen that formats.
+#[test]
+fn the_button_that_cancels_a_reading_is_not_where_the_ones_that_come_after_are() {
+    fn place(b: &Bench, label: &str) -> (f32, f32) {
+        b.screen();
+        let all = ElementHandle::find_by_accessible_label(&b.win, label);
+        let e = all.last().unwrap_or_else(|| panic!("no {label}"));
+        let y = e.absolute_position().y;
+        (y, y + e.size().height)
+    }
+    let b = Bench::new();
+    b.win.window().set_size(LogicalSize::new(1040.0, 680.0));
+    let found = Rc::new(Cell::new((0.0, 0.0)));
+    for (after, plan) in [
+        (["Desfragmentar…", "Formatear…"], false),
+        (["Desfragmentar ahora"; 2], true),
+    ] {
+        let (me, at) = (b.clone(), found.clone());
+        b.engine(move |args, send| {
+            at.set(place(&me, "Cancelar"));
+            anything(args, send)
+        });
+        b.go(move |a| async move {
+            match plan {
+                true => a.make_plan().await,
+                false => a.analyze().await,
+            }
+        });
+        let (top, bottom) = found.get();
+        assert!(bottom > top);
+        for label in after {
+            let (from, to) = place(&b, label);
+            assert!(
+                to < top || from > bottom,
+                "{label}: {from} {to}, {top} {bottom}"
+            );
+        }
+    }
+}
+
 /// What gets the keys is over the box: it kept the first click for itself.
 #[test]
 fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
@@ -1478,7 +1552,7 @@ fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
         b.settle();
     };
     let b = Bench::unopened();
-    click(&b, "Mostrar también discos no extraíbles");
+    click(&b, "Incluir discos no extraíbles");
     assert!(b.app.data().show_all);
     let b = Bench::new();
     click(&b, "Agrupar también el espacio libre");
