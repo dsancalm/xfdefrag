@@ -719,6 +719,8 @@ impl Data {
         let vars = [("a", self.drive_name().into()), ("b", program.into())];
         let key = match self.drive.as_ref().is_some_and(|d| d.image) {
             true if p.code == "permission" => "err.permission_image".into(),
+            // a path that is not there is no device for the engine: "usage"
+            true if p.code == "usage" || p.code == "not_found" => "err.image_gone".into(),
             _ => key,
         };
         let s = tv(&key, &vars);
@@ -1146,10 +1148,14 @@ impl<S: System> App<S> {
         if self.picking.replace(true) {
             return Ok(vec![]);
         }
-        let from = self.screen();
+        let here = || {
+            let d = self.data();
+            (d.screen, d.drive.as_ref().map(|d| d.device.clone()))
+        };
+        let from = here();
         let paths = self.sys.pick_files(multiple).await;
         self.picking.set(false);
-        if self.screen() == from {
+        if here() == from {
             paths.map_err(Problem::from)
         } else {
             Ok(vec![])
@@ -1819,6 +1825,7 @@ impl<S: System> App<S> {
         self.set(|d| {
             if d.screen == Screen::Copy {
                 d.copy_pick = None;
+                d.replace_ask = false; // it names files that may no longer wait
                 d.copy_queue = queue::add_to_queue(std::mem::take(&mut d.copy_queue), picked);
             }
         });
@@ -1971,6 +1978,7 @@ impl<S: System> App<S> {
             some.then_some((copied.len(), files.len()))
         };
         let mut offset = 0; // bytes of the files before this one, copied or not
+        let mut total = total; // and of them all, as they turn out to be
         let mut end = None; // the run that says how the work ended
         for (i, f) in files.iter().enumerate() {
             self.set(|d| {
@@ -1993,7 +2001,7 @@ impl<S: System> App<S> {
                     }
                     p.bytes_copied += offset;
                     p.bytes_verified += offset;
-                    p.bytes_total = total;
+                    p.bytes_total = total - f.size + size.get();
                     p.elapsed += waited;
                     self.on_progress(p, i as u64 + 1);
                 }
@@ -2023,7 +2031,8 @@ impl<S: System> App<S> {
                     })
                 }
             };
-            offset += f.size;
+            offset += size.get();
+            total = total - f.size + size.get();
             if c.exit != 0 {
                 self.set(|d| d.remaining.jump()); // the rest of it was not copied
             }
@@ -2179,6 +2188,7 @@ impl<S: System> App<S> {
         }
         self.set(|d| {
             d.formatting = true;
+            d.close_asked = false; // it asked something else: whether to stop
             d.format_done = 0;
             d.format_total = 0;
         });

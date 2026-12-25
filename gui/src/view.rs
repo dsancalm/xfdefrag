@@ -1567,7 +1567,11 @@ fn result(d: &Data, s: &State) -> Panel {
                 ("b", num(all as f64)),
                 ("c", dest.clone()),
             ];
-            lead.push(tv("result.copyQueue", &vars));
+            let key = match done {
+                0 => "result.copyNone",
+                _ => "result.copyQueue",
+            };
+            lead.push(tv(key, &vars));
             if files.undone {
                 lead.push(t("result.copyUndone").into());
             }

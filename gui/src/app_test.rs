@@ -1360,6 +1360,43 @@ fn copying_the_second_file_the_figure_is_of_what_is_copied() {
     assert!(!b.app.data().finishing);
 }
 
+// One still being downloaded grew after it was chosen: «Copied 33 MB of 20 MB».
+#[test]
+fn a_file_that_grew_counts_whole_and_never_passes_the_total() {
+    let b = Bench::new();
+    let (me, first) = (b.clone(), Cell::new(true));
+    copy(&b, &[("/a", 1000), ("/b", 1000)], move |send| {
+        if first.replace(false) {
+            send(with(progress(2500, 1.0), json!({ "bytes_total": 3000 })));
+            says(&me.screen(), "Copiados 2,5 KB de 4,0 KB");
+        } else {
+            send(with(progress(500, 1.0), json!({ "bytes_total": 1000 })));
+            says(&me.screen(), "Copiados 3,5 KB de 4,0 KB");
+        }
+        send(json!({ "event": "copy" }));
+        Ok(0)
+    });
+    says(&b.screen(), "Cada uno en una pieza");
+}
+
+// It said that the app had a fault, or to choose it again from a list where an
+// image never is.
+#[test]
+fn an_image_whose_disk_was_unplugged_is_said_to_be_gone() {
+    for said in ["usage", "not_found"] {
+        let b = Bench::new();
+        b.open_image("usb.img");
+        b.engine(move |_, send| {
+            send(error(said));
+            Ok(2)
+        });
+        b.go(|a| async move { a.analyze().await });
+        let screen = b.screen();
+        says(&screen, "El archivo de la imagen ya no está donde estaba");
+        never_says(&screen, "fallo de la app");
+    }
+}
+
 /// Their width never changes: the screen says it once, as the window is made,
 /// before there is anyone to hear it.
 #[test]
@@ -1814,6 +1851,20 @@ fn a_double_click_on_format_does_not_reach_the_question() {
     assert!(!b.app.data().format_ask);
 }
 
+// With the system's dialog open the question could be asked; the files that
+// came from it left it asking about none.
+#[test]
+fn choosing_more_files_closes_the_question_about_the_ones_there_were() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("exists"));
+        Ok(1)
+    });
+    b.app.ask_replace(true);
+    b.go(|a| async move { a.pick_copy_sources().await });
+    assert!(!b.app.data().replace_ask);
+}
+
 // The user is told of one file; another added after that, also on the drive
 // already, was erased without a word.
 #[test]
@@ -1907,8 +1958,12 @@ fn what_is_formatted_is_what_was_agreed_to() {
     says(&b.screen(), "te pide permiso");
     assert!(b.win.global::<State>().get_busy()); // the fields are off
     b.app.set_format_label("OTRO".into());
+    // «Stop and close» would turn into «Finish and close» under the pointer
+    b.go(|a| async move { a.close_requested().await });
+    assert!(b.app.data().close_asked);
     answer.try_send(Ok(())).unwrap();
     b.settle();
+    assert!(!b.app.data().close_asked);
     assert!(sent.borrow().contains(&"ALFA".to_string()), "{sent:?}");
 }
 
