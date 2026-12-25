@@ -842,6 +842,16 @@ fn a_file_left_out_half_way_is_not_taken_for_speed() {
     assert!(left.get().unwrap() > 1700.0, "{:?} s", left.get());
 }
 
+// The user has to know which program to close; "a program" is no help.
+#[test]
+fn a_drive_in_use_says_by_which_program() {
+    let b = Bench::unopened();
+    let said = "in_use: far2l: Volume USB on disk2s1 failed to unmount: dissented by PID 5";
+    *b.sys().open.borrow_mut() = Rc::new(move |_| now(Err(said.into())));
+    b.choose(usb());
+    says(&b.screen(), "la está usando «far2l»");
+}
+
 /// Runs `work` on a copy of the image with the real engine; gives back the maps
 /// shown, one after each progress event. Without XFD_IMAGE there is nothing to do.
 fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<String>> {

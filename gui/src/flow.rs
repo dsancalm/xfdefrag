@@ -672,7 +672,10 @@ impl Data {
     /// The problem in words: ours for its code, else the engine's.
     pub fn problem_text(&self, p: &Problem) -> String {
         let key = format!("err.{}", p.code);
-        let s = tv(&key, &[("a", self.drive_name().into())]);
+        // "in_use: PROGRAM: what the system said"
+        let program = p.message.split(": ").nth(1).unwrap_or("");
+        let vars = [("a", self.drive_name().into()), ("b", program.into())];
+        let s = tv(&key, &vars);
         if s != key {
             s
         } else if p.message.is_empty() {
