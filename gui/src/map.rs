@@ -968,6 +968,7 @@ impl MapPanel {
             g.set_hint(SharedString::default());
         }
         if let ([(a, b)], false) = (&map.shown.targets[..], map.rows.is_empty()) {
+            let (a, b) = framed(map.cols, *a, *b);
             let (top, last) = (a / map.cols, b / map.cols);
             let (left, right) = match top == last {
                 true => (a % map.cols, b % map.cols),
@@ -1080,9 +1081,30 @@ fn whole(rows: &[Row]) -> Image {
     Image::from_rgb8(out)
 }
 
+/// The cells to frame of a file from `a` to `b`. Two rows it hardly enters are
+/// not framed whole: only the longer of its two parts.
+fn framed(cols: usize, a: usize, b: usize) -> (usize, usize) {
+    let next = (a / cols + 1) * cols; // the first cell of the row below
+    match b >= next && b - a < cols {
+        true if b + 1 - next > next - a => (next, b),
+        true => (a, next - 1),
+        false => (a, b),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A file of 5 KB from the end of a row to the start of the next was
+    // framed as two whole rows: 128 cells for 2.
+    #[test]
+    fn a_small_file_across_two_rows_does_not_frame_them_whole() {
+        assert_eq!(framed(64, 62, 64), (62, 63));
+        assert_eq!(framed(64, 63, 70), (64, 70));
+        assert_eq!(framed(64, 10, 20), (10, 20));
+        assert_eq!(framed(64, 60, 200), (60, 200));
+    }
 
     /// A map 640 units wide whose frames the test asks for, 16 ms apart, only
     /// while something moves (as the window does).

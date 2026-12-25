@@ -341,7 +341,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     end.set()
     watcher.join()
     expect(not asleep.is_set(), "it could sleep in the middle of the queue")
-    s.wait_text(tx("Ya hay algo con ese nombre", "There’s already something with that name"))
+    s.wait_text(tx("Ya hay un archivo con ese nombre", "There’s already a file with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
@@ -349,6 +349,9 @@ def copy_queue(e, s, tx, args, suffix, copied):
         f.write(os.urandom(100_000))
     time.sleep(0.6)
     s.click(tx("Reemplazar y copiar", "Replace and copy"))
+    s.wait_text(tx("No reemplazar", "Don’t replace"))
+    shot(s, args.out, "07g2-reemplazar" + suffix)
+    s.key("Tab", "Return")  # the question starts on the button that keeps the file
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
 
     # stopped in the second of three: the first stays, the others wait

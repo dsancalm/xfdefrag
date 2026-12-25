@@ -41,7 +41,8 @@ pub trait System: 'static {
     /// Opens a real device once, asking the system for permission: "cancelled"
     /// if the user said no. `name` is what the user calls it, for the question
     /// where the app writes it (macOS).
-    async fn open_drive(&self, device: &str, name: &str) -> Result<(), String>;
+    /// Which drive it is.
+    async fn open_drive(&self, device: &str, name: &str) -> Result<Identity, String>;
     /// How going back to the list will leave the drive.
     fn drive_state(&self, device: &str) -> Released;
     /// Lets go of a device and, with `remount`, mounts it again if the app
@@ -472,6 +473,11 @@ pub struct Data {
 
     // the drive being worked on
     pub drive: Option<Drive>,
+    /// Which one it is, once opened: if it is unplugged, another may come under
+    /// its name.
+    pub identity: Option<Identity>,
+    /// The drive the queue was for, until the one just chosen is opened.
+    pub queue_of: Option<Identity>,
     pub analysis: Option<Rc<Analysis>>,
     /// an engine run the screen waits for (analysis, plan, recover, format)
     pub busy: bool,
@@ -535,6 +541,8 @@ pub struct Data {
     pub copy_cut: Option<(usize, usize)>,
     pub copy_dest: String,
     pub copy_overwrite: bool,
+    /// the question about the files that take the place of others is open
+    pub replace_ask: bool,
     pub copy_problem: Option<Problem>,
     /// the start of the gap the user chose; None: the smallest that fits
     copy_pick: Option<u64>,
@@ -564,6 +572,22 @@ pub struct Data {
     pub closing: bool,
 }
 
+/// What tells a drive from another that is given the same device name once the
+/// first is unplugged: its size, and what its first sector says (`volume`,
+/// empty if that could not be read or a format has just changed it).
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Identity {
+    pub bytes: u64,
+    pub volume: Vec<u8>,
+}
+
+impl Identity {
+    fn may_be(&self, other: &Identity) -> bool {
+        self.bytes == other.bytes
+            && (self.volume == other.volume || self.volume.is_empty() || other.volume.is_empty())
+    }
+}
+
 impl Default for Data {
     fn default() -> Self {
         Self {
@@ -575,6 +599,8 @@ impl Default for Data {
             not_mounted: None,
             image_problem: None,
             drive: None,
+            identity: None,
+            queue_of: None,
             analysis: None,
             busy: false,
             opening: false,
@@ -609,6 +635,7 @@ impl Default for Data {
             copy_cut: None,
             copy_dest: "/".into(),
             copy_overwrite: false,
+            replace_ask: false,
             copy_problem: None,
             copy_pick: None,
             format_exfat: None,
@@ -686,6 +713,10 @@ impl Data {
         // "in_use: PROGRAM: what the system said"
         let program = p.message.split(": ").nth(1).unwrap_or("");
         let vars = [("a", self.drive_name().into()), ("b", program.into())];
+        let key = match self.drive.as_ref().is_some_and(|d| d.image) {
+            true if p.code == "permission" => "err.permission_image".into(),
+            _ => key,
+        };
         let s = tv(&key, &vars);
         if s != key {
             s
@@ -752,10 +783,11 @@ impl Data {
         self.format_sizes(fs).is_some_and(|s| s.default.is_some())
     }
 
-    /// Some file of the queue is on the drive already, and can take its place.
-    pub fn copy_replaces(&self) -> bool {
-        let exists = |f: &CopySource| f.problem.as_ref().is_some_and(|p| p.code == "exists");
-        !self.copy_overwrite && self.copy_queue.iter().any(exists)
+    /// The files of the queue that are on the drive already, and can take the
+    /// place of those.
+    pub fn copy_replaces(&self) -> Vec<&CopySource> {
+        let exists = |f: &&CopySource| f.problem.as_ref().is_some_and(|p| p.code == "exists");
+        self.copy_queue.iter().filter(exists).collect()
     }
 
     /// The size to start with for `fs`: the one chosen if it fits, else the
@@ -788,7 +820,7 @@ impl Data {
     /// Something the last errors may have depended on is different now.
     fn forget_copy_problems(&mut self) {
         for f in &mut self.copy_queue {
-            f.problem = None;
+            (f.problem, f.replace) = (None, false);
         }
     }
 }
@@ -893,7 +925,24 @@ impl<S: System> App<S> {
         });
         let r = self.sys.open_drive(dev, &name).await;
         self.held.set(r.is_ok());
-        self.set(|d| d.opening = false);
+        let r = self.set(|d| {
+            d.opening = false;
+            let id = r?;
+            if d.identity.as_ref().is_some_and(|was| !was.may_be(&id)) {
+                return Err("other_drive".to_string());
+            }
+            // the files waiting were for another
+            if d.queue_of.take().is_some_and(|of| !of.may_be(&id)) {
+                d.copy_queue = vec![];
+                d.copy_cut = None;
+            }
+            d.identity = Some(id);
+            Ok(())
+        });
+        if r.as_ref().is_err_and(|e| e == "other_drive") {
+            self.held.set(false);
+            let _ = self.sys.release_drive(dev, true).await; // what counts is said already
+        }
         r
     }
 
@@ -1135,8 +1184,13 @@ impl<S: System> App<S> {
             d.plan = None;
             d.work = None;
             d.consolidate = false;
-            d.copy_queue = vec![];
-            d.copy_cut = None;
+            // kept if it is the same drive, plugged in again: ask_for sees
+            d.queue_of = d.identity.take().or(d.queue_of.take());
+            if d.queue_of.is_none() || !d.is_device() {
+                d.queue_of = None;
+                d.copy_queue = vec![];
+                d.copy_cut = None;
+            }
         });
         self.analyze().await;
     }
@@ -1294,6 +1348,11 @@ impl<S: System> App<S> {
                 d.fail(p, "", false);
                 d.screen = Screen::Recover;
             });
+        }
+        if c.failed_with("inconsistent") {
+            // let go of, or the system's repair says that it is in use
+            self.release_for_repair().await;
+            return self.set(|d| d.fail_from(&c, false));
         }
         if c.warned("dirty") || c.failed_with("dirty") {
             return self.to_dirty().await;
@@ -1697,6 +1756,7 @@ impl<S: System> App<S> {
             d.formatted = None;
             d.copy_problem = None;
             d.copy_overwrite = false;
+            d.replace_ask = false;
             d.copy_pick = None;
             let there = |a: &Rc<Analysis>| a.folders.contains(&d.copy_dest);
             if !d.analysis.as_ref().is_some_and(there) {
@@ -1728,6 +1788,7 @@ impl<S: System> App<S> {
                     dir: dir_of(&path).into(),
                     size,
                     problem: None,
+                    replace: false,
                     path,
                 }),
                 Err(e) => self.set(|d| {
@@ -1762,6 +1823,22 @@ impl<S: System> App<S> {
             d.copy_overwrite = v;
             d.forget_copy_problems();
         });
+    }
+
+    pub fn ask_replace(&self, open: bool) {
+        self.set(|d| d.replace_ask = open);
+    }
+
+    /// Copies the queue, and the files it was asked about, and only those, take
+    /// the place of the ones there.
+    pub async fn copy_replacing(&self) {
+        self.set(|d| {
+            d.replace_ask = false;
+            for f in &mut d.copy_queue {
+                f.replace |= f.problem.as_ref().is_some_and(|p| p.code == "exists");
+            }
+        });
+        self.copy().await;
     }
 
     pub fn remove_copy_source(&self, path: &str) {
@@ -1808,10 +1885,10 @@ impl<S: System> App<S> {
     }
 
     /// The arguments of one copy; `start` 0: where the engine puts it.
-    fn copy_args(&self, path: &str, start: u64) -> Vec<String> {
+    fn copy_args(&self, f: &CopySource, start: u64) -> Vec<String> {
         let d = self.data();
         let mut args = strings(&["copy", "-y"]);
-        if d.copy_overwrite {
+        if d.copy_overwrite || f.replace {
             args.push("--overwrite".into());
         }
         if start > 0 {
@@ -1820,8 +1897,21 @@ impl<S: System> App<S> {
         // the folder form (trailing '/'): the engine adds the file's name, and a
         // folder of that name is an error ("exists"), not a folder to copy into
         let dest = d.copy_dest.trim_end_matches('/');
-        args.extend([path.into(), format!("{}:{dest}/", d.device())]);
+        args.extend([f.path.clone(), format!("{}:{dest}/", d.device())]);
         args
+    }
+
+    /// Why `f` was not copied: "exists_kept" if what has its name cannot be replaced.
+    fn why_not_copied(&self, f: &CopySource, mut p: Problem) -> Problem {
+        let d = self.data();
+        let at = queue::key(&format!("{}/{}", d.copy_dest.trim_end_matches('/'), f.name));
+        let folder = |a: &Rc<Analysis>| a.folders.iter().any(|x| queue::key(x) == at);
+        if p.code == "exists"
+            && (d.copy_overwrite || f.replace || d.analysis.as_ref().is_some_and(folder))
+        {
+            p.code = "exists_kept".into();
+        }
+        p
     }
 
     /// Copies the queue, one file after another. A file that fails for a
@@ -1829,7 +1919,9 @@ impl<S: System> App<S> {
     /// files copied leave the queue; the others stay in it.
     pub async fn copy(&self) {
         let (files, starts, before) = self.set(|d| {
-            d.forget_copy_problems();
+            for f in &mut d.copy_queue {
+                f.problem = None;
+            }
             // where the map shows them; 0, an empty file, takes no clusters
             let starts: Vec<u64> = match d.copy_gap() {
                 Some(g) => vec![g.start],
@@ -1894,7 +1986,7 @@ impl<S: System> App<S> {
                     self.on_progress(p, i as u64 + 1);
                 }
             };
-            let mut c = self.collect(self.copy_args(&f.path, starts[i]), hear).await;
+            let mut c = self.collect(self.copy_args(f, starts[i]), hear).await;
             if let Ok(run) = &mut c {
                 if files.len() > 1 && run.failed_with("gap_taken") {
                     // the folder grew into it with an earlier file, and nothing was
@@ -1903,7 +1995,7 @@ impl<S: System> App<S> {
                         run.exit = 3;
                         run.errors = vec![];
                     } else {
-                        c = self.collect(self.copy_args(&f.path, 0), hear).await;
+                        c = self.collect(self.copy_args(f, 0), hear).await;
                     }
                 }
             }
@@ -1929,8 +2021,11 @@ impl<S: System> App<S> {
                     ..f.clone()
                 });
             } else if c.done && queue::only_that_file(&c.errors) {
+                let dev = self.data().device();
+                let now = self.sys.file_size(&f.path, Some(&dev)).await;
                 out.left.push(CopySource {
-                    problem: Some(c.problem()),
+                    size: now.unwrap_or(f.size),
+                    problem: Some(self.why_not_copied(f, c.problem())),
                     ..f.clone()
                 });
             } else {
@@ -2089,6 +2184,9 @@ impl<S: System> App<S> {
             return;
         }
         let made: Option<FormatEv> = first(&c.events, "format");
+        if made.is_some() {
+            self.set(|d| d.identity.as_mut().map(|id| id.volume.clear()));
+        }
         let Some(made) = made.clone().filter(|_| c.exit == 0) else {
             let released = self.held_state();
             return self.set(|d| {

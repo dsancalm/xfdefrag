@@ -18,7 +18,7 @@ use crate::i18n::{
     block_size, bytes, duration, num, percent, roughly, running_percent, seek, t, tn, tv,
 };
 use crate::map::{parse_cells, MapPanel, Shown, Swatch};
-use crate::queue::Obstacle;
+use crate::queue::{CopySource, Obstacle};
 use crate::{
     Act, AppWindow, CopyRow, Drive, DriveKind, Fact, Fault, Figure, FigureKind, FileRow, Fmt,
     FsOption, Glyph, Note, Notice, PickerOption, RecoverStep, Screen, State, Tone,
@@ -338,6 +338,11 @@ impl<S: System> View<S> {
         } else if v.app.data().format_ask {
             v.run(|a| async move { a.format().await });
         });
+        on!(on_answer_replace, |v, yes| if !yes {
+            v.app.ask_replace(false);
+        } else if v.app.data().replace_ask {
+            v.run(|a| async move { a.copy_replacing().await });
+        });
         on!(on_answer_close, |v, yes| if yes {
             v.run(|a| async move { a.stop_and_close().await });
         } else {
@@ -422,8 +427,8 @@ impl<S: System> View<S> {
             }
             Screen::Recover => self.run(|a| async move { a.recover().await }),
             Screen::Copy => {
-                if self.app.data().copy_replaces() {
-                    self.app.set_copy_overwrite(true);
+                if !self.app.data().copy_replaces().is_empty() {
+                    return self.app.ask_replace(true);
                 }
                 self.run(|a| async move { a.copy().await });
             }
@@ -976,6 +981,16 @@ impl<S: System> View<S> {
         s.set_gap_last(nth + 1 >= gaps.len());
         s.set_gap_auto(d.copy_gap_auto());
         s.set_overwrite(d.copy_overwrite);
+        let replaces = d.copy_replaces();
+        s.set_replace_ask(d.replace_ask);
+        if d.replace_ask {
+            let n = ("n", num(replaces.len() as f64));
+            s.set_replace_title(match replaces.len() {
+                1 => t("copy.askOne").into(),
+                _ => tv("copy.askMany", &[n]).into(),
+            });
+            s.set_replace_names(names(&replaces).into());
+        }
 
         let mut p = Panel {
             back: if d.work.is_some() {
@@ -993,9 +1008,9 @@ impl<S: System> View<S> {
             facts: facts(d),
             title: t("copy.title").into(),
             lead: t("copy.lead").into(),
-            go: t(match d.copy_replaces() {
-                true => "copy.goReplace",
-                false => "copy.go",
+            go: t(match replaces.is_empty() {
+                false => "copy.goReplace",
+                true => "copy.go",
             })
             .into(),
             go_enabled: ready,
@@ -1868,9 +1883,14 @@ fn for_shell(path: &str) -> String {
 /// the first file that cannot go, and why.
 fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     let queue = &d.copy_queue;
-    if stop.is_none() && d.copy_replaces() {
+    let there = d.copy_replaces().len();
+    if stop.is_none() && there > 0 {
+        let strong = match there {
+            1 => t("copy.exists").to_string(),
+            n => tv("copy.existMany", &[("n", num(n as f64))]),
+        };
         let text = t("copy.existsRest").into();
-        return note(Glyph::Warning, Tone::Plain, t("copy.exists"), text);
+        return note(Glyph::Warning, Tone::Plain, &strong, text);
     }
     if stop.is_none() && queue.iter().any(|f| f.problem.is_some()) {
         return Note::default(); // to say that it fits would hide what it did not do
@@ -1912,6 +1932,17 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
         }
     };
     note(Glyph::CircleX, Tone::Destructive, &strong, text)
+}
+
+/// The names of these files, a line each: the first ones, and how many more.
+fn names(files: &[&CopySource]) -> String {
+    let shown = if files.len() > 5 { 4 } else { files.len() };
+    let mut lines: Vec<_> = files[..shown].iter().map(|f| in_a_line(&f.name)).collect();
+    if shown < files.len() {
+        let more = num((files.len() - shown) as f64);
+        lines.push(tv("copy.askMore", &[("n", more)]));
+    }
+    lines.join("\n")
 }
 
 /// A name as long as a line of the panel at most: its start and its end.

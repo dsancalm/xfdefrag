@@ -97,7 +97,7 @@ export component PickerList inherits PopoverSurface {
             move(0);
         } else if event.text == Key.End {
             move(root.count - 1);
-        } else if event.text == Key.Return || event.text == Key.Space {
+        } else if event.text == Key.Return || (event.text == Key.Space && root.typed == "") { // else, one in the name
             choose(root.highlight);
         }
         if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {

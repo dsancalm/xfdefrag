@@ -6,12 +6,17 @@
 use serde_json::Value;
 use slint::{ComponentHandle, Weak};
 use std::cell::Cell;
+use std::fs::File;
 use std::future::Future;
+use std::os::fd::BorrowedFd;
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::flow::{Drive, Released, RunEnd, System};
+use xfdefrag_engine::disk::Disk;
+
+use crate::flow::{Drive, Identity, Released, RunEnd, System};
 use crate::{drives, engine, AppWindow};
 
 #[derive(Default)]
@@ -116,7 +121,7 @@ impl System for Desktop {
     }
 
     /// Takes the job slot, so that closing the window asks first.
-    async fn open_drive(&self, device: &str, name: &str) -> Result<(), String> {
+    async fn open_drive(&self, device: &str, name: &str) -> Result<Identity, String> {
         let (st, device) = (self.st.clone(), device.to_string());
         let name = name.to_string();
         off(move || {
@@ -124,7 +129,13 @@ impl System for Desktop {
             if st.quitting.load(Ordering::SeqCst) {
                 return Err("closing".into()); // quit is letting the drives go
             }
-            st.held.acquire(&device, &name).map(|_| ())
+            let fd = st.held.acquire(&device, &name)?;
+            // SAFETY: open for as long as it is held, and only this job, whose
+            // slot is taken, lets it go.
+            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+            Ok(identity(
+                fd.try_clone_to_owned().map_err(|e| e.to_string())?.into(),
+            ))
         })
         .await
     }
@@ -230,6 +241,31 @@ impl System for Desktop {
             st.let_go();
             let _ = slint::quit_event_loop(); // an error: it has ended already
         });
+    }
+}
+
+/// Which drive or image this is. Of the first sector only what a run, a mount
+/// or fsck does not change: the serial number given when it was formatted, or
+/// all of it if it is not FAT or exFAT.
+fn identity(f: File) -> Identity {
+    // raw devices on macOS read whole sectors, into an aligned buffer
+    #[repr(C, align(4096))]
+    struct Sector([u8; 4096]);
+    let mut s = Sector([0; 4096]);
+    let read = f.read_exact_at(&mut s.0, 0).is_ok();
+    let volume = match &s.0 {
+        _ if !read => &[][..],
+        s if &s[3..11] == b"EXFAT   " => &s[100..104],
+        s if &s[82..87] == b"FAT32" => &s[67..71],
+        s if &s[54..57] == b"FAT" => &s[39..43],
+        s => &s[..512],
+    };
+    let mut d = Disk::default();
+    d.fd = Some(f);
+    xfdefrag_engine::plat::plat_geometry(&mut d);
+    Identity {
+        bytes: d.size,
+        volume: volume.into(),
     }
 }
 
@@ -432,6 +468,27 @@ mod tests {
             on_fat("/nonexistent/xfdefrag/x.img"),
             Err("no_such_file".to_string())
         );
+    }
+
+    // Another drive may come under the name of the one unplugged; the same one
+    // comes back marked dirty, or with more in use.
+    #[test]
+    fn a_drive_is_the_same_one_whatever_was_done_to_it_and_another_is_not() {
+        let path = std::env::temp_dir().join(format!("xfdefrag-id-{}.img", std::process::id()));
+        let id = |tag: (usize, &[u8]), serial: (usize, u8), state: (usize, u8)| {
+            let mut s = [0u8; 4096];
+            s[tag.0..tag.0 + tag.1.len()].copy_from_slice(tag.1);
+            (s[serial.0], s[state.0]) = (serial.1, state.1);
+            std::fs::write(&path, s).unwrap();
+            identity(File::open(&path).unwrap()).volume
+        };
+        let exfat = |serial, flags| id((3, b"EXFAT   "), (103, serial), (106, flags));
+        assert_eq!(exfat(1, 0), exfat(1, 2));
+        assert_ne!(exfat(1, 0), exfat(2, 0));
+        let fat32 = |serial, dirty| id((82, b"FAT32   "), (67, serial), (65, dirty));
+        assert_eq!(fat32(1, 0), fat32(1, 1));
+        assert_ne!(fat32(1, 0), fat32(2, 0));
+        std::fs::remove_file(&path).unwrap();
     }
 
     // Spotlight reads a drive just plugged in and lets go of it in seconds:

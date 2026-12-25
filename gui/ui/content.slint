@@ -60,6 +60,17 @@ export component Content inherits Rectangle {
         confirmed => { Act.answer-format(true); }
     }
     AlertDialog {
+        open: State.replace-ask;
+        title: State.replace-title;
+        subject: State.replace-names;
+        description: Fmt.t("copy.askBody");
+        cancel-text: Fmt.t("copy.askKeep");
+        action-text: Fmt.t("copy.askGo");
+        action-variant: ButtonVariant.destructive;
+        cancelled => { Act.answer-replace(false); }
+        confirmed => { Act.answer-replace(true); }
+    }
+    AlertDialog {
         open: State.close-ask;
         title: State.close-title;
         description: State.close-body;

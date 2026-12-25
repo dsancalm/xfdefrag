@@ -176,6 +176,9 @@ export global State {
     in property <bool> gap-last;
     in property <bool> gap-auto;
     in property <bool> overwrite;
+    in property <bool> replace-ask; // the question is open
+    in property <string> replace-title;
+    in property <string> replace-names;
     in property <Note> verdict; // `text` and `strong` empty: none
 
     // ---- format; also headline, busy
@@ -238,6 +241,7 @@ export global Act {
     /// A screen reader pressed something: unlike a click, that alone does not wake the window up.
     callback pressed-by-name();
     callback set-overwrite(bool);
+    callback answer-replace(bool);
 
     callback set-fs(int);
     callback set-unit(int);

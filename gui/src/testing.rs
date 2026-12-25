@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use crate::flow::{App, Drive, Released, RunEnd, System};
+use crate::flow::{App, Drive, Identity, Released, RunEnd, System};
 use crate::map::MapPanel;
 use crate::view::View;
 use crate::{AppWindow, State};
@@ -47,6 +47,8 @@ pub struct Fake {
     pub engine: RefCell<Run>,
     pub list: Part<bool, Result<Vec<Drive>, String>>,
     pub open: Part<(), Result<(), String>>,
+    /// the drive there is under the name of the one chosen
+    pub plugged: RefCell<Identity>,
     pub release: Part<(), Result<(), String>>,
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
@@ -77,10 +79,11 @@ impl System for Fake {
         let answer = (self.list.borrow().clone())(all);
         answer.await
     }
-    async fn open_drive(&self, _: &str, name: &str) -> Result<(), String> {
+    async fn open_drive(&self, _: &str, name: &str) -> Result<Identity, String> {
         *self.asked_for.borrow_mut() = name.into();
         let answer = (self.open.borrow().clone())(());
-        answer.await
+        answer.await?;
+        Ok(self.plugged.borrow().clone())
     }
     fn drive_state(&self, _: &str) -> Released {
         self.state.get()
@@ -186,6 +189,7 @@ impl Bench {
             engine: RefCell::new(Rc::new(check)),
             list: part(|_| Ok(vec![])),
             open: part(|_| Ok(())),
+            plugged: RefCell::default(),
             release: part(|_| Ok(())),
             pick: part(|_| Ok(vec![])),
             state: Cell::new(Released::None),

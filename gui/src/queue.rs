@@ -16,6 +16,8 @@ pub struct CopySource {
     pub size: u64,
     /// why the last try did not copy it
     pub problem: Option<Problem>,
+    /// it takes the place of the one there: the user was asked about this one
+    pub replace: bool,
 }
 
 /// Why a file of the queue cannot be copied as things are.
@@ -36,7 +38,7 @@ pub struct Place {
 }
 
 /// FAT and exFAT do not tell upper from lower case.
-fn key(name: &str) -> String {
+pub fn key(name: &str) -> String {
     ComposingNormalizerBorrowed::new_nfc()
         .normalize(name)
         .to_uppercase()
@@ -126,6 +128,7 @@ mod tests {
             dir: dir.into(),
             size,
             problem: None,
+            replace: false,
         }
     }
     fn file(name: &str, size: u64) -> CopySource {

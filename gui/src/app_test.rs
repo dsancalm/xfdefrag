@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::flow::{Drive, Released};
+use crate::flow::{Drive, Identity, Released};
 use crate::testing::{check, later, never_says, now, says, usb, Bench};
 use crate::{Act, DriveKind, Screen, State};
 
@@ -609,7 +609,7 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     b.choose(usb());
     let said = b.screen();
     says(&said, "Formatear");
-    says(&said, "dejó la unidad sin montar");
+    says(&said, "queda sin montar");
 }
 
 // To read it again says the same: "try again" as the main button led nowhere.
@@ -1620,8 +1620,199 @@ fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
     });
     b.advance(1.0);
     b.win.global::<Act>().invoke_go();
+    says(&b.screen(), "No reemplazar");
+    assert!(asked.borrow().is_empty(), "it asks first");
+    b.win.global::<Act>().invoke_answer_replace(true);
     b.settle();
     assert!(asked.borrow().iter().any(|a| a == "--overwrite"));
+}
+
+// The user is told of one file; another added after that, also on the drive
+// already, was erased without a word.
+#[test]
+fn only_the_files_it_asked_about_are_replaced() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("exists"));
+        Ok(1)
+    });
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/b".into()])));
+    b.go(|a| async move { a.pick_copy_sources().await });
+    let runs = Rc::new(RefCell::new(vec![]));
+    let seen = runs.clone();
+    b.engine(move |args, send| {
+        if args[0] != "copy" {
+            return check(args, send);
+        }
+        let over = args.iter().any(|a| a == "--overwrite");
+        seen.borrow_mut().push((args[args.len() - 2].clone(), over));
+        if over {
+            return Ok(0);
+        }
+        send(error("exists"));
+        Ok(1)
+    });
+    b.go(|a| async move { a.copy_replacing().await });
+    let asked: Vec<_> = runs.borrow().clone();
+    assert_eq!(asked, [("/a".into(), true), ("/b".into(), false)]);
+    // and in another folder it is another file
+    b.app.open_copy();
+    b.app.set_copy_dest("/x");
+    assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
+}
+
+// It offered to replace a folder, could not, and then asked for the box that
+// was ticked already.
+#[test]
+fn a_folder_of_that_name_is_not_offered_to_be_replaced() {
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        send(json!({ "event": "folder", "path": "/Fotos" }));
+        check(args, send)
+    });
+    b.open_image("usb.img");
+    copy(&b, &[("/home/fotos", 1000)], |send| {
+        send(error("exists"));
+        Ok(1)
+    });
+    b.app.open_copy();
+    let said = b.screen();
+    never_says(&said, "Reemplazar y copiar");
+    says(&said, "no se puede reemplazar");
+}
+
+fn plug(b: &Bench, serial: u8) {
+    *b.sys().plugged.borrow_mut() = Identity {
+        bytes: 1000,
+        volume: vec![serial],
+    };
+}
+
+// Unplugged, another drive plugged in and given the same name: the question
+// named the first, and the second was erased.
+#[test]
+fn another_drive_under_the_same_name_is_not_touched() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.choose(usb());
+    b.app.open_copy();
+    let runs = Rc::new(RefCell::new(vec![]));
+    let gone = |b: &Bench| {
+        let (seen, n) = (runs.clone(), Cell::new(0));
+        b.engine(move |args, send| {
+            if n.replace(n.get() + 1) == 0 {
+                return Err("not_open".into());
+            }
+            seen.borrow_mut().push(args[0].clone());
+            check(args, send)
+        });
+    };
+    gone(&b);
+    plug(&b, 2);
+    b.go(|a| async move { a.make_plan().await });
+    assert_eq!(code(&b.app.data().problem), "other_drive");
+    b.go(|a| async move { a.open_format().await });
+    assert_eq!(code(&b.app.data().format_problem), "other_drive");
+    b.go(|a| async move { a.analyze().await });
+    says(&b.screen(), "Esta no es la unidad que elegiste");
+    assert!(runs.borrow().is_empty());
+    // the first one again: it goes on
+    plug(&b, 1);
+    b.go(|a| async move { a.analyze().await });
+    assert!(b.app.data().analysis.is_some());
+}
+
+// A format gives the drive another serial number: it is still the one chosen.
+#[test]
+fn a_drive_just_formatted_is_still_the_one_chosen() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.choose(usb());
+    b.engine(anything);
+    b.go(|a| async move { a.open_format().await });
+    let me = b.clone();
+    b.engine(move |args, send| {
+        if args[0] == "format" {
+            plug(&me, 2);
+        }
+        anything(args, send)
+    });
+    b.go(|a| async move { a.format().await });
+    assert!(b.app.data().formatted.is_some());
+    plug(&b, 3);
+    b.go(|a| async move { a.analyze().await });
+    assert_eq!(code(&b.app.data().problem), "other_drive");
+}
+
+// "The rest are still in the queue", and going back to plug the drive in
+// emptied it.
+#[test]
+fn the_queue_waits_for_its_drive_and_is_not_for_another() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.choose(usb());
+    queue(&b, 1000);
+    back(&b);
+    b.choose(usb());
+    assert_eq!(b.app.data().copy_queue.len(), 1);
+    back(&b);
+    plug(&b, 2);
+    b.choose(usb());
+    assert!(b.app.data().copy_queue.is_empty());
+}
+
+// It said to repair it with the system and kept it open: "Device or resource
+// busy".
+#[test]
+fn a_damaged_drive_is_let_go_of_for_the_repair_it_asks_for() {
+    let b = Bench::unopened();
+    let left = Rc::new(Cell::new(0));
+    let n = left.clone();
+    *b.sys().release.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    b.engine(|_, send| {
+        send(error("inconsistent"));
+        Ok(1)
+    });
+    b.choose(usb());
+    assert_eq!(left.get(), 1);
+    says(&b.screen(), "fsck");
+}
+
+// "/Carpeta 0777": the space chose the first folder that starts so.
+#[test]
+fn a_space_in_the_name_typed_does_not_choose_the_folder() {
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        for path in ["/Disco uno", "/Disco dos"] {
+            send(json!({ "event": "folder", "path": path }));
+        }
+        check(args, send)
+    });
+    b.open_image("usb.img");
+    b.app.open_copy();
+    b.screen();
+    let label = "Carpeta de destino en USB: / (carpeta principal)";
+    let select = ElementHandle::find_by_accessible_label(&b.win, label).next();
+    let select = select.unwrap();
+    select.invoke_accessible_expand_action();
+    b.screen();
+    for text in ["/", "d", "i", "s", "c", "o", " ", "u"] {
+        let text: slint::SharedString = text.into();
+        let window = b.win.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    }
+    b.settle();
+    assert_eq!(b.app.data().copy_dest, "/");
+    let text: slint::SharedString = slint::platform::Key::Return.into();
+    b.win
+        .window()
+        .dispatch_event(WindowEvent::KeyPressed { text });
+    b.settle();
+    assert_eq!(b.app.data().copy_dest, "/Disco uno");
 }
 
 #[test]
