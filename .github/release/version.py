@@ -82,6 +82,8 @@ def merged(last):
             seen.add(number)
             link = f" ([#{number}](https://github.com/{REPO}/pull/{number}))"
         found = TITLE.fullmatch(title)
+        if not found and number:    # it can still be changed: do not leave it out in silence
+            sys.exit(f"::error::Change the title of #{number} to «type: summary» and run this again: {title}")
         kind, text = found.groups() if found else ("chore", title)
         yield kind, text[:1].upper() + text[1:] + link
 

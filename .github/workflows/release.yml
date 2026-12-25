@@ -252,9 +252,10 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           export GH_REPO=$GITHUB_REPOSITORY
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            # this run failed, was run again, and another one published meanwhile
-            echo "::error::v$VERSION is already published. If something is missing from it: Run workflow on main"
+          # an old run, run again: a later one has written another version in main
+          gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=main" -H 'Accept: application/vnd.github.raw' > main.md
+          if ! cmp -s main.md CHANGELOG.md; then
+            echo "::error::main has moved on from this v$VERSION: use the last run of this workflow, or Run workflow on main"
             exit 1
           fi
           awk -v h="## $VERSION" '/^## /{on = $0 == h; next} on' CHANGELOG.md > notes.md

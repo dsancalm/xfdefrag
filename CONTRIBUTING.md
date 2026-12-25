@@ -197,7 +197,8 @@ La versión, la lista de cambios, la etiqueta y la *release* las hace el workflo
    etiqueta: con algún `feat` sube la segunda cifra (1.7.0 → 1.8.0) y, si solo hay `fix`, la tercera
    (1.7.0 → 1.7.1). Los demás tipos no publican nada, y lo que solo cambia la web, tampoco.
 2. Escribe la versión en todos sus sitios y una sección en `CHANGELOG.md`, con una línea por cada PR
-   `feat` o `fix`: su título. Por eso el título tiene que entenderlo quien usa la app. Lo guarda en un *commit*
+   `feat` o `fix`: su título. Por eso el título tiene que entenderlo quien usa la app. Si alguno no es
+   `tipo: resumen`, se para hasta que lo cambies en GitHub y relances la ejecución. Lo guarda en un *commit*
    en `main` y, con ese *commit*, crea la etiqueta y publica una *pre-release*.
 3. En *Releases*, prueba los paquetes de la *pre-release*. Para hacerla final: *Edit*, desmarca
    *Set as a pre-release* y marca *Set as the latest release*.
@@ -219,7 +220,8 @@ nada: compilan los paquetes y comprueban el título.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución. Así sale del mismo *commit*, con los
-workflows (y sus límites de tiempo) de ese *commit*. Si hay que corregir algo, también en los
+workflows (y sus límites de tiempo) de ese *commit*. Relanza siempre la última: si otra posterior ya
+escribió su versión en `main`, la antigua se para sin publicar. Si hay que corregir algo, también en los
 workflows, corrígelo en `main` y lánzala con *Run workflow*, que compila lo que haya en `main` en
 ese momento y rehace la sección de la versión que no llegó a salir.
 

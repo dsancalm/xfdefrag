@@ -128,6 +128,14 @@ class Version(unittest.TestCase):
                 self.assertEqual(self.section().count(f"- Con {how} ([#{self.number}]"), 1)
         self.assertNotIn("ommit", self.section())
 
+    def test_a_title_without_a_type_stops_until_it_is_changed(self):
+        self.merge("Arregla el mapa")
+        with self.assertRaisesRegex(SystemExit, "#71"):
+            version.bump(False)
+        self.assertEqual(version.check(), "1.7.0")    # nothing written
+        self.titles.update(dict.fromkeys(self.titles, [71, "fix: el mapa"]))
+        self.assertEqual(version.bump(False), "1.7.1")
+
     def test_a_commit_without_a_pull_request(self):
         version.write("gui/app.rs", "x")
         git("add", ".")
