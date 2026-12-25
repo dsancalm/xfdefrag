@@ -159,8 +159,8 @@ pub struct View<S: System> {
     see_all: Cell<bool>,
     /// how many fit in the panel
     fit: Cell<usize>,
-    /// the texts of the legend shown
-    legend: RefCell<Vec<&'static str>>,
+    /// the legend shown: while a gap is chosen or not, and its texts
+    legend: RefCell<(bool, Vec<&'static str>)>,
 }
 
 impl<S: System> View<S> {
@@ -428,7 +428,7 @@ impl<S: System> View<S> {
 
     /// The colours or the scale of the legend are others now.
     pub fn repaint_legend(self: &Rc<Self>) {
-        self.legend.borrow_mut().clear();
+        self.legend.take();
         self.refresh();
     }
 
@@ -578,17 +578,6 @@ impl<S: System> View<S> {
                 legend.push((Swatch::Mark, t("cls.g")));
             }
         }
-        let labels: Vec<_> = legend.iter().map(|l| l.1).collect();
-        if *self.legend.borrow() != labels {
-            let rows = legend.iter().map(|(what, label)| crate::Swatch {
-                image: self.map.swatch(*what),
-                label: (*label).into(),
-            });
-            update_in_place(&self.lists.legend, rows.collect());
-            *self.legend.borrow_mut() = labels;
-        }
-
-        let device = d.drive.as_ref().map_or("", |d| &d.device);
         let shown = Shown {
             cells: parse_cells(cells),
             targets: m.targets.clone(),
@@ -596,6 +585,18 @@ impl<S: System> View<S> {
             scan: m.scan,
             live: m.live,
         };
+        let choosing = shown.choosing();
+        let labels = (choosing, legend.iter().map(|l| l.1).collect());
+        if *self.legend.borrow() != labels {
+            let rows = legend.iter().map(|(what, label)| crate::Swatch {
+                image: self.map.swatch(*what, choosing),
+                label: (*label).into(),
+            });
+            update_in_place(&self.lists.legend, rows.collect());
+            *self.legend.borrow_mut() = labels;
+        }
+
+        let device = d.drive.as_ref().map_or("", |d| &d.device);
         self.map.show(Some((device, shown)));
     }
 

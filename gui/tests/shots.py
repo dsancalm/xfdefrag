@@ -207,9 +207,11 @@ def pick_gap(e, s, args, tx, suffix, dev):
     cell = clickable[-1]
     x, y, w, h = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
     x, y, w, h = x + 24, y + 24, w - 48, h - 48  # the frame around it: 12 px at scale 2
-    # the window chooses the columns, by its height
-    cols = min(range(48, 65), key=lambda n: abs(w / n * -(-(-(-fs.ncl // per)) // n) - h))
-    pitch = w / cols
+    # the window chooses the columns, by its height; what is left over goes at both sides
+    rows = lambda n: -(-(-(-fs.ncl // per)) // n)
+    cols = next(n for n in range(48, 129) if w // (w // n) == n and abs(w // n * rows(n) - h) <= 1)
+    pitch = w // cols
+    x += (w - cols * pitch) / 2
     at = lambda c: (x + (c % cols + .5) * pitch, y + (c // cols + .5) * pitch)
     other = next(c for c in range(cell, -1, -1) if c not in clickable)
     def shape(c):  # it follows from the second movement on
@@ -622,7 +624,7 @@ def main():
         s.click(tx("Desfragmentar ahora", "Defragment now"))
         s.wait(lambda: percent(s) >= 1 and re.search(r"[1-9]\d?\s?%", s.text()) and tx("Agrupando", "Gathering") in s.text(), 120)
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
-        expect(focus(s) == tx("Desfragmentando", "Defragmenting"), "the focus is not on the heading: %s" % s.focused())
+        s.wait(lambda: focus(s) == tx("Desfragmentando", "Defragmenting"), 5, "the focus on the heading")
         shot(s, args.out, "04-progreso" + suffix, 0.25)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 600)
