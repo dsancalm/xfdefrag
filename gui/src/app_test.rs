@@ -713,6 +713,36 @@ fn an_empty_drive_is_said_to_be_so_and_has_nothing_to_defragment() {
     never_says(&said, "Agrupar");
 }
 
+// With no room for a row under the notice, all of them came, and no button.
+#[test]
+fn a_low_window_keeps_the_list_of_files_short() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        for i in 0..40 {
+            send(json!({"event": "file", "path": format!("/f{i}"), "size": 9, "pieces": 3, "folder": false}));
+        }
+        check(args, &mut |mut e: Value| {
+            if e["event"] == "info" {
+                e["media"] = json!("solid");
+            }
+            send(e);
+        })
+    });
+    b.win.window().set_size(LogicalSize::new(1040.0, 600.0));
+    b.choose(usb());
+    let repaired = json!({ "found": true, "dirty": true });
+    b.app
+        .set(|d| d.repaired = serde_json::from_value(repaired).ok());
+    b.screen();
+    let s = b.win.global::<State>();
+    assert!(
+        s.get_files().row_count() < 10,
+        "{}",
+        s.get_files().row_count()
+    );
+    assert_eq!(s.get_more_label(), "Ver todos");
+}
+
 // «Ver menos» took the rows away first, and the list then folded over a blank.
 #[test]
 fn seeing_fewer_files_keeps_the_rows_until_the_list_has_folded() {
@@ -1463,6 +1493,26 @@ fn stop_before_the_first_file_answers_copies_nothing() {
     assert!(!copied.get());
     says(&b.screen(), "Copia detenida");
     assert_eq!(b.app.data().copy_queue.len(), 1);
+}
+
+// It said «Archivo 3 de 2», with the last file of the copy before this one.
+#[test]
+fn a_second_copy_starts_by_its_first_file() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000), ("/b", 1000), ("/c", 1000)], |send| {
+        send(error("source_io"));
+        Ok(1)
+    });
+    b.app.remove_copy_source("/c");
+    let (answer, slow) = later();
+    let slow = RefCell::new(Some(slow));
+    *b.sys().measure.borrow_mut() = Rc::new(move |_| slow.take().unwrap_or_else(|| now(())));
+    b.go(|a| async move { a.copy().await });
+    let said = b.screen();
+    says(&said, "1 de 2");
+    assert_eq!(b.app.data().copy_name, "a");
+    answer.try_send(()).unwrap();
+    b.settle();
 }
 
 #[test]

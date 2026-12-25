@@ -1979,6 +1979,8 @@ impl<S: System> App<S> {
             d.work = None;
             d.copy_cut = None;
             d.copy_count = files.len();
+            // said while they are measured, which may take a while
+            (d.copy_at, d.copy_name) = (0, files[0].name.clone());
         });
         self.start_progress(Kind::Copy, work(&files));
         // one may have grown in the queue: known late, the percentage went back

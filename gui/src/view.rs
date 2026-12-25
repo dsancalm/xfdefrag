@@ -314,7 +314,7 @@ impl<S: System> View<S> {
         on!(on_fit_files, |v, n| {
             let notices = !analysis_notices(&v.app.data()).is_empty();
             let few = if notices { FEW - 1 } else { FEW };
-            if v.fit.replace(few.max(n as usize)) != v.fit.get() {
+            if v.fit.replace(few.max(n.max(0) as usize)) != v.fit.get() {
                 v.changed();
             }
         });
