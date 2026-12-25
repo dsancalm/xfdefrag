@@ -842,6 +842,90 @@ fn a_file_left_out_half_way_is_not_taken_for_speed() {
     assert!(left.get().unwrap() > 1700.0, "{:?} s", left.get());
 }
 
+// Reading a copy back can take as long as writing it: with the speed of the
+// writing, or none, it looks as if it had stopped at 99 %.
+#[test]
+fn while_a_copy_is_read_back_the_speed_is_that_of_the_reading() {
+    let b = Bench::new();
+    let seen = Rc::new(RefCell::new(vec![]));
+    let (app, s) = (b.app.clone(), seen.clone());
+    copy(&b, &[("/a", 100_000_000)], move |send| {
+        for (copied, verified, elapsed) in [
+            (0, 0, 0.0),
+            (100_000_000, 0, 10.0), // written at 10 MB a second
+            (100_000_000, 1_000_000, 10.1),
+            (100_000_000, 41_000_000, 11.1), // and read at 40
+        ] {
+            let phase = if verified > 0 { "verify" } else { "copy" };
+            let more = json!({ "phase": phase, "bytes_verified": verified });
+            send(with(progress(copied, elapsed), more));
+            let d = app.data();
+            let verified = d.progress.as_ref().unwrap().bytes_verified;
+            s.borrow_mut().push(((d.speed / 1e6).round(), verified));
+        }
+        Ok(0)
+    });
+    let want = [(0.0, 0), (10.0, 0), (0.0, 1_000_000), (40.0, 41_000_000)];
+    assert_eq!(*seen.borrow(), want);
+}
+
+/// `check` of a drive with these gaps, a map cell for every `per` clusters.
+fn gaps(b: &Bench, fs: &'static str, cluster: u64, per: u64, runs: &'static [u64]) {
+    b.engine(move |_, send| {
+        send(
+            json!({ "event": "info", "fs": fs, "label": "USB", "cluster_size": cluster,
+            "total_bytes": 0, "free_bytes": 0, "files": 1, "folders": 0,
+            "free_pieces": 1, "largest_free": 0 }),
+        );
+        send(json!({ "event": "map", "per": per, "cluster_size": cluster, "cells": "0000000000" }));
+        send(json!({ "event": "gaps", "runs": runs }));
+        Ok(0)
+    });
+    b.open_image("usb.img");
+}
+fn queue(b: &Bench, size: u64) {
+    b.sys().sizes.borrow_mut().insert("/a".into(), size);
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/a".into()])));
+    b.app.open_copy();
+    b.go(|a| async move { a.pick_copy_sources().await });
+}
+
+// «Demasiado grande para FAT» and, next to it, «El único hueco donde cabe» with
+// the file drawn on the map: one of the two is a lie.
+#[test]
+fn a_file_too_large_for_fat32_has_no_gap_nor_place_however_much_room_there_is() {
+    let b = Bench::unopened();
+    for (fs, fits) in [("FAT32", false), ("exFAT", true)] {
+        gaps(&b, fs, 1 << 20, 1000, &[2, 9000]);
+        queue(&b, 8 << 30);
+        b.app.pick_gap_at(0);
+        let d = b.app.data();
+        assert_eq!(d.copy_gap().is_some(), fits, "{fs}");
+        assert_eq!(d.copy_gaps().len(), fits as usize, "{fs}");
+        assert_eq!(d.copy_places()[0].obstacle.is_none(), fits, "{fs}");
+        assert_eq!(d.copy_clusters() > 0, fits, "{fs}");
+    }
+}
+
+// With hundreds of gaps a cell reaches several, and only the smallest could be
+// chosen on the map.
+#[test]
+fn clicking_a_cell_again_goes_through_the_gaps_it_reaches() {
+    let b = Bench::unopened();
+    // in the first cell, gaps of 5, 1, 3 and 4 clusters; one of 2 in the next
+    gaps(&b, "exFAT", 1000, 20, &[2, 5, 8, 1, 10, 3, 14, 4, 30, 2]);
+    queue(&b, 2000);
+    let click = |cell| {
+        b.app.pick_gap_at(cell);
+        b.app.data().copy_gap().unwrap().start
+    };
+    // from the smallest, in the order of the drive, without the one too small
+    assert_eq!([(); 5].map(|_| click(0)), [10, 14, 2, 10, 14]);
+    assert_eq!([click(1), click(1)], [30, 30]);
+    // coming back it starts again; where nothing fits it stays
+    assert_eq!([click(0), click(5)], [10, 10]);
+}
+
 // The user has to know which program to close; "a program" is no help.
 #[test]
 fn a_drive_in_use_says_by_which_program() {
