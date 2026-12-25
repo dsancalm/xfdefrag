@@ -423,9 +423,9 @@ frente a 3,1 % y 28 MB; con el análisis en pantalla y nada en marcha, 2,4 % y 2
 segundo frente a 24 % y 36 MB a unos 62. La ventana tarda en salir 1,3-1,5 s frente a 0,25-0,39 s. Lo
 medido entonces en un Mac no vale: tenía «Reducir movimiento» puesto y el mapa no se movía. Medido otra
 vez con la v1.7.1 en un Mac de GitHub (Apple Silicon, escala 1, máquina virtual; memoria,
-`phys_footprint`), la v1.6.9 y la v1.7.1 gastan: en la lista, 6 % y 90 MB frente a 6-12 % y 54-60 MB;
-con el análisis en pantalla y nada en marcha, 0 % y 111 MB frente a 0 % y 83-86 MB; desfragmentando,
-24 % y 152 MB frente a 32-35 % y 132-141 MB, con el mapa a la frecuencia de la pantalla.
+`phys_footprint`), la v1.6.9 y la v1.7.1 gastan: en la lista, 6 % y 90 MB frente a 6-12 % y 54-70 MB;
+con el análisis en pantalla y nada en marcha, 0 % y 111 MB frente a 0 % y 83-93 MB; desfragmentando,
+24 % y 152 MB frente a 28-35 % y 132-151 MB, con el mapa a la frecuencia de la pantalla.
 Consequences: Sustituye la forma de empaquetar del ADR-012 (se mantienen los tres ficheros, sus
 nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuadros por segundo) y
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
