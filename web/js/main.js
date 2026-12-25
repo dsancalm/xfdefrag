@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Theme switch, language menu, download button for the visitor's system,
-// header that steps aside, steps list, FAT-chain figure, copy buttons,
+// header that steps aside, steps list, figures that play once, copy buttons,
 // screenshot viewer and chart bars. The page works without it: every download
 // is already listed in the HTML.
 (function () {
   'use strict';
 
   var root = document.documentElement;
-  var lang = root.lang;
 
   function store(key, value) {
     try {
@@ -23,12 +22,16 @@
   var systemDark = matchMedia('(prefers-color-scheme: dark)');
 
   // <picture data-themed> has dark <source>s with a prefers-color-scheme
-  // query; when the visitor picks a theme by hand, force them on or off.
+  // query, and so do the two theme-color <meta>s (light, then dark); when the
+  // visitor picks a theme by hand, force them on or off.
   function syncTheme() {
     var dark = root.classList.contains('dark');
     var saved = store('xfdefrag-tema');
     document.querySelectorAll('picture[data-themed] source[media]').forEach(function (s) {
       s.media = saved ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
+    });
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m, i) {
+      m.setAttribute('media', saved ? (dark === (i === 1) ? 'all' : 'not all') : '(prefers-color-scheme: ' + (i ? 'dark' : 'light') + ')');
     });
     if (themeButton) themeButton.setAttribute('aria-label', themeButton.dataset[dark ? 'labelLight' : 'labelDark']);
   }
@@ -82,66 +85,6 @@
   });
   matchMedia('(max-width:920px)').addEventListener('change', () => toggleMenu(false));
 
-  // Illustrative cluster map. Keep the number of occupied blocks constant.
-  const demo = document.getElementById('demo');
-  const grid = demo.querySelector('.blocks');
-  const button = document.getElementById('simulate');
-  const label = button.lastElementChild;
-  const startLabel = label.textContent;
-  const simStatus = demo.querySelector('[role=status]');
-  const text = (es, en) => lang === 'es' ? es : en;
-  let seed = 523;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const pattern = [];
-  while (pattern.length < 360) {
-    const color = random();
-    const count = Math.ceil(random() * 6);
-    for (let i = 0; i < count; i++) pattern.push(color < .47 ? '' : color < .75 ? 'free' : 'frag');
-  }
-  const cells = pattern.slice(0,360).map(() => grid.appendChild(document.createElement('i')));
-  const used = cells.filter((_,i) => pattern[i] !== 'free').length;
-  let cursor = 0, timer;
-  function reset() {
-    cursor = 0;
-    cells.forEach((cell,i) => { cell.className = pattern[i]; });
-    label.textContent = startLabel;
-    simStatus.textContent = text('Unidad fragmentada','Fragmented drive');
-    button.className = '';
-  }
-  function tick() {
-    const end = matchMedia('(prefers-reduced-motion: reduce)').matches ? cells.length : cursor + 3;
-    while (cursor < end) {
-      cells[cursor].className = cursor < used ? '' : 'free';
-      cursor++;
-    }
-    if (cursor === cells.length) {
-      clearInterval(timer);
-      timer = null;
-      button.className = 'done';
-      label.textContent = text('Reiniciar simulación','Reset simulation');
-      simStatus.textContent = text('Simulación completa. Ningún archivo fragmentado.','Simulation complete. No fragmented files.');
-    } else {
-      cells[cursor].className = 'scan';
-      label.textContent = text('Pausar','Pause') + ' · ' + Math.floor(cursor / cells.length * 100) + '%';
-    }
-  }
-  button.addEventListener('click', () => {
-    if (cursor === cells.length) return reset();
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-      button.className = '';
-      label.textContent = text('Reanudar','Resume');
-      return;
-    }
-    simStatus.textContent = text('Simulando desfragmentación','Simulating defragmentation');
-    button.className = 'running';
-    timer = setInterval(tick, 45);
-    tick();
-  });
-  reset();
-  demo.hidden = false;
-
   // --------------------------------------------------------------- download
 
   // Resolves to mac, linux-x64, linux-arm64, linux-other (no build for that
@@ -180,17 +123,25 @@
     var tpl = document.getElementById('get-' + found.os);
     var hint = !found.sure && found.os === 'linux-x64' ? document.getElementById('get-arm-hint') : null;
     document.querySelectorAll('.dl-primary[data-get]').forEach(function (box) {
-      if (!tpl) return;
       box.textContent = '';
       box.appendChild(tpl.content.cloneNode(true));
       if (hint) box.appendChild(hint.content.cloneNode(true));
     });
-    const primary = document.querySelector('.actions .btn');
-    if (tpl && ['mac','linux-arm64','linux-x64'].includes(found.os)) {
-      primary.href = tpl.content.querySelector('.btn').href;
-    } else primary.href = '#archivos';
     var row = document.querySelector('#archivos tr[data-os="' + found.os + '"]');
     if (row) row.classList.add('mine');
+    // The button of the cover takes the words of that system's, and its file;
+    // without one it goes on to the whole section, with its note.
+    const primary = document.querySelector('.actions .btn');
+    const note = document.getElementById('get-hint');
+    const button = tpl.content.querySelector('.btn');
+    primary.replaceChildren(...button.cloneNode(true).childNodes);
+    if (row) primary.href = button.href;
+    if (hint) note.append(...hint.content.cloneNode(true).querySelector('p').childNodes);
+    if (found.os === 'mac') {
+      primary.addEventListener('click', () => {
+        note.replaceChildren(document.getElementById('get-mac-first').content.cloneNode(true));
+      });
+    }
   });
 
   // ------------------------------------------------------------------ header
@@ -237,19 +188,20 @@
     });
   }
 
-  // --------------------------------------------------------------- FAT chain
-  // The figure of the exFAT flag reads its clusters once, when it is on screen.
+  // --------------------------------------------------------------- figures
+  // The figure of the exFAT flag reads its clusters, and the chart draws its
+  // bars, once: when they are well inside the window.
 
-  var chains = document.querySelectorAll('.chain');
-  if (chains.length && 'IntersectionObserver' in window) {
+  var figures = document.querySelectorAll('.chain, .bars');
+  if (figures.length && 'IntersectionObserver' in window) {
     var play = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (!e.isIntersecting) return;
         e.target.classList.add('play');
         play.unobserve(e.target);
       });
-    }, { threshold: 0.8 });
-    chains.forEach(function (c) { play.observe(c); });
+    }, { rootMargin: '0px 0px -25%' });
+    figures.forEach(function (c) { play.observe(c); });
   }
 
   // ------------------------------------------------------------ copy buttons
@@ -299,20 +251,15 @@
       link.addEventListener('click', function (e) {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
-        var picture = document.createElement('picture');
-        ['avif', 'webp'].forEach(function (type) {
-          var s = document.createElement('source');
-          s.type = 'image/' + type;
-          s.srcset = link.dataset.big + '.' + type;
-          picture.appendChild(s);
-        });
+        var shot = link.querySelector('img');
         var img = document.createElement('img');
-        img.src = link.getAttribute('href');
-        img.alt = link.querySelector('img').alt;
+        // The one on the page (light or dark), at twice its size.
+        img.src = shot.currentSrc.replace(/(-2x)?\.(avif|webp)$/, '-2x.$2') || link.href;
+        img.alt = shot.alt;
         img.width = 2080;
         img.height = 1360;
-        picture.appendChild(img);
-        holder.replaceChildren(picture);
+        holder.replaceChildren(img);
+        holder.scrollTo(0, 0);
         caption.textContent = link.parentNode.querySelector('figcaption').textContent;
         viewer.showModal();
       });
@@ -330,6 +277,9 @@
     bars.forEach(function (b) { max = Math.max(max, +b.dataset.v); });
     bars.forEach(function (b) {
       b.querySelector('i').style.width = 'calc(' + (+b.dataset.v / max) + ' * (100% - 3em))';
+    });
+    table.querySelectorAll('.file').forEach(function (row, n) {
+      row.querySelectorAll('i').forEach(function (i) { i.style.animationDelay = n * 40 + 'ms'; });
     });
   });
 })();
