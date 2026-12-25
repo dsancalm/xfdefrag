@@ -902,7 +902,10 @@ impl<S: System> View<S> {
         }
         let mut copied = "";
         if d.problem.is_none() || cut {
-            p.title = of(dirty, "dirty.title", "recover.title").into();
+            p.title = match d.busy && !dirty {
+                true => t("recover.going").into(),
+                false => of(dirty, "dirty.title", "recover.title").into(),
+            };
             p.lead = of(dirty, "dirty.lead", "recover.lead").into();
             if cut && !dirty && d.problem.as_ref().is_some_and(|p| p.code == "io") {
                 p.lead = format!("{} {}", t("recover.reconnect"), p.lead);
@@ -1140,7 +1143,7 @@ impl<S: System> View<S> {
             0 => volume,
             size => size,
         };
-        let mut about = vec![device(d).to_string(), bytes(size as f64)];
+        let mut about = vec![device(d).to_string(), whole(bytes(size as f64))];
         about.extend(Some(d.fs().to_string()).filter(|fs| !fs.is_empty()));
         s.set_ask_drive(about.join(" · ").into());
         let to = [
@@ -1373,7 +1376,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             part.floor()
         }
     };
-    let pct = if phase == "done" && !stopping {
+    let pct = if phase == "done" && d.finishing && !stopping {
         100.0
     } else if total > 0 {
         let (n, of) = match p {
@@ -1551,6 +1554,8 @@ fn result(d: &Data, s: &State) -> Panel {
             "result.copyStopped"
         } else if !failed.is_empty() {
             "result.copySome"
+        } else if files.copied.len() > 1 {
+            "result.copyTitles"
         } else {
             "result.copyTitle"
         })

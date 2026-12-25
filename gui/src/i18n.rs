@@ -375,6 +375,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("result.failed1", "1 archivo no cupo en una pieza porque no había ningún hueco libre tan grande. Prueba otra vez y, si sigue igual, libera espacio.", "1 file didn’t fit in one piece because there was no free space that large. Try again, and if it still doesn’t fit, free up some space."),
     ("result.unread", "El trabajo terminó, pero la unidad no se pudo volver a leer.", "The job finished, but the drive couldn’t be read again."),
     ("result.resume", "Seguir desfragmentando…", "Carry on defragmenting…"),
+    ("result.copyTitles", "Cada uno en una pieza", "Each in one piece"),
     ("result.copyTitle", "Copiado en una pieza", "Copied in one piece"),
     ("result.copyLead", "{a} está en {b}, en un solo bloque.", "{a} is in {b}, in a single block."),
     ("result.copySome", "Copia terminada, con archivos sin copiar", "Copy finished, with files not copied"),

@@ -47,7 +47,6 @@ export component AlertDialogPanel inherits PopoverSurface {
 
             if root.subject != "": Typography {
                 text: root.subject;
-                accessible-live-region: assertive; // it would open with only the button said
                 variant: TypographyVariant.small;
                 color: Theme.foreground;
                 font-family: Theme.font-mono;
@@ -55,6 +54,8 @@ export component AlertDialogPanel inherits PopoverSurface {
 
             Typography {
                 text: root.description;
+                // it would open with only the button said; whole, or the order would be any
+                accessible-label: root.accessible-description;
                 accessible-live-region: assertive;
                 variant: TypographyVariant.small;
             }
@@ -71,11 +72,13 @@ export component AlertDialogPanel inherits PopoverSurface {
                 enabled: !root.busy;
                 clicked => { root.cancelled(); }
             }
-            Button {
+            action := Button {
+                property <length> was;
                 text: root.action-text;
+                min-width: root.busy ? was : 0; // the words change, the buttons stay
                 variant: root.action-variant;
                 enabled: !root.busy;
-                clicked => { root.confirmed(); }
+                clicked => { self.was = self.width; root.confirmed(); }
             }
         }
     }

@@ -1321,6 +1321,9 @@ fn closing_half_way_neither_says_it_is_all_done_nor_changes_what_was_agreed_to()
         send(progress(400, 1.0));
         me.go(|a| async move { a.close_requested().await });
         says(&me.screen(), "deshace el movimiento en curso");
+        // one that fails says «done» too, just before the error
+        send(with(progress(400, 2.0), json!({ "phase": "done" })));
+        never_says(&me.screen(), "100 %");
         me.go(|a| async move { a.stop_and_close().await });
         send(with(progress(400, 2.0), json!({ "phase": "done" })));
         s.borrow_mut().push(me.screen());

@@ -38,8 +38,8 @@ component QueueRow inherits Rectangle {
 
     keys := Keys {
         // more than the button: the list that scrolls to it leaves room for the ring
-        x: parent.width - 40px; y: -2px;
-        width: 40px; height: max(40px, parent.height + 2px);
+        x: parent.width - 44px; y: -2px;
+        width: 44px; height: max(40px, parent.height + 2px);
         focus-on-tab-navigation: root.stop || self.has-focus;
         changed has-focus => { if self.has-focus { root.reached(); } }
         accessible-role: button;
@@ -72,11 +72,11 @@ component QueueRow inherits Rectangle {
                         ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
                         if root.file.why != "": ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.why; color: Theme.destructive; }
                     }
-                    ItemActions { width: 16px; } // the room of the button to remove it
+                    ItemActions { width: 20px; } // the room of the button to remove it
                 }
             }
             Rectangle {
-                x: parent.width - 32px; y: 6px;
+                x: parent.width - 36px; y: 6px; // the ring does not reach the scrollbar
                 width: 24px; height: 24px;
                 touch := TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.removed(); } }
                 Icon { source: IconPaths.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
@@ -222,7 +222,7 @@ export component CopyFiles inherits Side {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 accessible-role: AccessibleRole.text;
-                                accessible-label: State.gap-text + ". " + State.gap-nth;
+                                accessible-label: State.gap-text == "" ? "" : State.gap-text + ". " + State.gap-nth;
                                 accessible-live-region: polite;
                                 SilentText { accessible-role: none; text: root.gap-shown; }
                                 SilentText { accessible-role: none; variant: TypographyVariant.xs; text: root.nth-shown; }
