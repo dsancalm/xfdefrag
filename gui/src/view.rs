@@ -459,6 +459,9 @@ impl<S: System> View<S> {
                 }
                 self.run(|a| async move { a.copy().await });
             }
+            Screen::Format if units(&self.app.data()).is_empty() => {
+                self.run(|a| async move { a.open_format().await })
+            }
             Screen::Format => self.app.ask_format(true),
             Screen::Drives => {}
         }
@@ -796,6 +799,10 @@ impl<S: System> View<S> {
                 p.go_enabled = true;
             }
             let folders = frag.map_or(0, |f| f.folders);
+            // nothing to gather: the free space is in one piece already
+            let in_one = a.info.free_pieces < 2 && n_files + folders == 0;
+            s.set_can_gather(!in_one || d.consolidate);
+            s.set_full(a.info.free_bytes == 0);
             s.set_nothing(bare || n_files + folders == 0 && !d.consolidate);
 
             let list: Vec<_> = a.files.iter().filter(|f| f.pieces > 1).collect();
@@ -906,7 +913,10 @@ impl<S: System> View<S> {
                 true => t("recover.going").into(),
                 false => of(dirty, "dirty.title", "recover.title").into(),
             };
-            p.lead = of(dirty, "dirty.lead", "recover.lead").into();
+            p.lead = match d.busy && !dirty {
+                true => t("recover.goingLead").into(),
+                false => of(dirty, "dirty.lead", "recover.lead").into(),
+            };
             if cut && !dirty && d.problem.as_ref().is_some_and(|p| p.code == "io") {
                 p.lead = format!("{} {}", t("recover.reconnect"), p.lead);
             }
@@ -1081,6 +1091,7 @@ impl<S: System> View<S> {
     fn format(&self, d: &Data, s: &State) -> Panel {
         let sizes = units(d);
         let ready = !sizes.is_empty();
+        let unread = !ready && !d.busy && d.format_problem.is_some();
         let ok_label = label_ok(d.format_fs, &d.format_label);
         let chosen = sizes.iter().position(|s| s.unit == d.format_unit);
         let best = d.format_sizes(d.format_fs).and_then(|s| s.default);
@@ -1180,11 +1191,13 @@ impl<S: System> View<S> {
             .into(),
             go: t(if d.formatting {
                 "format.going"
+            } else if unread {
+                "error.retry"
             } else {
                 "format.go"
             })
             .into(),
-            go_enabled: chosen.is_some_and(|i| sizes[i].ok) && ok_label && !d.busy,
+            go_enabled: unread || chosen.is_some_and(|i| sizes[i].ok) && ok_label && !d.busy,
             ..Panel::default()
         };
         if let Some(problem) = &d.format_problem {
@@ -1572,11 +1585,15 @@ fn result(d: &Data, s: &State) -> Panel {
                 _ => "result.copyQueue",
             };
             lead.push(tv(key, &vars));
-            if files.undone {
+            if files.undone && done > 0 {
                 lead.push(t("result.copyUndone").into());
             }
             if stopped {
-                lead.push(t("result.copyWaiting").into());
+                let key = match done {
+                    0 => "result.copyAllWaiting",
+                    _ => "result.copyWaiting",
+                };
+                lead.push(t(key).into());
             }
         } else if stopped {
             lead.push(t("result.copyStoppedLead").into());
@@ -2010,7 +2027,7 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     };
     let (strong, text) = match (queue.len(), no) {
         (1, Obstacle::TooLarge) => (t("copy.tooLarge").into(), t("copy.tooLargeRest").into()),
-        (1, Obstacle::NoSpace) if d.analysis.as_ref().is_some_and(|a| a.info.free_bytes == 0) => {
+        (_, Obstacle::NoSpace) if d.analysis.as_ref().is_some_and(|a| a.info.free_bytes == 0) => {
             (t("copy.noFit").into(), t("copy.noRoom").into())
         }
         (1, Obstacle::NoSpace) => {

@@ -54,6 +54,8 @@ pub struct Fake {
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
+    /// The image is no longer there.
+    pub gone: Cell<bool>,
     pub quits: Cell<u32>,
     /// how many times the engine was asked to stop
     pub stops: Cell<u32>,
@@ -132,7 +134,10 @@ impl System for Fake {
         false
     }
     async fn on_fat_volume(&self, _: &str) -> Result<bool, String> {
-        Ok(false)
+        match self.gone.get() {
+            true => Err("no_such_file".into()),
+            false => Ok(false),
+        }
     }
     async fn pick_files(&self, _: bool) -> Result<Vec<String>, String> {
         let answer = (self.pick.borrow().clone())(());
@@ -202,6 +207,7 @@ impl Bench {
             pick: part(|_| Ok(vec![])),
             state: Cell::new(Released::None),
             sizes: RefCell::default(),
+            gone: Cell::new(false),
             quits: Cell::new(0),
             stops: Cell::new(0),
             asked_for: RefCell::default(),

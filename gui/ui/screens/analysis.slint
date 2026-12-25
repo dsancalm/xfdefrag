@@ -88,15 +88,15 @@ export component Analysis inherits Side {
     }
     if State.fault.title == "" && State.analysis-ready: SideActions {
         // an empty drive has neither
-        if State.go-label != "": Checkbox {
+        if State.go-label != "" && State.can-gather: Checkbox {
             text: Fmt.t("analysis.consolidate");
             description: Fmt.t("analysis.consolidateHelp");
             checked: State.consolidate;
             toggled(on) => { Act.set-consolidate(on); }
         }
-        if State.go-label != "": Rectangle { height: 0; }
+        if State.go-label != "" && State.can-gather: Rectangle { height: 0; }
         if State.go-label != "": Button { size: State.nothing ? ButtonSize.default : ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
-        Button { size: State.nothing ? ButtonSize.lg : ButtonSize.default; variant: State.nothing ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
+        Button { size: State.nothing && !State.full ? ButtonSize.lg : ButtonSize.default; variant: State.nothing && !State.full ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
         Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
     }
 }

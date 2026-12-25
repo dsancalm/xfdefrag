@@ -1376,7 +1376,7 @@ fn a_file_that_grew_counts_whole_and_never_passes_the_total() {
         send(json!({ "event": "copy" }));
         Ok(0)
     });
-    says(&b.screen(), "Cada uno en una pieza");
+    says(&b.screen(), "Copiados, cada uno en una pieza");
 }
 
 // It said that the app had a fault, or to choose it again from a list where an
@@ -1395,6 +1395,73 @@ fn an_image_whose_disk_was_unplugged_is_said_to_be_gone() {
         says(&screen, "El archivo de la imagen ya no está donde estaba");
         never_says(&screen, "fallo de la app");
     }
+    let b = Bench::new();
+    b.sys().gone.set(true); // seen before the engine is asked
+    b.go(|a| async move { a.analyze().await });
+    says(
+        &b.screen(),
+        "El archivo de la imagen ya no está donde estaba",
+    );
+}
+
+// «Connect it and try again», with nothing to try again with.
+#[test]
+fn a_format_that_could_not_read_the_drive_can_be_tried_again() {
+    let b = Bench::new();
+    b.engine(move |_, send| {
+        send(error("not_found"));
+        Ok(2)
+    });
+    b.go(|a| async move { a.open_format().await });
+    says(&b.screen(), "Probar otra vez");
+    b.engine(anything);
+    b.advance(1.0);
+    b.win.global::<Act>().invoke_go();
+    b.settle();
+    assert!(b.app.data().format_problem.is_none());
+    assert!(!b.app.data().format_ask, "nobody has chosen anything yet");
+    says(&b.screen(), "Formatear…");
+}
+
+// It went from 66 % back to 16 % on reaching the one that had grown.
+#[test]
+fn a_file_that_grew_in_the_queue_counts_from_the_start() {
+    let b = Bench::new();
+    let (me, first) = (b.clone(), Cell::new(true));
+    copy(&b, &[("/a", 1000), ("/b", 1000)], |_| Ok(3));
+    b.sys().sizes.borrow_mut().insert("/b".into(), 9000);
+    b.engine(move |args, send| {
+        if args[0] == "copy" && first.replace(false) {
+            send(progress(500, 1.0));
+            says(&me.screen(), "Copiados 500 B de 10,0 KB");
+        }
+        check(args, send)
+    });
+    b.go(|a| async move { a.copy().await });
+}
+
+#[test]
+fn a_repair_under_way_says_not_to_unplug_the_drive() {
+    let b = Bench::new();
+    let me = b.clone();
+    b.engine(move |args, send| {
+        if args[0] == "recover" {
+            let screen = me.screen();
+            says(&screen, "No desconectes la unidad hasta que termine");
+            never_says(&screen, "Hay que repararla");
+            return Ok(0);
+        }
+        check(args, send)
+    });
+    let engine = b.sys().engine.borrow().clone();
+    b.engine(|args, send| {
+        send(warning("interrupted_run"));
+        check(args, send)
+    });
+    b.choose(usb());
+    says(&b.screen(), "Hay que repararla");
+    *b.sys().engine.borrow_mut() = engine;
+    b.go(|a| async move { a.recover().await });
 }
 
 /// Their width never changes: the screen says it once, as the window is made,
@@ -1768,6 +1835,15 @@ fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
     click(&b, "Incluir discos no extraíbles");
     assert!(b.app.data().show_all);
     let b = Bench::new();
+    // with a single gap there is nothing to gather
+    never_says(&b.screen(), "Agrupar también el espacio libre");
+    b.engine(|args, send| {
+        check(args, &mut |e| match e["event"] == "info" {
+            true => send(with(e, json!({ "free_pieces": 2 }))),
+            false => send(e),
+        })
+    });
+    b.go(|a| async move { a.analyze().await });
     click(&b, "Agrupar también el espacio libre");
     assert!(b.app.data().consolidate);
     b.win.global::<Act>().invoke_open_copy();
@@ -1859,6 +1935,7 @@ fn a_replacement_that_was_stopped_is_asked_about_again() {
     assert_eq!(b.app.data().screen, Screen::Result);
     b.app.open_copy();
     assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
+    says(&b.screen(), "Reemplazar y copiar"); // and it is known to be there
 }
 
 // It blamed the file of the computer, which was where it always was.

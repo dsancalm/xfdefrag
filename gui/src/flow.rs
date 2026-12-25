@@ -1322,7 +1322,13 @@ impl<S: System> App<S> {
         let drive = self.data().drive.clone().unwrap();
         if drive.image {
             match self.sys.on_fat_volume(&drive.device).await {
-                Err(e) => return self.set(|d| d.fail(e.into(), "", false)),
+                Err(e) => {
+                    let mut p = Problem::from(e);
+                    if p.code == "no_such_file" {
+                        p.code = "not_found".into(); // that one is of the files to copy
+                    }
+                    return self.set(|d| d.fail(p, "", false));
+                }
                 // The engine would take it for a file on that drive and work on the drive.
                 Ok(true) => return self.set(|d| d.fail(problem_of("image_on_fat"), "", false)),
                 Ok(false) => {}
@@ -1775,7 +1781,11 @@ impl<S: System> App<S> {
             d.copy_overwrite = false;
             d.replace_ask = false;
             // a yes is for one copy: after a Stop it asks again
-            d.copy_queue.iter_mut().for_each(|f| f.replace = false);
+            for f in &mut d.copy_queue {
+                if std::mem::take(&mut f.replace) && f.problem.is_none() {
+                    f.problem = Some(problem_of("exists")); // stopped before its turn
+                }
+            }
             d.copy_pick = None;
             let there = |a: &Rc<Analysis>| a.folders.contains(&d.copy_dest);
             if !d.analysis.as_ref().is_some_and(there) {
@@ -1937,7 +1947,7 @@ impl<S: System> App<S> {
     /// reason of its own is skipped; a problem of the drive ends the work. The
     /// files copied leave the queue; the others stay in it.
     pub async fn copy(&self) {
-        let (files, starts, before) = self.set(|d| {
+        let (mut files, starts, before) = self.set(|d| {
             for f in &mut d.copy_queue {
                 f.problem = None;
             }
@@ -1951,19 +1961,26 @@ impl<S: System> App<S> {
         if files.is_empty() {
             return;
         }
-        let total: u64 = files.iter().map(|f| f.size).sum();
+        let work = |files: &[CopySource]| {
+            let total: u64 = files.iter().map(|f| f.size).sum();
+            Work {
+                written: total as f64,
+                verified: total as f64,
+                steps: files.len() as f64,
+            }
+        };
         self.set(|d| {
             d.copy_problem = None;
             d.work = None;
             d.copy_cut = None;
             d.copy_count = files.len();
         });
-        let work = Work {
-            written: total as f64,
-            verified: total as f64,
-            steps: files.len() as f64,
-        };
-        self.start_progress(Kind::Copy, work);
+        self.start_progress(Kind::Copy, work(&files));
+        // one may have grown in the queue: known late, the percentage went back
+        for f in &mut files {
+            f.size = self.sys.file_size(&f.path, None).await.unwrap_or(f.size);
+        }
+        self.set(|d| d.remaining = Remaining::new(work(&files)));
         let t0 = self.sys.now();
         let mut out = Copied {
             dest: self.data().copy_dest.clone(),
@@ -1978,7 +1995,7 @@ impl<S: System> App<S> {
             some.then_some((copied.len(), files.len()))
         };
         let mut offset = 0; // bytes of the files before this one, copied or not
-        let mut total = total; // and of them all, as they turn out to be
+        let mut total: u64 = files.iter().map(|f| f.size).sum(); // and of them all
         let mut end = None; // the run that says how the work ended
         for (i, f) in files.iter().enumerate() {
             self.set(|d| {
@@ -1990,7 +2007,7 @@ impl<S: System> App<S> {
                 }
             });
             let waited = self.sys.now() - t0;
-            let size = Cell::new(f.size); // it may have grown since it was chosen
+            let size = Cell::new(f.size); // it may still be growing
             let hear = |e: &Value| {
                 if e["event"] != "progress" {
                     return;

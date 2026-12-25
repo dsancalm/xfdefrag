@@ -100,6 +100,6 @@ export component FormatSide inherits Side {
     }
     SideActions {
         if State.formatting: VerticalLayout { padding-bottom: 8px; Lead { strong: Fmt.t("plan.unplug"); text: Fmt.t("plan.unplugRest"); font-size: 13px; leading: 18px; } }
-        Button { size: ButtonSize.lg; variant: ButtonVariant.destructive; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        Button { size: ButtonSize.lg; variant: State.fault.title != "" && !State.format-ready ? ButtonVariant.default : ButtonVariant.destructive; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
     }
 }
