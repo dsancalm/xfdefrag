@@ -723,6 +723,7 @@ fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<
     b.engine(move |args, send| {
         let opts = xfdefrag_engine::RunOpts {
             stop: Default::default(),
+            stop_reading: true,
             log: None,
         };
         let exit = xfdefrag_engine::run(args, opts, &mut |e| {

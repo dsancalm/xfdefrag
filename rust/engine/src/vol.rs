@@ -2322,6 +2322,99 @@ mod u2_tests {
             "$AllocationBitmap: size larger than the volume"
         );
     }
+
+    // ---------------------------------------------------------------
+    // "Parar" while the volume is read (ADR-028)
+    // ---------------------------------------------------------------
+
+    /// One command as `run` does it, with "Parar" during read number `at`:
+    /// (exit code, events, bytes read once it had come).
+    fn stopped_at(args: &[&str], at: Option<u32>, reading: bool) -> (i32, Vec<Value>, u64) {
+        install(Run::default());
+        with_run(|r| (r.stop_at_read, r.stop_reading) = (at, reading));
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        let rc = crate::commands::main_cmd(&args);
+        let r = uninstall().unwrap_or_default();
+        (rc, r.events(), r.read_late)
+    }
+
+    fn is(e: &Value, name: &str) -> bool {
+        e["event"] == name
+    }
+
+    // Closing the app, or going back to the list, waits for this: with a
+    // large drive on a slow port the whole reading takes minutes. A volume
+    // half read is not a damaged one: an error or a warning here would leave
+    // it unmounted, or ask for a repair it does not need.
+    #[test]
+    fn a_stop_ends_the_first_reading_at_once_and_says_nothing_of_the_volume() {
+        // 8 MiB of FAT, in one read were it not for the stop
+        let img = temp_img("stop-read", &fat32_image());
+        let f = OpenOptions::new().write(true).open(&img.0).expect("open");
+        f.set_len(2 << 30).expect("grow");
+        let p = img.0.to_str().unwrap_or("");
+        let format = ["format", "-y", "--type", "exfat", "--unit", "1024", p];
+        assert_eq!(stopped_at(&format, None, false).0, 0);
+        for cmd in [&["check", "--map", "--gaps", p][..], &["defrag", "-n", p]] {
+            let mut at = 0;
+            loop {
+                let (rc, ev, late) = stopped_at(cmd, Some(at), true);
+                assert!(late <= 1 << 20, "{cmd:?}: {late} bytes after read {at}");
+                assert!(
+                    !ev.iter().any(|e| is(e, "error") || is(e, "warning")),
+                    "{ev:?}"
+                );
+                if ev.iter().any(|e| is(e, "info")) {
+                    break; // all of it was read
+                }
+                assert_eq!(rc, 3, "{cmd:?} stopped at read {at}: {ev:?}");
+                at += 1;
+            }
+            assert!(at > 10, "{cmd:?}: only {at} reads");
+        }
+        // what xfdefrag-json does, as the v1.3.0 did (ADR-004)
+        assert_eq!(stopped_at(&["check", p], Some(0), false).0, 0);
+    }
+
+    // Once something is written, the reads belong to the journal, the
+    // verification and the last check: cut one of those and the app would take
+    // a sound volume for a damaged one, or leave a step half done.
+    #[test]
+    fn a_stop_at_any_read_of_a_defragmentation_leaves_a_sound_volume() {
+        let raw = fat32_image();
+        let img = temp_img("stop-defrag", &raw);
+        let p = img.0.to_str().unwrap_or("");
+        let jdir = std::env::temp_dir().join(format!("xfd-stop-{}", std::process::id()));
+        let j = jdir.to_str().unwrap_or("");
+        let (mut unwritten, mut written) = (0, 0);
+        for at in 0.. {
+            std::fs::write(&img.0, &raw).expect("write image");
+            let args = ["defrag", "-y", "--journal-dir", j, p];
+            let (rc, ev, _) = stopped_at(&args, Some(at), true);
+            assert!(!ev.iter().any(|e| is(e, "error")), "read {at}: {ev:?}");
+            let result = ev.iter().find(|e| is(e, "result")).expect("a result");
+            match ev.iter().find(|e| is(e, "recheck")) {
+                None => {
+                    assert_eq!((rc, &result["stopped"]), (3, &true.into()), "read {at}");
+                    let now = std::fs::read(&img.0).unwrap_or_default();
+                    assert!(now == raw, "stopped at read {at}, it wrote");
+                    unwritten += 1;
+                }
+                Some(e) => {
+                    assert_eq!(e["consistent"], true, "read {at}: {ev:?}");
+                    written += 1;
+                }
+            }
+            let (rc, ev, _) = stopped_at(&["check", "--journal-dir", j, p], None, true);
+            assert_eq!(rc, 0, "after a stop at read {at}: {ev:?}");
+            assert!(!ev.iter().any(|e| is(e, "warning")), "read {at}: {ev:?}");
+            if result["stopped"] == false {
+                break; // it came too late to stop anything
+            }
+        }
+        assert!(unwritten > 3 && written > 0, "{unwritten} and {written}");
+        let _ = std::fs::remove_dir_all(&jdir);
+    }
 }
 
 /// Real images (rust/eq/mkimg.py: mkfs.vfat + mtools, mkfs.exfat) loaded by
