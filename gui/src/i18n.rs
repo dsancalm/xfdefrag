@@ -244,6 +244,10 @@ const TEXTS: &[(&str, &str, &str)] = &[
     // Screen 2: analysis
     ("analysis.reading", "Leyendo la unidad", "Reading the drive"),
     ("analysis.readingLead", "Puede tardar un poco en unidades grandes.", "This can take a while on large drives."),
+    ("analysis.asking", "Esperando tu permiso", "Waiting for your permission"),
+    ("analysis.askingLead", "El sistema desmonta la unidad y te pide permiso para usarla.", "The system unmounts the drive and asks for your permission to use it."),
+    ("analysis.cancel", "Cancelar", "Cancel"),
+    ("analysis.cancelling", "Cancelando…", "Cancelling…"),
     ("analysis.title", "{n} archivos en piezas", "{n} files in pieces"),
     ("analysis.title1", "1 archivo en piezas", "1 file in pieces"),
     ("analysis.title0", "Ningún archivo en piezas", "No files in pieces"),

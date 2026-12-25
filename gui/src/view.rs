@@ -149,6 +149,8 @@ pub struct View<S: System> {
     since: Cell<f64>,
     /// the last press of the main button
     pressed: Cell<f64>,
+    /// the clock of a reading runs
+    ticking: Cell<bool>,
     /// a refresh is on its way
     pending: Cell<bool>,
     /// all the files in pieces, not only the first ones
@@ -171,6 +173,7 @@ impl<S: System> View<S> {
             screen: Cell::new(None),
             since: Cell::new(0.0),
             pressed: Cell::new(f64::NEG_INFINITY),
+            ticking: Cell::new(false),
             pending: Cell::new(false),
             see_all: Cell::new(false),
             fit: Cell::new(FEW),
@@ -334,6 +337,9 @@ impl<S: System> View<S> {
         if !self.offers(|s| s.get_back_enabled()) {
             return;
         }
+        if self.app.data().busy {
+            return self.app.cancel_reading();
+        }
         let to = {
             let d = self.app.data();
             match d.screen {
@@ -356,6 +362,12 @@ impl<S: System> View<S> {
         let double = now - self.pressed.replace(now) < DOUBLE_CLICK;
         if !self.offers(|s| s.get_go_enabled()) {
             return;
+        }
+        if self.app.data().reading() {
+            // the second half of a double click on the button that began it
+            return if !double {
+                self.app.cancel_reading()
+            };
         }
         let (screen, again) = {
             let d = self.app.data();
@@ -434,7 +446,7 @@ impl<S: System> View<S> {
         let panel = match d.screen {
             Screen::Drives => self.drives(&d, &s),
             Screen::Analysis => self.analysis(&d, &s),
-            Screen::Plan => plan(&d, &s),
+            Screen::Plan => plan(&d, &s, self.app.sys.now()),
             Screen::Progress => progress(&d, &s, self.app.sys.now()),
             Screen::Result => result(&d, &s),
             Screen::Recover => self.recover(&d, &s),
@@ -449,7 +461,12 @@ impl<S: System> View<S> {
         let screen = d.screen;
         s.set_screen(screen);
         self.screen.set(Some(screen));
+        let reading = d.reading_since.is_some();
         drop(d);
+        if reading && !self.ticking.replace(true) {
+            let v = self.clone();
+            self.app.sys.spawn(async move { v.tick_reading().await });
+        }
         if !new {
             return;
         }
@@ -476,6 +493,15 @@ impl<S: System> View<S> {
             }
             self.refresh();
         }
+    }
+
+    /// The same while a drive is read: the engine says nothing until the end.
+    async fn tick_reading(self: Rc<Self>) {
+        while self.app.data().reading_since.is_some() {
+            self.app.sys.sleep(TICK).await;
+            self.refresh();
+        }
+        self.ticking.set(false);
     }
 
     fn show_panel(&self, s: &State, p: Panel) {
@@ -611,7 +637,7 @@ impl<S: System> View<S> {
         let ready = a.filter(|_| d.problem.is_none() && !d.busy);
         let mut p = Panel {
             back: "top.drives",
-            back_enabled: !d.busy,
+            back_enabled: !d.busy || d.reading(),
             can_reanalyze: a.is_some() && !d.busy,
             map: Some(MapState {
                 empty: t(if d.busy { "map.reading" } else { "map.noData" }),
@@ -704,8 +730,10 @@ impl<S: System> View<S> {
                 }
             }
         } else {
-            p.title = t("analysis.reading").into();
-            p.lead = t("analysis.readingLead").into();
+            let asking = |a, b| t(if d.opening { a } else { b }).into();
+            p.title = asking("analysis.asking", "analysis.reading");
+            p.lead = asking("analysis.askingLead", "analysis.readingLead");
+            reading(d, self.app.sys.now(), &mut p);
         }
         // by place, not by path: a damaged volume can repeat one
         update_in_place(&self.lists.files, files);
@@ -1072,10 +1100,28 @@ fn plan_is_empty(d: &Data) -> bool {
     d.plan.as_ref().is_some_and(|p| p.nothing_to_do) || d.plan_result.as_ref().is_some_and(still)
 }
 
-fn plan(d: &Data, s: &State) -> Panel {
+/// What the panel has while a drive is read: how long it takes, and the way out.
+fn reading(d: &Data, now: f64, p: &mut Panel) {
+    let took = d.reading_since.map_or(0.0, |t| now - t);
+    if took >= 2.0 {
+        p.figures.push(figure("progress.elapsed", duration(took)));
+    }
+    if d.busy {
+        let label = if d.cancelling {
+            "analysis.cancelling"
+        } else {
+            "analysis.cancel"
+        };
+        p.go = t(label).into();
+        p.go_enabled = d.reading();
+        p.go_outline = true;
+    }
+}
+
+fn plan(d: &Data, s: &State, now: f64) -> Panel {
     let mut p = Panel {
         back: "top.analysis",
-        back_enabled: !d.busy,
+        back_enabled: !d.busy || d.reading(),
         map: Some(MapState {
             empty: t("map.reading"),
             scan: d.plan.is_none(),
@@ -1084,6 +1130,7 @@ fn plan(d: &Data, s: &State) -> Panel {
         facts: facts(d),
         ..Panel::default()
     };
+    s.set_busy(d.busy);
     s.set_plan_note(SharedString::default());
     let r = d.plan_result.as_ref();
     let failed = r.map_or(0, |r| r.failed);
@@ -1091,6 +1138,7 @@ fn plan(d: &Data, s: &State) -> Panel {
     if d.plan.is_none() {
         p.title = t("plan.computing").into();
         p.lead = t("plan.computingLead").into();
+        reading(d, now, &mut p);
         return p;
     }
     if plan_is_empty(d) {

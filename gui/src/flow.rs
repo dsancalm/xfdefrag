@@ -472,7 +472,6 @@ pub struct Data {
     pub analysis: Option<Rc<Analysis>>,
     /// an engine run the screen waits for (analysis, plan, recover, format)
     pub busy: bool,
-    #[allow(dead_code)] // until view.rs says it
     /// While `busy`: the system is unmounting the drive or asking the user for
     /// permission, and nothing is read yet.
     pub opening: bool,
@@ -624,6 +623,11 @@ impl Default for Data {
 }
 
 impl Data {
+    /// A drive is being read, for an analysis or a plan, and it can be cancelled.
+    pub fn reading(&self) -> bool {
+        self.busy && !self.cancelling && matches!(self.screen, Screen::Analysis | Screen::Plan)
+    }
+
     /// Something is running that closing the window would cut.
     pub fn working(&self) -> bool {
         self.busy || self.screen == Screen::Progress
@@ -1214,13 +1218,8 @@ impl<S: System> App<S> {
 
     /// Stops an analysis, which goes back to the list of drives, or a plan,
     /// which goes back to the analysis. Nothing has been written.
-    #[allow(dead_code)] // until a button asks for it
     pub fn cancel_reading(&self) {
-        let reading = {
-            let d = self.data();
-            d.busy && !d.cancelling && matches!(d.screen, Screen::Analysis | Screen::Plan)
-        };
-        if reading {
+        if self.data().reading() {
             self.set(|d| d.cancelling = true);
             self.sys.stop_engine();
         }
