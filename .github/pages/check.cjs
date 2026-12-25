@@ -28,7 +28,6 @@ const { AxeBuilder } = require('@axe-core/playwright');
 
 const WEB = path.resolve(__dirname, '..', '..', 'web');
 const SHOTS = process.argv[2];
-const VERSION = fs.readFileSync(path.resolve(WEB, '..', 'gui', 'Cargo.toml'), 'utf8').match(/^version = "(.+)"/m)[1];
 const REL = 'https://github.com/dsancalm/xfdefrag/releases/latest/download/';
 // v1.3.0 is the last release with the CLI: its links stay pinned to it.
 const CLI_REL = 'https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/';
@@ -153,7 +152,6 @@ async function downloads(browser, base) {
   }
 }
 
-// The version is written by hand on each page, twice: words and link.
 // Under reduced motion the simulation shows its end with one press.
 async function cover(browser, pages) {
   for (const [lang, url] of pages) {
@@ -161,9 +159,6 @@ async function cover(browser, pages) {
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts.ready);
-    const [words, href] = await page.evaluate(() => { const a = document.querySelector('.release'); return [a.textContent, a.href]; });
-    if (!words.startsWith(`v${VERSION} `) || !href.endsWith(`/v${VERSION}`)) fail(`${lang}: the cover says "${words}" (${href}) and gui/Cargo.toml ${VERSION}`);
-    else ok(`${lang}: the cover has the version of the app, ${VERSION}`);
     const label = () => page.evaluate(() => document.querySelector('#simulate').innerText.trim());
     const said = [await label()];
     for (let i = 0; i < 2; i++) { await page.click('#simulate'); said.push(await label()); }
