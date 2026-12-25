@@ -39,8 +39,9 @@ pub trait System: 'static {
     /// FAT and exFAT volumes; with `all`, also those of internal disks.
     async fn list_drives(&self, all: bool) -> Result<Vec<Drive>, String>;
     /// Opens a real device once, asking the system for permission: "cancelled"
-    /// if the user said no.
-    async fn open_drive(&self, device: &str) -> Result<(), String>;
+    /// if the user said no. `name` is what the user calls it, for the question
+    /// where the app writes it (macOS).
+    async fn open_drive(&self, device: &str, name: &str) -> Result<(), String>;
     /// How going back to the list will leave the drive.
     fn drive_state(&self, device: &str) -> Released;
     /// Lets go of a device and, with `remount`, mounts it again if the app
@@ -471,6 +472,15 @@ pub struct Data {
     pub analysis: Option<Rc<Analysis>>,
     /// an engine run the screen waits for (analysis, plan, recover, format)
     pub busy: bool,
+    #[allow(dead_code)] // until view.rs says it
+    /// While `busy`: the system is unmounting the drive or asking the user for
+    /// permission, and nothing is read yet.
+    pub opening: bool,
+    /// While `busy`: when the reading for an analysis or a plan began
+    /// (System::now).
+    pub reading_since: Option<f64>,
+    /// While `busy`: cancel_reading was asked for, and what goes on is ending.
+    pub cancelling: bool,
     pub problem: Option<Problem>,
     pub problem_during_work: bool,
     pub details: String,
@@ -561,6 +571,9 @@ impl Default for Data {
             drive: None,
             analysis: None,
             busy: false,
+            opening: false,
+            reading_since: None,
+            cancelling: false,
             problem: None,
             problem_during_work: false,
             details: String::new(),
@@ -768,6 +781,8 @@ pub struct App<S: System> {
     /// The run under way, and the last drive being let go of (it may take a
     /// while to mount): each closes when it is over.
     current: RefCell<Option<Receiver<()>>>,
+    /// The app has the drive open: opening it again asks nothing.
+    held: Cell<bool>,
     leaving: RefCell<Option<Receiver<()>>>,
 }
 
@@ -800,6 +815,7 @@ impl<S: System> App<S> {
             watch: Cell::new(0),
             picking: Cell::new(false),
             current: RefCell::new(None),
+            held: Cell::new(false),
             leaving: RefCell::new(None),
         })
     }
@@ -822,6 +838,9 @@ impl<S: System> App<S> {
             if !d.working() && !d.closing {
                 d.close_asked = false;
             }
+            if !d.busy {
+                (d.opening, d.reading_since, d.cancelling) = (false, None, false);
+            }
             r
         };
         let changed = self.changed.borrow().clone();
@@ -831,6 +850,25 @@ impl<S: System> App<S> {
 
     fn closing(&self) -> bool {
         self.data().closing
+    }
+
+    /// The user no longer waits for what is being read.
+    fn leaving_it(&self) -> bool {
+        let d = self.data();
+        d.closing || d.cancelling
+    }
+
+    /// Asks the system for the drive.
+    async fn ask_for(&self, dev: &str) -> Result<(), String> {
+        let asks = !self.held.get();
+        let name = self.set(|d| {
+            d.opening = asks;
+            d.drive_name().to_string()
+        });
+        let r = self.sys.open_drive(dev, &name).await;
+        self.held.set(r.is_ok());
+        self.set(|d| d.opening = false);
+        r
     }
 
     pub fn screen(&self) -> Screen {
@@ -880,7 +918,12 @@ impl<S: System> App<S> {
             .await
             .map_err(Problem::from);
         if end.as_ref().is_err_and(|e| e.code == "not_open") && !wipes && !self.closing() {
-            self.sys.open_drive(&dev).await?;
+            self.held.set(false);
+            // the wait for the password is not part of the reading
+            let reading = self.set(|d| d.reading_since.take()).is_some();
+            self.ask_for(&dev).await?;
+            let now = self.sys.now();
+            self.set(|d| d.reading_since = reading.then_some(now));
             if !self.closing() {
                 end = self
                     .sys
@@ -917,6 +960,7 @@ impl<S: System> App<S> {
         if drive.image {
             return None;
         }
+        self.held.set(false);
         let r = self.sys.release_drive(&drive.device, remount).await;
         r.err().map(Problem::from)
     }
@@ -934,7 +978,7 @@ impl<S: System> App<S> {
         };
         let (_over, wait) = bounded(1);
         *self.current.borrow_mut() = Some(wait);
-        let Err(e) = self.sys.open_drive(&dev).await else {
+        let Err(e) = self.ask_for(&dev).await else {
             return true;
         };
         let p = Problem::from(e);
@@ -1159,7 +1203,27 @@ impl<S: System> App<S> {
         over(&self.leaving).await;
         self.read_drive().await;
         // busy also while the drive is let go of: no Retry or Back meanwhile
-        self.set(|d| d.busy = false);
+        let cancelled = self.set(|d| {
+            d.busy = d.closing;
+            std::mem::take(&mut d.cancelling) && !d.closing
+        });
+        if cancelled {
+            self.back_to_drives().await;
+        }
+    }
+
+    /// Stops an analysis, which goes back to the list of drives, or a plan,
+    /// which goes back to the analysis. Nothing has been written.
+    #[allow(dead_code)] // until a button asks for it
+    pub fn cancel_reading(&self) {
+        let reading = {
+            let d = self.data();
+            d.busy && !d.cancelling && matches!(d.screen, Screen::Analysis | Screen::Plan)
+        };
+        if reading {
+            self.set(|d| d.cancelling = true);
+            self.sys.stop_engine();
+        }
     }
 
     async fn read_drive(&self) {
@@ -1175,12 +1239,17 @@ impl<S: System> App<S> {
             }
         }
         // closing the window while the system asked: quit lets the drive go
-        if !self.open_drive().await || self.closing() {
+        if !self.open_drive().await || self.leaving_it() {
             return;
         }
+        let now = self.sys.now();
+        self.set(|d| d.reading_since = Some(now));
         let Some(c) = self.check().await else {
             return;
         };
+        if self.leaving_it() {
+            return; // cut short, it says nothing of the drive
+        }
         if c.warned("interrupted_run") || c.warned("interrupted_clean") {
             // Kept open (and unmounted) for the repair.
             return self.set(|d| {
@@ -1235,6 +1304,7 @@ impl<S: System> App<S> {
     }
 
     pub async fn make_plan(&self) {
+        let now = self.sys.now();
         self.set(|d| {
             d.repaired = None;
             d.formatted = None;
@@ -1245,8 +1315,15 @@ impl<S: System> App<S> {
             d.plan = None;
             d.plan_result = None;
             d.busy = true;
+            d.reading_since = Some(now);
         });
         let c = self.collect(self.defrag_args("-n"), |_| {}).await;
+        if self.leaving_it() {
+            return self.set(|d| {
+                d.busy = d.closing;
+                d.screen = Screen::Analysis;
+            });
+        }
         if c.as_ref().is_ok_and(|c| c.failed_with("dirty")) {
             // busy until it is let go of: no Back meanwhile
             self.to_dirty().await;
@@ -1464,6 +1541,9 @@ impl<S: System> App<S> {
         }
         if matches!(c.exit, 0 | 3) || result.is_some() || !files.copied.is_empty() || gap_taken {
             let again = self.check().await;
+            if self.closing() {
+                return;
+            }
             after = again
                 .as_ref()
                 .filter(|a| a.exit == 0)

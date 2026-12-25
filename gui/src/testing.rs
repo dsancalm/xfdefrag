@@ -52,6 +52,10 @@ pub struct Fake {
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
     pub quits: Cell<u32>,
+    /// how many times the engine was asked to stop
+    pub stops: Cell<u32>,
+    /// the name that went with the last question about a drive
+    pub asked_for: RefCell<String>,
 }
 
 impl System for Fake {
@@ -73,7 +77,8 @@ impl System for Fake {
         let answer = (self.list.borrow().clone())(all);
         answer.await
     }
-    async fn open_drive(&self, _: &str) -> Result<(), String> {
+    async fn open_drive(&self, _: &str, name: &str) -> Result<(), String> {
+        *self.asked_for.borrow_mut() = name.into();
         let answer = (self.open.borrow().clone())(());
         answer.await
     }
@@ -107,7 +112,9 @@ impl System for Fake {
             done: true,
         })
     }
-    fn stop_engine(&self) {}
+    fn stop_engine(&self) {
+        self.stops.set(self.stops.get() + 1);
+    }
     async fn file_size(&self, path: &str, _: Option<&str>) -> Result<u64, String> {
         Ok(self.sizes.borrow().get(path).copied().unwrap_or(1))
     }
@@ -183,6 +190,8 @@ impl Bench {
             state: Cell::new(Released::None),
             sizes: RefCell::default(),
             quits: Cell::new(0),
+            stops: Cell::new(0),
+            asked_for: RefCell::default(),
         });
         let win = AppWindow::new().unwrap();
         // all of it in view: what is scrolled out of it is not said

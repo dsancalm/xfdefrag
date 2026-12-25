@@ -115,14 +115,15 @@ impl System for Desktop {
     }
 
     /// Takes the job slot, so that closing the window asks first.
-    async fn open_drive(&self, device: &str) -> Result<(), String> {
+    async fn open_drive(&self, device: &str, name: &str) -> Result<(), String> {
         let (st, device) = (self.st.clone(), device.to_string());
+        let name = name.to_string();
         off(move || {
             let _busy = st.job.begin()?;
             if st.quitting.load(Ordering::SeqCst) {
                 return Err("closing".into()); // quit is letting the drives go
             }
-            st.held.acquire(&device).map(|_| ())
+            st.held.acquire(&device, &name).map(|_| ())
         })
         .await
     }
@@ -475,7 +476,7 @@ mod tests {
     fn nothing_starts_once_the_app_is_closing() {
         let sys = Desktop::new(Arc::default(), Weak::default());
         sys.st.let_go();
-        let open = block_on(sys.open_drive("/dev/nonexistent"));
+        let open = block_on(sys.open_drive("/dev/nonexistent", ""));
         assert_eq!(open, Err("closing".to_string()));
         let args = vec!["check".into()];
         let run = block_on(sys.run_engine(args, "x.img", false, &mut |_| ()));
