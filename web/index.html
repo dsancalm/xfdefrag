@@ -24,7 +24,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="XFDefrag: el mapa de clústeres de un volumen, ordenado.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="img/apple-touch-icon.png" sizes="180x180" type="image/png">
+<link rel="icon" href="favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -69,8 +70,8 @@
       </ul>
     </nav>
     <details class="languages">
-      <summary class="tool text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>ES<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <div><a href="./" lang="es">Español</a><a href="en/" lang="en">English</a></div>
+      <summary class="tool text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="visually-hidden">Idioma: </span>ES<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div><a href="./" lang="es" aria-current="page">Español</a><a href="en/" lang="en">English</a></div>
     </details>
     <button class="tool theme" type="button" id="theme" data-label-dark="Cambiar a tema oscuro" data-label-light="Cambiar a tema claro" aria-label="Cambiar a tema oscuro">
       <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -354,8 +355,8 @@
         <thead><tr><th scope="col">Sistema</th><th scope="col">Archivo</th><th scope="col">Necesita</th></tr></thead>
         <tbody>
           <tr><th scope="row"><span>macOS</span><small>Apple Silicon e Intel</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-macos-universal.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-macos-universal.tar.gz</a></td><td data-label="Necesita">macOS 10.13 o posterior</td></tr>
-          <tr><th scope="row"><span>Linux</span><small>x86_64 (Intel y AMD)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-x86_64.tar.gz</a></td><td data-label="Necesita">Cualquier distribución</td></tr>
-          <tr><th scope="row"><span>Linux</span><small>ARM de 64 bits (aarch64)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-arm64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-arm64.tar.gz</a></td><td data-label="Necesita">Cualquier distribución</td></tr>
+          <tr><th scope="row"><span>Linux</span><small>x86_64 (Intel y AMD)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-x86_64.tar.gz</a></td><td data-label="Necesita">Linux, cualquier distribución</td></tr>
+          <tr><th scope="row"><span>Linux</span><small>ARM de 64 bits (aarch64)</small></th><td data-label="Archivo"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-arm64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-arm64.tar.gz</a></td><td data-label="Necesita">Linux, cualquier distribución</td></tr>
         </tbody>
       </table>
       <ul class="sums">
@@ -421,6 +422,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   <p class="get-links"><a href="#archivos">Todas las descargas</a></p>
 </template>
 <template id="get-mac-first">La primera vez, macOS no la abre: <a href="#primera-vez">cómo abrirla</a>.</template>
+<template id="get-linux-first">Para abrirla, <a href="#primera-vez">dale permiso de ejecución</a>.</template>
 <template id="get-linux-x64">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>

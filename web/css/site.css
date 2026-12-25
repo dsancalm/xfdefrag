@@ -26,9 +26,12 @@
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: Manrope; font-style: normal; font-weight: 200 800; font-display: swap; src: url("../fonts/manrope-latin-wght-normal.woff2") format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/atkinson-hyperlegible-mono-latin-400-normal.woff2") format("woff2"); }
+/* Until those arrive: Arial as wide as they are, so that no line breaks anew. */
+@font-face { font-family: "Arial to size"; font-weight: 400 500; src: local("Arial"), local("ArialMT"), local("Liberation Sans"); size-adjust: 99%; }
+@font-face { font-family: "Arial to size"; font-weight: 600 800; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"); size-adjust: 97%; }
 
 :root {
-  --sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --sans: "Atkinson Hyperlegible Next", "Arial to size", Arial, sans-serif;
   --display: Manrope, var(--sans);
   --mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --r-control: calc(var(--radius) * 0.8);
@@ -267,7 +270,7 @@ html:not(.js) #demo { display: none; }
 .controls h2 svg { width: 24px; height: 24px; stroke-width: 1.8; }
 .controls ul { gap: 20px; margin: 0; padding: 0; list-style: none; font-size: 0.9375rem; color: var(--muted-foreground); }
 .controls li { gap: 8px; white-space: nowrap; }
-.controls li::before { content: ""; width: 12px; aspect-ratio: 1; border-radius: 3px; background: var(--map-used); }
+.controls li::before { content: ""; flex: none; width: 12px; aspect-ratio: 1; border-radius: 3px; background: var(--map-used); }
 .controls li:nth-child(2)::before { background: linear-gradient(90deg, var(--map-frag) 0 42%, transparent 42% 58%, var(--map-frag) 58%); }
 .controls li:nth-child(3)::before { border: 1px solid var(--input); background: var(--map-free); }
 .controls li:nth-child(4)::before { border: 3px solid var(--map-read); background: none; }
@@ -288,7 +291,7 @@ html:not(.js) #demo { display: none; }
 /* The percentage has its own width, so the word beside it keeps still. */
 #simulate span:last-child:not(:empty) { width: 3em; text-align: right; }
 /* Its sign: play (again, at the end) or pause. */
-#simulate span:first-child { width: 10px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#simulate span:first-child { flex: none; width: 10px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 #simulate.running span:first-child { border-inline: 3px solid; background: none; clip-path: none; }
 
 @media (max-width: 65.625em) {
@@ -788,7 +791,7 @@ html:not(.dark) .closing-art canvas {
 .viewer::backdrop { background: rgb(20 19 18 / 0.72); }
 .viewer figure { margin: 0; }
 .viewer img { width: 100%; }
-.viewer figcaption { padding: 14px 64px 16px 20px; font-size: 0.9375rem; color: var(--muted-foreground); }
+.viewer figcaption { flex: none; padding: 14px 64px 16px 20px; font-size: 0.9375rem; color: var(--muted-foreground); }
 .viewer .close {
   position: absolute; right: 10px; bottom: 8px; width: 40px; height: 40px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -798,6 +801,8 @@ html:not(.dark) .closing-art canvas {
  * and is dragged. */
 @media (max-width: 47.5em), (max-height: 540px) {
   .viewer { width: min(1040px, 100vw - 32px); }
+  /* The screenshot gives way to the caption and the button, not over them. */
+  .viewer figure { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
   .viewer-img { max-height: 70dvh; overflow: auto; overscroll-behavior: contain; }
   .viewer img { width: 1040px; max-width: none; }
 }
@@ -946,9 +951,16 @@ html:not(.dark) .closing-art canvas {
 
 /* ------------------------------------------------------------ high contrast */
 
+/* "Increase contrast" in macOS and GNOME: firmer lines, no grey text. */
+@media (prefers-contrast: more) {
+  :root { --border: var(--input); --muted-foreground: var(--foreground); }
+  .closing, .dark .closing { --on-soft: var(--on); --on-line: var(--on); }
+}
+
 /* In these the colour is the figure: Windows' contrast themes would erase it. */
 @media (forced-colors: active) {
   .controls li::before, #simulate span:first-child, .zoom::after, .key, .bar i, .work-index a::before, .flow > li::before, .units-scale i, .chain-row i, .chain-row i::before, .chain-row i::after { forced-color-adjust: none; }
+  .viewer, .viewer .close, .copy { border: 1px solid; }
 }
 
 /* --------------------------------------------------------------------- print */

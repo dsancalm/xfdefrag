@@ -8,10 +8,11 @@
 //   - no console errors, CSP violations or failed requests, also from file://;
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
 //   - both download buttons, the cover's and the last section's, offer the
-//     right file for each system, and on a Mac the cover's explains the first run;
+//     right file for each system, and the cover's then explains the first run;
 //   - the cover's simulation gets to its end and starts again;
 //   - an enlarged screenshot and its close button fit in a laptop's window,
 //     and a page in the dark theme prints in the light one;
+//   - a menu shuts when the keyboard moves on from it;
 //   - the page restored by the browser's back button has its menu shut and the
 //     theme last chosen;
 //   - with a script blocked, with fonts that never arrive or without storage the
@@ -106,6 +107,8 @@ const CASES = [
   { name: 'Linux ARM (Firefox)', ua: UA.linuxFirefoxArm, uad: null, platform: 'Linux aarch64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
   { name: 'Linux, architecture unknown (Firefox)', ua: UA.linuxFirefox, uad: null, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-x86_64.AppImage', hint: true },
   { name: 'Linux 32-bit ARM (Firefox)', ua: UA.linuxFirefoxArm32, uad: null, platform: 'Linux armv7l', file: null, note: 'linux-other' },
+  { name: 'Linux RISC-V (Firefox)', ua: UA.linuxFirefox.replace('x86_64', 'riscv64'), uad: null, platform: 'Linux riscv64', file: null, note: 'linux-other' },
+  { name: 'Safari on a Mac', ua: UA.ipad, uad: null, platform: 'MacIntel', file: 'xfdefrag-gui-macos-universal.dmg' },
   { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: null },
   { name: 'Android', ua: UA.android, uad: { platform: 'Android', arch: 'arm', bits: '64' }, platform: 'Linux armv81', file: null },
   { name: 'iPhone', ua: UA.iphone, uad: null, platform: 'iPhone', file: null, touch: 5 },
@@ -138,7 +141,7 @@ async function downloads(browser, base) {
       note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
     }));
     const want = c.file ? REL + c.file : '#archivos';
-    const system = !c.file ? 'Ver las descargas' : c.name === 'macOS' ? 'Descargar para macOS' : 'Descargar para Linux';
+    const system = !c.file ? 'Ver las descargas' : c.file.endsWith('.dmg') ? 'Descargar para macOS' : 'Descargar para Linux';
     if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
     else if (got.cover !== (c.file ? want : '#descargar')) fail(`download for ${c.name} on the cover: ${got.cover}`);
     else if (!got.words.startsWith(system)) fail(`download for ${c.name} on the cover: says "${got.words}", expected "${system}"`);
@@ -147,11 +150,11 @@ async function downloads(browser, base) {
     else if (c.note && got.note !== c.note) fail(`download for ${c.name}: note ${got.note}, expected ${c.note}`);
     else if (!c.file && got.mine.length) fail(`download for ${c.name}: marks ${got.mine} as the visitor's system`);
     else ok(`download for ${c.name}: ${c.file || 'all downloads'}${got.hint ? ' (with the ARM hint)' : ''}`);
-    if (c.name === 'macOS') {
+    if (c.file) {
       await page.evaluate(() => document.querySelector('.hero [data-get] .btn').addEventListener('click', (e) => e.preventDefault()));
       await page.click('.hero [data-get] .btn');
-      const to = await page.evaluate(() => { const a = document.querySelector('#get-hint a'); return !!a && !!document.querySelector(a.hash); });
-      if (to) ok('macOS: the cover explains the first run after the download'); else fail('macOS: no first-run link on the cover after the download');
+      const to = await page.evaluate(() => { const a = document.querySelector('#get-hint a[href^="#"]'); return !!a && !!document.querySelector(a.hash); });
+      if (to) ok(`${c.name}: the cover explains the first run after the download`); else fail(`${c.name}: no first-run link on the cover after the download`);
     }
     await context.close();
   }
@@ -198,6 +201,12 @@ async function comeBack(browser, base) {
   const context = await browser.newContext({ colorScheme: 'light' });
   const page = await context.newPage();
   await page.goto(base, { waitUntil: 'networkidle' });
+  await page.focus('.languages summary');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  if (await page.evaluate(() => document.activeElement.id !== 'theme' || document.querySelector('.languages').open)) fail('the language menu stays open behind the keyboard');
+  else ok('a menu shuts when the keyboard moves on');
   await page.click('.languages summary');
   const got = await page.evaluate(() => {
     localStorage.setItem('xfdefrag-tema', 'oscuro');
