@@ -832,7 +832,8 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
                 vi.mount = json_text(&c_bytes(&m));
             }
             vi.internal = cfbool(get(5));
-            vi.removable = !vi.internal || cfbool(get(6)) || cfbool(get(7));
+            vi.media_removable = cfbool(get(6));
+            vi.removable = !vi.internal || vi.media_removable || cfbool(get(7));
             if all || vi.removable {
                 arr.push(vi);
             }

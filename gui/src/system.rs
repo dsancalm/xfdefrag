@@ -109,6 +109,7 @@ impl System for Desktop {
             mounted_at: d.mounted_at,
             size: d.size,
             removable: d.removable,
+            media_removable: d.media_removable,
             image: false,
         });
         Ok(shown.collect())

@@ -157,6 +157,7 @@ pub fn usb() -> Drive {
         mounted_at: String::new(),
         size: 1,
         removable: true,
+        media_removable: true,
         image: false,
     }
 }

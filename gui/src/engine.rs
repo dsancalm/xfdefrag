@@ -20,6 +20,9 @@ pub struct Drive {
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
+    /// The system says that its media comes out (a card, a USB stick): not so
+    /// for an external hard disk.
+    pub media_removable: bool,
 }
 
 /// How a run ended, as the window and the app need it.
@@ -303,6 +306,7 @@ fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
                 mounted_at: s("mounted_at"),
                 size: v["size"].as_u64().unwrap_or(0),
                 removable: v["removable"].as_bool().unwrap_or(false),
+                media_removable: v["media_removable"].as_bool().unwrap_or(false),
             }
         })
         .collect())
@@ -586,11 +590,15 @@ mod tests {
         };
         let ev = [
             json!({ "v": 1, "event": "volume", "device": "/dev/disk4s1", "fs": "exFAT", "label": "USB",
-                    "mounted_at": "/Volumes/USB", "size": 1024, "removable": true }),
+                    "mounted_at": "/Volumes/USB", "size": 1024, "removable": true, "media_removable": true }),
+            json!({ "v": 1, "event": "volume", "device": "/dev/disk5s1", "fs": "exFAT", "label": "HDD",
+                    "mounted_at": "", "size": 2048, "removable": true, "media_removable": false }),
             json!({ "v": 1, "event": "done", "exit": 0 }),
         ];
         let d = drives_of(&ok, &ev).unwrap();
-        assert_eq!(d.len(), 1);
+        assert_eq!(d.len(), 2);
+        // an external disk is not a USB stick
+        assert_eq!([d[0].media_removable, d[1].media_removable], [true, false]);
         assert_eq!(
             (
                 d[0].device.as_str(),

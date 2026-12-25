@@ -864,7 +864,8 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
         let buf = read_line(&class_block(name, b"/removable"), 64)
             .or_else(|| read_line(&class_block(name, b"/../removable"), 64))
             .unwrap_or_else(|| b"0".to_vec());
-        vi.removable = buf.first() == Some(&b'1') || name.starts_with(b"mmcblk");
+        vi.media_removable = buf.first() == Some(&b'1') || name.starts_with(b"mmcblk");
+        vi.removable = vi.media_removable;
         // USB disks whose removable bit is 0 (as udisks, see gui/src/udisks.rs)
         if !vi.removable
             && realpath(&class_block(name, b""))

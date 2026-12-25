@@ -85,6 +85,10 @@ pub struct Drive {
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
+    /// a card or a USB stick, not an external hard disk, which is `removable`
+    /// too; false for an image
+    #[allow(dead_code)] // until view.rs chooses the icon with it
+    pub media_removable: bool,
     /// a disk image file opened by the user (not from udisks2/list)
     pub image: bool,
 }
@@ -1094,6 +1098,7 @@ impl<S: System> App<S> {
             mounted_at: String::new(),
             size,
             removable: true,
+            media_removable: false,
             image,
             device: path,
         })
