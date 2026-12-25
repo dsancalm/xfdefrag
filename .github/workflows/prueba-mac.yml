@@ -42,8 +42,11 @@ jobs:
           swift .github/prueba-mac/pantalla.swift || true
           cc -dynamiclib -arch arm64 -arch arm64e -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c || cc -dynamiclib -arch arm64 -arch x86_64 -o /tmp/lento.dylib .github/prueba-mac/lento.c
           defaults write -g AppleLanguages -array es-ES; M=.github/prueba-mac/mac.py
-          python3 $M gui/target/release/xfdefrag-gui img salida/claro claro nueva || true
-          python3 $M gui/target/release/xfdefrag-gui img salida/oscuro oscuro corto nueva || true
+          A=/tmp/nueva/XFDefrag.app/Contents; mkdir -p $A/MacOS; cp gui/target/release/xfdefrag-gui $A/MacOS/; cp gui/Info.plist $A/
+          for k in "CFBundleExecutable xfdefrag-gui" "CFBundleName XFDefrag" "CFBundleIdentifier io.github.dsancalm.xfdefrag" "CFBundlePackageType APPL"; do plutil -insert ${k% *} -string ${k#* } $A/Info.plist; done
+          codesign -s - --force /tmp/nueva/XFDefrag.app
+          python3 $M $A/MacOS/xfdefrag-gui img salida/claro claro nueva || true
+          python3 $M $A/MacOS/xfdefrag-gui img salida/oscuro oscuro corto nueva || true
       - name: Las publicadas, para comparar
         run: |
           for v in 1.7.0 1.6.9; do

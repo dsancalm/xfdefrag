@@ -43,6 +43,9 @@ while let l = readLine() {
     case "scroll": mouse(.mouseMoved, CGPoint(x: n[0], y: n[1])); usleep(50_000)
         CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(n[2]), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap); say([1])
     case "key": // código, 1 = ⌘, 2 = ⇧
+        // la tecla ⌘ se pulsa de verdad: Slint cuenta lo que baja y sube, no las marcas del evento
+        func cmd(_ d: Bool) { if Int(n[1]) & 1 != 0 { let e = CGEvent(keyboardEventSource: nil, virtualKey: 55, keyDown: d); e?.flags = d ? .maskCommand : []; e?.post(tap: .cghidEventTap); usleep(40_000) } }
+        cmd(true); defer { cmd(false) }
         for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: UInt16(n[0]), keyDown: d); var f: CGEventFlags = []; if Int(n[1]) & 1 != 0 { f.insert(.maskCommand) }; if Int(n[1]) & 2 != 0 { f.insert(.maskShift) }; e?.flags = f; e?.post(tap: .cghidEventTap); usleep(40_000) }; say([1])
     case "type":
         let u = Array(l.dropFirst(5).utf16)

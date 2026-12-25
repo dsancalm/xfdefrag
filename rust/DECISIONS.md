@@ -420,10 +420,12 @@ Medidas en el mismo Linux sin tarjeta gráfica y sin nada más en marcha, a esca
 núcleo; memoria, PSS de todos los procesos), la v1.6.9 y la v1.7.0 gastan: en la lista, 4,8 % y 249 MB
 frente a 3,1 % y 28 MB; con el análisis en pantalla y nada en marcha, 2,4 % y 263 MB frente a 0,0 % y
 34 MB; desfragmentando con el mismo plan y hasta el mismo punto, 51 % y 279 MB a unos 29 cuadros por
-segundo frente a 24 % y 36 MB a unos 62. La ventana tarda en salir 1,3-1,5 s frente a 0,25-0,39 s. En un
-Mac de GitHub (Apple Silicon, escala 1; memoria, `phys_footprint`): en la lista, 0,9 % y 82 MB frente a
-0,9 % y 41 MB; desfragmentando, 20 % y 132 MB frente a 6 % y 54 MB. Con el pintor por software serían
-10 % y 35 MB, pero a escala 2 pintaría cuatro veces más.
+segundo frente a 24 % y 36 MB a unos 62. La ventana tarda en salir 1,3-1,5 s frente a 0,25-0,39 s. Lo
+medido entonces en un Mac no vale: tenía «Reducir movimiento» puesto y el mapa no se movía. Medido otra
+vez con la v1.7.1 en un Mac de GitHub (Apple Silicon, escala 1, sin tarjeta gráfica propia; memoria,
+`phys_footprint`), la v1.6.9 y la v1.7.1 gastan: en la lista, 6 % y 90 MB frente a 6-12 % y 54-60 MB;
+con el análisis en pantalla y nada en marcha, 0 % y 111 MB frente a 0 % y 83-86 MB; desfragmentando,
+24 % y 152 MB frente a 32-35 % y 132-141 MB, con el mapa a la frecuencia de la pantalla.
 Consequences: Sustituye la forma de empaquetar del ADR-012 (se mantienen los tres ficheros, sus
 nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuadros por segundo) y
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
