@@ -6,7 +6,7 @@ import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/empty.slint";
 import { GithubMark, Icon, IconPaths } from "../components/icon.slint";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemMediaVariant, ItemTitle, ItemVariant } from "../components/item.slint";
-import { Heading, Lead, Typography, TypographyVariant } from "../components/text.slint";
+import { Heading, Lead, SilentText, Typography, TypographyVariant } from "../components/text.slint";
 import { TooltipContent } from "../components/tooltip.slint";
 import { ScrollArea } from "../components/scroll-area.slint";
 import { Spinner } from "../components/spinner.slint";
@@ -38,7 +38,7 @@ component DriveRow inherits Item {
     ItemContent {
         min-width: 0;
         spacing: 0.7px;
-        ItemTitle { variant: TypographyVariant.large; font-weight: Theme.font-semibold; text: root.drive.name; }
+        ItemTitle { accessible-role: none; variant: TypographyVariant.large; font-weight: Theme.font-semibold; text: root.drive.name; }
         HorizontalLayout {
             spacing: 12px;
             ItemDescription { variant: TypographyVariant.small; accessible-role: none; width: 44px; text: root.drive.fs; leading: 18.57px; wrap: no-wrap; }
@@ -64,9 +64,9 @@ component DriveRow inherits Item {
         }
     }
     ItemActions {
-        Typography {
-            variant: TypographyVariant.small;
+        SilentText {
             accessible-role: none;
+            variant: TypographyVariant.small;
             min-width: min(160px, self.preferred-width);
             max-width: 160px;
             text: root.drive.device;
@@ -224,7 +224,7 @@ export component Drives inherits Rectangle {
                 about := Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0;
-                    whole := Typography { variant: TypographyVariant.small; accessible-role: none; visible: false; x: 0; height: 0; text: Fmt.t("drives.password"); wrap: no-wrap; }
+                    whole := SilentText { accessible-role: none; variant: TypographyVariant.small; visible: false; x: 0; height: 0; text: Fmt.t("drives.password"); wrap: no-wrap; }
                     VerticalLayout {
                         x: 0;
                         // two lines of about the same length, rather than a long one and a word

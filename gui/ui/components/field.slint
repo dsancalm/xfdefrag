@@ -3,7 +3,7 @@
 // From registry/components/field.slint of shadcn-slint.
 
 import { Theme } from "../theme/tokens.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, Typography, TypographyVariant } from "text.slint";
 
 export component Field inherits VerticalLayout {
     spacing: 6px;
@@ -11,8 +11,8 @@ export component Field inherits VerticalLayout {
     horizontal-stretch: 1;
 }
 
-/// If the control below says it too, `accessible-role: none`.
-export component FieldLabel inherits Typography {
+/// Silent (see SilentText), as the control below says it: where it does not, it takes a role.
+export component FieldLabel inherits SilentText {
     font-weight: Theme.font-medium;
 }
 

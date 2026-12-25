@@ -5,6 +5,7 @@
 
 import { Theme } from "../theme/tokens.slint";
 import { Act, Fmt, PickerOption } from "../state.slint";
+import { Focus } from "focus-ring.slint";
 import { Icon, IconPaths } from "icon.slint";
 import { ItemContent, ItemDescription, ItemTitle } from "item.slint";
 import { PopoverSurface } from "popup-helpers.slint";
@@ -20,7 +21,7 @@ component PickerRow inherits Rectangle {
 
         ItemContent {
             spacing: 0;
-            ItemTitle { text: root.option.label; font-weight: Theme.font-normal; opacity: root.option.disabled ? 0.5 : 1; }
+            ItemTitle { accessible-role: none; text: root.option.label; font-weight: Theme.font-normal; opacity: root.option.disabled ? 0.5 : 1; }
             if root.option.description != "": ItemDescription { text: root.option.description; accessible-role: none; }
         }
     }
@@ -48,6 +49,8 @@ export component PickerList inherits PopoverSurface {
     in property <int> current-index;
     /// The option lit up.
     in-out property <int> highlight: -1;
+    /// The keyboard lit it: it shows more.
+    property <bool> by-key;
     callback chosen(index: int);
 
     property <int> count: items.length;
@@ -69,6 +72,7 @@ export component PickerList inherits PopoverSurface {
             return;
         }
         root.highlight = next;
+        root.by-key = Focus.keyboard;
         // Keeps the option lit up in view.
         let top = next * list.content-height / max(1, root.count);
         if top + list.content-y < 0 {
@@ -85,6 +89,7 @@ export component PickerList inherits PopoverSurface {
     }
 
     public function handle-key(event: KeyEvent) {
+        Focus.keyboard = true;
         if event.text == Key.DownArrow {
             move(root.highlight + 1);
         } else if event.text == Key.UpArrow {
@@ -128,6 +133,8 @@ export component PickerList inherits PopoverSurface {
             width: list.width;
             border-radius: Theme.radius-sm;
             background: i == root.highlight && !option.disabled ? Theme.accent : transparent;
+            border-width: i == root.highlight && root.by-key ? 2px : 0px;
+            border-color: Theme.ring;
             accessible-role: list-item;
             accessible-label: option.description == "" ? option.label : option.label + ". " + option.description;
             accessible-enabled: !option.disabled;
@@ -141,6 +148,7 @@ export component PickerList inherits PopoverSurface {
                 mouse-cursor: option.disabled ? default : pointer;
                 changed has-hover => {
                     if self.has-hover {
+                        root.by-key = false;
                         root.highlight = i;
                     }
                 }

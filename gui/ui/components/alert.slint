@@ -31,8 +31,7 @@ export component Alert inherits Rectangle {
     border-width: 1px;
     border-color: destructive ? Theme.destructive.transparentize(65%) : warning ? transparent : Theme.border;
     accessible-role: groupbox;
-    accessible-label: title;
-    accessible-description: description;
+    accessible-label: description == "" ? title : title + ". " + description;
     accessible-live-region: destructive || warning ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
 
     landing := Landing { }

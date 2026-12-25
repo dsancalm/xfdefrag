@@ -373,6 +373,9 @@ impl Held {
                 return Err(e);
             }
             self.ours.lock().unwrap().insert(bsd.clone(), vols.clone());
+            // the system took it for good: what was said of the last one
+            // with this name is not of this one
+            self.keep.lock().unwrap().remove(&bsd);
         }
         let fd = match &auth {
             Some(a) => authopen(&raw, a),

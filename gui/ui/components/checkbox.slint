@@ -7,7 +7,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { DrawnIcon, IconPaths } from "icon.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 export component Checkbox inherits Rectangle {
     in property <bool> checked;
@@ -32,6 +32,9 @@ export component Checkbox inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         activated => { root.toggle(); }
     }
 
@@ -79,15 +82,15 @@ export component Checkbox inherits Rectangle {
             horizontal-stretch: 1;
             spacing: 4px;
 
-            Typography {
+            SilentText {
+                accessible-role: none;
                 text: root.text;
                 font-weight: Theme.font-medium;
-                accessible-role: none;
             }
-            if root.description != "": Typography {
+            if root.description != "": SilentText {
+                accessible-role: none;
                 text: root.description;
                 variant: TypographyVariant.small;
-                accessible-role: none;
             }
         }
     }

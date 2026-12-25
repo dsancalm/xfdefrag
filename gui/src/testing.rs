@@ -47,6 +47,7 @@ pub struct Fake {
     pub engine: RefCell<Run>,
     pub list: Part<bool, Result<Vec<Drive>, String>>,
     pub open: Part<(), Result<(), String>>,
+    pub held: Cell<bool>,
     /// the drive there is under the name of the one chosen
     pub plugged: RefCell<Identity>,
     pub release: Part<(), Result<(), String>>,
@@ -82,13 +83,19 @@ impl System for Fake {
     async fn open_drive(&self, _: &str, name: &str) -> Result<Identity, String> {
         *self.asked_for.borrow_mut() = name.into();
         let answer = (self.open.borrow().clone())(());
+        self.held.set(false);
         answer.await?;
+        self.held.set(true);
         Ok(self.plugged.borrow().clone())
+    }
+    async fn holds(&self, _: &str) -> bool {
+        self.held.get()
     }
     fn drive_state(&self, _: &str) -> Released {
         self.state.get()
     }
     async fn release_drive(&self, _: &str, _: bool) -> Result<(), String> {
+        self.held.set(false);
         let answer = (self.release.borrow().clone())(());
         answer.await
     }
@@ -184,6 +191,7 @@ impl Bench {
         thread_local!(static READY: () = init_no_event_loop());
         READY.with(|_| {});
         let app = App::new(Fake {
+            held: Cell::new(false),
             tasks: RefCell::default(),
             clock: Cell::new(100.0),
             engine: RefCell::new(Rc::new(check)),

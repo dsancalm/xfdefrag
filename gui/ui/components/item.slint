@@ -7,7 +7,7 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { Icon } from "icon.slint";
 import { Surface } from "card.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 export enum ItemVariant { default, outline }
 
@@ -37,6 +37,9 @@ export component Item inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.clickable;
         activated => { root.clicked(); }
     }
@@ -115,16 +118,15 @@ export component ItemContent inherits VerticalLayout {
     @children
 }
 
-// Silent: the item, or its button, says it in its own name.
-export component ItemTitle inherits Typography {
+// Silent (see SilentText): the item, or its button, says it in its own name.
+export component ItemTitle inherits SilentText {
     min-width: 0;
     font-weight: Theme.font-medium;
     wrap: no-wrap;
     overflow: elide;
-    accessible-role: none;
 }
 
-export component ItemDescription inherits Typography {
+export component ItemDescription inherits SilentText {
     variant: TypographyVariant.xs;
 }
 

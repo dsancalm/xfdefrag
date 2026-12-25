@@ -6,7 +6,7 @@ import { Alert, AlertVariant } from "../components/alert.slint";
 import { CollapsibleContent } from "../components/collapsible.slint";
 import { Icon, IconPaths } from "../components/icon.slint";
 import { FocusRing, Keys, Focus } from "../components/focus-ring.slint";
-import { Lead, Typography, TypographyVariant } from "../components/text.slint";
+import { Lead, SilentText, TypographyVariant } from "../components/text.slint";
 import { ScrollArea } from "../components/scroll-area.slint";
 
 export component NoticeBox inherits Alert {
@@ -37,19 +37,25 @@ export component FaultBox inherits Alert {
                 accessible-expandable: true;
                 accessible-expanded: root.unfolded;
                 accessible-action-default => { root.unfolded = !root.unfolded; Act.pressed-by-name(); }
-                keys := Keys { activated => { root.unfolded = !root.unfolded; } }
+                min-height: 24px;
+                keys := Keys {
+                    // the area that scrolls to it leaves room for the ring
+                    x: -8px; y: -8px;
+                    width: parent.width + 16px; height: parent.height + 16px;
+                    activated => { root.unfolded = !root.unfolded; }
+                }
                 TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.unfolded = !root.unfolded; } }
                 HorizontalLayout {
                     spacing: 5px;
                     Path { // the marker of a <summary>
                         width: root.unfolded ? 12px : 10px;
-                        height: 18px;
+                        height: 24px;
                         viewbox-width: root.unfolded ? 12 : 10;
-                        viewbox-height: 18;
+                        viewbox-height: 24;
                         fill: Theme.muted-foreground;
-                        commands: root.unfolded ? "M0 4h12L6 14z" : "M0 3v12L10 9z";
+                        commands: root.unfolded ? "M0 7h12L6 17z" : "M0 6v12L10 12z";
                     }
-                    Typography { variant: TypographyVariant.small; accessible-role: none; text: Fmt.t("error.details"); wrap: no-wrap; }
+                    SilentText { accessible-role: none; variant: TypographyVariant.small; text: Fmt.t("error.details"); wrap: no-wrap; vertical-alignment: center; }
                 }
                 FocusRing { active: keys.ring; radius: 0px; }
             }
@@ -58,24 +64,27 @@ export component FaultBox inherits Alert {
             open: root.unfolded;
             VerticalLayout {
                 padding-top: 4px;
-                ScrollArea {
+                Rectangle {
                     height: min(160px, details.preferred-height);
-                    details := TextInput {
-                        text: root.fault.details;
-                        read-only: true;
-                        single-line: false;
-                        wrap: word-wrap;
-                        font-family: Theme.font-mono;
-                        font-size: 12px;
-                        line-height-factor: 18 / 15.6;
-                        color: Theme.muted-foreground;
-                        selection-background-color: Theme.selection;
-                        selection-foreground-color: Theme.muted-foreground;
-                        accessible-role: text-input;
-                        accessible-label: Fmt.t("error.details");
-                        accessible-value: self.text;
-                        accessible-read-only: true;
+                    ScrollArea {
+                        details := TextInput {
+                            text: root.fault.details;
+                            read-only: true;
+                            single-line: false;
+                            wrap: word-wrap;
+                            font-family: Theme.font-mono;
+                            font-size: 12px;
+                            line-height-factor: 18 / 15.6;
+                            color: Theme.muted-foreground;
+                            selection-background-color: Theme.selection;
+                            selection-foreground-color: Theme.muted-foreground;
+                            accessible-role: text-input;
+                            accessible-label: Fmt.t("error.details");
+                            accessible-value: self.text;
+                            accessible-read-only: true;
+                        }
                     }
+                    FocusRing { active: details.has-focus && Focus.keyboard; radius: 3px; }
                 }
             }
         }
@@ -89,6 +98,9 @@ export component NoteLine inherits Rectangle {
     // what comes after a line break starts its own line
     property <bool> below: note.text.starts-with("\n");
 
+    accessible-role: AccessibleRole.text;
+    accessible-label: note.strong == "" ? note.text : note.strong + " " + note.text;
+
     Icon {
         x: 0; y: 1px;
         source: IconPaths.glyph(root.note.icon);
@@ -97,8 +109,8 @@ export component NoteLine inherits Rectangle {
     }
     VerticalLayout {
         padding-left: 26px;
-        if root.note.strong == "": Typography { variant: TypographyVariant.small; text: root.note.text; }
-        if root.note.strong != "": Lead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; }
-        if root.below: Lead { text: root.note.text; font-size: 13px; leading: 18px; }
+        if root.note.strong == "": SilentText { accessible-role: none; variant: TypographyVariant.small; text: root.note.text; }
+        if root.note.strong != "": Lead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
+        if root.below: Lead { text: root.note.text; font-size: 13px; leading: 18px; accessible-role: none; }
     }
 }

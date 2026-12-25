@@ -8,7 +8,7 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Act } from "../state.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { Icon } from "icon.slint";
-import { Typography } from "text.slint";
+import { SilentText } from "text.slint";
 
 export enum ButtonVariant { default, destructive, outline, ghost, link }
 
@@ -70,6 +70,9 @@ export component Button inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
         activated => { if root.active { root.clicked(); } }
     }
@@ -122,14 +125,14 @@ export component Button inherits Rectangle {
                 size: root.icon-size;
                 color: root.icon-color;
             }
-            if root.text != "": Typography {
+            if root.text != "": SilentText {
+                accessible-role: none;
                 text: root.text;
                 color: !root.active && root.filled ? Theme.muted-foreground : root.fg;
                 font-size: root.font-size * root.scale;
                 font-weight: root.font-weight;
                 vertical-alignment: center;
                 wrap: no-wrap;
-                accessible-role: none;
                 animate color { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
             }
         }

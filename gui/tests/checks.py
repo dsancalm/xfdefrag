@@ -506,7 +506,7 @@ def odd_names(e):
         s.click(more)
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
-    for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):
+    for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.search(r", \d+ (piezas|pieces), ", n.name)))):
         seen |= {name for name in names if any("/" + name + ", " in n.name for n in s.nodes())}  # a row: path, pieces, size
         if i % 6 == 0:
             e.shot(s, "odd-2-analysis-%d" % (i // 6), 0)
@@ -524,8 +524,11 @@ def odd_names(e):
     s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(names[0])
     e.shot(s, "odd-6-queue")
+    # it is said before copying, and only that one has to go
+    expect(not s.find(tx("Copiar en una pieza", "Copy in one piece")), "it lets copy a name that is not valid")
+    s.click("malo?.bin")
     copy_now(s, tx)
-    s.wait_text(tx("El nombre no vale en FAT ni exFAT", "The name isn’t valid"), 60)
+    s.wait_text(tx("Copiados 2 de 2", "Copied 2 of 2"), 60)
     e.shot(s, "odd-7-copied")
     s.click(tx("Analizar otra vez", "Analyze again"))
     time.sleep(0.5)

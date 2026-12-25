@@ -353,6 +353,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07g2-reemplazar" + suffix)
     s.key("Tab", "Return")  # the question starts on the button that keeps the file
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+    s.wait(lambda: not s.find(tx("No reemplazar", "Don’t replace")), 3, "the question is still over the window")
 
     # stopped in the second of three: the first stays, the others wait
     parts = ["a.bin", "b.bin", "c.bin"]

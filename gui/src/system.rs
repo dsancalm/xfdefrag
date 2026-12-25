@@ -140,6 +140,12 @@ impl System for Desktop {
         .await
     }
 
+    async fn holds(&self, device: &str) -> bool {
+        let (st, device) = (self.st.clone(), device.to_string());
+        let open = off(move || Ok(st.held.fd(&device).is_ok())).await;
+        open.unwrap_or(false)
+    }
+
     fn drive_state(&self, device: &str) -> Released {
         match self.st.held.state(device) {
             "later" => Released::Later,

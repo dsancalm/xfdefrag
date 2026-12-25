@@ -8,8 +8,9 @@ import { Landing } from "focus-ring.slint";
 
 export enum TypographyVariant { h1, h2, p, lead, large, small, xs, muted }
 
-/// In a control that already says it in its own label, `accessible-role: none`.
-export component Typography inherits Text {
+/// For screen readers it is not there: something around it says it. Whoever uses
+/// it repeats `accessible-role: none`: for Slint, what the base says is a role.
+export component SilentText inherits Text {
     in property <TypographyVariant> variant: TypographyVariant.p;
     /// The height of a line.
     in property <length> leading: variant == TypographyVariant.h1 ? 36px
@@ -37,8 +38,13 @@ export component Typography inherits Text {
     // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
     line-height-factor: root.leading / (root.font-size * 1.3);
     wrap: word-wrap;
+    accessible-role: none;
+}
+
+export component Typography inherits SilentText {
     accessible-role: AccessibleRole.text;
     accessible-label: self.text;
+    accessible-live-region: off; // what it is in says it whole
 }
 
 /// The heading of a screen. It takes the focus when what had it goes away
@@ -57,7 +63,7 @@ export component Heading inherits Rectangle {
 
     scope := Landing { }
     VerticalLayout {
-        Typography { text: root.text; variant: root.large ? TypographyVariant.h1 : TypographyVariant.h2; accessible-role: none; }
+        SilentText { accessible-role: none; text: root.text; variant: root.large ? TypographyVariant.h1 : TypographyVariant.h2; }
     }
 }
 
@@ -70,7 +76,7 @@ component Word inherits Rectangle {
     in property <length> room; // a longer one is cut
     width: min(large.preferred-width / 16, root.room);
     height: word.preferred-height;
-    word := Typography {
+    word := SilentText {
         accessible-role: none;
         width: 100%;
         text: root.text;
@@ -104,6 +110,7 @@ export component Lead inherits Rectangle {
 
     accessible-role: AccessibleRole.text;
     accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
+    accessible-live-region: off;
 
     // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
     // whole pixel, which made the spaces uneven: it is measured 16 times as large.

@@ -65,13 +65,13 @@ export component Analysis inherits Side {
                             ItemContent {
                                 alignment: start;
                                 min-width: 0;
-                                ItemTitle { text: file.name; Tooltip { TooltipContent { text: file.path; } } }
+                                ItemTitle { accessible-role: none; text: file.name; Tooltip { TooltipContent { text: file.path; } } }
                                 ItemDescription { accessible-role: none; text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
                             }
                             ItemContent {
                                 alignment: start;
                                 horizontal-stretch: 0;
-                                ItemTitle { text: file.pieces; font-weight: Theme.font-semibold; color: Theme.destructive; horizontal-alignment: right; min-width: self.preferred-width; }
+                                ItemTitle { accessible-role: none; text: file.pieces; font-weight: Theme.font-semibold; color: Theme.destructive; horizontal-alignment: right; min-width: self.preferred-width; }
                                 ItemDescription { accessible-role: none; text: file.size; horizontal-alignment: right; wrap: no-wrap; }
                             }
                         }

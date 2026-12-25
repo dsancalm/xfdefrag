@@ -195,6 +195,52 @@ fn a_format_that_fails_half_way_does_not_go_back_to_the_files_it_erased() {
     never_says(&said, "Vuelve a analizarla");
 }
 
+// Plugged in again, it said that the drive did not answer for as long as one
+// kept trying; and that nothing was written, with half of it erased.
+#[test]
+fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
+    let b = Bench::new();
+    let went = Rc::new(Cell::new(false));
+    let gone = went.clone();
+    b.engine(move |args, send| {
+        if args[0] != "format" || args[1] == "-n" {
+            return check(args, send);
+        }
+        if gone.get() {
+            return Err("not_open".into());
+        }
+        send(json!({ "event": "format", "fs": "exFAT", "label": "", "cluster_size": 1000 }));
+        send(error("io"));
+        Ok(2)
+    });
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    b.go(|a| async move { a.format().await });
+    went.set(true);
+    b.sys().held.set(false); // its descriptor is dead
+    let asked = Rc::new(Cell::new(0));
+    let n = asked.clone();
+    *b.sys().open.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Err("not_found".into()))
+    });
+    b.go(|a| async move { a.format().await });
+    assert_eq!(asked.get(), 1, "it asks the system for it");
+    says(&b.screen(), "puede haberse perdido");
+    // and it is this one: now it can
+    *b.sys().open.borrow_mut() = Rc::new(|_| now(Ok(())));
+    b.engine(|args, send| {
+        if args[0] == "format" {
+            send(json!({ "event": "format", "fs": "exFAT", "label": "", "cluster_size": 1000 }));
+            return Ok(0);
+        }
+        check(args, send)
+    });
+    b.go(|a| async move { a.format().await });
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    assert!(!b.app.data().format_half);
+}
+
 #[test]
 fn a_file_dialog_left_open_does_not_take_the_user_out_of_the_work_begun_meanwhile() {
     let b = Bench::new();
@@ -257,13 +303,18 @@ fn a_drive_plugged_in_shows_up_by_itself_and_one_pulled_out_goes() {
     });
     back(&b); // the screen looks for as long as it shows
     assert_eq!(labels(&b), ["USB"]);
+    let spoken = || b.win.global::<State>().get_drives_spoken().to_string();
+    assert!(spoken().starts_with("USB, "), "{}", spoken());
     *plugged.borrow_mut() = vec![usb(), fotos];
     b.advance(2.999);
     assert_eq!(asked.get(), 1);
     b.advance(0.001);
     assert_eq!(labels(&b), ["USB", "FOTOS"]);
+    // a screen reader hears what has changed, not the list again
+    assert!(spoken().starts_with("Conectada: FOTOS"), "{}", spoken());
     plugged.borrow_mut().clear();
     b.advance(3.0);
+    assert!(spoken().starts_with("Desconectada: USB"), "{}", spoken());
     says(&b.screen(), "No hay ninguna unidad");
     // off the list, a drive is being worked on: nothing looks for others
     b.choose(usb());
@@ -1403,6 +1454,7 @@ fn a_format_asked_for_or_agreed_to_twice_is_one_format() {
     b.engine(anything);
     let asked = twice(&b, |act| act.invoke_open_format());
     assert_eq!(asked, ["format -n"]);
+    b.advance(1.0); // not a double click
     b.win.global::<Act>().invoke_go();
     b.settle();
     let asked = twice(&b, |act| act.invoke_answer_format(true));
@@ -1422,6 +1474,7 @@ fn every_tab_in_the_question_about_formatting_counts_from_the_first_moment() {
             b.engine(anything);
             b.win.global::<Act>().invoke_open_format();
             b.settle();
+            b.advance(1.0); // not a double click
             b.win.global::<Act>().invoke_go();
             b.settle();
             assert!(b.app.data().format_ask);
@@ -1625,6 +1678,52 @@ fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
     b.win.global::<Act>().invoke_answer_replace(true);
     b.settle();
     assert!(asked.borrow().iter().any(|a| a == "--overwrite"));
+    // it stayed over the work and its result, and nothing could be pressed
+    assert!(!b.win.global::<State>().get_replace_ask());
+}
+
+// Who stopped it had second thoughts: the next press erased the old file
+// without a word.
+#[test]
+fn a_replacement_that_was_stopped_is_asked_about_again() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("exists"));
+        Ok(1)
+    });
+    b.engine(|args, send| match &*args[0] {
+        "copy" => Ok(3),
+        _ => check(args, send),
+    });
+    b.go(|a| async move { a.copy_replacing().await });
+    assert_eq!(b.app.data().screen, Screen::Result);
+    b.app.open_copy();
+    assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
+}
+
+// It blamed the file of the computer, which was where it always was.
+#[test]
+fn a_destination_that_is_gone_is_not_a_missing_file() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("no_such_file"));
+        Ok(1)
+    });
+    b.app.open_copy();
+    says(&b.screen(), "La carpeta de destino ya no está");
+}
+
+// The second half of a double click on «Formatear…» opened its question too,
+// with a format nobody had chosen.
+#[test]
+fn a_double_click_on_format_does_not_reach_the_question() {
+    let b = Bench::new();
+    b.engine(anything);
+    b.advance(1.0);
+    b.win.global::<Act>().invoke_open_format();
+    b.settle();
+    b.win.global::<Act>().invoke_go();
+    assert!(!b.app.data().format_ask);
 }
 
 // The user is told of one file; another added after that, also on the drive
@@ -1828,6 +1927,7 @@ fn a_press_soon_after_coming_to_the_copy_starts_it() {
     b.win.global::<Act>().invoke_open_copy();
     b.win.global::<Act>().invoke_pick_files();
     b.settle();
+    b.advance(0.6); // choosing takes longer than a double click
     b.win.global::<Act>().invoke_go();
     assert_eq!(b.app.data().screen, Screen::Progress);
 }

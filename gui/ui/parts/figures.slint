@@ -4,7 +4,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Figure, FigureKind, Fmt } from "../state.slint";
 import { Separator } from "../components/separator.slint";
-import { Typography, TypographyVariant } from "../components/text.slint";
+import { SilentText, Typography, TypographyVariant } from "../components/text.slint";
 
 /// A figure that runs to its value. Screen readers get only the value.
 component Count inherits Typography {
@@ -52,10 +52,10 @@ export component Figures inherits VerticalLayout {
     Rectangle {
         height: 0;
         visible: false;
-        was-head := Typography { variant: TypographyVariant.xs; accessible-role: none; x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
-        now-head := Typography { variant: TypographyVariant.xs; accessible-role: none; x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
-        labels := VerticalLayout { x: 0; for row in root.rows: Typography { variant: TypographyVariant.small; accessible-role: none; text: row.label; wrap: no-wrap; } }
-        was-col := VerticalLayout { x: 0; for row in root.rows: Typography { accessible-role: none; text: row.was; wrap: no-wrap; } }
-        now-col := VerticalLayout { x: 0; for row in root.rows: Typography { accessible-role: none; text: row.value; font-weight: 500; wrap: no-wrap; } }
+        was-head := SilentText { accessible-role: none; variant: TypographyVariant.xs; x: 0; text: Fmt.t("result.before"); wrap: no-wrap; }
+        now-head := SilentText { accessible-role: none; variant: TypographyVariant.xs; x: 0; text: Fmt.t("result.now"); wrap: no-wrap; }
+        labels := VerticalLayout { x: 0; for row in root.rows: SilentText { accessible-role: none; variant: TypographyVariant.small; text: row.label; wrap: no-wrap; } }
+        was-col := VerticalLayout { x: 0; for row in root.rows: SilentText { accessible-role: none; text: row.was; wrap: no-wrap; } }
+        now-col := VerticalLayout { x: 0; for row in root.rows: SilentText { accessible-role: none; text: row.value; font-weight: 500; wrap: no-wrap; } }
     }
 }

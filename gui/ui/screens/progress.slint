@@ -4,7 +4,7 @@ import { Act, Fmt, Glyph, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { IconPaths } from "../components/icon.slint";
 import { Progress } from "../components/progress.slint";
-import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { Heading, SilentText, Typography, TypographyVariant } from "../components/text.slint";
 import { TooltipContent } from "../components/tooltip.slint";
 import { NoticeBox } from "../parts/notices.slint";
 import { Figures } from "../parts/figures.slint";
@@ -50,9 +50,9 @@ export component Working inherits Side {
                 accessible-role: AccessibleRole.text;
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
-                Typography { variant: TypographyVariant.small; accessible-role: none; text: State.phase; }
-                if State.file != "": Typography { accessible-role: none; text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { TooltipContent { text: State.file-full; } } }
-                if State.file-dir != "": Typography { variant: TypographyVariant.small; accessible-role: none; text: State.file-dir; }
+                SilentText { accessible-role: none; variant: TypographyVariant.small; text: State.phase; }
+                if State.file != "": SilentText { accessible-role: none; text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { TooltipContent { text: State.file-full; } } }
+                if State.file-dir != "": SilentText { accessible-role: none; variant: TypographyVariant.small; text: State.file-dir; }
             }
         }
         Rise { order: 4; Rectangle { height: 20px; } Figures { rows: State.figures; } }

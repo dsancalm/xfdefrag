@@ -5,7 +5,7 @@
 
 import { Theme } from "../theme/tokens.slint";
 import { Icon } from "icon.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 // The root is a row aligned to the start: the label is as wide as what it says, in a VerticalLayout too.
 export component Badge inherits HorizontalLayout {
@@ -33,14 +33,14 @@ export component Badge inherits HorizontalLayout {
                 size: 14px;
                 color: Theme.warning-foreground;
             }
-            Typography {
+            SilentText {
+                accessible-role: none;
                 text: root.text;
                 variant: TypographyVariant.small;
                 leading: 18.57px;
                 color: Theme.warning-foreground;
                 font-weight: Theme.font-medium;
                 wrap: no-wrap;
-                accessible-role: none;
             }
         }
     }

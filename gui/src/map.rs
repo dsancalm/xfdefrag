@@ -70,7 +70,8 @@ const CLASSES: [&[(Shape, usize)]; 6] = [
     &[(Shape::Full, WRITE)],
 ];
 /// How much of the target colour covers the other gaps the file fits in.
-const MARK_ALPHA: f64 = 0.45;
+/// On a light page it takes more, to be told from the page (3:1).
+const MARK_ALPHA: [f64; 2] = [0.7, 0.45];
 /// How much is left of what is not free while a gap is chosen: on a big drive
 /// the gaps are specks among thousands of cells, and must be what stands out.
 /// On a dark page it takes more, or it is not told from what is free.
@@ -532,7 +533,7 @@ impl MapView {
                 // what is under it is what is under the cells, or the middle would blink
                 let marked = self.shown.marks.is_some() || self.unmarked.is_some();
                 let under = if marked {
-                    MARK_ALPHA * levels.marks
+                    MARK_ALPHA[self.dark as usize] * levels.marks
                 } else {
                     0.
                 };
@@ -622,7 +623,8 @@ impl MapView {
         }
         if marked {
             paint(CLASSES[0], 0, l.marks);
-            paint(&[(Shape::Full, TARGET)], 0, MARK_ALPHA * l.marks);
+            let much = MARK_ALPHA[self.dark as usize];
+            paint(&[(Shape::Full, TARGET)], 0, much * l.marks);
         }
         if target {
             paint(&[(Shape::Full, TARGET)], 0, shown);
@@ -698,7 +700,7 @@ fn swatch(what: Swatch, aside: bool, dark: bool, dpr: f64) -> Image {
         paint(c, rest, &cell(shape));
     }
     if what == Swatch::Mark {
-        paint(TARGET, MARK_ALPHA, &cell(Shape::Full));
+        paint(TARGET, MARK_ALPHA[dark as usize], &cell(Shape::Full));
     }
     if what == Swatch::Target {
         paint(TARGET, 1., &cell(Shape::Full));

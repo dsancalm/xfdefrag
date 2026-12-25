@@ -7,7 +7,7 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { Icon } from "icon.slint";
 import { Surface } from "card.slint";
-import { Typography } from "text.slint";
+import { SilentText } from "text.slint";
 
 // The dark layer over the whole window, under a dialog. It takes the clicks.
 export component Overlay inherits Rectangle {
@@ -146,6 +146,9 @@ export component PickerTrigger inherits Rectangle {
     opacity: enabled ? 1 : 0.5;
 
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
         activated => { root.open-requested(); }
         other-key(key) => {
@@ -177,14 +180,14 @@ export component PickerTrigger inherits Rectangle {
             source: root.icon;
             color: Theme.muted-foreground;
         }
-        Typography {
+        SilentText {
+            accessible-role: none;
             horizontal-stretch: 1;
             min-width: 0;
             text: root.text;
             vertical-alignment: center;
             wrap: no-wrap;
             overflow: elide;
-            accessible-role: none;
         }
         // Lucide's chevron-down, that turns over: the software renderer has no rotation
         Icon {

@@ -5,7 +5,7 @@ import { Area, Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fact, Fmt, Glyph, Map, Screen, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { IconPaths } from "../components/icon.slint";
-import { Typography, TypographyVariant } from "../components/text.slint";
+import { SilentText, Typography, TypographyVariant } from "../components/text.slint";
 import { TooltipContent } from "../components/tooltip.slint";
 import { Card, Surface } from "../components/card.slint";
 import { Separator, SeparatorOrientation } from "../components/separator.slint";
@@ -35,7 +35,7 @@ export component SelectableLine inherits Rectangle {
         selection-foreground-color: root.ink;
         accessible-role: none;
     }
-    if !root.fits: Typography {
+    if !root.fits: SilentText {
         accessible-role: none;
         width: 100%;
         text: root.text;
@@ -193,7 +193,7 @@ export component MapPanel inherits ScrollArea {
                 width: empty.preferred-width + 32px;
                 height: 32px;
                 border-radius: 16px;
-                empty := Typography { variant: TypographyVariant.muted; accessible-role: none; text: State.map-empty; wrap: no-wrap; }
+                empty := SilentText { accessible-role: none; variant: TypographyVariant.muted; text: State.map-empty; wrap: no-wrap; }
             }
         }
         if State.legend.length > 0: Rise {

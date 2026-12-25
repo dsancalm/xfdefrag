@@ -10,7 +10,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemSize, I
 import { Select } from "../components/select.slint";
 import { ScrollArea } from "../components/scroll-area.slint";
 import { Separator } from "../components/separator.slint";
-import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { Heading, SilentText, Typography, TypographyVariant } from "../components/text.slint";
 import { FaultBox, NoteLine, NoticeBox } from "../parts/notices.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
 import { CollapsibleContent } from "../components/collapsible.slint";
@@ -23,7 +23,11 @@ component QueueRow inherits Rectangle {
     in property <bool> last;
     /// Takes the focus: the row beside it, that had it, is going.
     in property <bool> grab;
+    /// The list is one stop of Tab: the arrows go from one file to another.
+    in property <bool> stop;
     callback removed();
+    callback moved(int);
+    callback reached();
     changed grab => { if grab { keys.focus(); } }
 
     // it slides to its new place when the rows above go; the focus is there
@@ -33,12 +37,21 @@ component QueueRow inherits Rectangle {
     height: shown.preferred-height;
 
     keys := Keys {
-        x: parent.width - 32px; y: 6px;
-        width: 24px; height: 24px;
+        // more than the button: the list that scrolls to it leaves room for the ring
+        x: parent.width - 40px; y: -2px;
+        width: 40px; height: 40px;
+        focus-on-tab-navigation: root.stop || self.has-focus;
+        changed has-focus => { if self.has-focus { root.reached(); } }
         accessible-role: button;
         accessible-label: root.file.remove-label;
         accessible-action-default => { root.removed(); }
         activated => { root.removed(); }
+        other-key(key) => {
+            if key == Key.DownArrow { root.moved(1); return true; }
+            if key == Key.UpArrow { root.moved(-1); return true; }
+            if key == Key.Delete || key == Key.Backspace { root.removed(); return true; }
+            false
+        }
     }
     shown := Rise {
         y: root.at - root.y;
@@ -55,9 +68,9 @@ component QueueRow inherits Rectangle {
                     ItemMedia { icon: IconPaths.file; }
                     ItemContent {
                         min-width: 0;
-                        ItemTitle { text: root.file.name; Tooltip { TooltipContent { text: root.file.name; } } }
-                        ItemDescription { text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
-                        if root.file.why != "": ItemDescription { text: root.file.why; color: Theme.destructive; }
+                        ItemTitle { accessible-role: none; text: root.file.name; Tooltip { TooltipContent { text: root.file.name; } } }
+                        ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
+                        if root.file.why != "": ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.why; color: Theme.destructive; }
                     }
                     ItemActions { width: 16px; } // the room of the button to remove it
                 }
@@ -76,6 +89,7 @@ component QueueRow inherits Rectangle {
 export component CopyFiles inherits Side {
     /// The file whose row takes the focus of the one removed.
     property <string> next-focus;
+    property <int> stop; // where Tab gets into the queue
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
     /// The queue takes what a tall window has to spare.
@@ -128,7 +142,7 @@ export component CopyFiles inherits Side {
             Rectangle { height: 20px; }
             VerticalLayout {
                 VerticalLayout {
-                    FieldLabel { text: Fmt.t("copy.file"); }
+                    FieldLabel { accessible-role: AccessibleRole.text; accessible-label: self.text; text: Fmt.t("copy.file"); }
                     Rectangle { height: 6px; }
                     Rectangle {
                         height: root.empty ? 36px : min(root.most, 2px + rows.preferred-height);
@@ -164,6 +178,12 @@ export component CopyFiles inherits Side {
                                         first: i == 0;
                                         last: i == State.queue.length - 1;
                                         grab: file.path == root.next-focus;
+                                        stop: i == min(root.stop, State.queue.length - 1);
+                                        reached => { root.stop = i; root.next-focus = file.path; }
+                                        moved(by) => {
+                                            let to = clamp(i + by, 0, State.queue.length - 1);
+                                            root.next-focus = State.queue[to].path;
+                                        }
                                         removed => {
                                             // the focus goes on to its neighbour, not to nowhere
                                             root.removing = true;
@@ -195,7 +215,7 @@ export component CopyFiles inherits Side {
                     open: State.gap-text != "";
                     Field {
                         padding-top: 16px;
-                        FieldLabel { text: Fmt.t("copy.gap"); }
+                        FieldLabel { accessible-role: AccessibleRole.text; accessible-label: self.text; text: Fmt.t("copy.gap"); }
                         HorizontalLayout {
                             spacing: 8px;
                             cross-axis-alignment: center;
@@ -204,8 +224,8 @@ export component CopyFiles inherits Side {
                                 accessible-role: AccessibleRole.text;
                                 accessible-label: State.gap-text + ". " + State.gap-nth;
                                 accessible-live-region: polite;
-                                Typography { accessible-role: none; text: root.gap-shown; }
-                                Typography { variant: TypographyVariant.xs; accessible-role: none; text: root.nth-shown; }
+                                SilentText { accessible-role: none; text: root.gap-shown; }
+                                SilentText { accessible-role: none; variant: TypographyVariant.xs; text: root.nth-shown; }
                             }
                             if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
                             if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
@@ -235,7 +255,7 @@ export component CopyFiles inherits Side {
                     y: 0;
                     height: self.preferred-height;
                     padding-bottom: 8px;
-                    NoteLine { note: root.judged ? root.verdict : root.verdict-said; }
+                    NoteLine { note: root.judged ? root.verdict : root.verdict-said; accessible-live-region: polite; }
                 }
             }
         }

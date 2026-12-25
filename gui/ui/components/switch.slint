@@ -5,7 +5,7 @@
 
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 export component Switch inherits Rectangle {
     in property <bool> checked;
@@ -38,6 +38,9 @@ export component Switch inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
         activated => { root.toggle(); }
     }
@@ -81,11 +84,11 @@ export component Switch inherits Rectangle {
             }
         }
 
-        Typography {
+        SilentText {
+            accessible-role: none;
             text: root.text;
             variant: TypographyVariant.small;
             vertical-alignment: center;
-            accessible-role: none;
         }
     }
 }

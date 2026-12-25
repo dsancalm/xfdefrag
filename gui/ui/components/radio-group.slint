@@ -9,7 +9,7 @@
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FsOption } from "../state.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 // An option of the list `options`; the group has the focus and the keys.
 component RadioOption inherits Rectangle {
@@ -52,16 +52,16 @@ component RadioOption inherits Rectangle {
             spacing: 2px;
             alignment: start;
 
-            Typography {
+            SilentText {
+                accessible-role: none;
                 text: root.text;
                 color: root.enabled ? Theme.foreground : Theme.muted-foreground;
                 font-weight: Theme.font-semibold;
-                accessible-role: none;
             }
-            Typography {
+            SilentText {
+                accessible-role: none;
                 text: root.description;
                 variant: TypographyVariant.xs;
-                accessible-role: none;
             }
         }
     }
@@ -90,10 +90,15 @@ export component RadioGroup inherits Rectangle {
 
     accessible-role: radio-group;
     accessible-orientation: horizontal;
+    // screen readers are told that the focus is on the chosen one
+    accessible-delegate-focus: current-index;
     accessible-enabled: enabled;
 
     forward-focus: focus;
     focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
         other-key(key) => {
             if key == Key.DownArrow || key == Key.RightArrow {

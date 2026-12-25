@@ -8,7 +8,7 @@
 // as it comes out at the pointer.
 
 import { Theme } from "../theme/tokens.slint";
-import { Typography, TypographyVariant } from "text.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 export component TooltipContent inherits Rectangle {
     in property <string> text;
@@ -23,20 +23,20 @@ export component TooltipContent inherits Rectangle {
     background: Theme.popover;
 
     // how wide it is on one line
-    line := Typography {
+    line := SilentText {
+        accessible-role: none;
         width: 0;
         visible: false;
         text: root.text;
         variant: TypographyVariant.xs;
         wrap: no-wrap;
-        accessible-role: none;
     }
-    body := Typography {
+    body := SilentText {
+        accessible-role: none;
         x: 9px;
         width: root.min-width - 18px;
         text: root.text;
         variant: TypographyVariant.xs;
         color: Theme.foreground;
-        accessible-role: none;
     }
 }

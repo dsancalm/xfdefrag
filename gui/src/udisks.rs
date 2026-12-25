@@ -243,6 +243,9 @@ impl Held {
                 .map_err(|e| code(e, "unmount_failed"))?;
             unmounted = true;
             self.ours.lock().unwrap().insert(dev.to_string());
+            // the system took it for good: what was said of the last one
+            // with this name is not of this one
+            self.keep.lock().unwrap().remove(dev);
         }
         let mut opts: HashMap<&str, Value> = HashMap::new();
         opts.insert("flags", Value::I32(libc::O_EXCL));

@@ -161,6 +161,8 @@ pub struct View<S: System> {
     fit: Cell<usize>,
     /// the legend shown: while a gap is chosen or not, and its texts
     legend: RefCell<(bool, Vec<&'static str>)>,
+    /// the drives in the list, as a screen reader was told; None: not read yet
+    spoken: RefCell<Option<Vec<String>>>,
 }
 
 impl<S: System> View<S> {
@@ -180,6 +182,7 @@ impl<S: System> View<S> {
             see_all: Cell::new(false),
             fit: Cell::new(FEW),
             legend: RefCell::default(),
+            spoken: RefCell::default(),
         });
         let fmt = win.global::<Fmt>();
         fmt.on_t(|key| t(&key).into());
@@ -280,7 +283,10 @@ impl<S: System> View<S> {
             v.run(|a| async move { a.analyze().await });
         });
         on!(on_go, |v| v.go());
-        on!(on_other, |v| v.open_format());
+        on!(on_other, |v| {
+            v.double();
+            v.open_format();
+        });
         on!(on_set_consolidate, |v, on| v.app.set_consolidate(on));
         on!(on_toggle_files, |v| {
             if v.see_all.replace(true) {
@@ -306,8 +312,15 @@ impl<S: System> View<S> {
                 v.changed();
             }
         });
-        on!(on_open_copy, |v| v.app.open_copy());
-        on!(on_open_format, |v| v.open_format());
+        // the second half of a double click falls on the button of the next screen
+        on!(on_open_copy, |v| {
+            v.double();
+            v.app.open_copy();
+        });
+        on!(on_open_format, |v| {
+            v.double();
+            v.open_format();
+        });
         on!(on_pick_files, |v| v
             .run(|a| async move { a.pick_copy_sources().await }));
         on!(on_remove_file, |v, path| v.app.remove_copy_source(&path));
@@ -484,7 +497,7 @@ impl<S: System> View<S> {
         header(&d, &s, &panel);
         self.show_map(&d, &s, panel.map.as_ref());
         self.show_panel(&s, panel);
-        close(&d, &s);
+        questions(&d, &s);
         // last: what comes in with the screen finds it all there
         let screen = d.screen;
         s.set_screen(screen);
@@ -654,14 +667,14 @@ impl<S: System> View<S> {
             Some(p) => fault(d, t("drives.error").into(), p, &p.message),
             None => Fault::default(),
         });
-        let names: Vec<_> = d.drives.iter().map(shown_label).collect();
-        s.set_drives_spoken(if d.drives_loading || d.drives_problem.is_some() {
-            SharedString::default()
-        } else if names.is_empty() {
-            t("drives.empty.title").into()
-        } else {
-            names.join(", ").into()
+        let now = (!d.drives_loading && d.drives_problem.is_none()).then(|| {
+            let one = |x: &FlowDrive| format!("{}, {}", shown_label(x), bytes(x.size as f64));
+            d.drives.iter().map(one).collect::<Vec<_>>()
         });
+        let before = self.spoken.replace(now.clone());
+        if before != now {
+            s.set_drives_spoken(spoken(before, now).into());
+        }
         Panel::default()
     }
 
@@ -983,7 +996,6 @@ impl<S: System> View<S> {
         s.set_gap_auto(d.copy_gap_auto());
         s.set_overwrite(d.copy_overwrite);
         let replaces = d.copy_replaces();
-        s.set_replace_ask(d.replace_ask);
         if d.replace_ask {
             let n = ("n", num(replaces.len() as f64));
             s.set_replace_title(match replaces.len() {
@@ -1094,7 +1106,6 @@ impl<S: System> View<S> {
             s.set_percent(done as f32);
         }
 
-        s.set_format_ask(d.format_ask);
         s.set_ask_title(tv("format.askTitle", &[("a", name)]).into());
         let volume = d.format_sizes(d.format_fs).map_or(0, |s| s.volume_bytes);
         let size = match d.drive.as_ref().map_or(0, |d| d.size) {
@@ -1122,10 +1133,12 @@ impl<S: System> View<S> {
                 false => "format.title",
             })
             .into(),
-            lead: t(if d.format_half {
-                "format.half"
+            lead: t(if d.opening {
+                "analysis.askingLead"
             } else if d.formatting {
                 "format.progressLead"
+            } else if d.format_half {
+                "format.half"
             } else if ready || d.format_problem.is_some() {
                 "format.lead"
             } else {
@@ -1632,11 +1645,14 @@ fn header(d: &Data, s: &State, p: &Panel) {
     });
 }
 
-/// Closing cuts a move, or waits for what cannot be left half-done.
-fn close(d: &Data, s: &State) {
+/// The questions. Closing cuts a move, or waits for what cannot be left half-done.
+fn questions(d: &Data, s: &State) {
     let repairing = d.screen == Screen::Recover;
     let finishes = d.formatting || repairing;
     s.set_close_ask(d.close_asked);
+    // here, not with their screens: a yes goes on to another one
+    s.set_format_ask(d.format_ask);
+    s.set_replace_ask(d.replace_ask);
     s.set_closing(d.closing);
     s.set_close_title(
         t(if finishes {
@@ -1779,6 +1795,32 @@ fn facts(d: &Data) -> Vec<Fact> {
         ),
         fact("facts.free", bytes(free as f64), holes),
     ]
+}
+
+/// What a screen reader says of the list of drives: all of it as it comes, and
+/// then what has changed.
+fn spoken(before: Option<Vec<String>>, now: Option<Vec<String>>) -> String {
+    let Some(now) = now else {
+        return String::new();
+    };
+    let Some(mut gone) = before else {
+        return match now.is_empty() {
+            true => t("drives.empty.title").into(),
+            false => now.join(". "),
+        };
+    };
+    let mut said = vec![];
+    for x in now {
+        match gone.iter().position(|g| *g == x) {
+            Some(i) => _ = gone.remove(i),
+            None => said.push(tv("drives.plugged", &[("a", x)])),
+        }
+    }
+    said.extend(
+        gone.into_iter()
+            .map(|x| tv("drives.unplugged", &[("a", x)])),
+    );
+    said.join(". ")
 }
 
 fn shown_label(d: &FlowDrive) -> &str {

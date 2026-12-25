@@ -44,6 +44,8 @@ pub trait System: 'static {
     /// where the app writes it (macOS).
     /// Which drive it is.
     async fn open_drive(&self, device: &str, name: &str) -> Result<Identity, String>;
+    /// Whether the app has the drive open and it answers: opening it asks nothing.
+    async fn holds(&self, device: &str) -> bool;
     /// How going back to the list will leave the drive.
     fn drive_state(&self, device: &str) -> Released;
     /// Lets go of a device and, with `remount`, mounts it again if the app
@@ -832,6 +834,7 @@ impl Data {
         for f in &mut self.copy_queue {
             (f.problem, f.replace) = (None, false);
         }
+        self.replace_ask = false; // it was about them
     }
 }
 
@@ -849,8 +852,6 @@ pub struct App<S: System> {
     /// The run under way, and the last drive being let go of (it may take a
     /// while to mount): each closes when it is over.
     current: RefCell<Option<Receiver<()>>>,
-    /// The app has the drive open: opening it again asks nothing.
-    held: Cell<bool>,
     leaving: RefCell<Option<Receiver<()>>>,
 }
 
@@ -883,7 +884,6 @@ impl<S: System> App<S> {
             watch: Cell::new(0),
             picking: Cell::new(false),
             current: RefCell::new(None),
-            held: Cell::new(false),
             leaving: RefCell::new(None),
         })
     }
@@ -928,13 +928,12 @@ impl<S: System> App<S> {
 
     /// Asks the system for the drive.
     async fn ask_for(&self, dev: &str) -> Result<(), String> {
-        let asks = !self.held.get();
+        let asks = !self.sys.holds(dev).await;
         let name = self.set(|d| {
             d.opening = asks;
             d.drive_name().to_string()
         });
         let r = self.sys.open_drive(dev, &name).await;
-        self.held.set(r.is_ok());
         let r = self.set(|d| {
             d.opening = false;
             let id = r?;
@@ -950,7 +949,6 @@ impl<S: System> App<S> {
             Ok(())
         });
         if r.as_ref().is_err_and(|e| e == "other_drive") {
-            self.held.set(false);
             let _ = self.sys.release_drive(dev, true).await; // what counts is said already
         }
         r
@@ -1003,7 +1001,6 @@ impl<S: System> App<S> {
             .await
             .map_err(Problem::from);
         if end.as_ref().is_err_and(|e| e.code == "not_open") && !wipes && !self.closing() {
-            self.held.set(false);
             // the wait for the password is not part of the reading
             let reading = self.set(|d| d.reading_since.take()).is_some();
             self.ask_for(&dev).await?;
@@ -1045,7 +1042,6 @@ impl<S: System> App<S> {
         if drive.image {
             return None;
         }
-        self.held.set(false);
         let r = self.sys.release_drive(&drive.device, remount).await;
         r.err().map(Problem::from)
     }
@@ -1767,6 +1763,8 @@ impl<S: System> App<S> {
             d.copy_problem = None;
             d.copy_overwrite = false;
             d.replace_ask = false;
+            // a yes is for one copy: after a Stop it asks again
+            d.copy_queue.iter_mut().for_each(|f| f.replace = false);
             d.copy_pick = None;
             let there = |a: &Rc<Analysis>| a.folders.contains(&d.copy_dest);
             if !d.analysis.as_ref().is_some_and(there) {
@@ -1911,10 +1909,14 @@ impl<S: System> App<S> {
         args
     }
 
-    /// Why `f` was not copied: "exists_kept" if what has its name cannot be replaced.
-    fn why_not_copied(&self, f: &CopySource, mut p: Problem) -> Problem {
+    /// Why `f` was not copied: "exists_kept" if what has its name cannot be
+    /// replaced, "no_folder" if it is not the file (`there`) that is missing.
+    fn why_not_copied(&self, f: &CopySource, there: bool, mut p: Problem) -> Problem {
         if p.code == "exists" && (self.data().copy_overwrite || f.replace) {
             p.code = "exists_kept".into();
+        }
+        if p.code == "no_such_file" && there {
+            p.code = "no_folder".into();
         }
         p
     }
@@ -2029,8 +2031,8 @@ impl<S: System> App<S> {
                 let dev = self.data().device();
                 let now = self.sys.file_size(&f.path, Some(&dev)).await;
                 out.left.push(CopySource {
+                    problem: Some(self.why_not_copied(f, now.is_ok(), c.problem())),
                     size: now.unwrap_or(f.size),
-                    problem: Some(self.why_not_copied(f, c.problem())),
                     ..f.clone()
                 });
             } else {
@@ -2149,14 +2151,22 @@ impl<S: System> App<S> {
     /// Formats the drive as chosen, then reads it again (still held: it is
     /// mounted again when going back to the list).
     pub async fn format(&self) {
-        let args = self.set(|d| {
+        self.set(|d| {
             d.format_ask = false;
             d.format_problem = None;
-            d.format_half = false;
+            d.busy = true;
+        });
+        // it may have been unplugged since: opened again, if it is the same one
+        if !self.open_drive().await || self.closing() {
+            return self.set(|d| {
+                d.busy = false;
+                d.format_problem = d.problem.take();
+            });
+        }
+        let args = self.set(|d| {
             d.formatting = true;
             d.format_done = 0;
             d.format_total = 0;
-            d.busy = true;
             let fs = match d.format_fs {
                 FormatFs::Fat32 => "fat32",
                 FormatFs::ExFat => "exfat",
@@ -2189,15 +2199,12 @@ impl<S: System> App<S> {
             return;
         }
         let made: Option<FormatEv> = first(&c.events, "format");
-        if made.is_some() {
-            self.set(|d| d.identity.as_mut().map(|id| id.volume.clear()));
-        }
         let Some(made) = made.clone().filter(|_| c.exit == 0) else {
             let released = self.held_state();
             return self.set(|d| {
                 d.format_problem = Some(c.problem());
                 // said just before writing: what was on the drive may be gone
-                d.format_half = made.is_some();
+                d.format_half |= made.is_some();
                 if d.format_half {
                     d.analysis = None;
                 }
@@ -2205,6 +2212,11 @@ impl<S: System> App<S> {
             });
         };
         self.set(|d| {
+            d.format_half = false;
+            // the serial number is new, and was written last
+            if let Some(id) = &mut d.identity {
+                id.volume.clear();
+            }
             d.analysis = None;
             d.copy_cut = None;
             // INFALLIBLE: the one just formatted; nothing has waited since busy
