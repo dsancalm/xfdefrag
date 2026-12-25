@@ -189,33 +189,41 @@ que escribe en disco.
 
 ## Publicar una versión
 
-Las versiones las publica el workflow `.github/workflows/release.yml`:
+La versión, la lista de cambios, la etiqueta y la *release* las hace el workflow
+`.github/workflows/release.yml`. No cambies a mano la versión ni [CHANGELOG.md](CHANGELOG.md).
 
-1. Cambia la versión en `gui/Cargo.toml` y, con el mismo valor, en `gui/Cargo.lock` (entradas
-   `xfdefrag-gui` y `xfdefrag-engine`), `rust/engine/Cargo.toml`, `rust/xfdefrag-json/Cargo.toml` y
-   `rust/Cargo.lock`. Cuenta los cambios en una sección nueva de [CHANGELOG.md](CHANGELOG.md), con la
-   versión de título (`## 1.7.0`).
-2. Fusiona el cambio en `main`. Al llegar a `main` un cambio de `gui/Cargo.toml` cuya versión aún
-   no tiene etiqueta, el workflow crea la etiqueta `v` + la versión y publica una *pre-release*. Si la
-   etiqueta ya existe (el archivo cambió por otra cosa), solo compila.
+1. Al fusionar en `main` un PR `feat` o `fix` que cambia la app (`gui/`, `rust/engine/` o
+   `rust/Cargo.toml`), el workflow calcula la versión con los títulos de los PR fusionados desde la última
+   etiqueta: con algún `feat` sube la segunda cifra (1.7.0 → 1.8.0) y, si solo hay `fix`, la tercera
+   (1.7.0 → 1.7.1). Los demás tipos no publican nada, y lo que solo cambia la web, tampoco.
+2. Escribe la versión en todos sus sitios y una sección en `CHANGELOG.md`, con una línea por cada PR
+   `feat` o `fix`: su título. Por eso el título tiene que entenderlo quien usa la app. Si alguno no es
+   `tipo: resumen`, se para hasta que lo cambies en GitHub y relances la ejecución. Lo guarda en un *commit*
+   en `main` y, con ese *commit*, crea la etiqueta y publica una *pre-release*.
 3. En *Releases*, prueba los paquetes de la *pre-release*. Para hacerla final: *Edit*, desmarca
    *Set as a pre-release* y marca *Set as the latest release*.
 
-También se puede lanzar desde la web: pestaña *Actions* → *Release* → *Run workflow*, con la rama
-`main` (falla sin crear nada si la etiqueta ya existe).
+Para publicar sin un `feat` o un `fix` (por ejemplo, dependencias nuevas): pestaña *Actions* → *Release* →
+*Run workflow*, con la rama `main`. Sube la tercera cifra, y falla sin crear nada si la app no ha
+cambiado desde la última versión.
 
-Antes de publicar, el workflow comprueba que la versión es la misma en todos esos sitios,
+Las cuentas las hace `.github/release/version.py`, y sus pruebas son
+`python3 .github/release/test_version.py`. Las publicaciones van de una en una: si fusionas otro PR mientras
+corre una, espera a que acabe.
+
+Antes de publicar, el workflow comprueba que la versión es la misma en todos sus sitios,
 compila la app (AppImage de x86_64 y arm64, `.dmg` universal), revisa lo que lleva cada paquete, la
 abre y pasa las pruebas del motor y de la app. Si algo falla, no publica nada. Si todo va bien, crea la
-*pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las notas: la sección de `CHANGELOG.md` y la
-lista de los PR fusionados. Los PR que cambian `gui/`, `rust/engine/` o ese workflow lo ejecutan
-también, pero sin publicar nada.
+*pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las notas, que son la sección de
+`CHANGELOG.md`. Los PR que cambian la app o el propio workflow lo ejecutan también, pero sin publicar
+nada: compilan los paquetes y comprueban el título.
 
 Si una ejecución falla por algo pasajero (un trabajo que se pasa de tiempo, una prueba que falla
 una vez), usa *Re-run failed jobs* en esa misma ejecución. Así sale del mismo *commit*, con los
-workflows (y sus límites de tiempo) de ese *commit*. Si hay que corregir algo, también en los
+workflows (y sus límites de tiempo) de ese *commit*. Relanza siempre la última: si otra posterior ya
+escribió su versión en `main`, la antigua se para sin publicar. Si hay que corregir algo, también en los
 workflows, corrígelo en `main` y lánzala con *Run workflow*, que compila lo que haya en `main` en
-ese momento.
+ese momento y rehace la sección de la versión que no llegó a salir.
 
 ## Licencia
 
