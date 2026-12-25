@@ -599,7 +599,7 @@ fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
         let d = b.app.data();
         assert_eq!((d.busy, d.opening, d.reading_since), (true, true, None));
     }
-    says(&b.screen(), "Esperando tu permiso");
+    says(&b.screen(), "Abriendo la unidad");
     // the window of the password has its own Cancel
     assert!(!b.win.global::<State>().get_go_enabled());
     assert_eq!(*b.sys().asked_for.borrow(), "USB");
@@ -1310,6 +1310,53 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     assert_eq!(b.sys().quits.get(), 1);
 }
 
+// It jumped to 100 % with half the work done, and what had just been agreed to
+// changed to a sentence about reading the drive.
+#[test]
+fn closing_half_way_neither_says_it_is_all_done_nor_changes_what_was_agreed_to() {
+    let b = Bench::new();
+    let (me, said) = (b.clone(), Rc::new(RefCell::new(vec![])));
+    let s = said.clone();
+    defragment(&b, 1000, move |_, send| {
+        send(progress(400, 1.0));
+        me.go(|a| async move { a.close_requested().await });
+        says(&me.screen(), "deshace el movimiento en curso");
+        me.go(|a| async move { a.stop_and_close().await });
+        send(with(progress(400, 2.0), json!({ "phase": "done" })));
+        s.borrow_mut().push(me.screen());
+        Ok(3)
+    });
+    said.borrow_mut().push(b.screen());
+    for screen in &*said.borrow() {
+        never_says(screen, "100 %");
+        never_says(screen, "deja de leer la unidad");
+        says(screen, "deshace el movimiento en curso");
+    }
+    assert_eq!(b.sys().quits.get(), 1);
+}
+
+// From the second file on the figure stood still: it went on telling what had
+// been checked of the ones before.
+#[test]
+fn copying_the_second_file_the_figure_is_of_what_is_copied() {
+    let b = Bench::new();
+    let (me, first) = (b.clone(), Cell::new(true));
+    copy(&b, &[("/a", 1000), ("/b", 1000)], move |send| {
+        if first.replace(false) {
+            send(progress(1000, 1.0));
+            let all = json!({ "phase": "verify", "bytes_verified": 1000 });
+            send(with(progress(1000, 2.0), all));
+            says(&me.screen(), "Comprobados 1,0 KB de 2,0 KB");
+        } else {
+            send(progress(500, 1.0));
+            says(&me.screen(), "Copiados 1,5 KB de 2,0 KB");
+        }
+        send(json!({ "event": "copy" }));
+        Ok(0)
+    });
+    assert!(!b.app.data().finishing);
+}
+
 /// Their width never changes: the screen says it once, as the window is made,
 /// before there is anyone to hear it.
 #[test]
@@ -1546,6 +1593,23 @@ fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
         assert_eq!(b.app.data().screen, Screen::Progress);
     }
     assert!(!b.app.data().stopping);
+}
+
+// Each press let go by put off the next one: who went on pressing got nowhere.
+#[test]
+fn whoever_goes_on_pressing_gets_there() {
+    let b = Bench::new();
+    b.engine(anything);
+    let press = || {
+        b.win.global::<Act>().invoke_go();
+        b.screen();
+        b.app.data().screen
+    };
+    assert_eq!(press(), Screen::Plan);
+    b.advance(0.3);
+    assert_eq!(press(), Screen::Plan);
+    b.advance(0.3);
+    assert_eq!(press(), Screen::Progress);
 }
 
 // The reading ends when it likes: a click meant for «Cancelar» could start the

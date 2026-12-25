@@ -34,7 +34,15 @@ export component AppWindow inherits Window {
     property <bool> still: State.reduced-motion;
     changed still => { root.look-changed(); }
     MenuBar {
-        Menu { title: "XFDefrag"; MenuItem { title: Fmt.t("menu.quit"); role: quit; activated => { Act.quit(); } } }
+        // the system's own items, in the language of the app; «About» and Edit, in main.rs
+        Menu {
+            title: "XFDefrag";
+            MenuItem { title: Fmt.t("menu.services"); role: services; }
+            MenuItem { title: Fmt.t("menu.hide"); role: hide; }
+            MenuItem { title: Fmt.t("menu.hideOthers"); role: hide-others; }
+            MenuItem { title: Fmt.t("menu.showAll"); role: show-all; }
+            MenuItem { title: Fmt.t("menu.quit"); role: quit; activated => { Act.quit(); } }
+        }
         // Control is the Command key on macOS, and Meta is Control.
         Menu {
             title: Fmt.t("menu.window");

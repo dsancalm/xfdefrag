@@ -1689,6 +1689,9 @@ impl<S: System> App<S> {
                 return;
             }
             let failed = |e: &&Value| e["event"] == "not_defragmented";
+            if kind == Kind::Defrag && c.exit == 0 {
+                d.consolidate = false; // done: asked for again, it would find nothing
+            }
             d.work = Some(Rc::new(WorkResult {
                 kind,
                 exit: c.exit,

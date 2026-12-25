@@ -30,8 +30,8 @@ export component Format inherits Page {
     text: Fmt.t("format.badge");
     headline: State.headline;
     // the button that formats goes off meanwhile
-    property <bool> busy: State.busy;
-    changed busy => { self.focus-title(); }
+    property <bool> formatting: State.formatting;
+    changed formatting => { self.focus-title(); }
 
     Rise { order: 2; Rectangle { height: 12px; } Typography { variant: TypographyVariant.lead; text: Fmt.t("format.p1"); } }
     Rise { order: 3; Rectangle { height: 28px; } Typography { text: Fmt.t("format.which"); font-weight: 600; } Rectangle { height: 8px; } }
@@ -86,7 +86,7 @@ export component FormatSide inherits Side {
                 Field {
                     FieldLabel { text: Fmt.t("format.label"); accessible-role: none; }
                     NameField { }
-                    FieldDescription { text: State.label-help; invalid: !State.label-ok; }
+                    FieldDescription { text: State.label-help; invalid: !State.label-ok; accessible-live-region: polite; }
                 }
             }
         }

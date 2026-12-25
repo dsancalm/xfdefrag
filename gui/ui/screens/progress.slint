@@ -50,6 +50,9 @@ export component Working inherits Side {
                 accessible-role: AccessibleRole.text;
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
+                // with no file to tell it is as tall, and what is below stays
+                alignment: start;
+                min-height: 56px;
                 SilentText { accessible-role: none; variant: TypographyVariant.small; text: State.phase; }
                 if State.file != "": SilentText { accessible-role: none; text: State.file; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; if State.file-full != "": Tooltip { TooltipContent { text: State.file-full; } } }
                 if State.file-dir != "": SilentText { accessible-role: none; variant: TypographyVariant.small; text: State.file-dir; }

@@ -44,7 +44,10 @@ export component Figures inherits VerticalLayout {
             padding-bottom: 8px;
             spacing: 12px;
             Typography { variant: TypographyVariant.small; text: row.label; leading: 18.57px; horizontal-stretch: 1; vertical-alignment: center; }
-            if root.compare: Typography { variant: TypographyVariant.muted; width: root.was; text: row.was; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
+            if root.compare: Rectangle {
+                width: root.was;
+                if row.was != "": Typography { variant: TypographyVariant.muted; width: 100%; height: 100%; text: row.was; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
+            }
             Count { width: root.compare ? root.now : self.preferred-width; figure: row; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
         }
     }

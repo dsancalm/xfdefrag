@@ -391,10 +391,15 @@ impl<S: System> View<S> {
     }
 
     /// Whether this is the second half of a double click: the first one may
-    /// have changed what the button says.
+    /// have changed what the button says. A press let go by does not count: who
+    /// goes on pressing gets there.
     fn double(&self) -> bool {
         let now = self.app.sys.now();
-        now - self.pressed.replace(now) < DOUBLE_CLICK
+        if now - self.pressed.get() < DOUBLE_CLICK {
+            return true;
+        }
+        self.pressed.set(now);
+        false
     }
 
     /// The main button: what it does is what it says (Panel::go).
@@ -672,7 +677,9 @@ impl<S: System> View<S> {
             d.drives.iter().map(one).collect::<Vec<_>>()
         });
         let before = self.spoken.replace(now.clone());
-        if before != now {
+        if s.get_no_udisks() {
+            s.set_drives_spoken(t("drives.noUdisks.title").into());
+        } else if before != now {
             s.set_drives_spoken(spoken(before, now).into());
         }
         Panel::default()
@@ -693,7 +700,7 @@ impl<S: System> View<S> {
                     true => "map.reading",
                     false => "map.noData",
                 }),
-                scan: d.busy && !d.opening,
+                scan: d.busy,
                 ..MapState::default()
             }),
             facts: facts(d),
@@ -1033,7 +1040,11 @@ impl<S: System> View<S> {
         if let Some(problem) = &d.copy_problem {
             p.fault = fault(d, t("copy.error").into(), problem, &problem.message);
             left = released_note(d.released);
-        } else if !queue.is_empty() && d.work.is_none() && queue.iter().all(|f| f.problem.is_some())
+        } else if !queue.is_empty()
+            && d.work.is_none()
+            && queue.iter().all(|f| f.problem.is_some())
+            // of a single file, the question to replace it says so already
+            && (queue.len() > 1 || replaces.is_empty())
         {
             p.notices = vec![Notice {
                 icon: Glyph::Warning,
@@ -1094,13 +1105,14 @@ impl<S: System> View<S> {
         s.set_unit_chosen(chosen.map_or(-1, |i| i as i32));
         s.set_label((&d.format_label).into());
         s.set_label_ok(ok_label);
-        s.set_label_help(
-            t(match d.format_fs {
-                FormatFs::Fat32 => "format.labelFat32",
-                FormatFs::ExFat => "format.labelExfat",
-            })
-            .into(),
-        );
+        let help = t(match d.format_fs {
+            FormatFs::Fat32 => "format.labelFat32",
+            FormatFs::ExFat => "format.labelExfat",
+        });
+        s.set_label_help(match ok_label {
+            true => help.into(),
+            false => tv("format.labelBad", &[("a", help.into())]).into(),
+        });
         s.set_format_progress(tv("format.progress", &[("a", percent(done))]).into());
         if d.formatting {
             s.set_percent(done as f32);
@@ -1321,6 +1333,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let p = d.progress.as_ref();
     let dry = d.plan_result.as_ref();
     let copying = d.kind == Kind::Copy;
+    // agreeing to close stops it too
+    let stopping = d.stopping || d.closing;
     let phase = p.map_or("start", |p| &p.phase);
     // Percentage: bytes copied over those of the dry run (defrag), or bytes copied and read back
     // over twice those of the whole queue (copy: it reads them back when all are written).
@@ -1341,7 +1355,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             part.floor()
         }
     };
-    let pct = if phase == "done" && !d.stopping {
+    let pct = if phase == "done" && !stopping {
         100.0
     } else if total > 0 {
         let (n, of) = match p {
@@ -1360,7 +1374,9 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_of_text(if total > 0 {
         // the percentage is of both, and the figure alone would contradict it
         let (key, done) = match p {
-            Some(p) if copying && p.bytes_verified > 0 => ("progress.verified", p.bytes_verified),
+            Some(p) if copying && p.phase != "copy" && p.bytes_verified > 0 => {
+                ("progress.verified", p.bytes_verified)
+            }
             _ if copying => ("progress.copied", done),
             _ => ("progress.of", done),
         };
@@ -1384,14 +1400,20 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         s.set_file_dir(dir.into());
     }
     s.set_file_full(path.into());
-    s.set_phase(if d.finishing {
+    s.set_phase(if d.finishing && !d.closing {
         t("progress.finishing").into()
-    } else if d.stopping {
-        t("phase.last").into() // the title and the line below say the rest
+    } else if stopping {
+        // the title and the line below say the rest
+        t(match s.get_file().is_empty() {
+            true if d.closing => "progress.stopping",
+            true => "progress.finishing",
+            false => "phase.last",
+        })
+        .into()
     } else {
         t(&format!("phase.{phase}")).into()
     });
-    s.set_stopping(d.stopping);
+    s.set_stopping(stopping);
 
     let of = |label, a: u64, b: u64| {
         let vars = [("a", num(a as f64)), ("b", num(b as f64))];
@@ -1415,7 +1437,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     }
     let speed = Some(d.speed).filter(|v| p.is_some() && now - d.copied_at < 3.0 && *v != 0.0);
     // undoing the last move, or reading the drive again: nobody knows how long
-    let over = d.stopping || d.finishing || phase == "done";
+    let over = stopping || d.finishing || phase == "done";
     let left = d.left.filter(|_| !over);
     let or_dash = |s: Option<String>| s.unwrap_or("–".into());
     let per_sec = |v| tv("progress.perSec", &[("a", bytes(v))]);
@@ -1429,7 +1451,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             live: true,
             ..MapState::default()
         }),
-        title: t(if d.stopping {
+        title: t(if stopping {
             "progress.stoppingTitle"
         } else if copying {
             "progress.copyTitle"
@@ -1437,7 +1459,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             "progress.title"
         })
         .into(),
-        lead: t(match (d.stopping, copying) {
+        lead: t(match (stopping, copying) {
             (true, true) => "progress.stoppingCopyHelp",
             (true, false) => "progress.stoppingHelp",
             (false, true) => "progress.stopCopyHelp",
@@ -1445,13 +1467,13 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         })
         .into(),
         figures,
-        go: t(if d.stopping {
+        go: t(if stopping {
             "progress.stopping"
         } else {
             "progress.stop"
         })
         .into(),
-        go_enabled: !d.stopping && !d.finishing,
+        go_enabled: !stopping && !d.finishing,
         go_outline: true,
         ..Panel::default()
     }
@@ -1662,23 +1684,10 @@ fn questions(d: &Data, s: &State) {
         })
         .into(),
     );
-    s.set_close_body(
-        t(if d.formatting {
-            "close.formatting"
-        } else if repairing {
-            "close.repairing"
-        } else if d.opening {
-            "close.asking"
-        } else if d.screen == Screen::Progress && !d.finishing {
-            match d.kind {
-                Kind::Copy => "close.copying",
-                _ => "close.body",
-            }
-        } else {
-            "close.reading"
-        })
-        .into(),
-    );
+    // what was agreed to stays as it was read
+    if !d.closing {
+        s.set_close_body(close_body(d).into());
+    }
     s.set_close_keep(t("close.keep").into());
     s.set_close_go(
         t(match (finishes, d.closing) {
@@ -1689,6 +1698,24 @@ fn questions(d: &Data, s: &State) {
         })
         .into(),
     );
+}
+
+/// What closing does to the work going on.
+fn close_body(d: &Data) -> &'static str {
+    t(if d.formatting {
+        "close.formatting"
+    } else if d.screen == Screen::Recover {
+        "close.repairing"
+    } else if d.opening {
+        "close.asking"
+    } else if d.screen == Screen::Progress && !d.finishing {
+        match d.kind {
+            Kind::Copy => "close.copying",
+            _ => "close.body",
+        }
+    } else {
+        "close.reading"
+    })
 }
 
 fn fault(d: &Data, title: String, p: &Problem, details: &str) -> Fault {
@@ -2006,19 +2033,20 @@ fn in_a_line(name: &str) -> String {
     }
 }
 
-/// The gaps that reach map cell `cell`, as the pointer over it tells them.
+/// The gaps that reach map cell `cell`, as the pointer over it tells them: of
+/// several, the one a click chooses.
 fn gaps_at(d: &Data, cell: usize) -> String {
     let Some(a) = &d.analysis else {
         return String::new();
     };
     let within = clusters_of(cell, a.map.as_ref().map_or(1, |m| m.per));
     let gaps = gaps_for(&a.gaps, d.copy_clusters(), within);
-    let largest = gaps.iter().map(|g| g.len).max().unwrap_or(0);
-    let size = bytes((largest * a.info.cluster_size) as f64);
+    let smallest = gaps.iter().map(|g| g.len).min().unwrap_or(0);
+    let size = bytes((smallest * a.info.cluster_size) as f64);
     match gaps.len() {
         0 => String::new(),
         1 => tv("copy.gapOf", &[("a", size)]),
-        n => tv("facts.holes", &[("n", num(n as f64)), ("a", size)]),
+        n => tv("copy.gapsHere", &[("n", num(n as f64)), ("a", size)]),
     }
 }
 

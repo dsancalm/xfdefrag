@@ -100,17 +100,14 @@ component Word inherits Rectangle {
     }
 }
 
-/// Two texts that run on in one paragraph: the first one stands out.
-export component Lead inherits Rectangle {
+/// Two texts that run on in one paragraph: the first one stands out. Mute: what
+/// it is in says it.
+export component SilentLead inherits Rectangle {
     in property <string> strong;
     in property <string> text;
     in property <length> font-size: Theme.text-sm;
     in property <length> leading: 20px;
     in property <int> strong-weight: Theme.font-medium;
-
-    accessible-role: AccessibleRole.text;
-    accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
-    accessible-live-region: off;
 
     // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
     // whole pixel, which made the spaces uneven: it is measured 16 times as large.
@@ -122,4 +119,10 @@ export component Lead inherits Rectangle {
         for word in Fmt.words(root.strong): Word { text: word; font-size: root.font-size; leading: root.leading; font-weight: root.strong-weight; room: root.width; ink: Theme.foreground; }
         for word in Fmt.words(root.text): Word { text: word; font-size: root.font-size; leading: root.leading; room: root.width; }
     }
+}
+
+export component Lead inherits SilentLead {
+    accessible-role: AccessibleRole.text;
+    accessible-label: self.strong == "" ? self.text : self.text == "" ? self.strong : self.strong + " " + self.text;
+    accessible-live-region: off;
 }

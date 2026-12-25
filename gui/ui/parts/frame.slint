@@ -198,8 +198,8 @@ export component MapPanel inherits ScrollArea {
         }
         if State.legend.length > 0: Rise {
             order: 2;
-            // the gaps come in once there is a file: in a narrow window, on a second line
-            VerticalLayout { alignment: start; min-height: State.screen == Screen.copy && Area.width < 960px ? 47px : 0; FlexboxLayout {
+            // in a narrow window copying takes a second line: kept in every screen, or the map would jump
+            VerticalLayout { alignment: start; min-height: Area.width < 960px ? 47px : 0; FlexboxLayout {
                 padding-top: 9px;
                 spacing-horizontal: 20px;
                 spacing-vertical: 6px;

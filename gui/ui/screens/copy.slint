@@ -39,7 +39,7 @@ component QueueRow inherits Rectangle {
     keys := Keys {
         // more than the button: the list that scrolls to it leaves room for the ring
         x: parent.width - 40px; y: -2px;
-        width: 40px; height: 40px;
+        width: 40px; height: max(40px, parent.height + 2px);
         focus-on-tab-navigation: root.stop || self.has-focus;
         changed has-focus => { if self.has-focus { root.reached(); } }
         accessible-role: button;
@@ -49,7 +49,7 @@ component QueueRow inherits Rectangle {
         other-key(key) => {
             if key == Key.DownArrow { root.moved(1); return true; }
             if key == Key.UpArrow { root.moved(-1); return true; }
-            if key == Key.Delete || key == Key.Backspace { root.removed(); return true; }
+            if key == Key.Delete || key == Key.Backspace { if !self.held { root.removed(); } return true; }
             false
         }
     }

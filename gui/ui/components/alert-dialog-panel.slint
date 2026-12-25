@@ -47,6 +47,7 @@ export component AlertDialogPanel inherits PopoverSurface {
 
             if root.subject != "": Typography {
                 text: root.subject;
+                accessible-live-region: assertive; // it would open with only the button said
                 variant: TypographyVariant.small;
                 color: Theme.foreground;
                 font-family: Theme.font-mono;
@@ -54,6 +55,7 @@ export component AlertDialogPanel inherits PopoverSurface {
 
             Typography {
                 text: root.description;
+                accessible-live-region: assertive;
                 variant: TypographyVariant.small;
             }
         }

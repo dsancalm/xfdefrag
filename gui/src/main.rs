@@ -130,6 +130,40 @@ fn paint_title_bar(win: &AppWindow) {
     });
 }
 
+/// What Slint's menu bar has no items for: Edit, without which the system's
+/// file panel takes no Command+V; and the name of «About», in the app's language.
+#[cfg(target_os = "macos")]
+fn finish_menu() {
+    use objc2::{sel, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    use objc2_foundation::NSString;
+    let Some(main) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(bar) = NSApplication::sharedApplication(main).mainMenu() else {
+        return;
+    };
+    let t = |key| NSString::from_str(i18n::t(key));
+    if let Some(about) = bar.itemAtIndex(0).and_then(|m| m.submenu()?.itemAtIndex(0)) {
+        about.setTitle(&t("menu.about"));
+    }
+    // with no target they go to whatever has the focus, and are off if it takes none
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(main), &t("menu.edit"));
+    for (title, action, key) in [
+        ("edit.cut", sel!(cut:), "x"),
+        ("edit.copy", sel!(copy:), "c"),
+        ("edit.paste", sel!(paste:), "v"),
+        ("edit.all", sel!(selectAll:), "a"),
+    ] {
+        let key = NSString::from_str(key);
+        // SAFETY: the actions are those of every text field.
+        unsafe { edit.addItemWithTitle_action_keyEquivalent(&t(title), Some(action), &key) };
+    }
+    let item = NSMenuItem::new(main);
+    item.setSubmenu(Some(&edit));
+    bar.insertItem_atIndex(&item, 1);
+}
+
 fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> {
     let all = groups.map(|(names, text)| Licence {
         names: names.into(),
@@ -204,6 +238,8 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
                 let _ = win.window().winit_window().await;
                 paint_title_bar(&win);
             }
+            // the bar comes with the window, a turn of the loop later
+            slint::Timer::single_shot(std::time::Duration::from_millis(100), finish_menu);
         });
     }
 

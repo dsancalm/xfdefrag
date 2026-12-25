@@ -72,6 +72,8 @@ const CLASSES: [&[(Shape, usize)]; 6] = [
 /// How much of the target colour covers the other gaps the file fits in.
 /// On a light page it takes more, to be told from the page (3:1).
 const MARK_ALPHA: [f64; 2] = [0.7, 0.45];
+/// How much the reading sweep lights up a cell at its front.
+const SCAN_ALPHA: [f64; 2] = [0.45, 0.7];
 /// How much is left of what is not free while a gap is chosen: on a big drive
 /// the gaps are specks among thousands of cells, and must be what stands out.
 /// On a dark page it takes more, or it is not told from what is free.
@@ -450,7 +452,7 @@ impl MapView {
         let front = (now - self.scan_start).rem_euclid(SCAN) / SCAN * 1.4;
         let behind = front - self.along(i, self.shown.cells.len());
         if (0. ..0.3).contains(&behind) {
-            (1. - behind / 0.3) * 0.45 * left
+            (1. - behind / 0.3) * SCAN_ALPHA[self.dark as usize] * left
         } else {
             0.
         }

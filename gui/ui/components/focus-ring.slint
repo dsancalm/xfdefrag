@@ -47,6 +47,8 @@ export component Keys inherits FocusScope {
     callback activated();
     /// Gets the other keys.
     callback other-key(string) -> bool;
+    /// The key is being held down.
+    out property <bool> held;
     property <bool> keyboard-focus;
     // it would keep the first press from the TouchArea of the control, which gives it the focus
     focus-on-click: false;
@@ -63,6 +65,7 @@ export component Keys inherits FocusScope {
             if !event.repeat { root.activated(); }
             return accept;
         }
+        root.held = event.repeat;
         if root.other-key(event.text) {
             Focus.keyboard = true;
             root.keyboard-focus = true;
