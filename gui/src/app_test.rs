@@ -213,11 +213,12 @@ fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
         send(error("io"));
         Ok(2)
     });
+    plug(&b, 1);
     b.choose(usb());
     b.go(|a| async move { a.open_format().await });
     b.go(|a| async move { a.format().await });
     went.set(true);
-    b.sys().held.set(false); // its descriptor is dead
+    plug(&b, 2); // the serial number was written, and its descriptor is dead
     let asked = Rc::new(Cell::new(0));
     let n = asked.clone();
     *b.sys().open.borrow_mut() = Rc::new(move |_| {

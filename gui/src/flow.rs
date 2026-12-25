@@ -739,11 +739,12 @@ impl Data {
             return vec![];
         };
         let fat32 = self.fs() != "exFAT";
-        let dest = queue::key(self.copy_dest.trim_end_matches('/'));
+        // one of `folders`, as it is; only the names in it are looked at closely:
+        // there may be tens of thousands on the drive
+        let dest = self.copy_dest.trim_end_matches('/');
         let inside = |f: &String| {
-            let f = queue::key(f);
-            let name = f.strip_prefix(&dest)?.strip_prefix('/')?;
-            (!name.contains('/')).then(|| name.to_string())
+            let name = f.strip_prefix(dest)?.strip_prefix('/')?;
+            (!name.contains('/')).then(|| queue::key(name))
         };
         let folders: HashSet<_> = a.folders.iter().filter_map(inside).collect();
         let taken = |name: &str| folders.contains(name);
@@ -2263,6 +2264,9 @@ impl<S: System> App<S> {
                 d.format_problem = Some(c.problem());
                 // said just before writing: what was on the drive may be gone
                 d.format_half |= made.is_some();
+                if let (true, Some(id)) = (d.format_half, &mut d.identity) {
+                    id.volume.clear(); // it may have the new serial number
+                }
                 if d.format_half {
                     d.analysis = None;
                 }

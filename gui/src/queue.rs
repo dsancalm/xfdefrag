@@ -41,11 +41,18 @@ pub struct Place {
     pub obstacle: Option<Obstacle>,
 }
 
-/// FAT and exFAT do not tell upper from lower case.
+/// FAT and exFAT do not tell upper from lower case, one letter for one: ß is
+/// not SS.
 pub fn key(name: &str) -> String {
-    ComposingNormalizerBorrowed::new_nfc()
-        .normalize(name)
-        .to_uppercase()
+    let upper = |c: char| {
+        let mut to = c.to_uppercase();
+        match to.len() {
+            1 => to.next().unwrap(),
+            _ => c,
+        }
+    };
+    let name = ComposingNormalizerBorrowed::new_nfc().normalize(name);
+    name.chars().map(upper).collect()
 }
 
 /// The queue with `picked` added, largest first: each file takes the
@@ -202,6 +209,9 @@ mod tests {
         // é in one piece (Linux) and as e + accent (macOS) are the same name
         let mac = in_dir("cafe\u{301}", KB, "/otra");
         assert_eq!(obstacles(&[file("caf\u{e9}", KB), mac], &g), same);
+        // and ß is not SS: the drives change one letter for one
+        let ss = in_dir("STRASSE", KB, "/otra");
+        assert_eq!(obstacles(&[file("stra\u{df}e", KB), ss], &g), [None; 2]);
     }
 
     #[test]
