@@ -447,9 +447,18 @@ pub fn ui_copy_wrote(v: &Vol, cl: u32, n: u32, done: u64) {
 }
 
 /// `n` more bytes were read back and are what was written: the next event
-/// says so.
-pub fn ui_verified(n: u64) {
-    out::with_run(|r| r.live.verified += n);
+/// says so, and at once when they are the last of a copy, after which there
+/// are no more.
+pub fn ui_verified(v: &Vol, n: u64) {
+    let all = out::with_run(|r| {
+        let l = &mut r.live;
+        l.verified += n;
+        l.copy
+            .is_some_and(|(_, size)| l.verified >= size && l.verified - n < size)
+    });
+    if all {
+        draw(v, true);
+    }
 }
 
 /// The copy is over, however it went: no event.
@@ -837,9 +846,9 @@ mod tests {
         ui_copy_begin(&v, 7, 2, 700); // two clusters of 512, the last one not full
         out::with_run(|r| r.live.every = 0.0);
         ui_copy_wrote(&v, 7, 2, 700);
-        ui_verified(512);
+        ui_verified(&v, 512);
         ui_cells(&v, EV_READ, 8, 1);
-        ui_verified(512);
+        ui_verified(&v, 512);
         ui_redraw(&v);
         let r = out::uninstall().unwrap_or_default();
         let said: Vec<u64> = r
@@ -847,7 +856,7 @@ mod tests {
             .iter()
             .filter_map(|e| e["bytes_verified"].as_u64())
             .collect();
-        assert_eq!(said, [0, 0, 0, 512, 700]);
+        assert_eq!(said, [0, 0, 0, 512, 700, 700]);
     }
 
     #[test]

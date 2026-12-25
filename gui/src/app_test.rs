@@ -612,6 +612,23 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     says(&said, "dejó la unidad sin montar");
 }
 
+// To read it again says the same: "try again" as the main button led nowhere.
+#[test]
+fn the_one_way_out_for_an_old_fat_drive_is_to_format_it() {
+    let b = Bench::new();
+    b.engine(|_, send| {
+        send(error("old_fat"));
+        Ok(1)
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "Esta unidad solo se puede formatear");
+    never_says(&said, "Reintentar");
+    b.advance(1.0); // not a double click
+    b.win.global::<Act>().invoke_go();
+    assert_eq!(b.app.data().screen, Screen::Format);
+}
+
 #[test]
 fn a_drive_that_cannot_be_read_is_not_offered_for_formatting_it_may_be_only_the_cable() {
     let b = Bench::new();
@@ -980,6 +997,29 @@ fn a_file_too_large_for_fat32_has_no_gap_nor_place_however_much_room_there_is() 
         assert_eq!(d.copy_gaps().len(), fits as usize, "{fs}");
         assert_eq!(d.copy_places()[0].obstacle.is_none(), fits, "{fs}");
         assert_eq!(d.copy_clusters() > 0, fits, "{fs}");
+    }
+}
+
+// On an almost full drive it was told to gather the free space: hours of work
+// for a file that does not fit however it is gathered.
+#[test]
+fn a_file_larger_than_all_the_free_space_is_not_sent_to_defragment() {
+    let b = Bench::unopened();
+    for (free, advice) in [(1000, "Libera espacio y"), (9000, "Desfragmenta agrupando")] {
+        b.engine(move |args, send| {
+            check(args, &mut |mut e: Value| {
+                if e["event"] == "info" {
+                    e = with(e, json!({ "free_bytes": free, "largest_free": 500 }));
+                }
+                if e["event"] == "gaps" {
+                    e["runs"] = json!([7, 1]);
+                }
+                send(e);
+            })
+        });
+        b.open_image("usb.img");
+        queue(&b, 5000);
+        says(&b.screen(), advice);
     }
 }
 

@@ -961,7 +961,12 @@ impl MapPanel {
             let (x, y) = (on_screen(map.px(left)), on_screen(top * map.pitch));
             let wide = on_screen(map.px(right) + side - map.px(left));
             let high = on_screen((last - top) * map.pitch + side);
-            let was = (g.get_spot_x(), g.get_spot_y(), g.get_spot_width(), g.get_spot_height());
+            let was = (
+                g.get_spot_x(),
+                g.get_spot_y(),
+                g.get_spot_width(),
+                g.get_spot_height(),
+            );
             if was != (x, y, wide, high) {
                 g.set_spot_goes(goes && g.get_spot());
                 g.set_spot_x(x);

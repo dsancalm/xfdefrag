@@ -660,7 +660,7 @@ impl Data {
         }
     }
 
-    fn label(&self) -> &str {
+    pub fn label(&self) -> &str {
         match (&self.analysis, &self.drive) {
             (Some(a), _) if !a.info.label.is_empty() => &a.info.label,
             (_, Some(d)) => &d.label,

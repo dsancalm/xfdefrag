@@ -288,7 +288,9 @@ impl<S: System> View<S> {
         });
         // not at once: it is said while the panel is laid out
         on!(on_fit_files, |v, n| {
-            if v.fit.replace(FEW.max(n as usize)) != v.fit.get() {
+            let notices = !analysis_notices(&v.app.data()).is_empty();
+            let few = if notices { FEW - 1 } else { FEW };
+            if v.fit.replace(few.max(n as usize)) != v.fit.get() {
                 v.changed();
             }
         });
@@ -374,7 +376,7 @@ impl<S: System> View<S> {
         let (screen, again) = {
             let d = self.app.data();
             let again = match d.screen {
-                Screen::Analysis => d.problem.is_some(),
+                Screen::Analysis => d.problem.is_some() && !old_fat(&d),
                 Screen::Result => d.analysis.is_none(),
                 Screen::Recover => d.recover_kind != RecoverKind::Interrupted,
                 _ => false,
@@ -385,6 +387,7 @@ impl<S: System> View<S> {
             return self.run(|a| async move { a.analyze().await });
         }
         match screen {
+            Screen::Analysis if old_fat(&self.app.data()) => self.open_format(),
             Screen::Analysis => self.run(|a| async move { a.make_plan().await }),
             Screen::Plan if plan_is_empty(&self.app.data()) => self.app.open_copy(),
             Screen::Plan => self.run(|a| async move { a.defragment().await }),
@@ -659,10 +662,18 @@ impl<S: System> View<S> {
         let mut listed = String::new();
         if let Some(problem) = &d.problem {
             let during = d.problem_during_work;
-            let title = t(if during { "error.work" } else { "error.read" });
+            let title = t(match during {
+                true => "error.work",
+                false if old_fat(d) => "error.oldFat",
+                false => "error.read",
+            });
             p.fault = fault(d, title.into(), problem, &d.details);
             p.remarks = remarks([cut_note(d), released_note(d.released).into()]);
-            if problem.code != "image_on_fat" {
+            if old_fat(d) {
+                // to read it again says the same
+                p.go = t("analysis.format").into();
+                p.go_enabled = true;
+            } else if problem.code != "image_on_fat" {
                 let label = if during {
                     "top.reanalyze"
                 } else {
@@ -670,9 +681,9 @@ impl<S: System> View<S> {
                 };
                 p.go = t(label).into();
                 p.go_enabled = true;
-                // only for what a format mends: an old FAT16, a damaged or half-formatted volume; one
-                // with no FAT or exFAT boot sector it cannot (the engine finds no volume there)
-                if ["old_fat", "unsupported", "inconsistent"].contains(&&*problem.code) {
+                // only for what a format mends: a damaged or half-formatted volume; one with no
+                // FAT or exFAT boot sector it cannot (the engine finds no volume there)
+                if ["unsupported", "inconsistent"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
                 }
             }
@@ -898,7 +909,10 @@ impl<S: System> View<S> {
 
         let folders = folders(d);
         let dest = folders.iter().position(|f| *f == d.copy_dest);
-        s.set_dest_label(tv("copy.dest", &[("a", d.drive_name().into())]).into());
+        s.set_dest_label(match d.label() {
+            "" => t("copy.destHere").into(),
+            label => tv("copy.dest", &[("a", label.into())]).into(),
+        });
         let options = folders.iter().map(|f| SelectOption {
             text: if f == "/" { t("copy.root") } else { f }.into(),
             why: SharedString::default(),
@@ -1189,24 +1203,30 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
         "plan.unmount"
     });
     p.notes = vec![
-        note(Glyph::Disk, Tone::Plain, "", unmount.into()),
-        note(Glyph::Check, Tone::Plain, "", t("plan.verify").into()),
-        note(Glyph::Hand, Tone::Plain, "", t("plan.stop").into()),
+        // what the user has to do goes before what the app does
         note(
             Glyph::Warning,
             Tone::Plain,
             t("plan.unplug"),
             t("plan.unplugRest").into(),
         ),
+        note(Glyph::Disk, Tone::Plain, "", unmount.into()),
+        note(Glyph::Check, Tone::Plain, "", t("plan.verify").into()),
+        note(Glyph::Hand, Tone::Plain, "", t("plan.stop").into()),
     ];
     let solid = d.analysis.as_ref().is_some_and(|a| a.info.media == "solid");
     if !solid && r.is_some_and(|r| r.bytes_copied >= LONG) {
         let long = t("plan.long").into();
-        p.notes.insert(0, note(Glyph::Info, Tone::Plain, "", long));
+        p.notes.insert(1, note(Glyph::Info, Tone::Plain, "", long));
     }
     p.go = t("plan.go").into();
     p.go_enabled = true;
     p
+}
+
+/// FAT12 and FAT16: the engine formats them, and nothing else.
+fn old_fat(d: &Data) -> bool {
+    d.problem.as_ref().is_some_and(|p| p.code == "old_fat")
 }
 
 /// As the progress screen says it.
@@ -1515,7 +1535,10 @@ fn header(d: &Data, s: &State, p: &Panel) {
     s.set_back_label(t(p.back).into());
     s.set_back_enabled(p.back_enabled);
     s.set_can_reanalyze(p.can_reanalyze);
-    s.set_name(d.drive_name().into());
+    s.set_name(match d.label() {
+        "" if d.drive.as_ref().is_some_and(|d| !d.image) => t("drives.noName").into(),
+        _ => d.drive_name().into(), // the device goes next to it
+    });
     s.set_fs(d.fs().into());
     s.set_device(device(d).into());
     s.set_size(match size {
@@ -1788,9 +1811,14 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
             (t("copy.noFit").into(), t("copy.noRoom").into())
         }
         (1, _) => {
-            let largest = d.analysis.as_ref().map_or(0, |a| a.info.largest_free);
-            let vars = [("a", bytes(largest as f64))];
-            (t("copy.noFit").into(), tv("copy.noFitRest", &vars))
+            let info = d.analysis.as_ref().map(|a| &a.info);
+            let (free, largest) = info.map_or((0, 0), |i| (i.free_bytes, i.largest_free));
+            // to gather the free space is no use if all of it is not enough
+            let (of, key) = match free < queue[0].size {
+                true => (free, "copy.noFitFree"),
+                false => (largest, "copy.noFitRest"),
+            };
+            (t("copy.noFit").into(), tv(key, &[("a", bytes(of as f64))]))
         }
         _ => {
             let key = match no {
