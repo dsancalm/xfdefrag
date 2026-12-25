@@ -75,7 +75,7 @@ export component AlertDialogPanel inherits PopoverSurface {
             action := Button {
                 property <length> was;
                 text: root.action-text;
-                min-width: root.busy ? was : 0; // the words change, the buttons stay
+                least: root.busy ? was : 0; // the words change, the buttons stay
                 variant: root.action-variant;
                 enabled: !root.busy;
                 clicked => { self.was = self.width; root.confirmed(); }

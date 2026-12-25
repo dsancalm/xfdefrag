@@ -30,6 +30,8 @@ export component Button inherits Rectangle {
     in property <bool> align-start;
     in property <length> pad-start: icon-only || variant == ButtonVariant.link ? 0 : size == ButtonSize.sm ? 13px : size == ButtonSize.lg ? 25px : 17px;
     in property <length> pad-end: pad-start;
+    /// Not narrower than this. (A `min-width` would take the place of its own.)
+    in property <length> least;
     in property <length> font-size: size == ButtonSize.lg ? 15px : Theme.text-sm;
     in property <int> font-weight: Theme.font-medium;
     in property <color> fg: variant == ButtonVariant.default ? Theme.primary-foreground
@@ -57,7 +59,7 @@ export component Button inherits Rectangle {
     animate face { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
     animate scale { duration: down ? 75ms : Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
 
-    min-width: icon-only ? box : row.preferred-width;
+    min-width: max(least, icon-only ? box : row.preferred-width);
     preferred-width: self.min-width;
     horizontal-stretch: 0;
     height: box;

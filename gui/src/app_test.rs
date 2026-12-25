@@ -1714,6 +1714,41 @@ fn the_button_that_cancels_a_reading_is_not_where_the_ones_that_come_after_are()
     }
 }
 
+// Its width was taken from it: the words, white, were outside the question,
+// over what was behind. And once pressed, both buttons moved.
+#[test]
+fn the_button_that_goes_on_is_whole_inside_the_question_and_stays_where_it_is() {
+    let b = Bench::new();
+    let place = |b: &Bench, label: &str| {
+        b.screen();
+        // the question is over the screen, which may have one that says the same
+        let one = ElementHandle::find_by_accessible_label(&b.win, label).last();
+        let one = one.unwrap_or_else(|| panic!("no «{label}»"));
+        (one.absolute_position().x, one.size().width)
+    };
+    let right = |b: &Bench| {
+        let width = b.win.window().size().width as f32 / b.win.window().scale_factor();
+        width / 2.0 + 384.0 / 2.0 - 24.0
+    };
+    let me = b.clone();
+    defragment(&b, 1000, move |_, send| {
+        send(progress(400, 1.0));
+        me.go(|a| async move { a.close_requested().await });
+        let (keep, stop) = (place(&me, "Seguir"), place(&me, "Detener y cerrar"));
+        assert!(stop.1 > 100.0, "{stop:?}");
+        assert!(stop.0 > keep.0 + keep.1, "{keep:?} {stop:?}");
+        assert!((stop.0 + stop.1 - right(&me)).abs() < 1.0, "{stop:?}");
+        let label = "Detener y cerrar";
+        let button = ElementHandle::find_by_accessible_label(&me.win, label).next();
+        button.unwrap().invoke_accessible_default_action();
+        me.settle();
+        assert!(me.app.data().closing);
+        assert_eq!(place(&me, "Seguir"), keep);
+        assert_eq!(place(&me, "Deteniendo…").1, stop.1);
+        Ok(3)
+    });
+}
+
 /// What gets the keys is over the box: it kept the first click for itself.
 #[test]
 fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
