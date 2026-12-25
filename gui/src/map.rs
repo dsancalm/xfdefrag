@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 type Rgb = [u8; 3];
 
-/// The --map-* colours of web/tokens.css, by the constants below.
+/// The --map-* colours of web/css/tokens.css, by the constants below.
 const LIGHT: [Rgb; 9] = [
     [0xE9, 0xE6, 0xE0],
     [0xD9, 0xD4, 0xCA],
@@ -57,12 +57,8 @@ enum Shape {
     Hatch,
     /// what makes it hollow
     Hole,
-    Target,
-    /// the dot on a marked cell, and its rim
-    Rim,
-    Dot,
 }
-const SHAPES: usize = 7;
+const SHAPES: usize = 4;
 
 /// What each class of cell is painted with, bottom first.
 const CLASSES: [&[(Shape, usize)]; 6] = [
@@ -73,12 +69,11 @@ const CLASSES: [&[(Shape, usize)]; 6] = [
     &[(Shape::Full, READ), (Shape::Hole, WELL)],
     &[(Shape::Full, WRITE)],
 ];
-/// The dot, with a rim that sets it off from any class of cell.
-const MARK: &[(Shape, usize)] = &[(Shape::Rim, WELL), (Shape::Dot, TARGET)];
-
-/// How much of the target colour covers its cells: enough to stand out among
-/// marked cells.
-const TARGET_ALPHA: f64 = 0.5;
+/// How much of the target colour covers the other gaps the file fits in.
+const MARK_ALPHA: f64 = 0.45;
+/// How much is left of what is not free while a gap is chosen: on a big drive
+/// the gaps are specks among thousands of cells, and must be what stands out.
+const ASIDE: f64 = 0.2;
 
 /// What a cell takes to change, and what a change of the whole map takes to
 /// cross it (ms).
@@ -87,6 +82,8 @@ const SWEEP: f64 = 460.;
 /// One pass of the reading sweep and one beat of a cell at work (ms).
 const SCAN: f64 = 1500.;
 const BEAT: f64 = 900.;
+/// The beats with which the place of the file calls when it changes.
+const CALLS: f64 = 2.;
 
 fn ease_out(v: f64) -> f64 {
     1. - (1. - v).powi(3)
@@ -109,14 +106,6 @@ fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
     let r = u * 1.4;
     // sizes that are whole units on the screen, or at least one
     let units = |v: f64| v * dpr;
-    let circle = |k: f64| {
-        [
-            inset + s * (0.5 - k),
-            inset + s * (0.5 - k),
-            2. * k * s,
-            2. * k * s,
-        ]
-    };
     let mut out = Vec::with_capacity(side * side);
     for i in 0..side * side {
         let (x, y) = (i % side, i / side);
@@ -141,9 +130,6 @@ fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
                 let b = units(1.5).max(u * 2.2);
                 boxed([inset + b, inset + b, s - 2. * b, s - 2. * b], r / 2.)
             }
-            Shape::Target => boxed([inset, inset, s, s], s * 0.17),
-            Shape::Rim => boxed(circle(0.36), s),
-            Shape::Dot => boxed(circle(0.24), s),
         });
     }
     out.into_iter().map(|c| (c * 255.).round() as u8).collect()
@@ -192,12 +178,20 @@ struct Row {
     outline: Vec<u32>,
 }
 
+/// How far the fades that cross the whole map are in a frame, 0 to 1.
+struct Levels {
+    shown: f64,
+    marks: f64,
+    /// what is left of the cells that are not free
+    rest: f64,
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Shown {
     pub cells: Vec<u8>,
     /// first and last cell of each stretch to outline (copy)
     pub targets: Vec<(usize, usize)>,
-    /// cells to mark with a dot: 1 (copy: the gaps the file fits in)
+    /// cells to mark: 1 (copy: the gaps the file fits in)
     pub marks: Option<Vec<u8>>,
     /// the drive is being read and there are no cells yet: a sweep crosses the map
     pub scan: bool,
@@ -222,6 +216,12 @@ struct MapView {
     targets_start: f64,
     /// the targets are not yet painted at rest
     targets_moving: bool,
+    /// a gap is being chosen: the rest of the map stands aside, since then
+    aside: bool,
+    aside_start: f64,
+    marks_start: f64,
+    /// the map is not yet painted at rest after one of the two
+    turning: bool,
     scan_start: f64,
     /// width on the screen, and pixels per unit of it
     width: f64,
@@ -247,6 +247,10 @@ impl MapView {
             dark: false,
             targets_start: f64::NEG_INFINITY,
             targets_moving: false,
+            aside: false,
+            aside_start: f64::NEG_INFINITY,
+            marks_start: f64::NEG_INFINITY,
+            turning: false,
             scan_start: 0.,
             width: 0.,
             dpr: 1.,
@@ -260,7 +264,7 @@ impl MapView {
         let n = new.cells.len();
         let mut old = std::mem::take(&mut self.shown);
         // more than the cells changed: all is painted again
-        let mut all = self.rows.is_empty() || !motion || new.marks != old.marks;
+        let mut all = self.rows.is_empty() || !motion;
         if old.cells.len() != n {
             old.cells = vec![0; n];
             all = true;
@@ -285,10 +289,20 @@ impl MapView {
             self.start.fill(-CHANGE);
             self.moving.fill(0);
         }
+        let start = if motion { now } else { f64::NEG_INFINITY };
         if new.targets != old.targets {
-            self.targets_start = if motion { now } else { f64::NEG_INFINITY };
+            self.targets_start = start;
             self.targets_moving = true;
             all = true;
+        }
+        if new.marks != old.marks {
+            self.marks_start = start;
+            self.turning = true;
+        }
+        let aside = !new.live && (new.marks.is_some() || !new.targets.is_empty());
+        if aside != self.aside {
+            (self.aside, self.aside_start) = (aside, start);
+            self.turning = true;
         }
         if new.scan && !old.scan {
             self.scan_start = now;
@@ -362,6 +376,7 @@ impl MapView {
     /// Something will go on moving: another frame is needed.
     fn moves(&self) -> bool {
         self.targets_moving
+            || self.turning
             || self.shown.scan && self.motion
             || self.moving.iter().any(|m| *m > 0)
             || self.motion && self.shown.cells.iter().any(|c| *c >= 4)
@@ -372,8 +387,25 @@ impl MapView {
         if self.width <= 0. {
             return;
         }
-        let shown = ease_out(((now - self.targets_start) / CHANGE).clamp(0., 1.));
-        let fading = std::mem::replace(&mut self.targets_moving, shown < 1.);
+        let since = |start: f64| ease_out(((now - start) / CHANGE).clamp(0., 1.));
+        // two beats, so that one cell among thousands is seen
+        let beats = (now - self.targets_start) / BEAT;
+        let calls = beats < CALLS;
+        let fading = std::mem::replace(&mut self.targets_moving, calls);
+        let shown = if calls {
+            since(self.targets_start) * (0.7 + 0.3 * (beats * std::f64::consts::TAU).cos())
+        } else {
+            1.
+        };
+        let (aside, marks) = (since(self.aside_start), since(self.marks_start));
+        let turns = aside < 1. || marks < 1.;
+        let turning = std::mem::replace(&mut self.turning, turns);
+        let aside = if self.aside { aside } else { 1. - aside };
+        let levels = Levels {
+            shown,
+            marks,
+            rest: 1. - aside * (1. - ASIDE),
+        };
         let n = self.shown.cells.len();
         for r in 0..self.rows.len() {
             let cells = r * self.cols..((r + 1) * self.cols).min(n);
@@ -381,7 +413,7 @@ impl MapView {
             let row = &mut self.rows[r];
             // the outline lies across cells: with it, all the row is painted
             let outlined = !row.outline.is_empty() && (any || fading);
-            if !any && !outlined && row.images[row.shown].is_some() {
+            if !any && !outlined && !turning && row.images[row.shown].is_some() {
                 continue;
             }
             let (wide, high) = (row.wide, row.high);
@@ -389,7 +421,10 @@ impl MapView {
             row.shown = 1 - last;
             let old = row.images[row.shown].take();
             let old = old.or_else(|| row.images[last].clone());
-            let whole = outlined || old.is_none();
+            let whole = outlined || turning || old.is_none();
+            if turning && !turns {
+                row.images[last] = None; // painted before the end
+            }
             let mut image = old.unwrap_or_else(|| Pixels::new(wide as u32, high as u32));
             let px = image.make_mut_slice();
             let col = if self.dark { &DARK } else { &LIGHT };
@@ -398,7 +433,7 @@ impl MapView {
             }
             for i in cells {
                 if whole || self.stirs(i, now) {
-                    self.cell(i, now, shown, px, wide);
+                    self.cell(i, now, &levels, px, wide);
                 }
             }
             let row = &mut self.rows[r];
@@ -415,7 +450,7 @@ impl MapView {
     }
 
     /// Paints cell i on the image of its row, `wide` pixels across.
-    fn cell(&mut self, i: usize, now: f64, shown: f64, px: &mut [Rgb8Pixel], wide: usize) {
+    fn cell(&mut self, i: usize, now: f64, l: &Levels, px: &mut [Rgb8Pixel], wide: usize) {
         self.painted += 1;
         let side = self.masks.side;
         let x = self.px(i % self.cols);
@@ -429,15 +464,15 @@ impl MapView {
         } else {
             still
         };
-        // the targets' cells look alike, whatever else a cell holds
+        // these look alike, whatever else a cell holds
         let target = self.shown.targets.iter().any(|&(a, b)| a <= i && i <= b);
-        let cls = if target { 0 } else { self.shown.cells[i] };
-        let marked = !target
-            && self
-                .shown
-                .marks
-                .as_ref()
-                .is_some_and(|m| m.get(i) == Some(&1));
+        let marks = self.shown.marks.as_ref();
+        let marked = !target && marks.is_some_and(|m| m.get(i) == Some(&1));
+        let cls = if target || marked {
+            0
+        } else {
+            self.shown.cells[i]
+        };
 
         for y in 0..side {
             px[y * wide + x..][..side].fill(col[WELL].into());
@@ -455,29 +490,35 @@ impl MapView {
                 }
             }
         };
+        // free cells are quiet already
+        let rest = |cls: u8| if cls == 0 { 1. } else { l.rest };
         if t < 1. {
             let k = ease_out(t);
-            paint(CLASSES[self.was[i] as usize], 0, 1. - k);
-            paint(CLASSES[cls as usize], (side as f64 * (1. - k)) as usize, k);
+            let was = self.was[i];
+            paint(CLASSES[was as usize], 0, (1. - k) * rest(was));
+            paint(
+                CLASSES[cls as usize],
+                (side as f64 * (1. - k)) as usize,
+                k * rest(cls),
+            );
         } else if beats {
             let beat = (now - self.start[i] - CHANGE) / BEAT * std::f64::consts::TAU;
             paint(CLASSES[cls as usize], 0, 0.8 + 0.2 * beat.cos());
         } else {
-            paint(CLASSES[cls as usize], 0, 1.);
+            paint(CLASSES[cls as usize], 0, rest(cls));
         }
         if lit > 0. {
             paint(CLASSES[1], 0, lit);
         }
         if marked {
-            paint(MARK, 0, 1.);
+            paint(&[(Shape::Full, TARGET)], 0, MARK_ALPHA * l.marks);
         }
         if target {
-            paint(&[(Shape::Target, TARGET)], 0, TARGET_ALPHA * shown);
+            paint(&[(Shape::Full, TARGET)], 0, l.shown);
         }
     }
 
-    /// Adds the outline of the block from cell a to cell b, dashed, like
-    /// selected text.
+    /// Adds the outline of the block from cell a to cell b.
     fn outline(&mut self, a: usize, b: usize) {
         let (cols, gap) = (self.cols, self.gap());
         let pitch = self.width / cols as f64;
@@ -507,7 +548,7 @@ impl MapView {
         };
         let tops: Vec<usize> = (0..=self.rows.len()).map(|r| self.px(r)).collect();
         for path in paths {
-            for [x, y, w, h] in dashes(&path, 2., 5., 3.) {
+            for [x, y, w, h] in lines(&path, 2.) {
                 // on whole pixels: a line of two halves would look blurred
                 let px = |v: f64| (v * self.dpr).round().max(0.) as usize;
                 let (wide, high) = (
@@ -534,41 +575,21 @@ impl MapView {
     }
 }
 
-/// The dashes of a closed path of upright and level lines, as boxes.
-fn dashes(path: &[(f64, f64)], wide: f64, on: f64, off: f64) -> Vec<[f64; 4]> {
-    let mut out = vec![];
-    let mut at = 0.; // how far into its dash, or the space after it, a line starts
-    for (k, &(x0, y0)) in path.iter().enumerate() {
+/// The sides of a closed path of upright and level lines, as boxes.
+fn lines(path: &[(f64, f64)], wide: f64) -> Vec<[f64; 4]> {
+    let side = |(k, &(x0, y0)): (usize, &(f64, f64))| {
         let (x1, y1) = path[(k + 1) % path.len()];
-        let len = (x1 - x0).abs() + (y1 - y0).abs();
-        let (ux, uy) = (
-            (x1 - x0).signum() * (x1 != x0) as i32 as f64,
-            (y1 - y0).signum() * (y1 != y0) as i32 as f64,
-        );
-        let mut from = -at;
-        while from < len {
-            let (a, b) = (from.max(0.), (from + on).min(len));
-            if a < b {
-                // a dash that turns the corner fills it
-                let a = if a == 0. && k > 0 { -wide / 2. } else { a };
-                let b = if b == len { len + wide / 2. } else { b };
-                let (xa, ya, xb, yb) = (x0 + ux * a, y0 + uy * a, x0 + ux * b, y0 + uy * b);
-                let (sx, sy) = (uy.abs() * wide / 2., ux.abs() * wide / 2.);
-                out.push([
-                    xa.min(xb) - sx,
-                    ya.min(yb) - sy,
-                    (xb - xa).abs() + 2. * sx,
-                    (yb - ya).abs() + 2. * sy,
-                ]);
-            }
-            from += on + off;
-        }
-        at = (at + len) % (on + off);
-    }
-    out
+        [
+            x0.min(x1) - wide / 2.,
+            y0.min(y1) - wide / 2.,
+            (x1 - x0).abs() + wide,
+            (y1 - y0).abs() + wide,
+        ]
+    };
+    path.iter().enumerate().map(side).collect()
 }
 
-/// What a legend swatch shows: a cell class, the outline or a marked cell.
+/// What a legend swatch shows: a cell class, the target or a marked cell.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Swatch {
     Class(u8),
@@ -600,19 +621,14 @@ fn swatch(what: Swatch, dark: bool, dpr: f64) -> Image {
         Swatch::Target => &[],
         Swatch::Mark => CLASSES[0],
     };
-    let mark = if what == Swatch::Mark { MARK } else { &[] };
-    for &(shape, c) in layers.iter().chain(mark) {
+    for &(shape, c) in layers {
         paint(c, 1., &cell(shape));
     }
+    if what == Swatch::Mark {
+        paint(TARGET, MARK_ALPHA, &cell(Shape::Full));
+    }
     if what == Swatch::Target {
-        paint(TARGET, TARGET_ALPHA, &|_, _| 1.);
-        let p = |v: f64| v * dpr;
-        let path = [(0.75, 0.75), (9.25, 0.75), (9.25, 9.25), (0.75, 9.25)];
-        let lines = dashes(&path, 1.5, 3., 2.);
-        paint(TARGET, 1., &|x, y| {
-            let on = |[bx, by, w, h]: &[f64; 4]| cover(x, y, [p(*bx), p(*by), p(*w), p(*h)], 0.);
-            lines.iter().map(on).fold(0., f64::max)
-        });
+        paint(TARGET, 1., &cell(Shape::Full));
     }
     if what == Swatch::Class(0) {
         // free: a rim, or on its own it hardly shows on the page
@@ -1214,6 +1230,38 @@ mod tests {
         b.set(full(), |_| ());
         b.run(5000.);
         assert!(b.all() == rest(full()));
+    }
+
+    // On a 1 TB drive in pieces the gaps are specks among 2,000 loud cells.
+    #[test]
+    fn while_a_gap_is_chosen_only_the_gaps_stand_out_and_then_all_is_as_it_was() {
+        let cells = || [vec![2; 1024], vec![1; 1024]].concat();
+        let mut b = bench(cells());
+        let apart = |a: Rgb, b: Rgb| (0..3).map(|k| a[k].abs_diff(b[k]) as u32).sum::<u32>();
+        b.set(cells(), |s| {
+            s.targets = vec![(10, 10)];
+            s.marks = Some((0..2048).map(|i| (i % 500 == 10) as u8).collect());
+        });
+        b.run(5000.);
+        assert!(!b.map.moves());
+        assert_eq!(
+            b.colour(510),
+            b.colour(1510),
+            "a gap is a gap, whatever is next to it"
+        );
+        for i in [12, 1500] {
+            let rest = apart(b.colour(i), LIGHT[WELL]);
+            assert!(apart(b.colour(510), LIGHT[WELL]) > 2 * rest, "cell {i}");
+        }
+        b.set(cells(), |_| ());
+        b.run(5000.);
+        assert!(b.all() == rest(cells()));
+        // on the other image of each row, too
+        b.set(cells(), |s| s.scan = true);
+        b.run(16.);
+        b.set(cells(), |_| ());
+        b.run(5000.);
+        assert!(b.all() == rest(cells()));
     }
 
     #[test]
