@@ -3,14 +3,14 @@
 # Builds the app (gui/, with the engine rust/engine inside it) and publishes its
 # packages as a GitHub pre-release: the AppImages for Linux x86_64 and arm64
 # and the disk image for macOS, with their SHA256SUMS (ADR-012 in
-# rust/DECISIONS.md: no CLI since v1.4).  It does so on its own when a
-# change of the app's version reaches main and there is no tag v<version>
-# yet.  Also by hand, from the browser: Actions > Release > Run workflow on
-# main.  Turning the pre-release into the final release is done by hand.
+# rust/DECISIONS.md: no CLI since v1.4).  It does so on its own when a pull
+# request titled feat or fix changes the app: .github/release/version.py takes
+# the next version from the titles merged since the last tag and writes it,
+# with its section of CHANGELOG.md, in a commit on main, which is the one
+# built, tested and tagged.  Also by hand, from the browser: Actions > Release
+# > Run workflow on main, which publishes whatever changed the app.  Turning
+# the pre-release into the final release is done by hand.
 #
-# The version is the one in gui/Cargo.toml; gui/Cargo.lock, the Cargo.toml of
-# rust/engine and rust/xfdefrag-json and rust/Cargo.lock must carry the same
-# one.
 # Pull requests that change the app, the engine or this file build the
 # packages too (Actions > the run > Artifacts), but publish nothing.
 name: Release
@@ -18,81 +18,86 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ['gui/Cargo.toml']    # where the version is
+    paths: ['gui/**', 'rust/engine/**', 'rust/Cargo.toml']    # APP in version.py
   pull_request:
-    paths: ['gui/**', 'rust/engine/**', '.github/workflows/release.yml']
+    paths: ['gui/**', 'rust/engine/**', 'rust/Cargo.toml', '.github/release/**', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new commit on a pull request cancels the run of the previous one; any
-# other run has a group of its own.  Not named after github.workflow: the
-# CI workflow this one calls would take that name too.
+# A new commit on a pull request cancels the run of the previous one.  On main
+# one release at a time: the next one waits, so that it sees the tag of this
+# one, and only the last one that waits is kept, with everything merged.  Not
+# named after github.workflow: the CI workflow this one calls would take that
+# name too.
 concurrency:
-  group: release-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: release-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:
     name: Version
     runs-on: ubuntu-latest
+    permissions:
+      contents: write    # the commit with the new version
+      pull-requests: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      ref: ${{ steps.v.outputs.ref }}
     steps:
+      # main as it is now, not when the run was created: it may have waited
       - uses: actions/checkout@v7
-      - name: Read the version, check the other places and look for its tag
+        with:
+          ref: ${{ github.event_name != 'pull_request' && 'main' || '' }}
+          fetch-depth: 0    # version.py reads what was merged since the last tag
+      - name: Tests of version.py
+        run: python3 .github/release/test_version.py
+      # asked for, not taken from the event, so that a re-run sees a new title
+      - name: Title of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/version.py title "$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}" --jq .title)"
+      - name: Work out the version and, on main, write it
         id: v
         run: |
-          # the first version = line of a Cargo.toml, the version of a
-          # package in a Cargo.lock
-          toml() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
-          version=$(toml gui/Cargo.toml)
-          # Also keeps the value safe to use in shell commands below.
-          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$' <<< "$version"
-          lock() { awk -v n="name = \"$2\"" '$0 == n {getline; print}' "$1" | sed 's/^version = "\(.*\)"$/\1/'; }
-          if ! grep -qxF "## $version" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no section for $version"
-            exit 1
-          fi
-          for v in "gui/Cargo.lock (xfdefrag-gui):$(lock gui/Cargo.lock xfdefrag-gui)" \
-                   "gui/Cargo.lock (xfdefrag-engine):$(lock gui/Cargo.lock xfdefrag-engine)" \
-                   "rust/engine/Cargo.toml:$(toml rust/engine/Cargo.toml)" \
-                   "rust/xfdefrag-json/Cargo.toml:$(toml rust/xfdefrag-json/Cargo.toml)" \
-                   "rust/Cargo.lock (xfdefrag-engine):$(lock rust/Cargo.lock xfdefrag-engine)" \
-                   "rust/Cargo.lock (xfdefrag-json):$(lock rust/Cargo.lock xfdefrag-json)"; do
-            if [ "${v##*:}" != "$version" ]; then
-              echo "::error::${v%:*} has version ${v##*:}, gui/Cargo.toml has $version"
-              exit 1
-            fi
-          done
-          publish=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            publish=false
-          else
-            # Run workflow, or a push to main
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
               exit 1
             fi
-            rc=0
-            git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null || rc=$?
-            if [ "$rc" -eq 0 ] && [ "$GITHUB_EVENT_NAME" = push ]; then
-              # gui/Cargo.toml changed but not the version: nothing to publish.
-              echo "::notice::v$version is already published; this push only builds"
-              publish=false
-            elif [ "$rc" -ne 2 ]; then    # 0: the tag exists; anything else: could not tell
-              echo "::error::Tag v$version already exists (or the check failed, rc=$rc): bump the version first"
+            force=; [ "$GITHUB_EVENT_NAME" = push ] || force=--force
+            new=$(python3 .github/release/version.py bump $force)
+            if [ -n "$new" ]; then
+              publish=true
+              # nothing to commit: a run that failed later on already did it
+              if ! git diff --quiet; then
+                git config user.name 'github-actions[bot]'
+                git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+                git commit -qam "chore: v$new"
+                git push origin HEAD:main    # GITHUB_TOKEN: starts no workflow
+              fi
+            elif [ "$GITHUB_EVENT_NAME" != push ]; then
+              echo "::error::Nothing has changed the app since the last version"
               exit 1
+            else
+              echo "::notice::No feat or fix has changed the app since the last version: nothing to publish"
             fi
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          version=$(python3 .github/release/version.py check)
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "ref=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
   gui:
     name: App ${{ matrix.name }}
     needs: version
+    if: github.event_name == 'pull_request' || needs.version.outputs.publish == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -108,6 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
       - name: Linux libraries
         if: runner.os == 'Linux'
@@ -205,24 +211,28 @@ jobs:
     needs: version
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.version.outputs.ref }}
 
   gui-tests:
     name: App tests
     needs: version
     if: needs.version.outputs.publish == 'true'
     uses: ./.github/workflows/gui.yml
+    with:
+      ref: ${{ needs.version.outputs.ref }}
 
   publish:
     name: Publish the pre-release
     if: needs.version.outputs.publish == 'true'
     needs: [version, gui, tests, gui-tests]
     runs-on: ubuntu-latest
-    concurrency: release    # one publish at a time
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.version.outputs.ref }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
@@ -232,6 +242,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          REF: ${{ needs.version.outputs.ref }}
         run: |
           shopt -s failglob    # a missing package stops here
           files=(xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg)
@@ -239,13 +250,13 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           export GH_REPO=$GITHUB_REPOSITORY
-          if [ "$GITHUB_EVENT_NAME" = push ] && gh release view "v$VERSION" >/dev/null 2>&1; then
-            # published meanwhile by Run workflow or another push
-            echo "::notice::v$VERSION was published by another run; nothing to do"
-            exit 0
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            # this run failed, was run again, and another one published meanwhile
+            echo "::error::v$VERSION is already published. If something is missing from it: Run workflow on main"
+            exit 1
           fi
           awk -v h="## $VERSION" '/^## /{on = $0 == h; next} on' CHANGELOG.md > notes.md
           # creates the tag; making it the final release is done by hand
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease \
-            --title "XFDefrag $VERSION" --notes-file notes.md --generate-notes \
+          gh release create "v$VERSION" --target "$REF" --prerelease \
+            --title "XFDefrag $VERSION" --notes-file notes.md \
             "${files[@]}" SHA256SUMS
