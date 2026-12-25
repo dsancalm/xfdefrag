@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { Theme, Motion } from "../theme/tokens.slint";
+import { Area, Theme, Motion } from "../theme/tokens.slint";
 import { Act, CopyRow, Fmt, Glyph, Note, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
@@ -42,7 +42,6 @@ component QueueRow inherits Rectangle {
     }
     shown := Rise {
         y: root.at - root.y;
-        order: 1;
         Rectangle {
             background: Theme.background; // two names pass over each other
             border-top-left-radius: root.first ? 8.6px : 0;
@@ -79,6 +78,8 @@ export component CopyFiles inherits Side {
     property <string> next-focus;
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
+    /// The queue takes what a tall window has to spare.
+    property <length> most: max(192px, Area.height - 560px);
     // what goes away keeps its words until it is gone
     property <string> gap: State.gap-text;
     property <string> gap-said: State.gap-text;
@@ -130,7 +131,7 @@ export component CopyFiles inherits Side {
                     FieldLabel { text: Fmt.t("copy.file"); }
                     Rectangle { height: 6px; }
                     Rectangle {
-                        height: root.empty ? 36px : min(192px, 2px + rows.preferred-height);
+                        height: root.empty ? 36px : min(root.most, 2px + rows.preferred-height);
                         animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
                         if root.empty: Button {
                             y: 0;
@@ -154,7 +155,7 @@ export component CopyFiles inherits Side {
                                 x: 1px; y: 1px;
                                 width: parent.width - 2px;
                                 // more than the box while it grows, or there would be a bar
-                                height: max(parent.height - 2px, min(190px, rows.preferred-height)); // while it shrinks, the rows are still on their way
+                                height: max(parent.height - 2px, min(root.most - 2px, rows.preferred-height)); // while it shrinks, the rows are still on their way
                                 border-radius: 8.6px;
                                 clip: true;
                                 rows := VerticalLayout {

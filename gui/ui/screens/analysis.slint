@@ -42,8 +42,12 @@ export component Analysis inherits Side {
             Rectangle {
                 // «see fewer»: it folds first, and then the rows go
                 property <bool> folding: State.folding;
-                height: folding ? 57px * State.files-few - 1px : rows.preferred-height;
-                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                property <float> fold: folding ? 1 : 0;
+                animate fold { duration: folding ? 280ms : 0ms; easing: Motion.slide; enabled: Motion.on; }
+                // from the last row in view: a list of thousands would only move at the very end
+                property <length> seen: min(rows.preferred-height, 57px * (State.files-few + 2));
+                height: folding ? seen + (57px * State.files-few - 1px - seen) * fold : rows.preferred-height;
+                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on && !folding; }
                 clip: self.height != rows.preferred-height;
                 Timer { interval: Motion.on ? 280ms : 1ms; running: State.folding; triggered => { Act.folded(); } }
                 rows := VerticalLayout {

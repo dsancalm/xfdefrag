@@ -198,10 +198,9 @@ export component MapPanel inherits ScrollArea {
         }
         if State.legend.length > 0: Rise {
             order: 2;
-            FlexboxLayout {
+            // the gaps come in once there is a file: in a narrow window, on a second line
+            VerticalLayout { alignment: start; min-height: State.screen == Screen.copy && Area.width < 960px ? 47px : 0; FlexboxLayout {
                 padding-top: 9px;
-                // the gaps come in once there is a file: in a narrow window, on a second line
-                min-height: State.screen == Screen.copy && Area.width < 960px ? 47px : 0;
                 spacing-horizontal: 20px;
                 spacing-vertical: 6px;
                 flex-wrap: wrap;
@@ -213,7 +212,7 @@ export component MapPanel inherits ScrollArea {
                     }
                     Typography { variant: TypographyVariant.xs; text: item.label; wrap: no-wrap; }
                 }
-            }
+            } }
         }
         if State.facts.length > 0: Rise { order: 3; Rectangle { height: 24px; } Facts { } }
         @children

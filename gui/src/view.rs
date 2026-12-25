@@ -283,15 +283,13 @@ impl<S: System> View<S> {
         on!(on_other, |v| v.open_format());
         on!(on_set_consolidate, |v, on| v.app.set_consolidate(on));
         on!(on_toggle_files, |v| {
-            if v.see_all.get() {
+            if v.see_all.replace(true) {
                 // the rows go once it has folded
                 if let Some(win) = v.win.upgrade() {
                     win.global::<State>().set_folding(true);
                 }
-            } else {
-                v.see_all.set(true);
-                v.refresh();
             }
+            v.refresh();
         });
         on!(on_folded, |v| {
             v.see_all.set(false);
@@ -776,11 +774,12 @@ impl<S: System> View<S> {
                 size: bytes(f.size as f64).into(),
             }));
             if list.len() > few {
-                more = if all {
-                    t("analysis.seeFewer").into()
-                } else {
-                    tv("analysis.seeAll", &[("n", num(list.len() as f64))])
-                };
+                let fewer = all && !s.get_folding();
+                more = t(match fewer {
+                    true => "analysis.seeFewer",
+                    false => "analysis.seeAll",
+                })
+                .into();
                 if let Some(f) = frag.filter(|f| all && f.listed < f.files + f.folders) {
                     listed = tv("analysis.listed", &[("n", num(f.listed as f64))]);
                 }
@@ -934,6 +933,8 @@ impl<S: System> View<S> {
                     Obstacle::NoSpace => "obstacle.no_space",
                     Obstacle::TooLarge => "obstacle.too_large",
                     Obstacle::SameName => "obstacle.same_name",
+                    Obstacle::Folder => "obstacle.folder",
+                    Obstacle::BadName => "obstacle.bad_name",
                 })
                 .into(),
                 (None, Some(p)) => d.problem_text(p),
@@ -1889,7 +1890,11 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
             1 => t("copy.exists").to_string(),
             n => tv("copy.existMany", &[("n", num(n as f64))]),
         };
-        let text = t("copy.existsRest").into();
+        let text = t(match there {
+            1 => "copy.existsRest",
+            _ => "copy.existManyRest",
+        })
+        .into();
         return note(Glyph::Warning, Tone::Plain, &strong, text);
     }
     if stop.is_none() && queue.iter().any(|f| f.problem.is_some()) {
@@ -1909,10 +1914,10 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     };
     let (strong, text) = match (queue.len(), no) {
         (1, Obstacle::TooLarge) => (t("copy.tooLarge").into(), t("copy.tooLargeRest").into()),
-        (1, _) if d.analysis.as_ref().is_some_and(|a| a.info.free_bytes == 0) => {
+        (1, Obstacle::NoSpace) if d.analysis.as_ref().is_some_and(|a| a.info.free_bytes == 0) => {
             (t("copy.noFit").into(), t("copy.noRoom").into())
         }
-        (1, _) => {
+        (1, Obstacle::NoSpace) => {
             let info = d.analysis.as_ref().map(|a| &a.info);
             let (free, largest) = info.map_or((0, 0), |i| (i.free_bytes, i.largest_free));
             // to gather the free space is no use if all of it is not enough
@@ -1927,6 +1932,8 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
                 Obstacle::NoSpace => "stops.no_space",
                 Obstacle::TooLarge => "stops.too_large",
                 Obstacle::SameName => "stops.same_name",
+                Obstacle::Folder => "stops.folder",
+                Obstacle::BadName => "stops.bad_name",
             };
             (format!("{}:", in_a_line(&queue[i].name)), t(key).into())
         }
@@ -1934,13 +1941,12 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     note(Glyph::CircleX, Tone::Destructive, &strong, text)
 }
 
-/// The names of these files, a line each: the first ones, and how many more.
+/// The names of these files, a line each: the first ones, if they are many.
 fn names(files: &[&CopySource]) -> String {
     let shown = if files.len() > 5 { 4 } else { files.len() };
     let mut lines: Vec<_> = files[..shown].iter().map(|f| in_a_line(&f.name)).collect();
     if shown < files.len() {
-        let more = num((files.len() - shown) as f64);
-        lines.push(tv("copy.askMore", &[("n", more)]));
+        lines.push("…".into());
     }
     lines.join("\n")
 }

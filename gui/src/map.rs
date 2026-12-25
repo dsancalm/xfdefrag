@@ -529,9 +529,17 @@ impl MapView {
             let row = &mut self.rows[r];
             for &([x, y, w, h], kept) in row.joins.iter().filter(|_| whole) {
                 let shown = if kept { 1. } else { shown };
+                // what is under it is what is under the cells, or the middle would blink
+                let marked = self.shown.marks.is_some() || self.unmarked.is_some();
+                let under = if marked {
+                    MARK_ALPHA * levels.marks
+                } else {
+                    0.
+                };
                 for y in y..y + h {
                     for px in &mut px[y * wide + x..][..w] {
-                        *px = col[WELL].into();
+                        *px = col[FREE].into();
+                        over(px, col[TARGET], (under * 256.) as u32);
                         over(px, col[TARGET], (shown * 256.) as u32);
                     }
                 }
@@ -1550,6 +1558,25 @@ mod tests {
             b.run(16.);
         }
         assert_eq!(b.colour(200), there);
+    }
+
+    // What joins the cells was painted on nothing: the block came in with its
+    // middle white.
+    #[test]
+    fn a_target_comes_in_all_of_one_colour() {
+        let mut b = bench(full());
+        let marks = |s: &mut Shown| s.marks = Some(vec![1; 2048]);
+        b.set(full(), marks);
+        b.run(5000.);
+        b.set(full(), |s| {
+            marks(s);
+            s.targets = vec![(70, 72)];
+        });
+        while b.map.moves() {
+            // between cell 70 and cell 71, and the middle of 71
+            assert_eq!(b.pixels(1)[4 * 640 + 70 % 64 * 10 + 9], b.colour(71));
+            b.run(16.);
+        }
     }
 
     // On a 1 TB drive in pieces the gaps are specks among 2,000 loud cells.

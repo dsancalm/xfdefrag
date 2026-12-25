@@ -423,7 +423,7 @@ def mouse(e):
     s.press("TESTVOL", dx=10)
     e.analyzed(s)
     toggles(tx("Agrupar también", "Also gather"), "checkbox")
-    s.press(tx("Ver los", "Show all"))  # the few of before all fit: nothing would scroll
+    s.press(tx("Ver todos", "Show all"))  # the few of before all fit: nothing would scroll
     time.sleep(1)
     row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
     x, y, w, h = was = row()
@@ -501,7 +501,7 @@ def odd_names(e):
     s.wait_text("Cañón 写真🎮")
     e.shot(s, "odd-1-list")
     e.choose(s, "Cañón 写真🎮")
-    more = tx("Ver los", "Show all")
+    more = tx("Ver todos", "Show all")
     if s.find(more):  # in a tall window they all fit
         s.click(more)
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()

@@ -6,6 +6,7 @@ use crate::flow::Problem;
 use crate::gaps::Gap;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::collections::HashSet;
+use xfdefrag_engine::{copy::valid_name, plat::plat_composed};
 
 /// A file on this computer, to copy onto the drive.
 #[derive(Clone, PartialEq, Debug)]
@@ -23,6 +24,9 @@ pub struct CopySource {
 /// Why a file of the queue cannot be copied as things are.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Obstacle {
+    BadName,
+    /// a folder of the drive has its name
+    Folder,
     SameName,
     TooLarge,
     NoSpace,
@@ -61,8 +65,14 @@ pub fn add_to_queue(mut queue: Vec<CopySource>, picked: Vec<CopySource>) -> Vec<
 /// Where each file goes, copied in this order into the free `gaps`. A folder
 /// that grows may still take one of those clusters. All of them share a
 /// destination folder, so of several files of the same name only the first can
-/// go.
-pub fn place_queue(queue: &[CopySource], gaps: &[Gap], cluster: u64, fat32: bool) -> Vec<Place> {
+/// go. `taken`: whether a folder there has that name.
+pub fn place_queue(
+    queue: &[CopySource],
+    gaps: &[Gap],
+    cluster: u64,
+    fat32: bool,
+    taken: impl Fn(&str) -> bool,
+) -> Vec<Place> {
     let mut free = gaps.to_vec();
     let mut names = HashSet::new();
     queue
@@ -74,6 +84,13 @@ pub fn place_queue(queue: &[CopySource], gaps: &[Gap], cluster: u64, fat32: bool
                 len,
                 obstacle,
             };
+            let name: Vec<u16> = plat_composed(&f.name).encode_utf16().collect();
+            if !valid_name(&name) {
+                return place(0, Some(Obstacle::BadName));
+            }
+            if taken(&key(&f.name)) {
+                return place(0, Some(Obstacle::Folder));
+            }
             if !names.insert(key(&f.name)) {
                 return place(0, Some(Obstacle::SameName));
             }
@@ -139,7 +156,7 @@ mod tests {
         g.iter().map(|&(start, len)| Gap { start, len }).collect()
     }
     fn obstacles(q: &[CopySource], g: &[Gap]) -> Vec<Option<Obstacle>> {
-        let places = place_queue(q, g, KB, false);
+        let places = place_queue(q, g, KB, false, |_| false);
         places.iter().map(|p| p.obstacle).collect()
     }
     fn problem(code: &str) -> Problem {
@@ -163,7 +180,7 @@ mod tests {
             len,
             obstacle: None,
         };
-        let places = place_queue(&queue, &g, KB, false);
+        let places = place_queue(&queue, &g, KB, false, |_| false);
         assert_eq!(places, [at(20, 8), at(2, 5), at(7, 5)]);
     }
 
@@ -190,7 +207,8 @@ mod tests {
     #[test]
     fn four_gib_is_the_limit_of_fat32_only() {
         let g = gaps(&[(2, 8 * 1024 * 1024)]);
-        let stop = |size, fat32| place_queue(&[file("a", size)], &g, KB, fat32)[0].obstacle;
+        let stop =
+            |size, fat32| place_queue(&[file("a", size)], &g, KB, fat32, |_| false)[0].obstacle;
         assert_eq!(stop(4 * GIB, true), Some(Obstacle::TooLarge));
         assert_eq!(stop(4 * GIB - 1, true), None);
         assert_eq!(stop(4 * GIB, false), None);

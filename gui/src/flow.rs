@@ -18,6 +18,7 @@ use async_channel::{bounded, Receiver};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::{Cell, Ref, RefCell};
+use std::collections::HashSet;
 use std::future::Future;
 use std::rc::Rc;
 
@@ -733,7 +734,16 @@ impl Data {
             return vec![];
         };
         let fat32 = self.fs() != "exFAT";
-        queue::place_queue(&self.copy_queue, &a.gaps, a.info.cluster_size, fat32)
+        let dest = queue::key(self.copy_dest.trim_end_matches('/'));
+        let inside = |f: &String| {
+            let f = queue::key(f);
+            let name = f.strip_prefix(&dest)?.strip_prefix('/')?;
+            (!name.contains('/')).then(|| name.to_string())
+        };
+        let folders: HashSet<_> = a.folders.iter().filter_map(inside).collect();
+        let taken = |name: &str| folders.contains(name);
+        let cluster = a.info.cluster_size;
+        queue::place_queue(&self.copy_queue, &a.gaps, cluster, fat32, taken)
     }
 
     /// How many clusters the file to copy takes; 0 with several, which go
@@ -1903,12 +1913,7 @@ impl<S: System> App<S> {
 
     /// Why `f` was not copied: "exists_kept" if what has its name cannot be replaced.
     fn why_not_copied(&self, f: &CopySource, mut p: Problem) -> Problem {
-        let d = self.data();
-        let at = queue::key(&format!("{}/{}", d.copy_dest.trim_end_matches('/'), f.name));
-        let folder = |a: &Rc<Analysis>| a.folders.iter().any(|x| queue::key(x) == at);
-        if p.code == "exists"
-            && (d.copy_overwrite || f.replace || d.analysis.as_ref().is_some_and(folder))
-        {
+        if p.code == "exists" && (self.data().copy_overwrite || f.replace) {
             p.code = "exists_kept".into();
         }
         p

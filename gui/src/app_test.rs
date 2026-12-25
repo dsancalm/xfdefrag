@@ -687,7 +687,7 @@ fn seeing_fewer_files_keeps_the_rows_until_the_list_has_folded() {
     assert_eq!(s.get_files().row_count(), all);
     b.screen();
     assert_eq!(s.get_files().row_count(), few);
-    assert_eq!(s.get_more_label(), "Ver los 40");
+    assert_eq!(s.get_more_label(), "Ver todos");
 }
 
 #[test]
@@ -1661,24 +1661,29 @@ fn only_the_files_it_asked_about_are_replaced() {
     assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
 }
 
-// It offered to replace a folder, could not, and then asked for the box that
-// was ticked already.
+// It said that all fitted and, once pressed, that it could not be; then it
+// offered to replace the folder.
 #[test]
-fn a_folder_of_that_name_is_not_offered_to_be_replaced() {
+fn a_name_that_cannot_be_is_said_before_copying() {
     let b = Bench::unopened();
     b.engine(|args, send| {
         send(json!({ "event": "folder", "path": "/Fotos" }));
         check(args, send)
     });
     b.open_image("usb.img");
-    copy(&b, &[("/home/fotos", 1000)], |send| {
-        send(error("exists"));
-        Ok(1)
-    });
-    b.app.open_copy();
-    let said = b.screen();
-    never_says(&said, "Reemplazar y copiar");
-    says(&said, "no se puede reemplazar");
+    for (path, why) in [
+        ("/home/fotos", "Hay una carpeta con ese nombre"),
+        ("/home/a?.txt", "no vale en FAT"),
+    ] {
+        *b.sys().pick.borrow_mut() = Rc::new(move |_| now(Ok(vec![path.into()])));
+        b.app.open_copy();
+        b.go(|a| async move { a.pick_copy_sources().await });
+        let said = b.screen();
+        says(&said, why);
+        never_says(&said, "Cabe en una pieza");
+        assert!(!b.win.global::<State>().get_go_enabled());
+        b.app.remove_copy_source(path);
+    }
 }
 
 fn plug(b: &Bench, serial: u8) {
