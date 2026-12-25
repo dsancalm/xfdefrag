@@ -160,6 +160,16 @@ pub fn roughly(sec: f64) -> String {
 
 /// A part of one: 12,5 % in Spanish (its space does not break), 12.5% in English.
 pub fn percent(p: f64) -> String {
+    percent_with(p, 0)
+}
+
+/// The one that runs: always with its decimal below 10 %, so that it does not
+/// jump between 1,9 % and 2 %.
+pub fn running_percent(p: f64) -> String {
+    percent_with(p, (p > 0.0 && p < 0.1) as usize)
+}
+
+fn percent_with(p: f64, digits: usize) -> String {
     // the point is moved, not multiplied: 0.07 * 100 is 7.000000000000001
     // INFALLIBLE: a part of a total that is not 0, so a finite number
     let hundred: f64 = format!("{p}e2").parse().unwrap();
@@ -167,7 +177,7 @@ pub fn percent(p: f64) -> String {
         Lang::Es => "\u{a0}",
         Lang::En => "",
     };
-    format!("{}{space}%", decimal(hundred, 0, 1))
+    format!("{}{space}%", decimal(hundred, digits, 1))
 }
 
 /// Key, Spanish, English. {n}, {a}… are replaced when used (`tv`).
@@ -628,6 +638,9 @@ mod tests {
             "12,3\u{a0}%",
         ];
         same(all(), es);
+        // the figure that runs keeps its width from 1,9 % to 2 %
+        let run = [0.0, 0.02, 0.1].map(running_percent);
+        assert_eq!(run, ["0\u{a0}%", "2,0\u{a0}%", "10\u{a0}%"]);
         set_lang(Lang::En);
         let en = [
             "1,234", "12,345", "999 B", "1.3 KB", "100 MB", "64.0 GB", "1.5 KB", "7%", "12.3%",

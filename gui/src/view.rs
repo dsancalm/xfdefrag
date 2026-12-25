@@ -14,7 +14,9 @@ use crate::flow::{
     Info, Kind, Problem, RecoverKind, System,
 };
 use crate::gaps::{cell_of, clusters_of, gaps_for};
-use crate::i18n::{block_size, bytes, duration, num, percent, roughly, seek, t, tn, tv};
+use crate::i18n::{
+    block_size, bytes, duration, num, percent, roughly, running_percent, seek, t, tn, tv,
+};
 use crate::map::{parse_cells, MapPanel, Shown, Swatch};
 use crate::queue::Obstacle;
 use crate::{
@@ -1209,7 +1211,7 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
 /// As the progress screen says it.
 fn shown_percent(part: f64) -> String {
     let digits = if part < 0.1 { 1000.0 } else { 100.0 };
-    percent((part * digits).floor() / digits)
+    running_percent((part * digits).floor() / digits)
 }
 
 // ---- 4 · progress -------------------------------------------------------
@@ -1252,7 +1254,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         0.0
     };
     s.set_percent((pct / 100.0) as f32);
-    s.set_percent_text(percent(pct / 100.0).into());
+    s.set_percent_text(running_percent(pct / 100.0).into());
     s.set_of_text(if total > 0 {
         let vars = [("a", bytes(done as f64)), ("b", bytes(total as f64))];
         tv("progress.of", &vars).into()

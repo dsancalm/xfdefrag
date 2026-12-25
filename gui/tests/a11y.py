@@ -114,7 +114,7 @@ class Window:
         """The action of the first one that is on, as a screen reader asks for it."""
         def still():  # while a screen changes, what is going can be found too
             n = self.find(name, role)
-            time.sleep(0.15)
+            time.sleep(0.35)  # each part that goes away gives all the nodes other names
             again = self.find(name, role)
             return n and again and n.path == again.path and n
         self.act(self.wait(still, 10, "no %s with %r" % (role, name)))
@@ -166,7 +166,10 @@ class Window:
         last = None
         while True:
             time.sleep(0.25)
-            now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
+            try:
+                now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
+            except dbus.DBusException:
+                continue  # one of them has just gone
             if now == last:
                 return
             last = now

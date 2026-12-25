@@ -49,13 +49,22 @@ def shot(n, settle=0):
 def video(n, secs):
     """Empieza a grabar y vuelve cuando ya graba; se acaba solo."""
     p = subprocess.Popen(["screencapture", "-x", "-v", "-V", str(secs), f"{out}/{n}.mov"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL); time.sleep(1.2); note("vídeo", n); return p
+def procs():
+    """La app y, si es la 1.6.9, los procesos de WebKit que dibujan su ventana."""
+    web = [l.split()[0] for l in sh("ps", "-axo", "pid=,comm=").stdout.splitlines() if "com.apple.WebKit" in l]
+    return [str(P.pid)] + web
 def cpu():
-    v = sh("ps", "-o", "time=", "-p", str(P.pid)).stdout.strip(); m, s = v.rsplit(":", 1); return float(s) + 60 * int(m.split(":")[-1])
+    t = 0
+    for p in procs():
+        v = sh("ps", "-o", "time=", "-p", p).stdout.strip()
+        if v: m, s = v.rsplit(":", 1); t += float(s) + 60 * int(m.split(":")[-1])
+    return t
 RES = {}
 def measure(label, t):
     c, t0 = cpu(), time.time(); time.sleep(t); c = 100 * (cpu() - c) / (time.time() - t0)
-    m = re.search(r"phys_footprint: ([\d.]+) (\w+)", sh("sudo", "footprint", "-p", str(P.pid)).stdout)
-    RES[label] = dict(cpu=round(c, 1), mb=m and f"{m[1]} {m[2]}"); note("medida", label, RES[label])
+    m = [re.search(r"phys_footprint: ([\d.]+) (\w+)", sh("sudo", "footprint", "-p", p).stdout) for p in procs()]
+    RES[label] = dict(cpu=round(c, 1), mb=[f"{x[1]} {x[2]}" for x in m if x]); note("medida", label, RES[label])
+    if c > 3: sh("sample", str(P.pid), "2", "-file", f"{out}/muestra-{label}.txt")
 DEVS = []
 def attach(img, mount=True):
     f = f"{tmp}/{img}"; shutil.copy(f"{images}/{img}", f)
@@ -100,7 +109,11 @@ def main():
     if b: click(name(b).split(" | ")[0]); shot("11-licencias", 1.5); ax("key", 53, 0)
     stop()
     # un disco duro externo: cada lectura tarda
-    start(XFDEFRAG_SLOW_READ_US="12000"); see("PENDRIVE", 30); ax("front"); v = video("12-disco-lento", 12); click("PENDRIVE"); time.sleep(1.5); shot("12-disco-lento-leyendo"); v.wait(); see("Los más troceados", 200); shot("12b-disco-lento", 1); stop()
+    start(XFDEFRAG_SLOW_READ_US="12000"); see("PENDRIVE", 30); ax("front"); v = video("12-disco-lento", 12); click("PENDRIVE"); time.sleep(1.5); shot("12-disco-lento-leyendo"); v.wait(); see("Agrupar también", 200); shot("12b-disco-lento", 1)
+    if "nueva" in sys.argv:
+        click("Analizar otra vez"); time.sleep(2); shot("12c-releyendo"); t = time.time(); click("Cancelar"); see("Elige una unidad", 60); note("cancelar", round(time.time() - t, 1)); shot("12d-cancelado", 1); see("PENDRIVE", 30)
+        click("PENDRIVE"); time.sleep(2); t = time.time(); P.terminate(); P.wait(60); note("cerrar leyendo", round(time.time() - t, 1)); return
+    stop()
 try: main()
 except BaseException as e: note("ERROR", repr(e)); shot("ERROR"); raise
 finally:
