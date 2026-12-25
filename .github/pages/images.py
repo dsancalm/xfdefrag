@@ -6,6 +6,7 @@
 
 For each source (captured at deviceScaleFactor 2) writes web/img/NAME-2x.avif,
 NAME-2x.webp, NAME.avif, NAME.webp and NAME.png (1x, the fallback).
+The page in English has its own: the same NAME with -en (app-copia-claro-en).
 Needs Pillow 11.3 or later (AVIF support).
 """
 import os

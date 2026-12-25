@@ -93,19 +93,20 @@
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Descargar XFDefrag</a>
         <a class="btn btn-outline" href="#como-funciona"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1"/></svg>Cómo funciona</a>
       </div>
+      <p class="get-note" id="get-hint" role="status"></p>
       <small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m9 12 2 2 4-4"/></svg>Gratis y de código abierto <b>·</b> Licencia MIT</small>
     </div>
-    <div class="art"><img src="img/unidad.webp" width="1448" height="1086" alt="" fetchpriority="high"></div>
+    <div class="art"><picture><source type="image/avif" srcset="img/unidad.avif 724w, img/unidad-2x.avif 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)"><img src="img/unidad.webp" srcset="img/unidad.webp 724w, img/unidad-2x.webp 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)" width="1448" height="1086" alt="" fetchpriority="high"></picture></div>
   </div>
-  <div class="wrap" id="demo" hidden>
+  <div class="wrap" id="demo">
     <div class="simulator">
       <div class="controls">
         <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="m2 15 3-10q.3-1 2-1h10q1.7 0 2 1l3 10M6 17h.1m3 0h.1"/></svg>Mapa de la unidad</h2>
-        <ul><li>Contiguo</li><li>Fragmentado</li><li>Libre</li></ul>
-        <button type="button" id="simulate"><span aria-hidden="true"></span><span>Simular desfragmentación</span></button>
+        <ul><li>En uso</li><li>En piezas</li><li>Libre</li><li>Leyendo</li><li>Escribiendo</li></ul>
+        <button type="button" id="simulate" data-pause="Pausar" data-resume="Reanudar" data-again="Repetir la simulación" data-running="Simulando la desfragmentación." data-done="Simulación completa. Ningún archivo en piezas."><span aria-hidden="true"></span><span>Simular desfragmentación</span><span aria-hidden="true"></span></button>
       </div>
-      <div class="blocks" aria-hidden="true"></div>
-      <p role="status" class="visually-hidden"></p>
+      <canvas data-scene="cover" aria-hidden="true"></canvas>
+      <p role="status" class="visually-hidden" id="demo-status"></p>
     </div>
   </div>
 </section>
@@ -125,18 +126,18 @@
       <li id="paso-unidad">
         <h3>Elige la unidad</h3>
         <p>Conecta el pendrive, la tarjeta o el disco: sale en la lista en unos segundos, sin pulsar nada. Al elegirlo, el sistema te pide permiso una vez para usarlo. Los discos internos salen con «Mostrar también discos no extraíbles», y también puedes abrir una imagen de disco.</p>
-        <figure><a class="zoom" href="img/app-unidades-claro.png" data-big="img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-unidades-claro.avif 1040w, img/app-unidades-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-unidades-claro.webp 1040w, img/app-unidades-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-unidades-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Lista de unidades conectadas, con el nombre, el tipo y la capacidad de cada una; arriba, el aviso Escaneando."></picture></span></a><figcaption>Solo salen las unidades extraíbles. La lista se refresca sola cada 3 segundos.</figcaption></figure>
+        <figure><a class="zoom" href="img/app-unidades-claro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-unidades-claro.avif 1040w, img/app-unidades-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-unidades-claro.webp 1040w, img/app-unidades-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-unidades-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Lista de unidades conectadas, con el nombre, el tipo y la capacidad de cada una; arriba, el aviso Escaneando."></picture></span></a><figcaption>Solo salen las unidades extraíbles. La lista se refresca sola cada 3 segundos.</figcaption></figure>
       </li>
       <li id="paso-plan">
         <h3>Revisa el plan y empieza</h3>
         <p>Analiza la unidad sin cambiar nada y te enseña el mapa y los archivos más troceados. Después calcula el plan, también sin escribir. Mientras trabaja, ves cuánto tiempo lleva y cuánto le queda. La unidad queda desmontada y puedes detenerlo cuando quieras: deshace el movimiento en curso y los archivos quedan enteros.</p>
-        <figure><a class="zoom" href="img/app-analisis-claro.png" data-big="img/app-analisis-claro-2x"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="img/app-analisis-oscuro.avif 1040w, img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="img/app-analisis-oscuro.webp 1040w, img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="img/app-analisis-claro.avif 1040w, img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-analisis-claro.webp 1040w, img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-analisis-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="La app de XFDefrag tras analizar un pendrive exFAT de 268 MB: a la izquierda, el mapa de la unidad con las zonas en piezas en rojo; a la derecha, el total de 115 archivos en piezas, los más troceados y el botón Desfragmentar."></picture></span></a><figcaption>Análisis de una unidad exFAT con 115 archivos fragmentados.</figcaption></figure>
-        <figure><a class="zoom" href="img/app-progreso-oscuro.png" data-big="img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-progreso-oscuro.avif 1040w, img/app-progreso-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-progreso-oscuro.webp 1040w, img/app-progreso-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progreso al 54 %: el mapa de la unidad mientras agrupa el espacio libre; a la derecha, archivos, pasos, velocidad, tiempo transcurrido y tiempo restante, y el botón Detener."></picture></span></a><figcaption>Al 54 %, agrupando el espacio libre. Quedan 10 segundos.</figcaption></figure>
+        <figure><a class="zoom" href="img/app-analisis-claro.png"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="img/app-analisis-oscuro.avif 1040w, img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="img/app-analisis-oscuro.webp 1040w, img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="img/app-analisis-claro.avif 1040w, img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-analisis-claro.webp 1040w, img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-analisis-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="La app de XFDefrag tras analizar un pendrive exFAT de 268 MB: a la izquierda, el mapa de la unidad con las zonas en piezas en rojo; a la derecha, el total de 115 archivos en piezas, los más troceados y el botón Desfragmentar."></picture></span></a><figcaption>Análisis de una unidad exFAT con 115 archivos fragmentados.</figcaption></figure>
+        <figure><a class="zoom" href="img/app-progreso-oscuro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-progreso-oscuro.avif 1040w, img/app-progreso-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-progreso-oscuro.webp 1040w, img/app-progreso-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progreso al 54 %: el mapa de la unidad mientras agrupa el espacio libre; a la derecha, archivos, pasos, velocidad, tiempo transcurrido y tiempo restante, y el botón Detener."></picture></span></a><figcaption>Al 54 %, agrupando el espacio libre. Quedan 10 segundos.</figcaption></figure>
       </li>
       <li id="paso-resultado">
         <h3>Comprueba el resultado</h3>
         <p>Al terminar, relee el volumen entero para comprobar que no hay errores y te enseña el antes y el ahora. La unidad se vuelve a montar al volver a la lista o cerrar la app.</p>
-        <figure><a class="zoom" href="img/app-resultado-claro.png" data-big="img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-resultado-claro.avif 1040w, img/app-resultado-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-resultado-claro.webp 1040w, img/app-resultado-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-resultado-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Resultado: ningún archivo en piezas y una tabla que compara antes y ahora."></picture></span></a><figcaption>Ningún archivo en piezas, en 23 segundos.</figcaption></figure>
+        <figure><a class="zoom" href="img/app-resultado-claro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-resultado-claro.avif 1040w, img/app-resultado-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="img/app-resultado-claro.webp 1040w, img/app-resultado-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="img/app-resultado-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Resultado: ningún archivo en piezas y una tabla que compara antes y ahora."></picture></span></a><figcaption>Ningún archivo en piezas, en 23 segundos.</figcaption></figure>
       </li>
     </ol>
   </div>
@@ -160,7 +161,12 @@
     </div>
     <div>
       <table class="bars">
-        <caption>Piezas de los 8 archivos más troceados</caption>
+        <caption>Piezas de los 8 archivos más troceados
+          <ul class="legend" aria-hidden="true">
+            <li><span class="key before"></span>Antes</li>
+            <li><span class="key after"></span>Después</li>
+          </ul>
+        </caption>
         <thead><tr><th scope="col">Archivo</th><th scope="col">Piezas</th></tr></thead>
         <tbody>
           <tr class="file"><th scope="row"><code>/DEEP/a/F0186.BIN</code><span class="size">5,98 MiB</span></th><td><span class="bar before" data-v="118"><i></i>118<span class="what"> antes</span></span><span class="bar after" data-v="1"><i></i>1<span class="what"> después</span></span></td></tr>
@@ -173,10 +179,6 @@
           <tr class="file"><th scope="row"><code>/DEEP/F0229.BIN</code><span class="size">4,11 MiB</span></th><td><span class="bar before" data-v="79"><i></i>79<span class="what"> antes</span></span><span class="bar after" data-v="1"><i></i>1<span class="what"> después</span></span></td></tr>
         </tbody>
       </table>
-      <ul class="legend" aria-hidden="true">
-        <li><span class="key before"></span>Antes</li>
-        <li><span class="key after"></span>Después</li>
-      </ul>
     </div>
   </div>
 </section>
@@ -210,20 +212,20 @@
         </li>
       </ol>
     </div>
-    <figure class="cuts-shot"><a class="zoom" href="img/app-recuperar-oscuro.png" data-big="img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif 1040w, img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 600px, 92vw"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp 1040w, img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 600px, 92vw"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption>Una unidad tras un corte, lista para repararla.</figcaption></figure>
+    <figure class="cuts-shot"><a class="zoom" href="img/app-recuperar-oscuro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-recuperar-oscuro.avif 1040w, img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 600px, 92vw"><source type="image/webp" srcset="img/app-recuperar-oscuro.webp 1040w, img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 600px, 92vw"><img src="img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Pantalla para recuperar una unidad tras un corte, con los pasos que va a dar y el botón Reparar ahora."></picture></span></a><figcaption>Una unidad tras un corte, lista para repararla.</figcaption></figure>
   </div>
 </section>
 
 <section class="section" id="caracteristicas" aria-labelledby="carac-titulo">
   <div class="wrap">
     <div class="section-head">
-      <h2 id="carac-titulo">Lo que hace</h2>
+      <h2 id="carac-titulo">Características</h2>
     </div>
     <ul class="bento">
       <li class="tile tile-copy">
         <h3>Copia en una pieza</h3>
         <p>Pon en cola los archivos que quieras y XFDefrag los copia a la unidad uno detrás de otro, cada uno en un solo bloque. Si es uno solo, puedes elegir su hueco en el mapa. Útil para imágenes <code>.iso</code> o <code>.img</code> y discos virtuales.</p>
-        <figure><a class="zoom" href="img/app-copia-claro.png" data-big="img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif 1040w, img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="img/app-copia-claro.webp 1040w, img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Cuatro archivos en cola para copiarlos a la unidad, con el sitio donde irá cada uno marcado en el mapa."></picture></span></a><figcaption>Cuatro archivos en cola. El mapa enseña dónde irá cada uno.</figcaption></figure>
+        <figure><a class="zoom" href="img/app-copia-claro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif 1040w, img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="img/app-copia-claro.webp 1040w, img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Cuatro archivos en cola para copiarlos a la unidad, con el sitio donde irá cada uno marcado en el mapa."></picture></span></a><figcaption>Cuatro archivos en cola. El mapa enseña dónde irá cada uno.</figcaption></figure>
       </li>
       <li class="tile tile-formats">
         <h3>exFAT y FAT32</h3>
@@ -267,8 +269,8 @@
     </div>
     <div class="faq-list">
       <details open>
-        <summary>¿Para qué sirve desfragmentar una tarjeta SD o un pendrive?</summary>
-        <p>En una tarjeta SD o un SSD la fragmentación no los hace más lentos. Desfragmentar sirve cuando necesitas que un archivo quede en una sola pieza, como una imagen de disco para un emulador o un aparato que lo exija.</p>
+        <summary>¿Para qué sirve desfragmentar?</summary>
+        <p>En un disco duro se nota en la velocidad: con un archivo troceado, el cabezal tiene que saltar de una pieza a otra. La fragmentación no hace más lenta una tarjeta SD ni un SSD. Ahí sirve cuando necesitas que un archivo quede en una sola pieza, como una imagen de disco para un emulador o un aparato que lo exija.</p>
       </details>
       <details>
         <summary>¿Funciona en Windows?</summary>
@@ -323,7 +325,7 @@
       <li><a href="https://github.com/dsancalm/xfdefrag/releases"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>Releases</a><span>notas y versiones anteriores</span></li>
     </ul>
 
-    <div class="first-run">
+    <div class="first-run" id="primera-vez">
       <h3>Abrir la app por primera vez</h3>
       <dl>
         <div><dt>macOS</dt><dd>La app no está firmada con un certificado de Apple, así que la primera vez macOS no la abre. Ve a Ajustes del Sistema, Privacidad y seguridad, pulsa «Abrir igualmente» y confirma.</dd></div>
@@ -413,6 +415,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   </a>
   <p class="get-links"><a href="#archivos">Todas las descargas</a></p>
 </template>
+<template id="get-mac-first">La primera vez, macOS no la abre: <a href="#primera-vez">cómo abrirla</a>.</template>
 <template id="get-linux-x64">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
@@ -447,10 +450,10 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 
 <dialog class="viewer" id="viewer" aria-label="Captura ampliada">
   <figure>
-    <div class="viewer-img"></div>
+    <div class="viewer-img" tabindex="0"></div>
     <figcaption></figcaption>
   </figure>
-  <button class="close" type="button" aria-label="Cerrar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  <button class="close" type="button" autofocus aria-label="Cerrar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
 </dialog>
 </body>
 </html>

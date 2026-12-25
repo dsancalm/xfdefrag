@@ -20,7 +20,7 @@
   function colours(el) {
     var cs = getComputedStyle(el);
     function v(k) { return cs.getPropertyValue(k).trim(); }
-    return { well: v('--map-well'), free: v('--map-free'), used: v('--map-used'), frag: v('--map-frag'),
+    return { well: v('--map-well'), free: v('--map-free'), rim: v('--map-rim'), used: v('--map-used'), frag: v('--map-frag'),
       sys: v('--map-sys'), read: v('--map-read'), write: v('--map-write') };
   }
 
@@ -37,7 +37,9 @@
   function cell(g, col, cls, x, y, s) {
     var u = s / 8, r = u * 1.4;
     switch (cls) {
-      case FREE: box(g, col.free, x, y, s, s, r); break;
+      case FREE:
+        if (col.rim) { box(g, col.rim, x, y, s, s, r); x += 1; y += 1; s -= 2; r -= 1; }
+        box(g, col.free, x, y, s, s, r); break;
       case USED: box(g, col.used, x, y, s, s, r); break;
       case FRAG: {
         var gap = Math.max(1, Math.round(u * 1.5)), h = (s - gap) / 2;
@@ -97,6 +99,13 @@
     return { cells: c, steps: steps };
   }
 
+  // The cover's map has no system cells: its legend does not name them.
+  function coverScene(cols, rows) {
+    var s = defragScene(cols, rows, 23, { fill: 0.66, per: 20, maxSize: 6 });
+    s.cells.fill(USED, 0, 3);
+    return s;
+  }
+
   function findRun(v, len) {
     var run = 0;
     for (var i = 0; i < v.length; i++) {
@@ -143,7 +152,9 @@
   // `fit`: the cells fill the width of the canvas exactly, from its left
   // edge, and as many rows as its height holds (a figure inside a tile).
   // Without it the map keeps its pitch and hugs the right edge of the page.
+  // `button`: the scene is driven by that button (see control()).
   var SCENES = {
+    cover: { pitch: 16, fit: true, button: 'simulate', build: coverScene, step: 420, delay: 900 },
     closing: { pitch: 15, build: function (cols, rows) { return defragScene(cols, rows, 23, { fill: 0.68, per: 44 }); }, step: 260, delay: 600 },
     gather: { pitch: 11, fit: true, build: gatherScene, step: 170, delay: 500 }
   };
@@ -157,6 +168,7 @@
     this.done = false;
     this.visible = false;
     this.elapsed = 0;
+    if (this.scene.button) control(this, document.getElementById(this.scene.button));
     this.layout();
   }
 
@@ -172,7 +184,7 @@
     this.start = built.cells;
     this.steps = built.steps;
     this.view = new Uint8Array(built.cells);
-    if (this.done || reduced.matches) this.finish();
+    if (this.done || (reduced.matches && !this.paused)) this.finish();
     else this.replay(Math.max(0, this.elapsed - sc.delay));
     this.draw();
   };
@@ -211,10 +223,11 @@
     for (var i = 0; i < this.view.length; i++) {
       cell(g, col, this.view[i], px(x0 + (i % this.cols) * pitch), px(Math.floor(i / this.cols) * pitch), px(s));
     }
+    if (this.show) this.show();
   };
 
   Map.prototype.tick = function (dt) {
-    if (this.done || !this.visible || document.hidden) return false;
+    if (this.done || this.paused || !this.visible || document.hidden) return false;
     this.elapsed += dt;
     var t = this.elapsed - this.scene.delay;
     if (t <= 0) return true;
@@ -222,6 +235,37 @@
     this.draw();
     return !this.done;
   };
+
+  // The cover's map plays once it is on screen; its button pauses it, goes on
+  // and plays it again. Under reduced motion it waits for the button, which
+  // then shows the result at once.
+  function control(map, button) {
+    var label = button.children[1], percent = button.children[2], first = label.textContent;
+    var status = document.getElementById('demo-status'), asked = false;
+    var unit = document.documentElement.lang === 'es' ? '\u00a0%' : '%';
+    map.paused = reduced.matches;
+    function played() { return map.elapsed - map.scene.delay; }
+    map.show = function () {
+      var t = played(), running = t > 0 && !map.paused, words = button.dataset;
+      button.className = map.done ? 'done' : running ? 'running' : '';
+      label.textContent = map.done ? words.again : running ? words.pause : t > 0 ? words.resume : first;
+      percent.textContent = running && !map.done ? Math.floor(100 * t / (map.steps.length * map.scene.step)) + unit : '';
+      if (map.done && asked) { status.textContent = words.done; asked = false; }
+    };
+    button.addEventListener('click', function () {
+      var running = !map.done && !map.paused && played() > 0;
+      if (map.done) { map.done = false; map.elapsed = 0; map.view.set(map.start); }
+      else if (reduced.matches) { asked = true; map.finish(); }
+      map.paused = running || reduced.matches;
+      if (!map.paused) {
+        map.elapsed = Math.max(map.elapsed, map.scene.delay + 1);
+        map.visible = asked = true;
+        status.textContent = button.dataset.running;
+      }
+      map.draw();
+      kick();
+    });
+  }
 
   // ------------------------------------------------------------------ wiring
 
