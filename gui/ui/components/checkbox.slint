@@ -2,7 +2,7 @@
 // The checkbox of shadcn/ui with its label; `help`: a line of small print below.
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { Icon, Icons } from "icon.slint";
+import { DrawnIcon, Icons } from "icon.slint";
 import { Bare, BareSmall } from "text.slint";
 
 export component Checkbox inherits Rectangle {
@@ -32,7 +32,7 @@ export component Checkbox inherits Rectangle {
             background: root.checked ? Theme.primary : Theme.input.transparentize(Theme.is-dark ? 70% : 100%);
             animate background, border-color { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
         }
-        if root.checked: Icon { source: Icons.check; size: 14px; color: Theme.primary-foreground; }
+        if root.checked: DrawnIcon { source: Icons.check; size: 14px; color: Theme.primary-foreground; wait: 60ms; takes: 200ms; }
         FocusRing { active: keys.ring; radius: 4px; }
     }
     VerticalLayout {

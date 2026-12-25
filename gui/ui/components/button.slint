@@ -15,8 +15,6 @@ export component Button inherits Rectangle {
     in property <string> icon;
     in property <length> icon-size: 16px;
     in property <color> icon-color: fg;
-    /// Of the whole button, inside a dialog that grows.
-    in property <float> zoom: 1;
     /// The name, when there is no text.
     in property <string> label: text;
     in property <bool> enabled: true;
@@ -40,13 +38,12 @@ export component Button inherits Rectangle {
         : hover ? Theme.accent
         : variant == ButtonVariant.outline ? Theme.background : Theme.accent.transparentize(100%);
     // brightness(1.1) and brightness(0.9)
-    // as if half there over the panel: the renderer fades each layer on its own, and the text would go too
     property <bool> off: !enabled || idle;
-    property <brush> face: off && filled ? base.mix(Theme.card, 0.5) : down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
-    property <float> press: down ? 0.98 : 1;
-    property <float> scale: press * zoom;
+    // off, a filled one goes grey but its text can still be read
+    property <brush> face: off && filled ? Theme.muted : down ? base.darker(0.111) : filled && hover ? base.brighter(0.1) : base;
+    property <float> scale: down ? 0.98 : 1;
     animate face { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
-    animate press { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
+    animate scale { duration: down ? 75ms : 150ms; easing: Motion.std; enabled: Motion.on; }
 
     height: size == ButtonSize.sm ? 32px : size == ButtonSize.lg ? 44px : size == ButtonSize.icon ? 36px : variant == ButtonVariant.link ? 24px : 36px;
     min-width: size == ButtonSize.icon ? self.height : row.preferred-width;
@@ -86,7 +83,7 @@ export component Button inherits Rectangle {
             drop-shadow-color: !root.filled ? transparent : Theme.is-dark ? #00000080 : #1C1B1938;
         }
         // light from above, inside the edge
-        if root.filled: Rectangle {
+        if root.filled && !root.off: Rectangle {
             x: 1px; y: 1px;
             width: parent.width - 2px; height: parent.height - 2px;
             border-radius: 8.6px;
@@ -102,7 +99,7 @@ export component Button inherits Rectangle {
             if root.icon != "": Icon { source: root.icon; size: root.icon-size; color: root.icon-color; }
             if root.text != "": Bare {
                 text: root.text;
-                color: root.off && root.filled ? root.fg.mix(Theme.card, 0.5) : root.fg;
+                color: root.off && root.filled ? Theme.muted-foreground : root.fg;
                 font-size: root.font-size * root.scale;
                 font-weight: root.font-weight;
                 vertical-alignment: center;

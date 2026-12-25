@@ -14,7 +14,7 @@ export struct Notice { icon: Glyph, warning: bool, destructive: bool, title: str
 /// A line of small print with its icon; `strong` goes first, in bold.
 export struct Note { icon: Glyph, tone: Tone, strong: string, text: string }
 export enum DriveKind { usb, sd, disk }
-export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-full: string, kind: DriveKind }
+export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-short: string, place-full: string, kind: DriveKind }
 export enum FigureKind { text, num, bytes }
 /// A row of figures. With `kind` num or bytes the value runs from `from` to `to` (Fmt.num, Fmt.bytes) and ends as `value`.
 export struct Figure { label: string, was: string, value: string, kind: FigureKind, from: float, to: float }
@@ -34,6 +34,7 @@ export global Fmt {
     pure callback t(string) -> string;
     pure callback num(float) -> string;
     pure callback bytes(float) -> string;
+    pure callback percent(float) -> string;
     /// The text cut at its spaces: for a paragraph with two weights.
     pure callback words(string) -> [string];
     /// The next option that what was typed takes to, from `at`; -1: none.
@@ -58,6 +59,14 @@ export global Map {
     callback resized();
     callback moved(length, length);
     callback clicked(length, length);
+    /// The place of the file, framed: one cell among thousands is hard to find.
+    in property <bool> spot;
+    in property <length> spot-x;
+    in property <length> spot-y;
+    in property <length> spot-width;
+    in property <length> spot-height;
+    /// what is under the pointer, when it can be chosen
+    in property <string> hint;
     // the two small maps of the drive list (32 columns, 4 rows)
     in property <image> demo-before;
     in property <image> demo-after;
@@ -119,6 +128,7 @@ export global State {
     in property <[Notice]> notices;
     in property <[FileRow]> files;
     in property <string> more-label; // see all, see fewer; empty: no button
+    in property <bool> nothing; // to defragment: the copy is the main button
     in property <string> listed-note;
     in property <bool> consolidate;
 
@@ -209,6 +219,8 @@ export global Act {
 
     callback set-consolidate(bool);
     callback toggle-files();
+    /// how many of them fit in the panel
+    callback fit-files(int);
     callback open-copy();
     callback open-format();
 

@@ -51,7 +51,8 @@ fn drive(device: &str, name: &str, fs: &str, size: f64, at: &str, kind: DriveKin
         name: s(name),
         fs: s(fs),
         size: s(bytes(size)),
-        place: s(place),
+        place: s(&place),
+        place_short: s(place),
         place_full: s(at),
         kind,
     }

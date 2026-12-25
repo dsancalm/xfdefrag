@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { Theme } from "../theme/tokens.slint";
+import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
@@ -19,49 +19,61 @@ export component Analysis inherits Side {
         Rise { Heading { text: State.title; grab: true; } }
         Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
     }
-    if State.fault.title == "" && State.analysis-ready: SideText {
+    if State.fault.title == "" && State.analysis-ready: panel := SideText {
         Rise { Heading { text: State.title; grab: true; } }
         Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
         for notice[i] in State.notices: Rise { order: 2 + i; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
         if State.files.length > 0: Rise {
             order: min(4, 2 + State.notices.length);
             Rectangle { height: 24px; }
-            Body { text: Fmt.t("analysis.top"); font-weight: 600; }
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Body { text: Fmt.t("analysis.top"); font-weight: 600; horizontal-stretch: 1; }
+                if State.more-label != "": Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } }
+            }
             Rectangle { height: 8px; }
         }
         if State.files.length > 0: Rise {
             order: min(4, 3 + State.notices.length);
-            for file[i] in State.files: Rectangle {
-                height: i == 0 ? 56px : 57px;
-                accessible-role: AccessibleRole.text;
-                accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
-                if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
-                HorizontalLayout {
-                    padding-top: i == 0 ? 8px : 9px;
-                    padding-bottom: 8px;
-                    spacing: 12px;
-                    VerticalLayout {
-                        alignment: start;
-                        horizontal-stretch: 1;
-                        min-width: 0;
-                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
-                        Rectangle { height: 1.5px; }
-                        BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
-                    }
-                    VerticalLayout {
-                        alignment: start;
-                        Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
-                        Rectangle { height: 3px; }
-                        BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+            property <int> fit: floor((panel.height - self.y - 24px) / 57px);
+            changed fit => { Act.fit-files(self.fit); }
+            init => { Act.fit-files(self.fit); }
+            Rectangle {
+                height: rows.preferred-height;
+                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                clip: self.height != rows.preferred-height;
+                rows := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    for file[i] in State.files: Rectangle {
+                        height: i == 0 ? 56px : 57px;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
+                        if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+                        HorizontalLayout {
+                            padding-top: i == 0 ? 8px : 9px;
+                            padding-bottom: 8px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: start;
+                                horizontal-stretch: 1;
+                                min-width: 0;
+                                Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
+                                Rectangle { height: 1.5px; }
+                                BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
+                                Rectangle { height: 3px; }
+                                BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+                            }
+                        }
                     }
                 }
             }
-        }
-        if State.more-label != "": Rise {
-            order: 4;
-            Rectangle { height: 8px; }
-            HorizontalLayout { alignment: start; Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } } }
-            if State.listed-note != "": VerticalLayout { padding-top: 4px; Tiny { text: State.listed-note; } }
+            if State.listed-note != "": VerticalLayout { padding-top: 8px; Tiny { text: State.listed-note; } }
         }
     }
 
@@ -77,8 +89,8 @@ export component Analysis inherits Side {
             toggled(on) => { Act.set-consolidate(on); }
         }
         Rectangle { height: 0; }
-        Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
-        Button { variant: ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
+        Button { size: ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        Button { variant: State.nothing ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
         Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
     }
 }

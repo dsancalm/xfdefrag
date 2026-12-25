@@ -51,9 +51,8 @@ export component RadioCards inherits Rectangle {
                 height: parent.height * (touch.pressed ? 0.98 : 1);
                 border-radius: 9.6px;
                 border-width: 1px;
-                border-color: Theme.input;
-                background: touch.has-hover ? Theme.accent : Theme.background;
-                opacity: parent.on ? 1 : 0.5;
+                border-color: parent.on ? Theme.input : Theme.border;
+                background: !parent.on ? Theme.card : touch.has-hover ? Theme.accent : Theme.background;
                 animate background, width, height { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
                 VerticalLayout {
                     padding: 8px;
@@ -61,7 +60,7 @@ export component RadioCards inherits Rectangle {
                     padding-right: 13px;
                     spacing: 2px;
                     alignment: start;
-                    Bare { text: option.name; font-weight: 600; }
+                    Bare { text: option.name; font-weight: 600; color: on ? Theme.foreground : Theme.muted-foreground; }
                     BareTiny { text: option.note; }
                 }
             }

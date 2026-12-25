@@ -7,7 +7,7 @@
 
 use crate::{AppWindow, Map, State, Theme, ThemeMode};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, Rgba8Pixel};
-use slint::{SharedPixelBuffer, Timer, TimerMode, VecModel, Weak};
+use slint::{SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -197,7 +197,7 @@ pub struct Shown {
     pub targets: Vec<(usize, usize)>,
     /// cells to mark: 1 (copy: the gaps the file fits in)
     pub marks: Option<Vec<u8>>,
-    /// the drive is being read and there are no cells yet: a sweep crosses the map
+    /// the drive is being read: a sweep crosses the map, over the cells of before
     pub scan: bool,
     /// work under way: a cell changes when it does, never later in a sweep
     pub live: bool,
@@ -220,7 +220,8 @@ struct MapView {
     targets_start: f64,
     /// the targets are not yet painted at rest
     targets_moving: bool,
-    /// a gap is being chosen: the rest of the map stands aside, since then
+    /// a gap is being chosen, or the drive read again: the rest of the map
+    /// stands aside, since then
     aside: bool,
     aside_start: f64,
     marks_start: f64,
@@ -303,7 +304,7 @@ impl MapView {
             self.marks_start = start;
             self.turning = true;
         }
-        let aside = !new.live && (new.marks.is_some() || !new.targets.is_empty());
+        let aside = !new.live && (new.scan || new.marks.is_some() || !new.targets.is_empty());
         if aside != self.aside {
             (self.aside, self.aside_start) = (aside, start);
             self.turning = true;
@@ -668,6 +669,7 @@ struct Panel {
     painted: Cell<f64>,
     gather: Timer,
     pick: RefCell<Box<dyn Fn(usize)>>,
+    tell: RefCell<Box<dyn Fn(usize) -> SharedString>>,
 }
 
 /// The maps of the window.
@@ -690,6 +692,7 @@ impl MapPanel {
             painted: Cell::new(0.),
             gather: Timer::default(),
             pick: RefCell::new(Box::new(|_| {})),
+            tell: RefCell::new(Box::new(|_| SharedString::default())),
         }));
         let g = app.global::<Map>();
         g.set_rows(ModelRc::from(panel.0.rows.clone()));
@@ -703,8 +706,11 @@ impl MapPanel {
         g.on_resized(move || p.refresh());
         let p = panel.clone();
         g.on_moved(move |x, y| {
-            let over = p.marked(x, y).is_some();
-            p.app().global::<Map>().set_pointer(over);
+            let over = p.marked(x, y);
+            let (app, tell) = (p.app(), p.0.tell.borrow());
+            let g = app.global::<Map>();
+            g.set_pointer(over.is_some());
+            g.set_hint(over.map_or(SharedString::default(), &*tell));
         });
         let p = panel.clone();
         g.on_clicked(move |x, y| {
@@ -719,6 +725,11 @@ impl MapPanel {
     /// buttons that do the same.
     pub fn on_pick(&self, f: impl Fn(usize) + 'static) {
         *self.0.pick.borrow_mut() = Box::new(f);
+    }
+
+    /// What the pointer over a marked cell shows.
+    pub fn on_tell(&self, f: impl Fn(usize) -> SharedString + 'static) {
+        *self.0.tell.borrow_mut() = Box::new(f);
     }
 
     /// The window draws.
@@ -769,6 +780,7 @@ impl MapPanel {
         let live = shown.live;
         map.set(self.now(), shown, motion);
         drop(map);
+        self.frame_target();
         // the engine tells more often than the window draws
         let coming = live && self.app().global::<Map>().get_moving();
         if !coming || !self.waits() {
@@ -833,10 +845,36 @@ impl MapPanel {
             fit(&mut map, g.get_width(), cols);
             g.set_cols(cols as i32);
         }
+        self.frame_target();
         for map in &mut *self.0.demo.borrow_mut() {
             fit(map, g.get_demo_width(), 32);
         }
         self.paint();
+    }
+
+    /// Frames the place of the file, if it is one. What was under the pointer
+    /// may no longer be there to choose.
+    fn frame_target(&self) {
+        let app = self.app();
+        let (g, map) = (app.global::<Map>(), self.0.map.borrow());
+        if map.shown.marks.is_none() {
+            g.set_pointer(false);
+            g.set_hint(SharedString::default());
+        }
+        if let ([(a, b)], false) = (&map.shown.targets[..], map.rows.is_empty()) {
+            let (top, last) = (a / map.cols, b / map.cols);
+            let (left, right) = match top == last {
+                true => (a % map.cols, b % map.cols),
+                false => (0, map.cols - 1),
+            };
+            let on_screen = |px: usize| (px as f64 / map.dpr) as f32;
+            let side = map.masks.side;
+            g.set_spot_x(on_screen(map.px(left)));
+            g.set_spot_y(on_screen(map.px(top)));
+            g.set_spot_width(on_screen(map.px(right) + side - map.px(left)));
+            g.set_spot_height(on_screen(map.px(last) + side - map.px(top)));
+        }
+        g.set_spot(map.shown.targets.len() == 1);
     }
 
     pub fn swatch(&self, what: Swatch) -> Image {
@@ -1072,12 +1110,16 @@ mod tests {
     #[test]
     fn with_less_motion_asked_for_the_new_map_is_there_at_once() {
         let mut b = bench(vec![]);
-        let shown = Shown {
+        let shown = |scan| Shown {
             cells: full_but(10, 5),
-            scan: true,
+            scan,
             ..Default::default()
         };
-        b.map.set(0., shown, false);
+        b.map.set(0., shown(true), false);
+        b.frame();
+        assert!(!b.map.moves());
+        b.map.painted = 0;
+        b.map.set(0., shown(false), false);
         b.frame();
         assert_eq!(b.map.painted, 2048);
         assert_eq!(b.colour(9), LIGHT[USED]);
@@ -1130,6 +1172,22 @@ mod tests {
         b.run(3000.);
         assert!(b.run(1000.) > 0);
         assert!(b.map.moves());
+        b.set(full(), |_| ());
+        b.run(5000.);
+        assert!(!b.map.moves());
+        assert!(b.all() == rest(full()));
+    }
+
+    #[test]
+    fn a_drive_read_again_keeps_its_map_in_the_background_and_the_sweep_goes_over_it() {
+        // the map of before standing still looked like an app that hangs
+        let mut b = bench(full());
+        b.run(400.);
+        b.set(full(), |s| s.scan = true);
+        b.run(1000.);
+        assert!(b.map.moves());
+        let used = |b: &Bench| (0..64).filter(|i| b.colour(*i) == LIGHT[USED]).count();
+        assert_eq!(used(&b), 0);
         b.set(full(), |_| ());
         b.run(5000.);
         assert!(!b.map.moves());

@@ -36,7 +36,6 @@ export component Ask inherits Rectangle {
             property <bool> open: root.open;
             property <float> k;
             property <float> rise: 1; // only on the way in
-            property <float> s: 0.95 + 0.05 * k;
             animate k { duration: root.open ? 250ms : 150ms; easing: Motion.settle; enabled: Motion.on; }
             animate rise { duration: 250ms; easing: Motion.settle; enabled: Motion.on; }
             init => { k = 1; rise = 0; }
@@ -52,7 +51,7 @@ export component Ask inherits Rectangle {
             Rectangle { background: Theme.is-dark ? #00000099 : #00000066; opacity: parent.k; TouchArea { } }
             Panel {
                 y: (parent.height - self.height) / 2 + 12px * parent.rise;
-                width: 384px * parent.s;
+                width: 384px;
                 height: box.preferred-height;
                 opacity: parent.k;
                 face: Theme.popover;
@@ -60,19 +59,18 @@ export component Ask inherits Rectangle {
                 accessible-label: root.title;
                 accessible-description: root.mono == "" ? root.body : root.mono + ". " + root.body;
                 box := VerticalLayout {
-                    property <float> s: parent.width / 384px;
-                    padding: 24px * s;
-                    Body { text: root.title; font-size: 16px * s; leading: 24px * s; font-weight: 600; }
-                    Rectangle { height: 6px * s; }
-                    if root.mono != "": Small { text: root.mono; font-size: 13px * s; leading: 18px * s; font-family: Theme.font-mono; color: Theme.foreground; }
-                    if root.mono != "": Rectangle { height: 8px * s; }
-                    Small { text: root.body; font-size: 13px * s; leading: 18px * s; }
-                    Rectangle { height: 20px * s; }
+                    padding: 24px;
+                    Body { text: root.title; font-size: 16px; leading: 24px; font-weight: 600; }
+                    Rectangle { height: 6px; }
+                    if root.mono != "": Small { text: root.mono; font-size: 13px; leading: 18px; font-family: Theme.font-mono; color: Theme.foreground; }
+                    if root.mono != "": Rectangle { height: 8px; }
+                    Small { text: root.body; font-size: 13px; leading: 18px; }
+                    Rectangle { height: 20px; }
                     HorizontalLayout {
                         alignment: end;
-                        spacing: 8px * s;
-                        keep := Button { variant: ButtonVariant.outline; text: root.keep; zoom: s; enabled: !root.busy; clicked => { if root.open { root.answered(false); } } }
-                        Button { variant: root.destructive ? ButtonVariant.destructive : ButtonVariant.default; text: root.go; zoom: s; enabled: !root.busy; clicked => { if root.open { root.answered(true); } } }
+                        spacing: 8px;
+                        keep := Button { variant: ButtonVariant.outline; text: root.keep; enabled: !root.busy; clicked => { if root.open { root.answered(false); } } }
+                        Button { variant: root.destructive ? ButtonVariant.destructive : ButtonVariant.default; text: root.go; enabled: !root.busy; clicked => { if root.open { root.answered(true); } } }
                     }
                 }
             }

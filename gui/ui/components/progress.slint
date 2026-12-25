@@ -17,9 +17,10 @@ export component Progress inherits Rectangle {
     accessible-value-maximum: 100;
 
     Rectangle {
-        x: (root.value - 1) * parent.width;
+        // begun, it is seen: on a big drive 1 % takes minutes
+        x: (root.value > 0 ? max(root.value, 4px / parent.width) : 0) * parent.width - parent.width;
         border-radius: 4px;
         background: Theme.primary;
-        animate x { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
+        animate x { duration: 600ms; easing: Motion.settle; enabled: Motion.on; }
     }
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import { Motion } from "../theme/tokens.slint";
 import { Act, Fmt, Glyph, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Icons } from "../components/icon.slint";
@@ -27,7 +28,14 @@ export component Working inherits Side {
             Rectangle { height: 20px; }
             HorizontalLayout {
                 spacing: 12px;
-                Body { text: State.percent-text; font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1; }
+                Body {
+                    // it runs along with the bar
+                    property <float> part: State.percent;
+                    animate part { duration: 600ms; easing: Motion.settle; enabled: Motion.on; }
+                    text: part == State.percent ? State.percent-text : Fmt.percent(part);
+                    accessible-label: State.percent-text;
+                    font-size: 48px; leading: 48px; font-weight: 600; letter-spacing: -1.2px; wrap: no-wrap; horizontal-stretch: 1;
+                }
                 // on the same baseline
                 VerticalLayout { padding-top: 26.5px; Muted { text: State.of-text; font-size: 13px; leading: 18.57px; wrap: no-wrap; } }
             }

@@ -35,10 +35,12 @@ export component Page inherits ScrollArea {
     VerticalLayout {
         alignment: start;
         HorizontalLayout {
+            // 24 from the edge, as the map; in the middle when there is room
+            padding-left: max(0px, (root.width - 668px) / 2);
             alignment: start;
             VerticalLayout {
                 width: min(620px, root.width);
-                padding: 48px;
+                padding: 24px;
                 padding-top: 24px;
                 padding-bottom: 40px;
                 Rise { Badge { text: root.text; } }

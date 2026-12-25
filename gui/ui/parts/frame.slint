@@ -67,7 +67,7 @@ export component TopBar inherits Rectangle {
         }
         Rectangle { width: 1px; height: 20px; background: Theme.border; }
         // the last one takes what is left
-        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: 0; horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { Tip { text: State.name; } } }
+        Body { text: State.name; font-size: 16px; leading: 24px; font-weight: 600; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { Tip { text: State.name; } } }
         if State.fs != "": Muted { text: State.fs; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
         if State.size != "": Muted { text: State.size; font-size: 13px; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
         if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 1; Tooltip { Tip { text: State.device; } } }
@@ -146,13 +146,40 @@ export component MapPanel inherits ScrollArea {
                     image-rendering: pixelated;
                     accessible-role: none;
                 }
+                Rectangle {
+                    // it closes in on its place, and goes from one to the next
+                    property <float> far: Map.spot ? 0 : 1;
+                    animate far { duration: 320ms; easing: Motion.settle; enabled: Motion.on; }
+                    property <length> out: 5px + 14px * far;
+                    property <length> at-x: Map.spot-x;
+                    property <length> at-y: Map.spot-y;
+                    property <length> wide: Map.spot-width;
+                    property <length> high: Map.spot-height;
+                    animate at-x, at-y, wide, high { duration: 320ms; easing: Motion.settle; enabled: Motion.on && Map.spot; }
+                    visible: Map.spot;
+                    x: at-x - out;
+                    y: at-y - out;
+                    width: wide + 2 * out;
+                    height: high + 2 * out;
+                    border-radius: 6px;
+                    border-width: 2px;
+                    border-color: Theme.foreground;
+                    opacity: 1 - far;
+                }
                 // with the mouse only: the screen that lets choose has buttons that do the same
-                TouchArea {
+                touch := TouchArea {
                     mouse-cursor: Map.pointer ? pointer : default;
                     // `moved` comes only with the button down
                     pointer-event(e) => { if e.kind == PointerEventKind.move { Map.moved(self.mouse-x, self.mouse-y); } }
                     changed has-hover => { Map.moved(self.mouse-x, self.mouse-y); }
                     clicked => { Map.clicked(self.mouse-x, self.mouse-y); }
+                    if touch.has-hover && Map.hint != "": Tip {
+                        x: clamp(parent.mouse-x - self.width / 2, 0px, parent.width - self.width);
+                        y: parent.mouse-y < self.height + 10px ? parent.mouse-y + 22px : parent.mouse-y - self.height - 10px;
+                        width: self.preferred-width;
+                        height: self.preferred-height;
+                        text: Map.hint;
+                    }
                 }
             }
             if State.map-empty != "": Panel {
@@ -162,21 +189,24 @@ export component MapPanel inherits ScrollArea {
                 empty := BareMuted { text: State.map-empty; wrap: no-wrap; }
             }
         }
-        if State.legend.length > 0: FlexboxLayout {
-            padding-top: 9px;
-            spacing-horizontal: 20px;
-            spacing-vertical: 6px;
-            flex-wrap: wrap;
-            for item in State.legend: HorizontalLayout {
-                spacing: 6px;
-                VerticalLayout {
-                    alignment: center;
-                    Image { source: item.image; width: item.image.width * 1phx; height: item.image.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
+        if State.legend.length > 0: Rise {
+            order: 2;
+            FlexboxLayout {
+                padding-top: 9px;
+                spacing-horizontal: 20px;
+                spacing-vertical: 6px;
+                flex-wrap: wrap;
+                for item in State.legend: HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image { source: item.image; width: item.image.width * 1phx; height: item.image.height * 1phx; image-fit: fill; image-rendering: pixelated; accessible-role: none; }
+                    }
+                    Tiny { text: item.label; wrap: no-wrap; }
                 }
-                Tiny { text: item.label; wrap: no-wrap; }
             }
         }
-        if State.facts.length > 0: VerticalLayout { padding-top: 24px; Facts { } }
+        if State.facts.length > 0: Rise { order: 3; Rectangle { height: 24px; } Facts { } }
         @children
     }
 }
@@ -208,10 +238,13 @@ export component SideText inherits ScrollArea {
 export component SideActions inherits Rectangle {
     vertical-stretch: 0;
     Rectangle { y: 0; height: 1px; background: Theme.border; }
-    VerticalLayout {
-        padding: 24px;
-        padding-top: 17px;
-        spacing: 8px;
-        @children
+    Rise {
+        order: 2;
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 17px;
+            spacing: 8px;
+            @children
+        }
     }
 }

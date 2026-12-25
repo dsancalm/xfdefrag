@@ -60,11 +60,15 @@ export component Icon inherits Path {
 
 /// An icon that draws itself, each line at once.
 export component DrawnIcon inherits Icon {
+    in property <duration> wait: 80ms;
+    in property <duration> takes: 620ms;
     property <float> left: 1; // of the line still to draw
     // The array has to be a literal: the offset hides what is still to draw.
     stroke-dash-array: [96px, 96px];
     stroke-dash-offset: left > 0 ? 96px - (1 - left) * root.size * 64 / 24 : 0px;
-    animate left { delay: 160ms; duration: 620ms; easing: Motion.settle; enabled: Motion.on; }
+    animate left { delay: root.wait; duration: root.takes; easing: Motion.settle; enabled: Motion.on; }
+    // the round ends of a line not yet begun would be dots
+    stroke: left < 1 ? self.color : transparent;
     init => { left = 0; }
 }
 

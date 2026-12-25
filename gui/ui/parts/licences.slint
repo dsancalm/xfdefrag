@@ -46,8 +46,8 @@ export component Licences inherits Rectangle {
             Rectangle { background: Theme.is-dark ? #00000099 : #00000066; opacity: parent.k; TouchArea { clicked => { root.hide(); } } }
             Panel {
                 y: (parent.height - self.height) / 2 + 12px * parent.rise;
-                width: min(672px, parent.width - 64px) * (0.95 + 0.05 * parent.k);
-                height: (parent.height - 64px) * (0.95 + 0.05 * parent.k);
+                width: min(672px, parent.width - 64px);
+                height: parent.height - 64px;
                 opacity: parent.k;
                 face: Theme.popover;
                 accessible-role: groupbox;
@@ -94,7 +94,7 @@ export component Licences inherits Rectangle {
                                     Tiny { text: Fmt.t("licenses.systemBody"); }
                                 }
                                 if i > 0 && i != list.own: Rectangle { height: 17px; Rectangle { y: 0; height: 1px; background: Theme.border; } }
-                                Tiny { text: licence.names; font-weight: 600; color: Theme.foreground; }
+                                Tiny { text: licence.names; color: Theme.foreground; }
                                 Rectangle { height: 8px; }
                                 StyledText {
                                     text: @markdown("\{licence.text}");

@@ -13,7 +13,7 @@ use crate::flow::{
     base, dir_of, label_ok, released_note, App, Data, Drive as FlowDrive, FormatFs, FormatSize,
     Info, Kind, Problem, RecoverKind, System,
 };
-use crate::gaps::cell_of;
+use crate::gaps::{cell_of, clusters_of, gaps_for};
 use crate::i18n::{block_size, bytes, duration, num, percent, roughly, seek, t, tn, tv};
 use crate::map::{parse_cells, MapPanel, Shown, Swatch};
 use crate::queue::Obstacle;
@@ -26,8 +26,10 @@ use crate::{
 const TICK: f64 = 0.5;
 /// The two clicks of a double click (seconds).
 const DOUBLE_CLICK: f64 = 0.5;
-/// How many of the files in pieces show at first.
-const FEW: usize = 5;
+/// How many of the files in pieces show at first, at least: more if they fit.
+const FEW: usize = 3;
+/// From this much on (bytes), a job on a hard disk takes hours.
+const LONG: u64 = 50_000_000_000;
 
 /// The lists of State. Each keeps its rows: only those that change are written,
 /// or their animations would start again and the keyboard would lose its place.
@@ -151,6 +153,8 @@ pub struct View<S: System> {
     pending: Cell<bool>,
     /// all the files in pieces, not only the first ones
     see_all: Cell<bool>,
+    /// how many fit in the panel
+    fit: Cell<usize>,
     /// the texts of the legend shown
     legend: RefCell<Vec<&'static str>>,
 }
@@ -169,12 +173,14 @@ impl<S: System> View<S> {
             pressed: Cell::new(f64::NEG_INFINITY),
             pending: Cell::new(false),
             see_all: Cell::new(false),
+            fit: Cell::new(FEW),
             legend: RefCell::default(),
         });
         let fmt = win.global::<Fmt>();
         fmt.on_t(|key| t(&key).into());
         fmt.on_num(|n| num(n as f64).into());
         fmt.on_bytes(|n| bytes(n as f64).into());
+        fmt.on_percent(|n| shown_percent(n as f64).into());
         fmt.on_words(|s| {
             let words = s.split_whitespace().map(SharedString::from);
             ModelRc::new(VecModel::from_iter(words))
@@ -187,6 +193,9 @@ impl<S: System> View<S> {
         view.listen(&win.global::<Act>());
         let app = view.app.clone();
         view.map.on_pick(move |cell| app.pick_gap_at(cell));
+        let app = view.app.clone();
+        view.map
+            .on_tell(move |cell| gaps_at(&app.data(), cell).into());
         let v = view.clone();
         view.app.on_change(move || v.changed());
         view.refresh();
@@ -271,6 +280,12 @@ impl<S: System> View<S> {
         on!(on_toggle_files, |v| {
             v.see_all.set(!v.see_all.get());
             v.refresh();
+        });
+        // not at once: it is said while the panel is laid out
+        on!(on_fit_files, |v, n| {
+            if v.fit.replace(FEW.max(n as usize)) != v.fit.get() {
+                v.changed();
+            }
         });
         on!(on_open_copy, |v| v.app.open_copy());
         on!(on_open_format, |v| v.open_format());
@@ -502,7 +517,7 @@ impl<S: System> View<S> {
         s.set_cell_note(match map {
             Some(m) => {
                 let size = (m.per * m.cluster_size) as f64;
-                tv("map.cell", &[("a", block_size(size))]).into()
+                tv("map.cell", &[("a", bytes(size))]).into()
             }
             None => SharedString::default(),
         });
@@ -550,7 +565,7 @@ impl<S: System> View<S> {
             cells: parse_cells(cells),
             targets: m.targets.clone(),
             marks: m.marks.clone(),
-            scan: m.scan && empty,
+            scan: m.scan,
             live: m.live,
         };
         self.map.show(Some((device, shown)));
@@ -628,20 +643,29 @@ impl<S: System> View<S> {
                 p.go_enabled = true;
                 // only for what a format mends: an old FAT16, a damaged or half-formatted volume; one
                 // with no FAT or exFAT boot sector it cannot (the engine finds no volume there)
-                if ["old_fat", "unsupported", "inconsistent", "io"].contains(&&*problem.code) {
+                if ["old_fat", "unsupported", "inconsistent"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
                 }
             }
         } else if let Some(a) = ready {
             let frag = a.frag.as_ref();
             let n_files = frag.map_or(0, |f| f.files);
+            let bare = a.info.files == 0;
             p.title = match n_files {
+                0 if bare => t("analysis.titleEmpty").into(),
                 0 => t("analysis.title0").into(),
                 n => tn(n, "analysis.title1", "analysis.title"),
             };
             let mut lead = vec![];
             if n_files == 0 {
-                lead.push(t("analysis.lead0").into());
+                lead.push(
+                    t(if bare {
+                        "analysis.leadEmpty"
+                    } else {
+                        "analysis.lead0"
+                    })
+                    .into(),
+                );
             }
             if let Some(f) = frag.filter(|f| f.folders > 0) {
                 lead.push(tn(f.folders, "analysis.folders1", "analysis.folders"));
@@ -654,11 +678,14 @@ impl<S: System> View<S> {
             p.lead = lead.join(" ");
             p.notices = analysis_notices(d);
             p.go = t("analysis.defrag").into();
-            p.go_enabled = true;
+            p.go_enabled = !bare;
+            let folders = frag.map_or(0, |f| f.folders);
+            s.set_nothing(bare || n_files + folders == 0 && !d.consolidate);
 
             let list: Vec<_> = a.files.iter().filter(|f| f.pieces > 1).collect();
             let all = self.see_all.get();
-            let some = if all { list.len() } else { FEW };
+            let few = self.fit.get();
+            let some = if all { list.len() } else { few };
             files.extend(list.iter().take(some).map(|f| FileRow {
                 path: (&f.path).into(),
                 name: base(&f.path).into(),
@@ -666,7 +693,7 @@ impl<S: System> View<S> {
                 pieces: tv("analysis.pieces", &[("n", num(f.pieces as f64))]).into(),
                 size: bytes(f.size as f64).into(),
             }));
-            if list.len() > FEW {
+            if list.len() > few {
                 more = if all {
                     t("analysis.seeFewer").into()
                 } else {
@@ -726,7 +753,11 @@ impl<S: System> View<S> {
             if d.fs().is_empty() {
                 linux.tail = tv("dirty.linuxOr", &[("a", "fsck.exfat".into())]).into();
             }
-            vec![linux, step("dirty.mac", t("dirty.macHow"))]
+            vec![if cfg!(target_os = "macos") {
+                step("dirty.mac", t("dirty.macHow"))
+            } else {
+                linux
+            }]
         } else {
             vec![
                 step("recover.s1", t("recover.s1b")),
@@ -1044,6 +1075,7 @@ fn plan(d: &Data, s: &State) -> Panel {
         back_enabled: !d.busy,
         map: Some(MapState {
             empty: t("map.reading"),
+            scan: d.plan.is_none(),
             ..MapState::default()
         }),
         facts: facts(d),
@@ -1113,9 +1145,20 @@ fn plan(d: &Data, s: &State) -> Panel {
             t("plan.unplugRest").into(),
         ),
     ];
+    let solid = d.analysis.as_ref().is_some_and(|a| a.info.media == "solid");
+    if !solid && r.is_some_and(|r| r.bytes_copied >= LONG) {
+        let long = t("plan.long").into();
+        p.notes.insert(0, note(Glyph::Info, Tone::Plain, "", long));
+    }
     p.go = t("plan.go").into();
     p.go_enabled = true;
     p
+}
+
+/// As the progress screen says it.
+fn shown_percent(part: f64) -> String {
+    let digits = if part < 0.1 { 1000.0 } else { 100.0 };
+    percent((part * digits).floor() / digits)
 }
 
 // ---- 4 · progress -------------------------------------------------------
@@ -1125,7 +1168,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let dry = d.plan_result.as_ref();
     let copying = d.kind == Kind::Copy;
     let phase = p.map_or("start", |p| &p.phase);
-    // Percentage: bytes copied over those of the dry run (defrag) or of the whole queue (copy).
+    // Percentage: bytes copied over those of the dry run (defrag), or bytes copied and read back
+    // over twice those of the whole queue (copy: it reads them back when all are written).
     let total = if copying {
         p.map_or(0, |p| p.bytes_total)
     } else {
@@ -1134,11 +1178,23 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let done = p.map_or(0, |p| p.bytes_copied);
     let marking = p.filter(|p| p.phase == "mark_contiguous" && p.items > 0);
     let marked = marking.map_or((0, 0), |p| (p.item.saturating_sub(1), p.items));
-    let part = |(n, of): (u64, u64)| (n as f64 / of as f64 * 100.0).floor();
+    // the first ones with a decimal: on a big drive 1 % takes minutes
+    let part = |(n, of): (u64, u64)| {
+        let part = n as f64 / of as f64 * 100.0;
+        if part < 10.0 {
+            (part * 10.0).floor() / 10.0
+        } else {
+            part.floor()
+        }
+    };
     let pct = if phase == "done" && !d.stopping {
         100.0
     } else if total > 0 {
-        part((done, total)).min(99.0)
+        let (n, of) = match p {
+            Some(p) if copying => (done + p.bytes_verified, 2 * total),
+            _ => (done, total),
+        };
+        part((n, of)).min(99.0)
     } else if marking.is_some() {
         part(marked) // there was nothing to move
     } else {
@@ -1169,6 +1225,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_file_full(path.into());
     s.set_phase(if d.finishing {
         t("progress.finishing").into()
+    } else if d.stopping {
+        SharedString::default() // the title and the line below say it
     } else {
         t(&format!("phase.{phase}")).into()
     });
@@ -1498,6 +1556,11 @@ fn change(label: &str, kind: FigureKind, was: u64, now: u64) -> Figure {
     }
 }
 
+/// A number and its unit, that a line never parts.
+fn whole(size: String) -> String {
+    size.replace(' ', "\u{a0}")
+}
+
 /// The volume's figures, below its map.
 fn facts(d: &Data) -> Vec<Fact> {
     let Some(a) = &d.analysis else {
@@ -1518,7 +1581,10 @@ fn facts(d: &Data) -> Vec<Fact> {
         (_, 0 | 1) => t("facts.oneHole").into(),
         (_, n) => {
             let largest = bytes(a.info.largest_free as f64);
-            tv("facts.holes", &[("n", num(n as f64)), ("a", largest)])
+            tv(
+                "facts.holes",
+                &[("n", num(n as f64)), ("a", whole(largest))],
+            )
         }
     };
     let cluster = block_size(a.info.cluster_size as f64);
@@ -1531,7 +1597,7 @@ fn facts(d: &Data) -> Vec<Fact> {
         fact(
             "facts.capacity",
             bytes(total as f64),
-            tv("facts.clusters", &[("a", cluster)]),
+            tv("facts.clusters", &[("a", whole(cluster))]),
         ),
         fact("facts.used", bytes(used as f64), percent(part)),
         fact(
@@ -1561,6 +1627,11 @@ fn drive_row(d: &FlowDrive) -> Drive {
     } else {
         DriveKind::Disk
     };
+    // the folder it is on is enough where there is no room for all of it
+    let short = match d.mounted_at.rsplit_once('/') {
+        Some((up, last)) if !up.is_empty() => format!("…/{last}"),
+        _ => d.mounted_at.clone(),
+    };
     // FAT12/16: the engine refuses them ("old_fat") but formats them. Only
     // udisks2 (Linux) tells them apart before a check; on macOS the check says so.
     let (place, full) = if d.fs == "FAT12" || d.fs == "FAT16" {
@@ -1576,6 +1647,11 @@ fn drive_row(d: &FlowDrive) -> Drive {
         name: shown_label(d).into(),
         fs: (&d.fs).into(),
         size: bytes(d.size as f64).into(),
+        place_short: if full == d.mounted_at {
+            short.into()
+        } else {
+            place.clone().into()
+        },
         place: place.into(),
         place_full: full.into(),
         kind,
@@ -1649,6 +1725,9 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     };
     let (strong, text) = match (queue.len(), no) {
         (1, Obstacle::TooLarge) => (t("copy.tooLarge").into(), t("copy.tooLargeRest").into()),
+        (1, _) if d.analysis.as_ref().is_some_and(|a| a.info.free_bytes == 0) => {
+            (t("copy.noFit").into(), t("copy.noRoom").into())
+        }
         (1, _) => {
             let largest = d.analysis.as_ref().map_or(0, |a| a.info.largest_free);
             let vars = [("a", bytes(largest as f64))];
@@ -1664,6 +1743,22 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
         }
     };
     note(Glyph::CircleX, Tone::Destructive, &strong, text)
+}
+
+/// The gaps that reach map cell `cell`, as the pointer over it tells them.
+fn gaps_at(d: &Data, cell: usize) -> String {
+    let Some(a) = &d.analysis else {
+        return String::new();
+    };
+    let within = clusters_of(cell, a.map.as_ref().map_or(1, |m| m.per));
+    let gaps = gaps_for(&a.gaps, d.copy_clusters(), within);
+    let largest = gaps.iter().map(|g| g.len).max().unwrap_or(0);
+    let size = bytes((largest * a.info.cluster_size) as f64);
+    match gaps.len() {
+        0 => String::new(),
+        1 => tv("copy.gapOf", &[("a", size)]),
+        n => tv("facts.holes", &[("n", num(n as f64)), ("a", size)]),
+    }
 }
 
 /// The folders to copy to, the root first. Once each: a damaged volume can hold

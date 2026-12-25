@@ -80,13 +80,16 @@ component DriveRow inherits Rectangle {
             BareMuted { width: 44px; text: root.drive.fs; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
             BareMuted { width: 56px; text: root.drive.size; font-size: 13px; leading: 18.57px; wrap: no-wrap; }
             BareMuted {
-                text: root.drive.place;
+                // 124: the file system, the size and what parts them
+                property <bool> fits: whole.preferred-width <= device.x - 16px - 72px - 124px;
+                text: fits ? root.drive.place : root.drive.place-short;
                 font-size: 13px;
                 leading: 18.57px;
                 wrap: no-wrap;
                 overflow: elide;
                 horizontal-stretch: 1;
                 min-width: 0;
+                whole := BareMuted { visible: false; width: 0; height: 0; text: root.drive.place; font-size: 13px; wrap: no-wrap; }
                 if root.drive.place-full != "": Tooltip { Tip { text: root.drive.place-full; } }
             }
         }
@@ -148,7 +151,7 @@ export component Drives inherits Rectangle {
         VerticalLayout {
             padding: 24px;
             padding-top: 36px;
-            padding-left: 40px;
+            padding-left: 24px;
             padding-right: 32px;
 
             HorizontalLayout {
@@ -181,22 +184,32 @@ export component Drives inherits Rectangle {
 
             if State.not-mounted.title != "": VerticalLayout { padding-bottom: 16px; FaultBox { fault: State.not-mounted; } }
 
-            if State.drives.length > 0: VerticalLayout {
-                spacing: 8px;
-                for drive[i] in State.drives: slot := Rectangle {
-                    // it slides to its new place when the rows above come or go
-                    property <length> at: self.y;
-                    animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
-                    height: 68px;
-                    Rise {
-                        y: slot.at - slot.y;
-                        order: min(i, 8);
-                        step: 45ms;
-                        DriveRow { drive: drive; focused <=> root.focused; }
+            if State.drives.length > 0: Rectangle {
+                // what is below makes room as the rows come and go
+                height: State.drives.length * 76px - 8px;
+                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    for drive[i] in State.drives: slot := Rectangle {
+                        // it slides to its new place when the rows above come or go
+                        property <length> at: self.y;
+                        animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                        height: 68px;
+                        Rise {
+                            y: slot.at - slot.y;
+                            order: min(i, 8);
+                            step: 45ms;
+                            DriveRow { drive: drive; focused <=> root.focused; }
+                        }
                     }
                 }
             }
-            if State.drives.length == 0 && State.drives-loading: VerticalLayout { padding-top: 40px; padding-bottom: 40px; Muted { text: Fmt.t("drives.loading"); } }
+            if State.drives.length == 0 && State.drives-loading: Rise {
+                order: 8; // most times the list is there sooner
+                VerticalLayout { padding-top: 40px; padding-bottom: 40px; Muted { text: Fmt.t("drives.loading"); } }
+            }
             if State.drives.length == 0 && !State.drives-loading && State.no-udisks: Empty { icon: Icons.hard-drive; title: Fmt.t("drives.noUdisks.title"); text: Fmt.t("drives.noUdisks.body"); }
             if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title != "": FaultBox { fault: State.drives-fault; }
             if State.drives.length == 0 && !State.drives-loading && !State.no-udisks && State.drives-fault.title == "": Empty { icon: Icons.usb; title: Fmt.t("drives.empty.title"); text: Fmt.t("drives.empty.body"); }

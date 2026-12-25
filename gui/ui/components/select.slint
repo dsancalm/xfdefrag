@@ -87,7 +87,22 @@ export component Select inherits Rectangle {
             spacing: 10px;
             if root.icon != "": VerticalLayout { alignment: center; Icon { source: root.icon; color: Theme.muted-foreground; } }
             Bare { text: root.options[root.chosen].text; vertical-alignment: center; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; min-width: 0; }
-            VerticalLayout { alignment: center; Icon { source: Icons.chevron-down; color: Theme.muted-foreground; } }
+            VerticalLayout {
+                alignment: center;
+                Path { // chevron-down, that turns over: the software renderer has no rotation
+                    property <float> up: root.open ? 1 : 0;
+                    animate up { duration: root.open ? 200ms : 100ms; easing: Motion.settle; enabled: Motion.on; }
+                    width: 16px; height: 16px;
+                    viewbox-x: 1; viewbox-y: 1; viewbox-width: 22; viewbox-height: 22;
+                    stroke: Theme.muted-foreground;
+                    stroke-width: 16px * 2 / 24;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                    MoveTo { x: 6; y: 9 + 6 * up; }
+                    LineTo { x: 12; y: 15 - 6 * up; }
+                    LineTo { x: 18; y: 9 + 6 * up; }
+                }
+            }
         }
     }
     FocusRing { active: keys.ring; }
