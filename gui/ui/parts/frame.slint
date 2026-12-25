@@ -69,11 +69,11 @@ export component TopBar inherits Rectangle {
         }
         Separator { orientation: SeparatorOrientation.vertical; height: 20px; }
         // the last one takes what is left
-        Typography { variant: TypographyVariant.large; text: State.name; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { TooltipContent { text: State.name; } } }
+        Typography { variant: TypographyVariant.large; text: State.name; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, root.narrow ? 84px : 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { TooltipContent { text: State.name; } } }
         if State.fs != "": Typography { variant: TypographyVariant.small; text: State.fs; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
         if State.size != "": Typography { variant: TypographyVariant.small; text: State.size; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
         if !root.narrow: SelectableLine { text: State.device; horizontal-stretch: 0; Tooltip { TooltipContent { text: State.device; } } }
-        Rectangle { horizontal-stretch: root.narrow ? 0 : 1; }
+        if !root.narrow: Rectangle { }
         if State.can-reanalyze: Button {
             variant: ButtonVariant.ghost;
             size: ButtonSize.sm;

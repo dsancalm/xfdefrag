@@ -1899,10 +1899,23 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
                 Obstacle::TooLarge => "stops.too_large",
                 Obstacle::SameName => "stops.same_name",
             };
-            (format!("{}:", queue[i].name), t(key).into())
+            (format!("{}:", in_a_line(&queue[i].name)), t(key).into())
         }
     };
     note(Glyph::CircleX, Tone::Destructive, &strong, text)
+}
+
+/// A name as long as a line of the panel at most: its start and its end.
+fn in_a_line(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    match chars.len() {
+        0..=36 => name.into(),
+        n => chars[..24]
+            .iter()
+            .chain(&['…'])
+            .chain(&chars[n - 11..])
+            .collect(),
+    }
 }
 
 /// The gaps that reach map cell `cell`, as the pointer over it tells them.
