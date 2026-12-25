@@ -79,6 +79,11 @@
     if (!menu.contains(e.target)) toggleMenu(false);
     if (!languages.contains(e.target)) languages.open = false;
   });
+  // The keyboard moved on: an open menu would stay over the page.
+  document.addEventListener('focusin', e => {
+    if (!menu.contains(e.target) && !nav.contains(e.target)) toggleMenu(false);
+    if (!languages.contains(e.target)) languages.open = false;
+  });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (nav.classList.contains('open')) { toggleMenu(false); menu.focus(); }
@@ -117,7 +122,7 @@
     if (!/Linux/i.test(platform) && !/Linux/.test(ua)) return result('other');
 
     var hint = ua + ' ' + (navigator.platform || '');
-    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // 32-bit: no build
+    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b|riscv|ppc|loong/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // no build
     if (/aarch64|arm64|armv8/i.test(hint)) return result('linux-arm64');
     if (uad && uad.getHighEntropyValues) {
       return uad.getHighEntropyValues(['architecture', 'bitness']).then(function (v) {
@@ -148,9 +153,10 @@
     primary.replaceChildren(...button.cloneNode(true).childNodes);
     if (row) primary.href = button.href;
     if (hint) note.append(...hint.content.cloneNode(true).querySelector('p').childNodes);
-    if (found.os === 'mac') {
+    // Neither system opens the file as it comes: say so once it is on its way.
+    if (row) {
       primary.addEventListener('click', () => {
-        note.replaceChildren(document.getElementById('get-mac-first').content.cloneNode(true));
+        note.replaceChildren(document.getElementById('get-' + found.os.split('-')[0] + '-first').content.cloneNode(true));
       });
     }
   });
@@ -178,8 +184,8 @@
   }
 
   // -------------------------------------------------------------- steps list
-  // The list next to "how it works" marks the step whose screen is in the
-  // middle of the window.
+  // The list next to "how it works" marks the last step that has reached the
+  // middle of the window, also after a jump to the top.
 
   var stepLinks = document.querySelectorAll('.work-index a');
   if (stepLinks.length && 'IntersectionObserver' in window) {
@@ -190,13 +196,15 @@
       });
     };
     mark(stepLinks[0].hash.slice(1));
-    var steps = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) mark(e.target.id); });
+    var steps = new IntersectionObserver(function () {
+      var reached = Array.from(stepLinks).filter(function (a) { return document.querySelector(a.hash).getBoundingClientRect().top < innerHeight * 0.55; });
+      mark((reached.pop() || stepLinks[0]).hash.slice(1));
     }, { rootMargin: '-45% 0px -45% 0px' });
     stepLinks.forEach(function (a) {
       var step = document.getElementById(a.hash.slice(1));
       if (step) steps.observe(step);
     });
+    steps.observe(document.querySelector('.hero'));
   }
 
   // --------------------------------------------------------------- figures
