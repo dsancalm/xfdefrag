@@ -171,13 +171,20 @@ impl Drop for Auth {
 
 /// The system's administrator window, once: the right authopen checks to
 /// open `raw` for reading and writing (sys.openfile.readwrite.<path>, as
-/// `man authopen` names it). "permission" if the user cancels or is refused.
-fn authorize(raw: &str) -> Result<Auth, String> {
+/// `man authopen` names it). The question calls the drive by `name`, and by its
+/// device too. "permission" if the user cancels or is refused.
+fn authorize(raw: &str, name: &str) -> Result<Auth, String> {
     let right = CString::new(format!("sys.openfile.readwrite.{raw}")).map_err(|e| e.to_string())?;
+    let bsd = raw.trim_start_matches("/dev/r");
+    // a drive without a name goes by its device
+    let drive = match name.is_empty() || name.ends_with(bsd) {
+        true => bsd.to_string(),
+        false => format!("{name} ({bsd})"),
+    };
     let text = if crate::spanish() {
-        format!("XFDefrag necesita permiso para leer y escribir en la unidad {raw}.")
+        format!("XFDefrag necesita permiso para leer y escribir en la unidad {drive}.")
     } else {
-        format!("XFDefrag needs permission to read and write the drive {raw}.")
+        format!("XFDefrag needs permission to read and write the drive {drive}.")
     };
     let mut prompt = CString::new(text).map_err(|e| e.to_string())?.into_bytes();
     let mut item = AuthItem {
@@ -328,8 +335,8 @@ impl Held {
     /// Opens `dev` read-write, asking for the right first if the user
     /// cannot open it (then unmounting it, so that a refusal changes
     /// nothing); returns the raw descriptor (kept open here). Nothing to do
-    /// if it is open already and still reads.
-    pub fn acquire(&self, dev: &str) -> Result<i32, String> {
+    /// if it is open already and still reads. `name`: for the question.
+    pub fn acquire(&self, dev: &str, name: &str) -> Result<i32, String> {
         let bsd = bsd_name(dev).ok_or_else(|| "not_found".to_string())?;
         let mut held = self.open.lock().unwrap();
         if let Some(fd) = held.get(&bsd) {
@@ -346,7 +353,7 @@ impl Held {
         // A disk image attached by the user opens without a password.
         // SAFETY: craw is a NUL-terminated path that outlives the call.
         let auth = if unsafe { libc::access(craw.as_ptr(), libc::R_OK | libc::W_OK) } != 0 {
-            Some(authorize(&raw)?)
+            Some(authorize(&raw, name)?)
         } else {
             None
         };
@@ -495,17 +502,17 @@ mod tests {
         let dev = std::env::var("XFDEFRAG_TEST_DEVICE").expect("XFDEFRAG_TEST_DEVICE");
         let h = Held::default();
         if std::env::var_os("XFDEFRAG_TEST_DENIED").is_some() {
-            assert_eq!(h.acquire(&dev), Err("permission".to_string()));
+            assert_eq!(h.acquire(&dev, "USB"), Err("permission".to_string()));
             assert_eq!(h.fd(&dev), Err("not_open".to_string()));
             return;
         }
-        let fd = h.acquire(&dev).unwrap();
-        assert_eq!(h.acquire(&dev), Ok(fd)); // held: nothing asked again
+        let fd = h.acquire(&dev, "USB").unwrap();
+        assert_eq!(h.acquire(&dev, "USB"), Ok(fd)); // held: nothing asked again
         assert_eq!(h.fd(&dev), Ok(fd));
         assert_eq!(h.state(&dev), "none"); // it was not mounted
                                            // nor can anything else write to it meanwhile, a mount included
         let raw = format!("/dev/r{}", bsd_name(&dev).unwrap());
-        let auth = authorize(&raw).unwrap();
+        let auth = authorize(&raw, "").unwrap();
         assert!(authopen(&raw, &auth).is_err());
         assert_eq!(h.release(&dev, true), Ok("none"));
         assert_eq!(h.fd(&dev), Err("not_open".to_string()));

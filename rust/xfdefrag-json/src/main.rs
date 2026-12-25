@@ -166,6 +166,7 @@ fn main() {
     }
     let opts = RunOpts {
         stop: Arc::clone(&stop),
+        stop_reading: false, // the v1.3.0 did not (ADR-028)
         log: Some(Box::new(|t: &str| {
             let _ = io::stderr().write_all(t.as_bytes());
         })),

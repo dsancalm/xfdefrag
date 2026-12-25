@@ -207,8 +207,9 @@ pub struct Held {
 impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
     /// returns the raw descriptor (kept open here). Nothing to do if it is
-    /// open already and still reads.
-    pub fn acquire(&self, dev: &str) -> Result<i32, String> {
+    /// open already and still reads. udisks2 writes the question itself, with
+    /// the drive's name.
+    pub fn acquire(&self, dev: &str, _name: &str) -> Result<i32, String> {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {

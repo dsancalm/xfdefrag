@@ -45,6 +45,10 @@
 //! `io`) and the warning `media_failure` (it had none). Since v1.6.8
 //! `progress` also says how much of `bytes_copied` was read back and is right
 //! (`bytes_verified`, all but `format`; ADR-025).
+//!
+//! Since v1.7.1, with `RunOpts::stop_reading`, a stop also cuts the first
+//! reading of the volume, while nothing has been written (ADR-028): the run
+//! ends with 3 and no `info`; `defrag` still sends its `result`.
 
 pub mod args;
 pub mod commands;
@@ -77,6 +81,10 @@ pub struct RunOpts {
     /// Set it to stop the run safely ("Parar"; xfdefrag-json: "stop" or the
     /// end of stdin).
     pub stop: Arc<AtomicBool>,
+    /// A stop also cuts the first reading of `check`, `defrag` and `copy`,
+    /// before anything is written (ADR-028): exit 3, without `info`. The
+    /// v1.3.0 read it whole first, and so does the engine without this.
+    pub stop_reading: bool,
     /// Text for people (the C CLI's stderr); optional, not part of the
     /// contract.
     pub log: Option<LogFn>,
@@ -94,7 +102,11 @@ const ENGINE_STACK: usize = 16 << 20;
 /// (ADR-006); `sink` and `log` are called on the caller's thread, one item
 /// at a time, and the engine waits for each.
 pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
-    let RunOpts { stop, mut log } = opts;
+    let RunOpts {
+        stop,
+        stop_reading,
+        mut log,
+    } = opts;
     let (tx, rx) = mpsc::channel::<Out>();
     let (ack_tx, ack_rx) = mpsc::channel::<()>();
     std::thread::scope(|s| {
@@ -102,7 +114,7 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
             .name("xfdefrag-engine".into())
             .stack_size(ENGINE_STACK)
             .spawn_scoped(s, move || {
-                out::install(Run::with_link(stop, Link { tx, ack: ack_rx }));
+                out::install(Run::with_link(stop, stop_reading, Link { tx, ack: ack_rx }));
                 let rc = commands::main_cmd(args);
                 // always the last event (main() in C)
                 out::Event::new("done").u64("exit", rc as u64).emit();
@@ -146,6 +158,7 @@ mod tests {
         let l2 = Arc::clone(&logs);
         let opts = RunOpts {
             stop: Arc::new(AtomicBool::new(false)),
+            stop_reading: false,
             log: Some(Box::new(move |t: &str| {
                 if let Ok(mut s) = l2.lock() {
                     s.push_str(t);

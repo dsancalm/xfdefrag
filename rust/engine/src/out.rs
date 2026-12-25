@@ -46,6 +46,8 @@ pub(crate) struct Link {
 pub struct Run {
     /// `g_stop`: "Parar" in the app, "stop"/EOF on stdin for xfdefrag-json.
     pub stop: Arc<AtomicBool>,
+    /// RunOpts::stop_reading: a stop also cuts the first reading.
+    pub stop_reading: bool,
     /// `g_changed`: this run has written to the volume (never cleared).
     pub changed: bool,
     /// `g_verbose` (-v, repeatable).
@@ -61,6 +63,12 @@ pub struct Run {
     link: Option<Link>,
     /// Output when no caller is linked (unit tests).
     pub captured: Vec<Out>,
+    /// "Parar" comes during the read after this many (None: never), and the
+    /// bytes read from the drive once it has come.
+    #[cfg(test)]
+    pub(crate) stop_at_read: Option<u32>,
+    #[cfg(test)]
+    pub(crate) read_late: u64,
 }
 
 impl Default for Run {
@@ -68,6 +76,7 @@ impl Default for Run {
     fn default() -> Run {
         Run {
             stop: Arc::new(AtomicBool::new(false)),
+            stop_reading: false,
             changed: false,
             verbose: 0,
             quiet: false,
@@ -77,14 +86,19 @@ impl Default for Run {
             live: Live::default(),
             link: None,
             captured: Vec::new(),
+            #[cfg(test)]
+            stop_at_read: None,
+            #[cfg(test)]
+            read_late: 0,
         }
     }
 }
 
 impl Run {
-    pub(crate) fn with_link(stop: Arc<AtomicBool>, link: Link) -> Run {
+    pub(crate) fn with_link(stop: Arc<AtomicBool>, stop_reading: bool, link: Link) -> Run {
         Run {
             stop,
+            stop_reading,
             link: Some(link),
             ..Run::default()
         }
@@ -136,6 +150,26 @@ pub fn stopped() -> bool {
 #[cfg(test)]
 pub(crate) fn set_stop() {
     with_run(|r| r.stop.store(true, Ordering::SeqCst));
+}
+
+/// RunOpts::stop_reading
+pub fn stop_reading() -> bool {
+    with_run(|r| r.stop_reading)
+}
+
+/// A read of `n` bytes from the drive (tests).
+#[cfg(test)]
+pub(crate) fn note_read(n: usize) {
+    with_run(|r| {
+        if r.stop.load(Ordering::SeqCst) {
+            r.read_late += n as u64;
+        }
+        match &mut r.stop_at_read {
+            Some(0) => r.stop.store(true, Ordering::SeqCst),
+            Some(left) => *left -= 1,
+            None => {}
+        }
+    });
 }
 
 /// `g_changed`

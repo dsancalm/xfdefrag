@@ -426,6 +426,149 @@ fn a_password_not_given_goes_back_to_the_list_a_system_that_refuses_says_why() {
     never_says(&said, "Formatear");
 }
 
+/// The engine reads until it is asked to stop, `during` its reading.
+fn reads_until_stopped(b: &Rc<Bench>, during: impl Fn(&Bench) + 'static) {
+    let me = b.clone();
+    b.engine(move |_, _| {
+        let before = me.sys().stops.get();
+        during(&me);
+        assert_eq!(me.sys().stops.get(), before + 1, "asked to stop once");
+        Ok(3)
+    });
+}
+
+// A large drive takes minutes to read: going back is the way out, not closing
+// the app. It was unmounted to read it, so it has to be mounted again, and the
+// reading cut short is not a problem of the drive.
+#[test]
+fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
+    let b = Bench::unopened();
+    lists(&b, vec![usb()]);
+    let released = Rc::new(Cell::new(0));
+    let n = released.clone();
+    *b.sys().release.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    // the first reading, then «Analizar otra vez»
+    for (again, times) in [(false, 1), (true, 2)] {
+        if again {
+            b.engine(check);
+            b.choose(usb());
+        }
+        reads_until_stopped(&b, |b| {
+            b.app.cancel_reading();
+            b.app.cancel_reading(); // a double click
+            assert!(b.app.data().cancelling);
+        });
+        b.go(move |a| async move {
+            match again {
+                true => a.analyze().await,
+                false => a.choose(usb()).await,
+            }
+        });
+        let d = b.app.data();
+        assert_eq!(
+            (d.screen, d.busy, d.cancelling),
+            (Screen::Drives, false, false)
+        );
+        assert!(d.drive.is_none() && d.problem.is_none() && d.not_mounted.is_none());
+        assert_eq!(released.get(), times);
+        drop(d);
+        assert_eq!(labels(&b), ["USB"]);
+    }
+}
+
+#[test]
+fn a_plan_cancelled_goes_back_to_the_analysis_as_it_was() {
+    let b = Bench::new();
+    reads_until_stopped(&b, |b| {
+        assert_eq!(b.app.data().reading_since, Some(100.0));
+        b.app.cancel_reading();
+    });
+    b.go(|a| async move { a.make_plan().await });
+    let d = b.app.data();
+    assert_eq!(
+        (d.screen, d.busy, d.reading_since),
+        (Screen::Analysis, false, None)
+    );
+    assert!(d.analysis.is_some() && d.plan.is_none() && d.problem.is_none());
+    drop(d);
+    // there is nothing to cancel now, and the next run must not be stopped
+    b.app.cancel_reading();
+    assert_eq!(b.sys().stops.get(), 1);
+}
+
+// «Leyendo la unidad» while the password window waits is not true, and the
+// minutes the user takes to answer are not the drive's.
+#[test]
+fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
+    let b = Bench::unopened();
+    let wait_for_the_password = || {
+        let (answer, open) = later();
+        let open = RefCell::new(Some(open));
+        *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
+        b.go(|a| async move { a.choose(usb()).await });
+        let d = b.app.data();
+        assert_eq!((d.busy, d.opening, d.reading_since), (true, true, None));
+        answer
+    };
+    let answer = wait_for_the_password();
+    assert_eq!(*b.sys().asked_for.borrow(), "USB");
+    b.advance(60.0);
+    let (app, seen) = (b.app.clone(), Rc::new(Cell::new((true, None))));
+    let s = seen.clone();
+    b.engine(move |args, send| {
+        s.set((app.data().opening, app.data().reading_since));
+        check(args, send)
+    });
+    answer.try_send(Ok(())).unwrap();
+    b.settle();
+    assert_eq!(seen.get(), (false, Some(160.0)));
+    // open already, reading it again asks nothing
+    let (answer, open) = later();
+    let open = RefCell::new(Some(open));
+    *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
+    b.go(|a| async move { a.analyze().await });
+    assert!(!b.app.data().opening);
+    answer.try_send(Ok(())).unwrap();
+    b.settle();
+    back(&b);
+    // cancelled before there is a run to stop: none starts
+    let answer = wait_for_the_password();
+    b.engine(|_, _| panic!("it was cancelled"));
+    b.app.cancel_reading();
+    answer.try_send(Ok(())).unwrap();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Drives);
+}
+
+// The run cut short by closing says nothing of the drive: an error would flash
+// by while the window goes.
+#[test]
+fn closing_while_it_reads_shows_no_error() {
+    let b = Bench::new();
+    let close = |b: &Bench| b.go(|a| async move { a.stop_and_close().await });
+    reads_until_stopped(&b, close);
+    b.go(|a| async move { a.analyze().await });
+    assert!(b.app.data().problem.is_none() && b.app.data().busy);
+    assert_eq!(b.sys().quits.get(), 1);
+
+    // as the result of a job is read
+    let b = Bench::new();
+    let me = b.clone();
+    defragment(&b, 1000, move |args, send| {
+        if args[0] == "check" {
+            close(&me);
+            return Ok(3);
+        }
+        send(moved());
+        Ok(0)
+    });
+    assert_eq!(b.app.data().screen, Screen::Progress);
+    assert_eq!(b.sys().quits.get(), 1);
+}
+
 #[test]
 fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_said() {
     let b = Bench::new();
@@ -770,6 +913,7 @@ fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<
     b.engine(move |args, send| {
         let opts = xfdefrag_engine::RunOpts {
             stop: Default::default(),
+            stop_reading: true,
             log: None,
         };
         let exit = xfdefrag_engine::run(args, opts, &mut |e| {

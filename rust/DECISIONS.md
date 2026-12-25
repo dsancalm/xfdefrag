@@ -434,3 +434,21 @@ X11 y el teclado que winit abre al arrancar. Deja de hacer falta Safari 16.4 en 
 ventanas para elegir archivos ya no las pone GTK desde dentro de la app: las abre
 `xdg-desktop-portal` o, si no está, `zenity`. Las pruebas de extremo a extremo manejan la app por
 AT-SPI, como un lector de pantalla.
+
+## ADR-028: Parar corta también la primera lectura, si quien llama lo pide (v1.7.1)
+Status: accepted (2026-12-25)
+Context: El motor solo miraba la parada entre pasos. Al cerrar la app mientras leía la unidad había
+que esperar a que la leyera entera: 14,5 s medidos con un disco frenado, minutos con uno grande y
+lento. La v1.3.0 hace lo mismo, y `rust/eq` lo compara (`stop`, con la entrada cerrada desde el
+principio, y el `plan` que manda `defrag` aunque se pare enseguida).
+Decision: `RunOpts::stop_reading`. Con él, la primera lectura del volumen (`open_first` en
+`commands.rs`) va en trozos de 1 MiB y mira la parada antes de cada uno; si llega, la ejecución acaba
+con 3, sin `info`, sin errores ni avisos y sin mirar el diario, que a medio leer podría parecer roto.
+Solo vale mientras no se ha escrito nada: tras un `recover` que cambió algo, en el diario, en la
+verificación y en la comprobación final se lee como siempre. Es un campo de `RunOpts` y no un cambio
+del motor para que `xfdefrag-json`, que no lo pone, siga igual que la v1.3.0 (ADR-004). La app lo pone
+siempre. Una ejecución que acaba con 3 sin `info` no dice nada del volumen, así que la app no cambia
+lo que sabía de si se puede montar (`gui/src/engine.rs`).
+Consequences: La espera pasa a ser la del trozo en curso y, en FAT32, la de contar los clústeres ya
+leídos. Lo prueban `a_stop_ends_the_first_reading_at_once…` y `a_stop_at_any_read_of_a_defragmentation…`
+(`vol.rs`), que paran en cada una de las lecturas.
