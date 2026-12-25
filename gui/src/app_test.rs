@@ -441,6 +441,34 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
 }
 
 #[test]
+fn a_drive_that_cannot_be_read_is_not_offered_for_formatting_it_may_be_only_the_cable() {
+    let b = Bench::new();
+    b.engine(|_, send| {
+        send(error("io"));
+        Ok(1)
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "bien conectada");
+    never_says(&said, "Formatear");
+}
+
+#[test]
+fn an_empty_drive_is_said_to_be_so_and_has_nothing_to_defragment() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        check(args, &mut |mut e: Value| {
+            if e["event"] == "info" {
+                e["files"] = json!(0);
+            }
+            send(e);
+        })
+    });
+    b.choose(usb());
+    says(&b.screen(), "La unidad está vacía");
+}
+
+#[test]
 fn a_job_cut_off_on_another_computer_is_not_sent_to_the_system_repair_as_if_there_were_none() {
     let b = Bench::new();
     b.engine(|args, send| {
@@ -671,6 +699,25 @@ fn the_time_left_of_a_copy_counts_reading_it_back_and_nobody_knows_it_while_stop
         Ok(3)
     });
     assert_eq!(*said.borrow(), ["50 s", "20 s", "–"]);
+}
+
+#[test]
+fn a_copy_is_half_done_when_it_is_written_and_goes_on_while_it_is_read_back() {
+    // at 99 % for as long as it is checked, it looked like it hung
+    let b = Bench::new();
+    let said = Rc::new(RefCell::new(vec![]));
+    let (s, me) = (said.clone(), b.clone());
+    copy(&b, &[("/a", 1000)], move |send| {
+        let say = || s.borrow_mut().push(me.screen());
+        send(progress(1000, 1.0));
+        say();
+        let half = json!({ "phase": "verify", "bytes_verified": 500 });
+        send(with(progress(1000, 2.0), half));
+        say();
+        Ok(0)
+    });
+    says(&said.borrow()[0], "50 %");
+    says(&said.borrow()[1], "75 %");
 }
 
 #[test]

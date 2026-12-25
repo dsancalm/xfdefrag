@@ -784,6 +784,9 @@ impl<S: System> View<S> {
         if d.problem.is_none() || cut {
             p.title = of(dirty, "dirty.title", "recover.title").into();
             p.lead = of(dirty, "dirty.lead", "recover.lead").into();
+            if cut && !dirty && d.problem.as_ref().is_some_and(|p| p.code == "io") {
+                p.lead = format!("{} {}", t("recover.reconnect"), p.lead);
+            }
             if cut && d.kind == Kind::Copy {
                 copied = t("recover.copied");
             }
@@ -1297,6 +1300,11 @@ fn result(d: &Data, s: &State) -> Panel {
     let files = &w.files;
     let stopped = w.exit == 3;
     let copy = w.kind == Kind::Copy;
+    let dest = if files.dest == "/" {
+        tv("copy.rootOf", &[("a", d.drive_name().into())])
+    } else {
+        files.dest.clone()
+    };
     let failed: Vec<_> = files.left.iter().filter(|f| f.problem.is_some()).collect();
     let after = w.after.as_ref();
     let now_frag = after
@@ -1343,7 +1351,7 @@ fn result(d: &Data, s: &State) -> Panel {
             let vars = [
                 ("a", num(done as f64)),
                 ("b", num(all as f64)),
-                ("c", files.dest.clone()),
+                ("c", dest.clone()),
             ];
             lead.push(tv("result.copyQueue", &vars));
             if files.undone {
@@ -1355,7 +1363,7 @@ fn result(d: &Data, s: &State) -> Panel {
         } else if stopped {
             lead.push(t("result.copyStoppedLead").into());
         } else if let Some(f) = files.copied.first() {
-            let vars = [("a", f.name.clone()), ("b", files.dest.clone())];
+            let vars = [("a", f.name.clone()), ("b", dest.clone())];
             lead.push(tv("result.copyLead", &vars));
         }
         lead.push(mount);
