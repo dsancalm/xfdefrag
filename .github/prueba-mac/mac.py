@@ -69,15 +69,21 @@ DEVS = []
 def attach(img, mount=True):
     f = f"{tmp}/{img}"; shutil.copy(f"{images}/{img}", f)
     r = sh("hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage", *([] if mount else ["-nomount"]), f); note(r.stdout.strip(), r.stderr.strip()); DEVS.append(r.stdout.split()[0] if r.stdout else ""); return DEVS[-1]
+def paste(s):
+    """Pega con ⌘V; si no entra, lo dice y lo escribe."""
+    subprocess.run(["pbcopy"], input=s, text=True); ax("key", 9, 1); time.sleep(.6); subprocess.run(["pbcopy"], input="nada", text=True); ax("key", 0, 1); time.sleep(.3); ax("key", 8, 1); time.sleep(.5)
+    got = sh("pbpaste").stdout; note("⌘V en el panel:", got == s, got[-40:])
+    if got != s: ax("type", s)
 def pick(path):
     time.sleep(2); shot("dialogo-archivos") if not os.path.exists(f"{out}/dialogo-archivos.png") else None
-    ax("key", 5, 3); time.sleep(1.2); ax("type", path); time.sleep(.8); ax("key", 36, 0); time.sleep(1); ax("key", 36, 0); time.sleep(1)
+    ax("key", 5, 3); time.sleep(1.2); paste(path); time.sleep(.8); ax("key", 36, 0); time.sleep(1); ax("key", 36, 0); time.sleep(1)
 
 def main():
     if os.path.isdir(f"{images}/journal"): shutil.copytree(f"{images}/journal", f"{tmp}/journal")
     attach("pendrive.img"); attach("sd.img"); attach("interrupted.img", False)
     v = video("01-primera-apertura", 7); start(); v.wait(); ax("front"); see("PENDRIVE", 30); shot("01-unidades"); measure("unidades", 5)
     if theme == "claro": open(f"{out}/arbol.txt", "w").write("\n".join(f"{n['role']} {name(n)} {n['box']}" for n in nodes()))
+    for m in ax("menu"): note("menú", m)
     v = video("02-analisis", 7); click("PENDRIVE"); v.wait(); see("Los más troceados"); shot("02-analisis"); measure("analisis-quieto", 4)
     for w, h in ((900, 640), (1500, 950)): ax("size", w, h); shot(f"02-analisis-{w}", 1.5)
     ax("size", 1080, 740)
@@ -101,6 +107,10 @@ def main():
     click("Unidades"); see("SD_CAMARA", 60); shot("01b-unidades-otra-vez", 1)
     click("FOTOS"); see("repararla", 60); shot("09-reparar", 1); click("Reparar ahora"); see("Unidad reparada", 120); shot("09b-reparada", 1)
     click("Unidades"); see("SD_CAMARA"); click("SD_CAMARA"); see("Formatear…"); time.sleep(1); click("Formatear…"); see("Sistema de archivos"); shot("10-formatear", 1.5)
+    f = find("", "AXTextField")
+    if f and "nueva" in sys.argv:
+        x, y, w, h = f["box"]; ax("click", x + w / 2, y + h / 2); time.sleep(.4); ax("key", 0, 1); ax("type", "ABC"); time.sleep(.4); ax("key", 0, 1); ax("key", 8, 1); time.sleep(.3); ax("key", 9, 1); ax("key", 9, 1); time.sleep(.5)
+        note("⌘A ⌘C ⌘V ⌘V en el nombre:", name(find("", "AXTextField"))); shot("10e-nombre")
     c = find("", "AXPopUpButton") or find("", "AXComboBox")
     if c: x, y, w, h = c["box"]; ax("click", x + w / 2, y + h / 2); shot("10b-tamanos", .8); ax("key", 53, 0); time.sleep(.5)
     click("Formatear…"); see("¿Borrar todo"); shot("10c-confirmar", .8); click("Borrar y formatear"); see("Unidad formateada", 120); shot("10d-formateada", 1.5)

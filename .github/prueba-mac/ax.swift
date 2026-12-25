@@ -29,6 +29,14 @@ while let l = readLine() {
         var out: [[String: Any]] = []
         for w in (get(app, "AXWindows") as? [AXUIElement]) ?? [] { walk(w, &out, 0) }
         say(out)
+    case "menu": // cada menú con lo que lleva: nombre, tecla y si está encendido
+        var out: [[String: Any]] = []
+        for m in (get(app, "AXMenuBar").flatMap { get($0 as! AXUIElement, "AXChildren") } as? [AXUIElement]) ?? [] {
+            var items: [String] = []
+            for l in (get(m, "AXChildren") as? [AXUIElement]) ?? [] { for i in (get(l, "AXChildren") as? [AXUIElement]) ?? [] { items.append("\(get(i, "AXTitle") as? String ?? "") [\(get(i, "AXMenuItemCmdChar") as? String ?? "")] \((get(i, "AXEnabled") as? Bool) ?? false)") } }
+            out.append(["menu": get(m, "AXTitle") as? String ?? "", "items": items, "box": frame(m)])
+        }
+        say(out)
     case "move": mouse(.mouseMoved, CGPoint(x: n[0], y: n[1])); say([1])
     case "click":
         let p = CGPoint(x: n[0], y: n[1]); mouse(.mouseMoved, p); usleep(120_000); mouse(.leftMouseDown, p); usleep(60_000); mouse(.leftMouseUp, p); say([1])
