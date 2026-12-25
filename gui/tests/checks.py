@@ -407,6 +407,7 @@ def mouse(e):
         def on():
             n = s.wait(lambda: s.find(name, role), 3)
             return n.has(a11y.CHECKED) or n.has(a11y.PRESSED)  # a switch is «pressed»
+        time.sleep(0.5)  # what is above it has made room
         for dx in (10, None):  # the mark, the text
             was = on()
             s.press(name, role, dx)
@@ -843,8 +844,9 @@ def motion(e):
             expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
             expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
         else:
-            for name, f, ms in (("Scanning", idle, None), ("a screen", come, 400), ("the map at work", work, None)):
-                expect(rate(f, ms)[0] >= 45, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
+            # the icon takes 25 steps a second
+            for name, f, ms, least in (("Scanning", idle, None, 20), ("a screen", come, 400, 45), ("the map at work", work, None, 45)):
+                expect(rate(f, ms)[0] >= least, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
 
 
 def memory(e):

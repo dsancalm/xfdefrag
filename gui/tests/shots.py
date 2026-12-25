@@ -755,7 +755,7 @@ def main():
         s.wait_text(tx("solo se puede formatear", "can only be formatted"))
         shot(s, args.out, "01c-unidades-fat16" + suffix)
         s.click(tx("solo se puede formatear", "can only be formatted"))
-        s.wait_text(tx("solo admite FAT32 y exFAT", "only supports FAT32 and exFAT"))
+        s.wait_text(tx("solo desfragmenta FAT32 y exFAT", "only defragments FAT32 and exFAT"))
         expect(e.calls() == ["open rw flags=128 " + old], e.calls())
         s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("Sistema de archivos", "File system"))

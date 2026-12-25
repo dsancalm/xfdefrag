@@ -8,9 +8,17 @@ import { Theme, Motion } from "../theme/tokens.slint";
 import { Icon } from "icon.slint";
 
 export component Spinner inherits Icon {
-    /// Nobody sees it: it does not ask for a new picture on every frame.
+    /// Nobody sees it: it does not turn.
     in property <bool> hidden;
-    property <angle> start: Motion.on && !hidden ? 360deg * mod(animation-tick(), 3s) / 3s : 0deg;
+    // 25 steps a second, of half a pixel at the rim: they are not told from 60, and on a
+    // Mac each picture costs the same, however little changes, on the screen seen the longest
+    property <int> step;
+    Timer {
+        interval: 40ms;
+        running: Motion.on && !root.hidden;
+        triggered => { root.step = Math.mod(root.step + 1, 75); }
+    }
+    property <angle> start: 360deg * step / 75;
     property <float> s: sin(start);
     property <float> c: cos(start);
 

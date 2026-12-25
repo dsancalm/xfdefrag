@@ -109,7 +109,7 @@ def main():
     if b: click(name(b).split(" | ")[0]); shot("11-licencias", 1.5); ax("key", 53, 0)
     stop()
     # un disco duro externo: cada lectura tarda
-    start(XFDEFRAG_SLOW_READ_US="12000"); see("PENDRIVE", 30); ax("front"); v = video("12-disco-lento", 12); click("PENDRIVE"); time.sleep(1.5); shot("12-disco-lento-leyendo"); v.wait(); see("Agrupar también", 200); shot("12b-disco-lento", 1)
+    start(XFDEFRAG_SLOW_READ_US="150000"); see("PENDRIVE", 30); ax("front"); v = video("12-disco-lento", 12); click("PENDRIVE"); time.sleep(1.5); shot("12-disco-lento-leyendo"); v.wait(); see("Agrupar también", 200); shot("12b-disco-lento", 1)
     if "nueva" in sys.argv:
         click("Analizar otra vez"); time.sleep(2); shot("12c-releyendo"); t = time.time(); click("Cancelar"); see("Elige una unidad", 60); note("cancelar", round(time.time() - t, 1)); shot("12d-cancelado", 1); see("PENDRIVE", 30)
         click("PENDRIVE"); time.sleep(2); t = time.time(); P.terminate(); P.wait(60); note("cerrar leyendo", round(time.time() - t, 1)); return
