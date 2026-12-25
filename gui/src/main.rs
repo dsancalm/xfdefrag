@@ -100,7 +100,9 @@ impl CustomApplicationHandler for Events {
 fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
     let st = &app.sys.st;
     let quitting = st.quitting.load(Ordering::SeqCst);
-    if st.job.running() && !quitting {
+    // between two files of a queue no job runs
+    let working = st.job.running() || app.screen() == Screen::Progress;
+    if working && !quitting {
         let a = app.clone();
         return app.sys.spawn(async move { a.close_requested().await });
     }

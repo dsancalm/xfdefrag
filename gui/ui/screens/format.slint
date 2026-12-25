@@ -45,7 +45,7 @@ export component Format inherits Page {
 
 component NameField inherits Input {
     text: State.label;
-    enabled: !State.formatting;
+    enabled: !State.busy;
     invalid: !State.label-ok;
     accessible-label: Fmt.t("format.label");
     accessible-description: State.label-help;
@@ -77,11 +77,11 @@ export component FormatSide inherits Side {
                 spacing: 16px;
                 Field {
                     FieldLabel { text: Fmt.t("format.fs"); accessible-role: none; }
-                    RadioGroup { accessible-label: Fmt.t("format.fs"); options: State.fs-options; current-index: State.fs-chosen; enabled: !State.formatting; selected(i) => { Act.set-fs(i); } }
+                    RadioGroup { accessible-label: Fmt.t("format.fs"); options: State.fs-options; current-index: State.fs-chosen; enabled: !State.busy; selected(i) => { Act.set-fs(i); } }
                 }
                 Field {
                     FieldLabel { text: Fmt.t("format.unit"); accessible-role: none; }
-                    Select { label: Fmt.t("format.unit"); items: State.units; current-index: State.unit-chosen; enabled: !State.formatting; max-list-height: 320px; selected(i) => { Act.set-unit(i); } }
+                    Select { label: Fmt.t("format.unit"); items: State.units; current-index: State.unit-chosen; enabled: !State.busy; max-list-height: 320px; selected(i) => { Act.set-unit(i); } }
                 }
                 Field {
                     FieldLabel { text: Fmt.t("format.label"); accessible-role: none; }

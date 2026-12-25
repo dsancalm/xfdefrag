@@ -495,6 +495,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("format.cluster", "Es el bloque más pequeño que puede ocupar un archivo. Con clústeres grandes, cada archivo pequeño desperdicia más espacio; con clústeres pequeños, la tabla de la unidad crece. El recomendado va bien casi siempre.", "The smallest block a file can take. Large clusters waste more space on each small file; small ones make the drive’s table bigger. The recommended size suits almost every drive."),
     ("format.title", "Elige cómo formatearla", "Choose how to format it"),
     ("format.lead", "No se escribe nada hasta que lo confirmes.", "Nothing is written until you confirm."),
+    ("format.opening", "Abriendo la unidad…", "Opening the drive…"),
     ("format.progressLead", "Lo que había en la unidad ya no se puede recuperar.", "What was on the drive can no longer be recovered."),
     ("format.half", "El formateo se quedó a medias y lo que había en la unidad puede haberse perdido. Formatéala otra vez.", "Formatting stopped halfway, and what was on the drive may be lost. Format it again."),
     ("format.reading", "Mirando qué tamaños caben en la unidad…", "Checking which sizes fit the drive…"),
@@ -535,7 +536,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("close.stop", "Detener y cerrar", "Stop and close"),
     ("close.waiting", "Deteniendo…", "Stopping…"),
     // Errors (the codes of the engine and the app)
-    ("err.not_found", "La unidad ya no está conectada.", "The drive is no longer connected."),
+    ("err.not_found", "La unidad ya no está conectada. Si la has vuelto a conectar, elígela otra vez en la lista.", "The drive is no longer connected. If you have plugged it in again, choose it again from the list."),
     ("err.not_device", "Eso no es una unidad ni una imagen de disco.", "That’s not a drive or a disk image."),
     ("err.other_drive", "Esta no es la unidad que elegiste: es otra, conectada en su lugar. XFDefrag no la ha tocado. Conecta la de antes y prueba otra vez, o vuelve a la lista de unidades.", "This isn’t the drive you chose: it’s another one, plugged in instead. XFDefrag hasn’t touched it. Plug the first one back in and try again, or go back to the list of drives."),
     ("err.permission_image", "El archivo de la imagen es de solo lectura. Dale permiso de escritura o copia la imagen a otra carpeta.", "The image file is read-only. Give it write permission or copy the image to another folder."),

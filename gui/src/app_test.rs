@@ -1854,6 +1854,91 @@ fn plug(b: &Bench, serial: u8) {
         bytes: 1000,
         volume: vec![serial],
     };
+    b.sys().held.set(false); // the one that was is gone
+}
+
+// Agreed to, and with the system asking for the drive, the fields still took
+// changes: what was formatted was not what the question had said.
+#[test]
+fn what_is_formatted_is_what_was_agreed_to() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.engine(anything);
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    b.app.set_format_label("ALFA".into());
+    let sent = Rc::new(RefCell::new(vec![]));
+    let s = sent.clone();
+    b.engine(move |args, send| {
+        if args[1] == "-y" {
+            *s.borrow_mut() = args.to_vec();
+        }
+        anything(args, send)
+    });
+    plug(&b, 1);
+    let (answer, open) = later();
+    let open = RefCell::new(Some(open));
+    *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap_or_else(|| now(Ok(()))));
+    b.go(|a| async move { a.format().await });
+    says(&b.screen(), "te pide permiso");
+    assert!(b.win.global::<State>().get_busy()); // the fields are off
+    b.app.set_format_label("OTRO".into());
+    answer.try_send(Ok(())).unwrap();
+    b.settle();
+    assert!(sent.borrow().contains(&"ALFA".to_string()), "{sent:?}");
+}
+
+// The number is written before the last thing that can fail: every retry said
+// that the drive was another.
+#[test]
+fn a_format_that_failed_with_the_new_number_written_can_be_tried_again() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.engine(anything);
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    let (me, first) = (b.clone(), Cell::new(true));
+    b.engine(move |args, send| {
+        if args[1] == "-y" && first.replace(false) {
+            me.sys().plugged.borrow_mut().volume = vec![2];
+            send(json!({ "event": "format", "fs": "exFAT", "label": "", "cluster_size": 1000 }));
+            send(error("io"));
+            return Ok(2);
+        }
+        anything(args, send)
+    });
+    b.go(|a| async move { a.format().await });
+    assert_eq!(code(&b.app.data().format_problem), "io");
+    b.go(|a| async move { a.format().await });
+    assert!(b.app.data().formatted.is_some());
+}
+
+// Changed for one without a name before the list was read again, it was called
+// as the first one, also in the question about erasing it.
+#[test]
+fn a_drive_with_no_name_does_not_take_that_of_the_one_before() {
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        check(args, &mut |e| {
+            send(match e["event"] == "info" {
+                true => with(e, json!({ "label": "" })),
+                false => e,
+            })
+        })
+    });
+    b.choose(usb());
+    assert_eq!(b.app.data().drive_name(), "/dev/sdb1");
+}
+
+// Pressed as the screen went, it opened with no drive, and picking a file
+// brought the app down.
+#[test]
+fn copying_does_not_open_without_a_drive() {
+    let b = Bench::new();
+    back(&b);
+    b.win.global::<Act>().invoke_open_copy();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Drives);
 }
 
 // Unplugged, another drive plugged in and given the same name: the question

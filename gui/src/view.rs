@@ -151,6 +151,8 @@ pub struct View<S: System> {
     since: Cell<f64>,
     /// the last press of the main button
     pressed: Cell<f64>,
+    /// the last press, also if it was let go by
+    tried: Cell<f64>,
     /// the clock of a reading runs
     ticking: Cell<bool>,
     /// a refresh is on its way
@@ -177,6 +179,7 @@ impl<S: System> View<S> {
             screen: Cell::new(None),
             since: Cell::new(0.0),
             pressed: Cell::new(f64::NEG_INFINITY),
+            tried: Cell::new(f64::NEG_INFINITY),
             ticking: Cell::new(false),
             pending: Cell::new(false),
             see_all: Cell::new(false),
@@ -315,7 +318,10 @@ impl<S: System> View<S> {
         // the second half of a double click falls on the button of the next screen
         on!(on_open_copy, |v| {
             v.double();
-            v.app.open_copy();
+            // a screen reader can press it as the screen goes
+            if (v.on(Screen::Analysis) || v.on(Screen::Result)) && !v.app.data().busy {
+                v.app.open_copy();
+            }
         });
         on!(on_open_format, |v| {
             v.double();
@@ -395,6 +401,7 @@ impl<S: System> View<S> {
     /// goes on pressing gets there.
     fn double(&self) -> bool {
         let now = self.app.sys.now();
+        self.tried.set(now);
         if now - self.pressed.get() < DOUBLE_CLICK {
             return true;
         }
@@ -487,7 +494,12 @@ impl<S: System> View<S> {
         if new {
             self.see_all.set(false);
             s.set_folding(false);
-            self.since.set(self.app.sys.now());
+            let now = self.app.sys.now();
+            self.since.set(now);
+            // pressing in a row: time to see that the button is another
+            if now - self.tried.get() < DOUBLE_CLICK {
+                self.pressed.set(now);
+            }
         }
         let panel = match d.screen {
             Screen::Drives => self.drives(&d, &s),
@@ -1149,6 +1161,8 @@ impl<S: System> View<S> {
                 "analysis.askingLead"
             } else if d.formatting {
                 "format.progressLead"
+            } else if d.busy && ready {
+                "format.opening" // agreed to, and the drive is slow to answer
             } else if d.format_half {
                 "format.half"
             } else if ready || d.format_problem.is_some() {

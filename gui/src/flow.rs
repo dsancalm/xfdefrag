@@ -695,7 +695,8 @@ impl Data {
 
     pub fn label(&self) -> &str {
         match (&self.analysis, &self.drive) {
-            (Some(a), _) if !a.info.label.is_empty() => &a.info.label,
+            // once read, what the list said may be of another that was there
+            (Some(a), _) if !a.info.label.is_empty() || self.is_device() => &a.info.label,
             (_, Some(d)) => &d.label,
             _ => "",
         }
@@ -937,7 +938,8 @@ impl<S: System> App<S> {
         let r = self.set(|d| {
             d.opening = false;
             let id = r?;
-            if d.identity.as_ref().is_some_and(|was| !was.may_be(&id)) {
+            // never let go of, it is the same: a format cut off has left it another number
+            if asks && d.identity.as_ref().is_some_and(|was| !was.may_be(&id)) {
                 return Err("other_drive".to_string());
             }
             // the files waiting were for another
@@ -2154,22 +2156,10 @@ impl<S: System> App<S> {
     /// Formats the drive as chosen, then reads it again (still held: it is
     /// mounted again when going back to the list).
     pub async fn format(&self) {
-        self.set(|d| {
+        let args = self.set(|d| {
             d.format_ask = false;
             d.format_problem = None;
             d.busy = true;
-        });
-        // it may have been unplugged since: opened again, if it is the same one
-        if !self.open_drive().await || self.closing() {
-            return self.set(|d| {
-                d.busy = false;
-                d.format_problem = d.problem.take();
-            });
-        }
-        let args = self.set(|d| {
-            d.formatting = true;
-            d.format_done = 0;
-            d.format_total = 0;
             let fs = match d.format_fs {
                 FormatFs::Fat32 => "fat32",
                 FormatFs::ExFat => "exfat",
@@ -2179,6 +2169,18 @@ impl<S: System> App<S> {
             strings(&[
                 "format", "-y", "--type", fs, "--unit", &unit, "--label", label, &dev,
             ])
+        });
+        // it may have been unplugged since: opened again, if it is the same one
+        if !self.open_drive().await || self.closing() {
+            return self.set(|d| {
+                d.busy = false;
+                d.format_problem = d.problem.take();
+            });
+        }
+        self.set(|d| {
+            d.formatting = true;
+            d.format_done = 0;
+            d.format_total = 0;
         });
         let c = self
             .collect(args, |e| {
