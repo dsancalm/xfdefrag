@@ -159,8 +159,8 @@ pub struct View<S: System> {
     see_all: Cell<bool>,
     /// how many fit in the panel
     fit: Cell<usize>,
-    /// the texts of the legend shown
-    legend: RefCell<Vec<&'static str>>,
+    /// the legend shown: while a gap is chosen or not, and its texts
+    legend: RefCell<(bool, Vec<&'static str>)>,
 }
 
 impl<S: System> View<S> {
@@ -288,7 +288,9 @@ impl<S: System> View<S> {
         });
         // not at once: it is said while the panel is laid out
         on!(on_fit_files, |v, n| {
-            if v.fit.replace(FEW.max(n as usize)) != v.fit.get() {
+            let notices = !analysis_notices(&v.app.data()).is_empty();
+            let few = if notices { FEW - 1 } else { FEW };
+            if v.fit.replace(few.max(n as usize)) != v.fit.get() {
                 v.changed();
             }
         });
@@ -336,7 +338,7 @@ impl<S: System> View<S> {
     }
 
     fn back(&self) {
-        if !self.offers(|s| s.get_back_enabled()) {
+        if self.double() || !self.offers(|s| s.get_back_enabled()) {
             return;
         }
         if self.app.data().busy {
@@ -358,23 +360,25 @@ impl<S: System> View<S> {
         }
     }
 
+    /// Whether this is the second half of a double click: the first one may
+    /// have changed what the button says.
+    fn double(&self) -> bool {
+        let now = self.app.sys.now();
+        now - self.pressed.replace(now) < DOUBLE_CLICK
+    }
+
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
-        let now = self.app.sys.now();
-        let double = now - self.pressed.replace(now) < DOUBLE_CLICK;
-        if !self.offers(|s| s.get_go_enabled()) {
+        if self.double() || !self.offers(|s| s.get_go_enabled()) {
             return;
         }
         if self.app.data().reading() {
-            // the second half of a double click on the button that began it
-            return if !double {
-                self.app.cancel_reading()
-            };
+            return self.app.cancel_reading();
         }
         let (screen, again) = {
             let d = self.app.data();
             let again = match d.screen {
-                Screen::Analysis => d.problem.is_some(),
+                Screen::Analysis => d.problem.is_some() && !old_fat(&d),
                 Screen::Result => d.analysis.is_none(),
                 Screen::Recover => d.recover_kind != RecoverKind::Interrupted,
                 _ => false,
@@ -385,6 +389,7 @@ impl<S: System> View<S> {
             return self.run(|a| async move { a.analyze().await });
         }
         match screen {
+            Screen::Analysis if old_fat(&self.app.data()) => self.open_format(),
             Screen::Analysis => self.run(|a| async move { a.make_plan().await }),
             Screen::Plan if plan_is_empty(&self.app.data()) => self.app.open_copy(),
             Screen::Plan => self.run(|a| async move { a.defragment().await }),
@@ -402,9 +407,12 @@ impl<S: System> View<S> {
                 }
             }
             Screen::Recover => self.run(|a| async move { a.recover().await }),
-            // a double click on "Back to the queue" ends here, on the same spot
-            Screen::Copy if double => {}
-            Screen::Copy => self.run(|a| async move { a.copy().await }),
+            Screen::Copy => {
+                if self.app.data().copy_replaces() {
+                    self.app.set_copy_overwrite(true);
+                }
+                self.run(|a| async move { a.copy().await });
+            }
             Screen::Format => self.app.ask_format(true),
             Screen::Drives => {}
         }
@@ -428,7 +436,7 @@ impl<S: System> View<S> {
 
     /// The colours or the scale of the legend are others now.
     pub fn repaint_legend(self: &Rc<Self>) {
-        self.legend.borrow_mut().clear();
+        self.legend.take();
         self.refresh();
     }
 
@@ -578,17 +586,6 @@ impl<S: System> View<S> {
                 legend.push((Swatch::Mark, t("cls.g")));
             }
         }
-        let labels: Vec<_> = legend.iter().map(|l| l.1).collect();
-        if *self.legend.borrow() != labels {
-            let rows = legend.iter().map(|(what, label)| crate::Swatch {
-                image: self.map.swatch(*what),
-                label: (*label).into(),
-            });
-            update_in_place(&self.lists.legend, rows.collect());
-            *self.legend.borrow_mut() = labels;
-        }
-
-        let device = d.drive.as_ref().map_or("", |d| &d.device);
         let shown = Shown {
             cells: parse_cells(cells),
             targets: m.targets.clone(),
@@ -596,6 +593,18 @@ impl<S: System> View<S> {
             scan: m.scan,
             live: m.live,
         };
+        let choosing = shown.choosing();
+        let labels = (choosing, legend.iter().map(|l| l.1).collect());
+        if *self.legend.borrow() != labels {
+            let rows = legend.iter().map(|(what, label)| crate::Swatch {
+                image: self.map.swatch(*what, choosing),
+                label: (*label).into(),
+            });
+            update_in_place(&self.lists.legend, rows.collect());
+            *self.legend.borrow_mut() = labels;
+        }
+
+        let device = d.drive.as_ref().map_or("", |d| &d.device);
         self.map.show(Some((device, shown)));
     }
 
@@ -642,8 +651,12 @@ impl<S: System> View<S> {
             back_enabled: !d.busy || d.reading(),
             can_reanalyze: a.is_some() && !d.busy,
             map: Some(MapState {
-                empty: t(if d.busy { "map.reading" } else { "map.noData" }),
-                scan: d.busy,
+                empty: t(match d.busy {
+                    true if d.opening => "analysis.asking",
+                    true => "map.reading",
+                    false => "map.noData",
+                }),
+                scan: d.busy && !d.opening,
                 ..MapState::default()
             }),
             facts: facts(d),
@@ -658,10 +671,23 @@ impl<S: System> View<S> {
         let mut listed = String::new();
         if let Some(problem) = &d.problem {
             let during = d.problem_during_work;
-            let title = t(if during { "error.work" } else { "error.read" });
+            let title = t(match during {
+                true => "error.work",
+                false if old_fat(d) => "error.oldFat",
+                false => "error.read",
+            });
             p.fault = fault(d, title.into(), problem, &d.details);
-            p.remarks = remarks([cut_note(d), released_note(d.released).into()]);
-            if problem.code != "image_on_fat" {
+            // with a bad connection it is not the drive that has something wrong
+            let kept = match &*problem.code {
+                "io" | "not_open" => "",
+                _ => released_note(d.released),
+            };
+            p.remarks = remarks([cut_note(d), kept.into()]);
+            if old_fat(d) {
+                // to read it again says the same
+                p.go = t("analysis.format").into();
+                p.go_enabled = true;
+            } else if problem.code != "image_on_fat" {
                 let label = if during {
                     "top.reanalyze"
                 } else {
@@ -669,9 +695,9 @@ impl<S: System> View<S> {
                 };
                 p.go = t(label).into();
                 p.go_enabled = true;
-                // only for what a format mends: an old FAT16, a damaged or half-formatted volume; one
-                // with no FAT or exFAT boot sector it cannot (the engine finds no volume there)
-                if ["old_fat", "unsupported", "inconsistent"].contains(&&*problem.code) {
+                // only for what a format mends: a damaged or half-formatted volume; one with no
+                // FAT or exFAT boot sector it cannot (the engine finds no volume there)
+                if ["unsupported", "inconsistent"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
                 }
             }
@@ -897,7 +923,10 @@ impl<S: System> View<S> {
 
         let folders = folders(d);
         let dest = folders.iter().position(|f| *f == d.copy_dest);
-        s.set_dest_label(tv("copy.dest", &[("a", d.drive_name().into())]).into());
+        s.set_dest_label(match d.label() {
+            "" => t("copy.destHere").into(),
+            label => tv("copy.dest", &[("a", label.into())]).into(),
+        });
         let options = folders.iter().map(|f| PickerOption {
             label: if f == "/" { t("copy.root") } else { f }.into(),
             ..PickerOption::default()
@@ -940,7 +969,11 @@ impl<S: System> View<S> {
             facts: facts(d),
             title: t("copy.title").into(),
             lead: t("copy.lead").into(),
-            go: t("copy.go").into(),
+            go: t(match d.copy_replaces() {
+                true => "copy.goReplace",
+                false => "copy.go",
+            })
+            .into(),
             go_enabled: ready,
             ..Panel::default()
         };
@@ -1044,7 +1077,11 @@ impl<S: System> View<S> {
                 None => "top.drives",
             },
             back_enabled: !d.busy,
-            title: t("format.title").into(),
+            title: t(match d.formatting {
+                true => "format.going",
+                false => "format.title",
+            })
+            .into(),
             lead: t(if d.format_half {
                 "format.half"
             } else if d.formatting {
@@ -1181,30 +1218,42 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
         s.set_plan_note(note.join(" ").into());
     }
     let image = d.drive.as_ref().is_some_and(|d| d.image);
-    let unmount = t(if image {
-        "plan.imageNote"
-    } else {
-        "plan.unmount"
-    });
+    let mounted = |d: &FlowDrive| !d.mounted_at.is_empty();
+    let unmount = match d.drive.as_ref() {
+        _ if image => t("plan.imageNote"),
+        Some(d) if mounted(d) => t("plan.unmount"),
+        _ => "",
+    };
     p.notes = vec![
-        note(Glyph::Disk, Tone::Plain, "", unmount.into()),
-        note(Glyph::Check, Tone::Plain, "", t("plan.verify").into()),
-        note(Glyph::Hand, Tone::Plain, "", t("plan.stop").into()),
+        // what the user has to do goes before what the app does
         note(
             Glyph::Warning,
             Tone::Plain,
-            t("plan.unplug"),
+            t(if image {
+                "plan.imageKeep"
+            } else {
+                "plan.unplug"
+            }),
             t("plan.unplugRest").into(),
         ),
+        note(Glyph::Disk, Tone::Plain, "", unmount.into()),
+        note(Glyph::Check, Tone::Plain, "", t("plan.verify").into()),
+        note(Glyph::Hand, Tone::Plain, "", t("plan.stop").into()),
     ];
+    p.notes.retain(|n| !n.text.is_empty());
     let solid = d.analysis.as_ref().is_some_and(|a| a.info.media == "solid");
     if !solid && r.is_some_and(|r| r.bytes_copied >= LONG) {
         let long = t("plan.long").into();
-        p.notes.insert(0, note(Glyph::Info, Tone::Plain, "", long));
+        p.notes.insert(1, note(Glyph::Info, Tone::Plain, "", long));
     }
     p.go = t("plan.go").into();
     p.go_enabled = true;
     p
+}
+
+/// FAT12 and FAT16: the engine formats them, and nothing else.
+fn old_fat(d: &Data) -> bool {
+    d.problem.as_ref().is_some_and(|p| p.code == "old_fat")
 }
 
 /// As the progress screen says it.
@@ -1255,8 +1304,16 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_percent((pct / 100.0) as f32);
     s.set_percent_text(running_percent(pct / 100.0).into());
     s.set_of_text(if total > 0 {
+        // the percentage is of both, and the figure alone would contradict it
+        let (key, done) = match p {
+            Some(p) if copying && p.bytes_verified > 0 && done >= total => {
+                ("progress.verified", p.bytes_verified)
+            }
+            _ if copying => ("progress.copied", done),
+            _ => ("progress.of", done),
+        };
         let vars = [("a", bytes(done as f64)), ("b", bytes(total as f64))];
-        tv("progress.of", &vars).into()
+        tv(key, &vars).into()
     } else {
         SharedString::default()
     });
@@ -1513,7 +1570,10 @@ fn header(d: &Data, s: &State, p: &Panel) {
     s.set_back_label(t(p.back).into());
     s.set_back_enabled(p.back_enabled);
     s.set_can_reanalyze(p.can_reanalyze);
-    s.set_name(d.drive_name().into());
+    s.set_name(match d.label() {
+        "" if d.drive.as_ref().is_some_and(|d| !d.image) => t("drives.noName").into(),
+        _ => d.drive_name().into(), // the device goes next to it
+    });
     s.set_fs(d.fs().into());
     s.set_device(device(d).into());
     s.set_size(match size {
@@ -1541,8 +1601,13 @@ fn close(d: &Data, s: &State) {
             "close.formatting"
         } else if repairing {
             "close.repairing"
+        } else if d.opening {
+            "close.asking"
         } else if d.screen == Screen::Progress && !d.finishing {
-            "close.body"
+            match d.kind {
+                Kind::Copy => "close.copying",
+                _ => "close.body",
+            }
         } else {
             "close.reading"
         })
@@ -1769,6 +1834,13 @@ fn for_shell(path: &str) -> String {
 /// the first file that cannot go, and why.
 fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     let queue = &d.copy_queue;
+    if stop.is_none() && d.copy_replaces() {
+        let text = t("copy.existsRest").into();
+        return note(Glyph::Warning, Tone::Plain, t("copy.exists"), text);
+    }
+    if stop.is_none() && queue.iter().any(|f| f.problem.is_some()) {
+        return Note::default(); // to say that it fits would hide what it did not do
+    }
     let Some((i, no)) = stop else {
         let (strong, text) = match queue.len() {
             0 => return Note::default(),
@@ -1786,9 +1858,14 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
             (t("copy.noFit").into(), t("copy.noRoom").into())
         }
         (1, _) => {
-            let largest = d.analysis.as_ref().map_or(0, |a| a.info.largest_free);
-            let vars = [("a", bytes(largest as f64))];
-            (t("copy.noFit").into(), tv("copy.noFitRest", &vars))
+            let info = d.analysis.as_ref().map(|a| &a.info);
+            let (free, largest) = info.map_or((0, 0), |i| (i.free_bytes, i.largest_free));
+            // to gather the free space is no use if all of it is not enough
+            let (of, key) = match free < queue[0].size {
+                true => (free, "copy.noFitFree"),
+                false => (largest, "copy.noFitRest"),
+            };
+            (t("copy.noFit").into(), tv(key, &[("a", bytes(of as f64))]))
         }
         _ => {
             let key = match no {

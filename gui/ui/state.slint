@@ -45,8 +45,8 @@ export global Fmt {
 export global Map {
     /// One image per row of cells, top to bottom: only the rows that change are drawn again.
     in property <[image]> rows;
-    /// Columns of the map: its height is width / cols * rows.length.
-    in property <int> cols: 64;
+    /// From a cell to the next: the height of the map is pitch * rows.length.
+    in property <length> pitch;
     /// The width of the map on the screen; the window writes it, map.rs fits the images to it.
     in-out property <length> width;
     /// The height there is for it, whatever the screen has below; the window writes it.
@@ -65,6 +65,8 @@ export global Map {
     in property <length> spot-y;
     in property <length> spot-width;
     in property <length> spot-height;
+    /// it was framed somewhere else, and goes from there
+    in property <bool> spot-goes;
     /// what is under the pointer, when it can be chosen
     in property <string> hint;
     // the two small maps of the drive list (32 columns, 4 rows)

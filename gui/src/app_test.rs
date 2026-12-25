@@ -612,6 +612,23 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     says(&said, "dejó la unidad sin montar");
 }
 
+// To read it again says the same: "try again" as the main button led nowhere.
+#[test]
+fn the_one_way_out_for_an_old_fat_drive_is_to_format_it() {
+    let b = Bench::new();
+    b.engine(|_, send| {
+        send(error("old_fat"));
+        Ok(1)
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "Esta unidad solo se puede formatear");
+    never_says(&said, "Reintentar");
+    b.advance(1.0); // not a double click
+    b.win.global::<Act>().invoke_go();
+    assert_eq!(b.app.data().screen, Screen::Format);
+}
+
 #[test]
 fn a_drive_that_cannot_be_read_is_not_offered_for_formatting_it_may_be_only_the_cable() {
     let b = Bench::new();
@@ -980,6 +997,29 @@ fn a_file_too_large_for_fat32_has_no_gap_nor_place_however_much_room_there_is() 
         assert_eq!(d.copy_gaps().len(), fits as usize, "{fs}");
         assert_eq!(d.copy_places()[0].obstacle.is_none(), fits, "{fs}");
         assert_eq!(d.copy_clusters() > 0, fits, "{fs}");
+    }
+}
+
+// On an almost full drive it was told to gather the free space: hours of work
+// for a file that does not fit however it is gathered.
+#[test]
+fn a_file_larger_than_all_the_free_space_is_not_sent_to_defragment() {
+    let b = Bench::unopened();
+    for (free, advice) in [(1000, "Libera espacio y"), (9000, "Desfragmenta agrupando")] {
+        b.engine(move |args, send| {
+            check(args, &mut |mut e: Value| {
+                if e["event"] == "info" {
+                    e = with(e, json!({ "free_bytes": free, "largest_free": 500 }));
+                }
+                if e["event"] == "gaps" {
+                    e["runs"] = json!([7, 1]);
+                }
+                send(e);
+            })
+        });
+        b.open_image("usb.img");
+        queue(&b, 5000);
+        says(&b.screen(), advice);
     }
 }
 
@@ -1446,6 +1486,68 @@ fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
     b.win.global::<Act>().invoke_open_copy();
     click(&b, "Reemplazar si ya existe");
     assert!(b.app.data().copy_overwrite);
+}
+
+// From the copy the second click fell on "Drives": it let the drive go, and
+// the password and the whole reading had to be gone through again.
+#[test]
+fn a_double_click_on_back_goes_back_one_screen() {
+    let b = Bench::new();
+    b.choose(usb());
+    b.app.open_copy();
+    b.settle();
+    let act = b.win.global::<Act>();
+    act.invoke_back();
+    b.settle();
+    act.invoke_back();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Analysis);
+    b.advance(1.0);
+    act.invoke_back();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Drives);
+}
+
+// A small file is copied between the two clicks: the second one took the user
+// to an empty queue, without a word about the file.
+#[test]
+fn a_double_click_on_copy_ends_on_what_was_copied() {
+    let b = Bench::new();
+    b.sys().sizes.borrow_mut().insert("/a".into(), 1000);
+    *b.sys().pick.borrow_mut() = Rc::new(|_| now(Ok(vec!["/a".into()])));
+    b.app.open_copy();
+    b.go(|a| async move { a.pick_copy_sources().await });
+    let act = b.win.global::<Act>();
+    act.invoke_go();
+    b.settle();
+    act.invoke_go();
+    b.settle();
+    assert_eq!(b.app.data().screen, Screen::Result);
+}
+
+// It asked for a box that was out of sight, under "It fits in one piece".
+#[test]
+fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
+    let b = Bench::new();
+    copy(&b, &[("/a", 1000)], |send| {
+        send(error("exists"));
+        send(json!({ "event": "done", "exit": 1 }));
+        Ok(1)
+    });
+    b.app.open_copy();
+    let said = b.screen();
+    says(&said, "Reemplazar y copiar");
+    never_says(&said, "Cabe en una pieza");
+    let asked = Rc::new(RefCell::new(vec![]));
+    let seen = asked.clone();
+    b.engine(move |args, send| {
+        seen.borrow_mut().extend_from_slice(args);
+        check(args, send)
+    });
+    b.advance(1.0);
+    b.win.global::<Act>().invoke_go();
+    b.settle();
+    assert!(asked.borrow().iter().any(|a| a == "--overwrite"));
 }
 
 #[test]

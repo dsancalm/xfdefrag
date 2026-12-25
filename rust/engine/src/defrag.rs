@@ -224,7 +224,7 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
             );
             return MV_ERR;
         }
-        ui_verified(c.len as u64);
+        ui_verified(v, c.len as u64);
     }
     MV_OK
 }

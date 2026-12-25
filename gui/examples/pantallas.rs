@@ -173,7 +173,7 @@ fn legend(st: &State, maps: &MapPanel, keys: &[(&str, map::Swatch)]) {
         keys.iter()
             .map(|(k, c)| Swatch {
                 label: s(t(k)),
-                image: maps.swatch(*c),
+                image: maps.swatch(*c, false),
             })
             .collect(),
     ));
