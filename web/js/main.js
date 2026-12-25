@@ -85,6 +85,17 @@
   });
   matchMedia('(max-width:920px)').addEventListener('change', () => toggleMenu(false));
 
+  // Back from the other language, the browser may bring the page as it was
+  // left: with its menu open, and in the theme it had then.
+  window.addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    toggleMenu(false);
+    languages.open = false;
+    const saved = store('xfdefrag-tema');
+    root.classList.toggle('dark', saved ? saved === 'oscuro' : systemDark.matches);
+    syncTheme();
+  });
+
   // --------------------------------------------------------------- download
 
   // Resolves to mac, linux-x64, linux-arm64, linux-other (no build for that
@@ -146,7 +157,7 @@
 
   // ------------------------------------------------------------------ header
   // Hidden while the reader scrolls down, back on the first scroll up, and
-  // always there while something in it has the focus.
+  // always there while a menu of it is open or the keyboard is in it.
 
   var header = document.querySelector('.top');
   if (header) {
@@ -157,7 +168,7 @@
       requestAnimationFrame(function () {
         var y = window.scrollY;
         if (Math.abs(y - lastY) > 4) {
-          header.classList.toggle('away', y > lastY && y > 320 && !header.contains(document.activeElement));
+          header.classList.toggle('away', y > lastY && y > 320 && !header.querySelector(':focus-visible, [open], .open'));
           lastY = y;
         }
         ticking = false;

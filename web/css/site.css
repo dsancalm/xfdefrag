@@ -231,6 +231,8 @@ html:not(.js) .theme { display: none; }
   .btn-primary:hover .icon { transform: translateY(2px); }
 }
 .btn, .tool, .nav a, .copy, .zoom { touch-action: manipulation; }
+/* These show their own press: no grey or blue flash on top of it. */
+.btn, .tool, .nav a, .languages a, .copy, #simulate { -webkit-tap-highlight-color: transparent; }
 
 /* ---------------------------------------------------------------------- hero */
 
@@ -467,7 +469,7 @@ figcaption strong { color: var(--foreground); font-weight: 600; }
  * use, in pieces (split in two, as in the app) and written. */
 .cuts { display: grid; gap: 48px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 960px) {
-  .cuts { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 64px; align-items: start; }
+  .cuts { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: start; }
   .cuts-shot { position: sticky; top: calc(96px + env(safe-area-inset-top, 0px)); }
 }
 .flow { margin: 40px 0 0; padding: 0; list-style: none; }
@@ -701,6 +703,7 @@ html:not(.dark) .closing-art canvas {
 @media (max-width: 900px) {
   .files thead th:nth-child(1) { width: 24%; }
   .files thead th:nth-child(2) { width: 47%; }
+  .first-run dl > div { grid-template-columns: 24% minmax(0, 1fr); }
 }
 .files tbody th { font-weight: 600; }
 .files tbody th small { display: block; font-size: 0.8125rem; font-weight: 400; color: var(--muted-foreground); }
@@ -736,6 +739,7 @@ html:not(.dark) .closing-art canvas {
 .sums a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
 .sums a .icon { width: 16px; height: 16px; }
 .sums span { color: var(--muted-foreground); }
+@media (max-width: 640px) { .sums li { flex-wrap: nowrap; } .sums a { flex: none; } }
 
 /* The CLI of v1.3.0: still there, set quieter than the rest, with its
  * heading on the left like the questions. */
@@ -925,16 +929,16 @@ html:not(.dark) .closing-art canvas {
   }
 }
 
-/* Spanish and English share a header and a footer, so those two keep still
- * while the rest of the page cross-fades; main.js uses the same machinery for
- * the theme switch. A browser without it simply navigates. */
+/* From Spanish to English, and from one theme to the other (main.js), the new
+ * page fades in over the old one, which stays put: the browser's own
+ * cross-fade adds the two up, and a frame out of step flashes white. A browser
+ * without it simply navigates. */
 @view-transition { navigation: auto; }
 @media (prefers-reduced-motion: no-preference) {
-  .top { view-transition-name: site-header; }
-  .foot { view-transition-name: site-footer; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 250ms; }
-  ::view-transition-group(site-header), ::view-transition-group(site-footer) { animation-duration: 250ms; }
+  ::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { animation: page-in 250ms var(--ease-out); mix-blend-mode: normal; }
 }
+@keyframes page-in { from { opacity: 0; } }
 
 /* ------------------------------------------- touch screens and small screens */
 

@@ -13,6 +13,8 @@
 //   - the cover's simulation gets to its end and starts again;
 //   - an enlarged screenshot and its close button fit in a laptop's window,
 //     and a page in the dark theme prints in the light one;
+//   - the page restored by the browser's back button has its menu shut and the
+//     theme last chosen;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
@@ -189,6 +191,23 @@ async function viewer(browser, base) {
   await context.close();
 }
 
+// Back from the other language the browser may show the page as it was left:
+// its menu has to be shut, and the theme be the one chosen meanwhile.
+async function comeBack(browser, base) {
+  const context = await browser.newContext({ colorScheme: 'light' });
+  const page = await context.newPage();
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.click('.languages summary');
+  const got = await page.evaluate(() => {
+    localStorage.setItem('xfdefrag-tema', 'oscuro');
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    return { open: document.querySelector('.languages').open, dark: document.documentElement.classList.contains('dark') };
+  });
+  if (got.open || !got.dark) fail(`coming back from the other language: ${JSON.stringify(got)}`);
+  else ok('coming back from the other language: menu shut, theme up to date');
+  await context.close();
+}
+
 // A phone is not a narrow desktop: the page has to fit across, every control
 // outside running text to be 44 px tall (a thumb, not a cursor), and a command
 // to read inside its block instead of scrolling off the edge.
@@ -275,6 +294,7 @@ async function main() {
   await downloads(browser, base);
   await cover(browser, pages);
   await viewer(browser, base);
+  await comeBack(browser, base);
   await fit(browser, base);
 
   // Without JavaScript.
