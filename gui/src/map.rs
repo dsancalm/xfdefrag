@@ -1377,9 +1377,9 @@ mod tests {
         let mut b = bench(vec![]);
         b.set(full(), |_| ());
         b.map.lay(80);
-        let whole = |c: usize| b.map.along(c, 2048);
-        for i in 0..2048 {
-            assert!((b.map.start[i] - SWEEP * whole(i)).abs() < 0.01, "cell {i}");
+        for (i, start) in b.map.start.iter().enumerate() {
+            let want = SWEEP * b.map.along(i, 2048);
+            assert!((start - want).abs() < 0.01, "cell {i}");
         }
     }
 
