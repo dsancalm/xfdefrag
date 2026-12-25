@@ -153,6 +153,8 @@ pub struct View<S: System> {
     pressed: Cell<f64>,
     /// the last press, also if it was let go by
     tried: Cell<f64>,
+    /// when the screen came, if it was in a row of presses
+    amid: Cell<f64>,
     /// the clock of a reading runs
     ticking: Cell<bool>,
     /// a refresh is on its way
@@ -180,6 +182,7 @@ impl<S: System> View<S> {
             since: Cell::new(0.0),
             pressed: Cell::new(f64::NEG_INFINITY),
             tried: Cell::new(f64::NEG_INFINITY),
+            amid: Cell::new(f64::NEG_INFINITY),
             ticking: Cell::new(false),
             pending: Cell::new(false),
             see_all: Cell::new(false),
@@ -411,7 +414,8 @@ impl<S: System> View<S> {
 
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
-        if self.double() || !self.offers(|s| s.get_go_enabled()) {
+        let amid = self.app.sys.now() - self.amid.get() < DOUBLE_CLICK;
+        if amid || self.double() || !self.offers(|s| s.get_go_enabled()) {
             return;
         }
         if self.app.data().reading() {
@@ -498,7 +502,7 @@ impl<S: System> View<S> {
             self.since.set(now);
             // pressing in a row: time to see that the button is another
             if now - self.tried.get() < DOUBLE_CLICK {
-                self.pressed.set(now);
+                self.amid.set(now);
             }
         }
         let panel = match d.screen {

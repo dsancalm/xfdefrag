@@ -1612,6 +1612,27 @@ fn whoever_goes_on_pressing_gets_there() {
     assert_eq!(press(), Screen::Result);
 }
 
+// Three clicks on «Desfragmentar…», and the plan came between them: it began
+// with the plan unread.
+#[test]
+fn a_screen_that_comes_among_presses_has_its_own_half_second() {
+    let b = Bench::new();
+    b.engine(anything);
+    let press = || {
+        b.win.global::<Act>().invoke_go();
+        b.screen();
+        b.app.data().screen
+    };
+    assert_eq!(press(), Screen::Plan);
+    b.advance(0.3);
+    b.app.show(Screen::Analysis);
+    b.screen();
+    b.advance(0.3);
+    assert_eq!(press(), Screen::Analysis);
+    b.advance(0.3);
+    assert_eq!(press(), Screen::Plan);
+}
+
 // The reading ends when it likes: a click meant for «Cancelar» could start the
 // defragmentation, or open the screen that formats.
 #[test]
