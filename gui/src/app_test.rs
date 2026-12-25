@@ -1609,7 +1609,7 @@ fn whoever_goes_on_pressing_gets_there() {
     b.advance(0.3);
     assert_eq!(press(), Screen::Plan);
     b.advance(0.3);
-    assert_eq!(press(), Screen::Progress);
+    assert_eq!(press(), Screen::Result);
 }
 
 // The reading ends when it likes: a click meant for «Cancelar» could start the
