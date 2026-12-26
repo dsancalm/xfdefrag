@@ -338,6 +338,12 @@ fn left_of_file(l: &Live, v: &Vol) -> (u64, u32) {
     if under_way && s.ni == t.ni {
         taken += u64::from(moving);
     }
+    let mut from = 0..0; // where the step takes them
+    let g = v.nodes.get(s.ni as usize);
+    if let Some(e) = g.and_then(|g| g.ext.iter().rev().find(|e| e.lstart <= s.lidx)) {
+        let at = e.pstart + (s.lidx - e.lstart);
+        from = at..at + (s.end - s.start);
+    }
     let mut after = 0;
     let mut room = None;
     let (mut run, mut whole) = (None, OWNER_NONE);
@@ -382,19 +388,15 @@ fn left_of_file(l: &Live, v: &Vol) -> (u64, u32) {
             }
             gap += 1;
             steps += u32::from(new && !hops);
-            if o == OWNER_NONE {
+            if o == OWNER_NONE || from.contains(&c) {
                 continue;
             }
             // what other files have there goes first: whole if in one piece
             let g = &v.nodes[o as usize];
-            let leaving = under_way && s.ni == o;
             if g.ext.len() > 1 {
                 after += 1;
-                steps += u32::from(new && !leaving);
-                if new && leaving {
-                    taken += u64::from(s.end - s.start);
-                }
-            } else if whole != o && !leaving {
+                steps += u32::from(new);
+            } else if whole != o {
                 whole = o;
                 after += u64::from(with_data(v, g, 0, g.nclusters));
                 steps += 1;
@@ -1020,6 +1022,24 @@ mod tests {
         ui_cells(&v, EV_DONE, 30, 3);
         ui_step(&v, 1, 4, 4, 14);
         ui_cells(&v, EV_WRITE, 14, 3); // all written, not yet checked
+
+        // each side of 13-14, in place, the other file has a piece: one leaves
+        v.nodes[1] = node(N_FILE, NF_MOVABLE, &[(30, 3), (13, 2), (36, 3)]);
+        v.nodes[2] = node(N_FILE, NF_MOVABLE, &[(10, 3), (15, 3)]);
+        (v.nodes[1].nclusters, v.nodes[2].nclusters) = (8, 6);
+        (v.nodes[1].valid, v.nodes[2].valid) = (8 * 512, 6 * 512);
+        v.owner = vec![OWNER_NONE; 40];
+        for (c, o) in [
+            (10..13, 2),
+            (13..15, 1),
+            (15..18, 2),
+            (30..33, 1),
+            (36..39, 1),
+        ] {
+            c.for_each(|c: u32| v.owner[(c - 2) as usize] = o);
+        }
+        ui_step(&v, 2, 0, 3, 22);
+        ui_cells(&v, EV_WRITE, 22, 1);
         ui_live_end(&v);
         let ev = out::uninstall().unwrap_or_default().events();
         let cs = u64::from(v.cs);
@@ -1041,6 +1061,7 @@ mod tests {
                 left(4, 3),
                 left(3, 1),
                 left(0, 1),
+                left(11, 4), // both pieces out, and in the two of the file
                 (None, None)
             ]
         );

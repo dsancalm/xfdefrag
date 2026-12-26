@@ -485,8 +485,8 @@ el botón pasa a «Detener ya», que es la parada de siempre (`stop`). Cerrar la
 copiar a la unidad siguen parando enseguida. Se descartó dejar el archivo partido donde se parara: un
 disco sin nada fragmentado acabaría con un archivo en dos piezas.
 Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. El tiempo es una
-estimación: `left_of_file` cuenta los pasos que dará `place` sin simularlo, y se desvía alrededor de un 5
-% (`what_is_left_of_a_file_in_pieces…` los compara con los reales). Es un campo de `RunOpts`, así que
-`xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo prueba
-`a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas en
-exFAT y en FAT32.
+estimación: `left_of_file` cuenta los pasos que dará `place` sin simularlo, y casi siempre se desvía
+menos de un 25 % (1.900 discos al azar; `what_is_left_of_a_file_in_pieces…` los compara con los reales).
+Es un campo de `RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo
+prueba `a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas
+en exFAT y en FAT32.
