@@ -58,6 +58,8 @@ pub struct Target {
 /// owner until it is done (a copy takes them only once all is written).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Step {
+    /// the file it moves
+    pub ni: u32,
     pub start: u32,
     pub end: u32,
     /// written so far: [start, written)
@@ -308,8 +310,56 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     }
 }
 
-/// `draw_json`: the `progress` event at time `t`.
-fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
+/// What is left until the file under way is in its place: clusters to write and
+/// steps. An estimate: a file with no room to slide is copied twice.
+fn left_of_file(l: &Live, v: &Vol) -> (u32, u32) {
+    let s = &l.step;
+    let moving = s.end - s.start;
+    let (mut left, mut steps) = (s.end.saturating_sub(s.written), u32::from(moving > 0));
+    let Some(t) = l.target else {
+        return (left, steps);
+    };
+    let f = &v.nodes[t.ni as usize];
+    let end = t.start + f.nclusters;
+    // its own clusters that are elsewhere, but for those the step puts in place
+    let away = f.ext.iter().filter(|e| e.pstart != t.start + e.lstart);
+    let mut own: u32 = away.map(|e| e.len).sum();
+    if s.ni == t.ni && (t.start..end).contains(&s.start) {
+        own = own.saturating_sub(moving);
+    }
+    left += own;
+    steps += u32::from(own > 0);
+    // what other files have there goes first: whole if in one piece
+    let mut c = t.start;
+    while c < end {
+        let o = v.owner[(c - 2) as usize];
+        if o == OWNER_NONE || o == t.ni {
+            c += 1;
+            continue;
+        }
+        let g = &v.nodes[o as usize];
+        let from = c;
+        while c < end && v.owner[(c - 2) as usize] == o {
+            c += 1;
+        }
+        let there = if g.ext.len() == 1 {
+            g.nclusters
+        } else {
+            c - from
+        };
+        if moving == 0 || o != s.ni {
+            left += there;
+            steps += 1;
+        } else {
+            left += there.saturating_sub(moving); // on its way out
+        }
+    }
+    (left, steps)
+}
+
+/// `draw_json`: the `progress` event at time `t`. `last`: asked to stop after
+/// the file under way.
+fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
     let cells = json_cells(v, l.per, l.ncells, Some(l));
     if let Some((done, total)) = l.copy {
         return bytes_progress(l.phase, done, total, t - l.t0, stop)
@@ -319,7 +369,7 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
     }
     // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
-    Event::new("progress")
+    let ev = Event::new("progress")
         .str("phase", if l.finished { "done" } else { l.phase })
         .str("path", if l.finished { "" } else { &l.path })
         .u64("item", if l.finished { 0 } else { u64::from(l.item) })
@@ -331,7 +381,13 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .u64("steps", u64::from(st.moves))
         .num("elapsed", t - l.t0)
         .bool("stopping", stop && !l.finished)
-        .str("cells", &cells)
+        .str("cells", &cells);
+    if !last || stop || l.finished {
+        return ev;
+    }
+    let (left, steps) = left_of_file(l, v);
+    ev.u64("stop_bytes", u64::from(left) * u64::from(v.cs))
+        .u64("stop_steps", u64::from(steps))
 }
 
 /// The fields of the `progress` event of `copy` and `format`: `done` bytes of
@@ -365,11 +421,12 @@ fn draw(v: &Vol, force: bool) {
     let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
+        let last = r.stop_after_file.load(Ordering::SeqCst);
         let l = &mut r.live;
         if !force && t - l.last < l.every {
             return None;
         }
-        let ev = draw_json(l, v, t, stop);
+        let ev = draw_json(l, v, t, stop, last);
         l.hl.fill(0);
         // on a huge drive drawing takes a while, and nothing is copied meanwhile:
         // at most a tenth of the time
@@ -414,6 +471,7 @@ pub fn ui_copy_begin(v: &Vol, first: u32, ncl: u32, size: u64) {
             ncells,
             hl: vec![0; ncells as usize],
             step: Step {
+                ni: OWNER_NONE,
                 start: first,
                 end: first.wrapping_add(ncl),
                 written: first,
@@ -528,6 +586,7 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
             .target
             .is_some_and(|t| t.ni == ni && t.start.wrapping_add(lidx) == dst);
         l.step = Step {
+            ni,
             start: dst,
             end: dst.wrapping_add(n),
             written: dst,
@@ -876,6 +935,63 @@ mod tests {
         assert_eq!(ev[2]["bytes_copied"], 0);
         assert_eq!(ev[3]["stopping"], false);
         assert_eq!(ev[3]["phase"], "done");
+    }
+
+    // The app counts down to the moment it can stop: what this file still needs,
+    // not what the whole work does.
+    #[test]
+    fn asked_to_stop_after_the_file_it_says_what_is_left_of_it() {
+        out::install(Run::default());
+        let mut v = small_vol();
+        // a file in pieces 10-13 and 20-23 that goes to 10-17, where another
+        // one has 2 of its 3 clusters, 14-16 being in one piece
+        v.ncl = 40;
+        v.owner = vec![OWNER_NONE; 40];
+        v.nodes.truncate(1);
+        v.nodes.push(node(N_FILE, NF_MOVABLE, &[(10, 4), (20, 4)]));
+        v.nodes.push(node(N_FILE, NF_MOVABLE, &[(14, 3)]));
+        (v.nodes[1].nclusters, v.nodes[2].nclusters) = (8, 3);
+        for (c, o) in [(10..14, 1), (20..24, 1), (14..17, 2)] {
+            c.for_each(|c: u32| v.owner[(c - 2) as usize] = o);
+        }
+        ui_live_begin(&v);
+        out::with_run(|r| r.live.every = 0.0);
+        ui_phase("defragment", Some("/a"), 1, 1);
+        ui_target(Some(Target { ni: 1, start: 10 }));
+        ui_redraw(&v); // not asked yet
+        out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
+        ui_redraw(&v); // both files to move
+        ui_step(&v, 2, 0, 3, 30);
+        ui_cells(&v, EV_WRITE, 30, 2); // the other one is on its way out
+        v.nodes[2].ext[0].pstart = 30;
+        (14..17).for_each(|c: u32| v.owner[(c - 2) as usize] = OWNER_NONE);
+        ui_cells(&v, EV_DONE, 30, 3);
+        ui_step(&v, 1, 4, 4, 14);
+        ui_cells(&v, EV_WRITE, 14, 4); // all written, not yet checked
+        ui_live_end(&v);
+        let ev = out::uninstall().unwrap_or_default().events();
+        let cs = u64::from(v.cs);
+        let said: Vec<_> = ev[2..]
+            .iter()
+            .map(|e| {
+                (
+                    e["stop_bytes"].as_u64().map(|b| b / cs),
+                    e["stop_steps"].as_u64(),
+                )
+            })
+            .collect();
+        let left = |cl, steps| (Some(cl), Some(steps));
+        assert_eq!(
+            said,
+            [
+                (None, None),
+                left(7, 2),
+                left(5, 2),
+                left(4, 1),
+                left(0, 1),
+                (None, None)
+            ]
+        );
     }
 
     #[test]

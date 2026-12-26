@@ -51,7 +51,14 @@ pub struct RunEnd {
 pub struct JobSlot {
     busy: AtomicBool,
     stop: AtomicU64,
-    flag: Mutex<Option<(u64, Arc<AtomicBool>)>>,
+    flag: Mutex<Option<(u64, Stops)>>,
+}
+
+/// The two ways to stop a run (RunOpts).
+#[derive(Clone, Default)]
+pub struct Stops {
+    now: Arc<AtomicBool>,
+    after_file: Arc<AtomicBool>,
 }
 
 impl JobSlot {
@@ -70,17 +77,25 @@ impl JobSlot {
     pub fn stop_and_wait(&self) {
         while self.running() {
             // each time: a run may be just starting
-            if let Some((_, flag)) = self.flag.lock().unwrap().as_ref() {
-                flag.store(true, Ordering::SeqCst);
+            if let Some((_, stops)) = self.flag.lock().unwrap().as_ref() {
+                stops.now.store(true, Ordering::SeqCst);
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
     pub fn stop(&self, id: u64) {
         self.stop.store(id, Ordering::SeqCst);
-        if let Some((run, flag)) = self.flag.lock().unwrap().as_ref() {
+        if let Some((run, stops)) = self.flag.lock().unwrap().as_ref() {
             if *run == id {
-                flag.store(true, Ordering::SeqCst);
+                stops.now.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+    /// Run `id` ends once the file it is moving is in its place.
+    pub fn stop_after_file(&self, id: u64) {
+        if let Some((run, stops)) = self.flag.lock().unwrap().as_ref() {
+            if *run == id {
+                stops.after_file.store(true, Ordering::SeqCst);
             }
         }
     }
@@ -121,8 +136,8 @@ pub fn run(
         args.insert(2, fd.to_string());
     }
 
-    let stop = Arc::new(AtomicBool::new(false));
-    *st.job.flag.lock().unwrap() = Some((id, Arc::clone(&stop)));
+    let stops = Stops::default();
+    *st.job.flag.lock().unwrap() = Some((id, stops.clone()));
     if st.job.stop.load(Ordering::SeqCst) == id {
         // Stopped before the engine was started: nothing was started.
         // "done" as the engine would send it, so the window need not wait.
@@ -137,7 +152,7 @@ pub fn run(
     }
     let awake = crate::awake::stay_awake();
     // A closed window: the run goes on (closing asks to stop first).
-    let end = run_engine(xfdefrag_engine::run, &args, stop, &mut |v| {
+    let end = run_engine(xfdefrag_engine::run, &args, stops, &mut |v| {
         on_event(v);
     });
     // The next file of a copy queue follows at once with a hold of its own: no
@@ -163,13 +178,14 @@ type Engine = fn(&[String], RunOpts, &mut dyn FnMut(Value)) -> i32;
 fn run_engine(
     engine: Engine,
     args: &[String],
-    stop: Arc<AtomicBool>,
+    stops: Stops,
     send: &mut dyn FnMut(Value),
 ) -> RunEnd {
     let log = Rc::new(RefCell::new(String::new()));
     let l2 = Rc::clone(&log);
     let opts = RunOpts {
-        stop,
+        stop: stops.now,
+        stop_after_file: stops.after_file,
         stop_reading: true,
         log: Some(Box::new(move |t: &str| l2.borrow_mut().push_str(t))),
     };
@@ -266,7 +282,7 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
         args.push("--all".into());
     }
     let mut events = Vec::new();
-    let end = run_engine(xfdefrag_engine::run, &args, Arc::default(), &mut |v| {
+    let end = run_engine(xfdefrag_engine::run, &args, Stops::default(), &mut |v| {
         events.push(v)
     });
     drives_of(&end, &events)
@@ -328,7 +344,7 @@ mod tests {
         let end = run_engine(
             xfdefrag_engine::run,
             &strings(args),
-            Arc::default(),
+            Stops::default(),
             &mut |v| ev.push(v),
         );
         (end, ev)
@@ -411,7 +427,7 @@ mod tests {
             cut(args, opts, sink)
         }
         let args = strings(&["check", "/dev/sdb1"]);
-        let keep = |e: Engine| keep_of(&args, &run_engine(e, &args, Arc::default(), &mut |_| {}));
+        let keep = |e: Engine| keep_of(&args, &run_engine(e, &args, Stops::default(), &mut |_| {}));
         assert_eq!(keep(cut), None);
         assert_eq!(keep(stopped), Some(false));
     }
@@ -442,12 +458,19 @@ mod tests {
     #[test]
     fn stop_reaches_only_its_run() {
         let slot = JobSlot::default();
-        let flag = Arc::new(AtomicBool::new(false));
-        *slot.flag.lock().unwrap() = Some((2, Arc::clone(&flag)));
+        let stops = Stops::default();
+        *slot.flag.lock().unwrap() = Some((2, stops.clone()));
+        let asked = || {
+            let is = |flag: &AtomicBool| flag.load(Ordering::SeqCst);
+            (is(&stops.after_file), is(&stops.now))
+        };
+        slot.stop_after_file(1);
         slot.stop(1);
-        assert!(!flag.load(Ordering::SeqCst));
+        assert_eq!(asked(), (false, false));
+        slot.stop_after_file(2);
+        assert_eq!(asked(), (true, false));
         slot.stop(2);
-        assert!(flag.load(Ordering::SeqCst));
+        assert_eq!(asked(), (true, true));
         assert_eq!(slot.stop.load(Ordering::SeqCst), 2);
         // Once the run has ended, the slot no longer holds its stop.
         drop(slot.begin().unwrap());
@@ -459,15 +482,21 @@ mod tests {
     #[test]
     fn the_stop_flag_reaches_the_engine() {
         fn fake(_: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
-            let rc = if opts.stop.load(Ordering::SeqCst) {
-                3
-            } else {
-                0
+            let is = |flag: &AtomicBool| flag.load(Ordering::SeqCst);
+            let rc = match (is(&opts.stop), is(&opts.stop_after_file)) {
+                (true, false) => 3,
+                (false, true) => 33,
+                _ => 0,
             };
             sink(json!({ "v": 1, "event": "done", "exit": rc }));
             rc
         }
-        let end = run_engine(fake, &[], Arc::new(AtomicBool::new(true)), &mut |_| {});
+        let after_file = Stops::default();
+        after_file.after_file.store(true, Ordering::SeqCst);
+        assert_eq!(run_engine(fake, &[], after_file, &mut |_| {}).exit, 33);
+        let stops = Stops::default();
+        stops.now.store(true, Ordering::SeqCst);
+        let end = run_engine(fake, &[], stops, &mut |_| {});
         assert_eq!((end.exit, end.done), (3, true));
         assert_eq!(
             keep_after(end.unsafe_to_mount, end.done, end.exit),
@@ -487,7 +516,7 @@ mod tests {
             0
         }
         let mut ev = Vec::new();
-        let end = run_engine(fake, &[], Arc::default(), &mut |v| ev.push(v));
+        let end = run_engine(fake, &[], Stops::default(), &mut |v| ev.push(v));
         assert_eq!(
             ev,
             vec![
@@ -511,7 +540,7 @@ mod tests {
             sink(json!({ "v": 1, "event": "phase", "name": "defrag" }));
             1 // what xfdefrag_engine::run returns after a panic
         }
-        let end = run_engine(fake, &[], Arc::default(), &mut |_| {});
+        let end = run_engine(fake, &[], Stops::default(), &mut |_| {});
         assert!(!end.done);
         assert_eq!(
             keep_after(end.unsafe_to_mount, end.done, end.exit),

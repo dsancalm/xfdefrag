@@ -207,6 +207,10 @@ impl System for Desktop {
         self.st.job.stop(self.run.get());
     }
 
+    fn stop_after_file(&self) {
+        self.st.job.stop_after_file(self.run.get());
+    }
+
     async fn file_size(&self, path: &str, device: Option<&str>) -> Result<u64, String> {
         let (path, device) = (path.to_string(), device.map(str::to_string));
         off(move || source_size(&path, device)).await

@@ -470,3 +470,22 @@ Consequences: Una unidad formateada fuera de la app, o cuyo formateo se cortó, 
 se vuelve a conectar: hay que volver a la lista y elegirla. Dos copias exactas (clonadas) no se
 distinguen. Un formateo ya confirmado no se repite solo si la unidad se
 desconecta: hay que volver a confirmarlo.
+
+## ADR-030: «Detener» espera al archivo que se está moviendo (v1.7.2)
+Status: accepted (2026-12-26)
+Context: Un archivo en una pieza se mueve entero, en un solo paso, para no fragmentarlo nunca, y parar
+deshacía el paso en curso. Al agrupar el espacio libre se empieza por los archivos más grandes: Dioni
+paró al 4 %, el primero no había terminado y el disco quedó como al principio.
+Decision: `RunOpts::stop_after_file`. Con él, `defrag` termina el archivo en curso, no empieza otro y
+acaba con 3. Los `progress` llevan desde entonces `stop_bytes` y `stop_steps`, lo que falta hasta ese
+momento (`left_of_file` en `report.rs`), y con eso la app calcula el tiempo con el ritmo que ya había
+medido (ADR-025). Lo enseña en un aviso rojo, en una cuenta atrás que va con el reloj de la ventana,
+porque el motor puede callar varios segundos mientras la unidad escribe. El primer «Detener» es ese;
+el botón pasa a «Detener ya», que es la parada de siempre (`stop`). Cerrar la app, marcar archivos y
+copiar a la unidad siguen parando enseguida. Se descartó dejar el archivo partido donde se parara: un
+disco sin nada fragmentado acabaría con un archivo en dos piezas.
+Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. El tiempo es una
+estimación: un archivo sin sitio para deslizarse se copia dos veces, y eso no se cuenta. Es un campo de
+`RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo prueba
+`a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas en
+exFAT y en FAT32.

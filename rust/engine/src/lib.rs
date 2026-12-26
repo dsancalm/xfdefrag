@@ -52,6 +52,11 @@
 //! v1.7.1, the `volume` events of `list` have `media_removable`: whether the
 //! system says that the media comes out of the drive (a card, a USB stick), as
 //! it does not say of an external hard disk; `removable` is true for both.
+//!
+//! Since v1.7.2, with `RunOpts::stop_after_file`, `defrag` finishes the file
+//! it is moving and then ends with 3 (ADR-030). From then on its `progress`
+//! says what is left until that: `stop_bytes`, still to be written, and
+//! `stop_steps`.
 
 pub mod args;
 pub mod commands;
@@ -84,6 +89,10 @@ pub struct RunOpts {
     /// Set it to stop the run safely ("Parar"; xfdefrag-json: "stop" or the
     /// end of stdin).
     pub stop: Arc<AtomicBool>,
+    /// Set it to stop `defrag` once the file it is moving is in its place, so
+    /// that what was copied of it is not lost (ADR-030). `stop` still stops it
+    /// at once. `copy` and `format` take no notice.
+    pub stop_after_file: Arc<AtomicBool>,
     /// A stop also cuts the first reading of `check`, `defrag` and `copy`,
     /// before anything is written (ADR-028): exit 3, without `info`. The
     /// v1.3.0 read it whole first, and so does the engine without this.
@@ -107,6 +116,7 @@ const ENGINE_STACK: usize = 16 << 20;
 pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
     let RunOpts {
         stop,
+        stop_after_file,
         stop_reading,
         mut log,
     } = opts;
@@ -117,7 +127,8 @@ pub fn run(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
             .name("xfdefrag-engine".into())
             .stack_size(ENGINE_STACK)
             .spawn_scoped(s, move || {
-                out::install(Run::with_link(stop, stop_reading, Link { tx, ack: ack_rx }));
+                let link = Link { tx, ack: ack_rx };
+                out::install(Run::with_link(stop, stop_after_file, stop_reading, link));
                 let rc = commands::main_cmd(args);
                 // always the last event (main() in C)
                 out::Event::new("done").u64("exit", rc as u64).emit();
@@ -161,6 +172,7 @@ mod tests {
         let l2 = Arc::clone(&logs);
         let opts = RunOpts {
             stop: Arc::new(AtomicBool::new(false)),
+            stop_after_file: Arc::default(),
             stop_reading: false,
             log: Some(Box::new(move |t: &str| {
                 if let Ok(mut s) = l2.lock() {

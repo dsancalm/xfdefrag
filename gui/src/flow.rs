@@ -65,6 +65,9 @@ pub trait System: 'static {
         on_event: &mut dyn FnMut(Value),
     ) -> Result<RunEnd, String>;
     fn stop_engine(&self);
+    /// The latest run, a defragmentation, stops once the file it is moving is
+    /// in its place.
+    fn stop_after_file(&self);
     /// With `device`, a file on that drive is refused ("source_on_dest").
     async fn file_size(&self, path: &str, device: Option<&str>) -> Result<u64, String>;
     /// Whether the app treats `path` as a device that open_drive opens, not an
@@ -222,6 +225,11 @@ pub struct ProgressEv {
     pub steps: u64,
     pub elapsed: f64,
     pub stopping: bool,
+    /// defrag, once asked to stop after the file under way: the bytes and the
+    /// steps left until then
+    pub stop_bytes: Option<u64>,
+    #[serde(default)]
+    pub stop_steps: u64,
     /// as in MapEv, plus 4 and 5: read and written since the last event; all
     /// but format
     #[serde(default)]
@@ -508,11 +516,16 @@ pub struct Data {
     pub progress: Option<ProgressEv>,
     pub cells: String,
     pub stopping: bool,
+    /// asked to stop once the file under way is in its place; `stopping` too
+    /// if it was then told not to wait
+    pub stopping_after_file: bool,
     pub finishing: bool,
     /// bytes a second copied; in phase "verify", read back
     pub speed: f64,
     /// seconds that the work will still take; None while that is not known
     pub left: Option<f64>,
+    /// `stopping_after_file`: when it will have stopped (System::now), if known
+    pub stops_at: Option<f64>,
     /// when the work began and when it last copied something, or read back
     /// something of a copy (System::now)
     pub started_at: f64,
@@ -620,9 +633,11 @@ impl Default for Data {
             progress: None,
             cells: String::new(),
             stopping: false,
+            stopping_after_file: false,
             finishing: false,
             speed: 0.0,
             left: None,
+            stops_at: None,
             started_at: 0.0,
             copied_at: 0.0,
             remaining: Remaining::default(),
@@ -667,6 +682,16 @@ impl Data {
             && !self.opening
             && !self.cancelling
             && matches!(self.screen, Screen::Analysis | Screen::Plan)
+    }
+
+    /// A file is being moved, and what was copied of it is worth waiting for.
+    /// Marking files, or copying one to the drive, stops at once.
+    pub fn can_stop_after_file(&self) -> bool {
+        let moving =
+            |p: &ProgressEv| matches!(&*p.phase, "defragment" | "make_room" | "consolidate");
+        self.kind == Kind::Defrag
+            && !self.stopping_after_file
+            && self.progress.as_ref().is_some_and(moving)
     }
 
     /// Something is running that closing the window would cut.
@@ -1483,6 +1508,8 @@ impl<S: System> App<S> {
             d.kind = kind;
             d.progress = None;
             d.stopping = false;
+            d.stopping_after_file = false;
+            d.stops_at = None;
             d.finishing = false;
             d.speed = 0.0;
             d.left = None;
@@ -1504,7 +1531,16 @@ impl<S: System> App<S> {
                 verified: p.bytes_verified as f64,
                 steps: steps as f64,
             };
+            if let Some(left) = p.stop_bytes {
+                let bytes = (p.bytes_copied + left) as f64;
+                d.remaining.ends_at(Work {
+                    written: bytes,
+                    verified: bytes,
+                    steps: (steps + p.stop_steps) as f64,
+                });
+            }
             d.left = d.remaining.at(p.elapsed, done);
+            d.stops_at = p.stop_bytes.and(d.left).map(|left| now + left);
             if !p.cells.is_empty() {
                 d.cells.clone_from(&p.cells);
             }
@@ -1593,9 +1629,15 @@ impl<S: System> App<S> {
         }
     }
 
+    /// The first time it waits for the file being moved, or what was copied of
+    /// it would be lost; the second it does not.
     pub fn stop(&self) {
         if self.data().stopping {
             return;
+        }
+        if self.data().can_stop_after_file() {
+            self.set(|d| d.stopping_after_file = true);
+            return self.sys.stop_after_file();
         }
         self.set(|d| d.stopping = true);
         self.sys.stop_engine();

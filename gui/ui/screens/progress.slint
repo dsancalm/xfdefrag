@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { Motion } from "../theme/tokens.slint";
+import { Motion, Theme } from "../theme/tokens.slint";
 import { Act, Fmt, Glyph, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { IconPaths } from "../components/icon.slint";
@@ -23,6 +23,17 @@ export component Working inherits Side {
 
     SideText {
         Rise { title := Heading { text: State.title; grab: true; } }
+        if State.stop-notice.title != "": Rise {
+            VerticalLayout {
+                padding-top: 16px;
+                NoticeBox {
+                    notice: State.stop-notice;
+                    // apart from what the notice is called: it changes every second, and a screen
+                    // reader would say it all again each time
+                    if State.stop-left != "": Typography { text: State.stop-left; color: Theme.destructive; font-weight: Theme.font-semibold; }
+                }
+            }
+        }
         Rise {
             order: 1;
             Rectangle { height: 20px; }

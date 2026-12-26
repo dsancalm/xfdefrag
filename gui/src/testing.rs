@@ -61,6 +61,8 @@ pub struct Fake {
     pub quits: Cell<u32>,
     /// how many times the engine was asked to stop
     pub stops: Cell<u32>,
+    /// the same, after the file it was moving
+    pub gentle_stops: Cell<u32>,
     /// the name that went with the last question about a drive
     pub asked_for: RefCell<String>,
 }
@@ -128,6 +130,9 @@ impl System for Fake {
     }
     fn stop_engine(&self) {
         self.stops.set(self.stops.get() + 1);
+    }
+    fn stop_after_file(&self) {
+        self.gentle_stops.set(self.gentle_stops.get() + 1);
     }
     async fn file_size(&self, path: &str, _: Option<&str>) -> Result<u64, String> {
         let measured = (self.measure.borrow().clone())(());
@@ -215,6 +220,7 @@ impl Bench {
             gone: Cell::new(false),
             quits: Cell::new(0),
             stops: Cell::new(0),
+            gentle_stops: Cell::new(0),
             asked_for: RefCell::default(),
         });
         let win = AppWindow::new().unwrap();

@@ -152,6 +152,9 @@ export global State {
     in property <string> file-full;
     in property <string> file-dir;
     in property <bool> stopping;
+    /// waiting for the file being moved to stop; `title` empty: it is not
+    in property <Notice> stop-notice;
+    in property <string> stop-left; // how long, second by second; empty: nothing to say
 
     // ---- result
     in property <Glyph> result-icon;

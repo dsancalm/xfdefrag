@@ -46,6 +46,8 @@ pub(crate) struct Link {
 pub struct Run {
     /// `g_stop`: "Parar" in the app, "stop"/EOF on stdin for xfdefrag-json.
     pub stop: Arc<AtomicBool>,
+    /// RunOpts::stop_after_file: stop once the file under way is done.
+    pub stop_after_file: Arc<AtomicBool>,
     /// RunOpts::stop_reading: a stop also cuts the first reading.
     pub stop_reading: bool,
     /// `g_changed`: this run has written to the volume (never cleared).
@@ -67,6 +69,9 @@ pub struct Run {
     /// bytes read from the drive once it has come.
     #[cfg(test)]
     pub(crate) stop_at_read: Option<u32>,
+    /// That is stop_after_file, not stop.
+    #[cfg(test)]
+    pub(crate) stop_gently: bool,
     #[cfg(test)]
     pub(crate) read_late: u64,
 }
@@ -76,6 +81,7 @@ impl Default for Run {
     fn default() -> Run {
         Run {
             stop: Arc::new(AtomicBool::new(false)),
+            stop_after_file: Arc::new(AtomicBool::new(false)),
             stop_reading: false,
             changed: false,
             verbose: 0,
@@ -89,15 +95,23 @@ impl Default for Run {
             #[cfg(test)]
             stop_at_read: None,
             #[cfg(test)]
+            stop_gently: false,
+            #[cfg(test)]
             read_late: 0,
         }
     }
 }
 
 impl Run {
-    pub(crate) fn with_link(stop: Arc<AtomicBool>, stop_reading: bool, link: Link) -> Run {
+    pub(crate) fn with_link(
+        stop: Arc<AtomicBool>,
+        stop_after_file: Arc<AtomicBool>,
+        stop_reading: bool,
+        link: Link,
+    ) -> Run {
         Run {
             stop,
+            stop_after_file,
             stop_reading,
             link: Some(link),
             ..Run::default()
@@ -146,6 +160,11 @@ pub fn stopped() -> bool {
     with_run(|r| r.stop.load(Ordering::SeqCst))
 }
 
+/// Whether no other file may be begun: asked to stop, now or after this one.
+pub fn stopping() -> bool {
+    stopped() || with_run(|r| r.stop_after_file.load(Ordering::SeqCst))
+}
+
 /// Set `g_stop`, as "Parar" does (tests).
 #[cfg(test)]
 pub(crate) fn set_stop() {
@@ -165,6 +184,7 @@ pub(crate) fn note_read(n: usize) {
             r.read_late += n as u64;
         }
         match &mut r.stop_at_read {
+            Some(0) if r.stop_gently => r.stop_after_file.store(true, Ordering::SeqCst),
             Some(0) => r.stop.store(true, Ordering::SeqCst),
             Some(left) => *left -= 1,
             None => {}

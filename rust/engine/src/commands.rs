@@ -554,7 +554,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     }
     msg!(".\n");
 
-    if write && out::stopped() {
+    if write && out::stopping() {
         stopped_unwritten(rc, o);
         return true;
     }

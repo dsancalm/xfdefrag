@@ -903,7 +903,7 @@ fn consolidate(v: &mut Vol) -> i32 {
                 }) else {
                     break;
                 };
-                if out::stopped() {
+                if out::stopping() {
                     rc = MV_STOPPED;
                     break;
                 }
@@ -1000,7 +1000,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         let ni = q[qi];
         let item = (qi as u32).saturating_add(1).min(ntargets);
         qi += 1;
-        if out::stopped() {
+        if out::stopping() {
             rc = MV_STOPPED;
             break;
         }
@@ -1047,7 +1047,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         if v.nodes[ni as usize].ext.len() <= 1 || tries[ni as usize] >= 4 {
             continue;
         }
-        if out::stopped() {
+        if out::stopping() {
             rc = MV_STOPPED;
             break;
         }
@@ -1131,7 +1131,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             let ni = i;
             i += 1;
             if selected(n) && node_needs_flag(v, n) {
-                if out::stopped() {
+                if out::stopping() {
                     rc = MV_STOPPED;
                     break;
                 }
