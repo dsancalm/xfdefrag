@@ -381,7 +381,7 @@ fn draw(v: &Vol, force: bool) {
         let l = &r.live;
         let last = r.stop_after_file.load(Ordering::SeqCst) && !r.stop.load(Ordering::SeqCst);
         let known = l.ends.is_some_and(|(_, _, again)| moves < again);
-        (last && !l.finished && !known).then_some((l.target, l.step))
+        (last && l.copy.is_none() && !l.finished && !known).then_some((l.target, l.step))
     });
     if let Some((target, step)) = asked {
         let ends = rehearse(v, target, &step);
@@ -881,6 +881,8 @@ mod tests {
         // a large file is minutes
         out::install(Run::default());
         let v = small_vol();
+        // only defrag takes notice of it
+        out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
         ui_copy_begin(&v, 7, 2, 700); // two clusters of 512, the last one not full
         out::with_run(|r| r.live.every = 0.0);
         ui_copy_wrote(&v, 7, 2, 700);

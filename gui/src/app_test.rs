@@ -1946,7 +1946,7 @@ fn stop_waits_for_the_file_being_moved_and_says_how_long_second_by_second() {
 }
 
 #[test]
-fn who_does_not_want_to_wait_stops_at_once_and_a_double_click_is_not_that() {
+fn who_does_not_want_to_wait_stops_at_once_and_clicks_in_a_row_are_not_that() {
     let b = Bench::new();
     let me = b.clone();
     defragment(&b, 25_000_000_000, move |args, send| {
@@ -1956,8 +1956,10 @@ fn who_does_not_want_to_wait_stops_at_once_and_a_double_click_is_not_that() {
         let sys = me.sys();
         let go = || me.win.global::<Act>().invoke_go();
         send(moving(100));
-        go();
-        go();
+        for _ in 0..4 {
+            go();
+            me.advance(0.3);
+        }
         assert_eq!((sys.gentle_stops.get(), sys.stops.get()), (1, 0));
         me.advance(1.0);
         says(&me.screen(), "Detener ya");

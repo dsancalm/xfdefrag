@@ -414,7 +414,9 @@ impl<S: System> View<S> {
 
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
-        let amid = self.app.sys.now() - self.amid.get() < DOUBLE_CLICK;
+        let now = self.app.sys.now();
+        let amid = now - self.amid.get() < DOUBLE_CLICK;
+        let in_a_row = now - self.tried.get() < DOUBLE_CLICK;
         if amid || self.double() || !self.offers(|s| s.get_go_enabled()) {
             return;
         }
@@ -439,6 +441,9 @@ impl<S: System> View<S> {
             Screen::Analysis => self.run(|a| async move { a.make_plan().await }),
             Screen::Plan if plan_is_empty(&self.app.data()) => self.app.open_copy(),
             Screen::Plan => self.run(|a| async move { a.defragment().await }),
+            // clicks in a row on «Detener» do not ask for «Detener ya», which
+            // undoes what was copied
+            Screen::Progress if in_a_row && self.app.data().stopping_after_file => {}
             Screen::Progress => self.app.stop(),
             Screen::Result => {
                 let resume = {
