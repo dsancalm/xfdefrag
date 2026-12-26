@@ -486,9 +486,10 @@ Lo que falta no se estima: `rehearse` (`defrag.rs`) ejecuta el mismo `place` en 
 disco, y cuenta. Contarlo con reglas aparte fallaba con archivos en piezas (decía 115 s y eran 14). Se
 descartó dejar el archivo partido donde se parara: un disco sin nada fragmentado acabaría con un archivo
 en dos piezas.
-Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. Si quedan más de
-2.000 pasos (un archivo en miles de piezas), se ensayan 2.000, el resto se calcula en proporción y se
-repite cada 200. La copia ocupa unos 4 bytes por clúster mientras dura el ensayo. Es un campo de
-`RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo prueba
-`a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas en
-exFAT y en FAT32.
+Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. Un archivo en una
+pieza no necesita ensayo: es el paso en curso. En los demás, la copia del modelo ocupa unos 4 bytes por
+clúster mientras dura. El ensayo para a los 2.000 pasos o al segundo, porque entretanto no se copia nada:
+el resto se calcula en proporción y se repite de vez en cuando, como mucho una décima parte del tiempo.
+Es un campo de `RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo
+prueba `a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas
+en exFAT y en FAT32.

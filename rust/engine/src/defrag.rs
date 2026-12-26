@@ -15,6 +15,7 @@ use crate::vol::{
     FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DfOpts {
@@ -697,11 +698,11 @@ fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[bool]>) -> Vec<MvRun>
 }
 
 /// `move_range`, or `rehearse_move`.
-type Move = fn(&mut Vol, u32, u32, u32, u32) -> i32;
+type Move<'a> = &'a mut dyn FnMut(&mut Vol, u32, u32, u32, u32) -> i32;
 
 /// `place`: make file ni contiguous at [s, s+n), moving other files'
 /// clusters out of the way as needed.
-fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move) -> i32 {
+fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move<'_>) -> i32 {
     let n0 = v.nodes[ni as usize].nclusters;
     let mut guard: u64 = 0;
     v.round.clear();
@@ -857,11 +858,19 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move) -> i32
     }
 }
 
+/// The bytes a step writes: only what holds data is copied.
+fn step_bytes(v: &Vol, ni: u32, lidx: u32, n: u32) -> u64 {
+    let data = v.nodes[ni as usize].valid.div_ceil(u64::from(v.cs));
+    data.saturating_sub(u64::from(lidx)).min(u64::from(n)) * u64::from(v.cs)
+}
+
 /// What `move_range` does to the parts of the model `place` looks at, and to
-/// the totals: only what holds data is copied. MV_STOPPED after REHEARSED.
+/// the totals.
 fn rehearse_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
-    if v.stats.is_some_and(|st| st.moves >= REHEARSED) {
-        return MV_STOPPED;
+    let bytes = step_bytes(v, ni, lidx, n);
+    if let Some(st) = v.stats.as_mut() {
+        st.bytes_copied += bytes;
+        st.moves += 1;
     }
     let f = &mut v.nodes[ni as usize];
     for e in &f.ext {
@@ -876,25 +885,30 @@ fn rehearse_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         v.owner[i as usize] = ni;
     }
     node_replace(f, lidx, n, dst);
-    let data = f.valid.div_ceil(u64::from(v.cs));
-    let copied = data.saturating_sub(u64::from(lidx)).min(u64::from(n));
-    if let Some(st) = v.stats.as_mut() {
-        st.bytes_copied += copied * u64::from(v.cs);
-        st.moves += 1;
-    }
     MV_OK
 }
 
-/// Steps worked out at once by `rehearse`: a file in thousands of pieces can
-/// take many more, and nothing is copied meanwhile.
+/// Most that `rehearse` works out at once, in steps and in time: a file in
+/// thousands of pieces can take many more, and nothing is copied meanwhile.
 const REHEARSED: u32 = 2000;
+const REHEARSING: Duration = Duration::from_secs(1);
 
 /// The bytes copied and the steps there will be once `step`, if there is one
-/// under way, is over and the file of `target` is in its place. It does it all
-/// in a copy of the model, so it is what `place` will do. With more steps than
-/// REHEARSED the rest is taken to go like those; the last value is the step at
-/// which to work it out again.
-pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (u64, u64, u64) {
+/// under way, is over and the file of `target` is in its place; and whether
+/// that is all worked out. It does it in a copy of the model, so it is what
+/// `place` will do. Past REHEARSED or REHEARSING, the rest is taken to go like
+/// what was done; None if that put nothing in its place.
+pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u64)>, bool) {
+    let now = v.stats.unwrap_or_default();
+    let (mut bytes, mut moves) = (now.bytes_copied, u64::from(now.moves));
+    let n = step.end - step.start;
+    if n != 0 {
+        bytes = step.before + step_bytes(v, step.ni, step.lidx, n);
+        moves += 1;
+    }
+    let Some(t) = target else {
+        return (Some((bytes, moves)), true);
+    };
     let mut m = Vol::new(Disk::default());
     (m.cs, m.ncl) = (v.cs, v.ncl);
     (m.busy, m.owner) = (v.busy.clone(), v.owner.clone());
@@ -906,54 +920,46 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (u64, u64, u64)
         ..Node::default()
     };
     m.nodes = v.nodes.iter().map(node).collect();
+    if n != 0 {
+        rehearse_move(&mut m, step.ni, step.lidx, n, step.start);
+    }
     m.stats = Some(DfStats::default());
-    let now = v.stats.unwrap_or_default();
-    let mut before = now.bytes_copied;
-    if step.end > step.start {
-        before = step.before;
-        rehearse_move(
-            &mut m,
-            step.ni,
-            step.lidx,
-            step.end - step.start,
-            step.start,
-        );
-    }
-    let first = m.stats.unwrap_or_default();
-    let mut times = 1.0;
-    if let Some(t) = target {
-        let to_go = |m: &Vol| {
-            let away = |e: &&Extent| e.pstart != t.start + e.lstart;
-            let f = &m.nodes[t.ni as usize];
-            f.ext.iter().filter(away).map(|e| e.len).sum::<u32>()
-        };
-        let all = to_go(&m);
-        for r in &v.round {
-            if node_cluster_at(&m.nodes[t.ni as usize], r.l) != t.start + r.l {
-                rehearse_move(&mut m, t.ni, r.l, r.k, t.start + r.l);
-            }
+    let to_go = |m: &Vol| {
+        let away = |e: &&Extent| e.pstart != t.start + e.lstart;
+        let f = &m.nodes[t.ni as usize];
+        f.ext.iter().filter(away).map(|e| e.len).sum::<u32>()
+    };
+    let all = to_go(&m);
+    let began = Instant::now();
+    let mut go = |m: &mut Vol, ni, lidx, n, dst| {
+        if m.stats.is_some_and(|st| st.moves >= REHEARSED) || began.elapsed() > REHEARSING {
+            return MV_STOPPED;
         }
-        let mut p = Planner {
-            relax: true, // the window is chosen already
-            ..Planner::default()
-        };
-        if place(&mut p, &mut m, t.ni, t.start, rehearse_move) == MV_STOPPED {
-            times = f64::from(all) / f64::from((all - to_go(&m)).max(1));
+        rehearse_move(m, ni, lidx, n, dst)
+    };
+    for r in &v.round {
+        if node_cluster_at(&m.nodes[t.ni as usize], r.l) != t.start + r.l {
+            go(&mut m, t.ni, r.l, r.k, t.start + r.l);
         }
     }
+    let mut p = Planner {
+        relax: true, // the window is chosen already
+        ..Planner::default()
+    };
+    let whole = place(&mut p, &mut m, t.ni, t.start, &mut go) != MV_STOPPED;
+    let placed = all - to_go(&m);
+    if !whole && placed == 0 {
+        return (None, false);
+    }
+    let times = if whole {
+        1.0
+    } else {
+        f64::from(all) / f64::from(placed)
+    };
     let st = m.stats.unwrap_or_default();
-    let steps = f64::from(st.moves - first.moves) * times;
-    let bytes = (st.bytes_copied - first.bytes_copied) as f64 * times;
-    let moves = u64::from(now.moves);
-    (
-        before + first.bytes_copied + bytes as u64,
-        moves + u64::from(first.moves) + steps as u64,
-        if times > 1.0 {
-            moves + u64::from(REHEARSED) / 10
-        } else {
-            u64::MAX
-        },
-    )
+    bytes += (st.bytes_copied as f64 * times) as u64;
+    moves += (f64::from(st.moves) * times) as u64;
+    (Some((bytes, moves)), whole)
 }
 
 /// Makes file ni contiguous in the cheapest window, if there is one.
@@ -962,7 +968,7 @@ fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
         return MV_NOSPACE;
     };
     ui_target(Some(Target { ni, start }));
-    let rc = place(p, v, ni, start, move_range);
+    let rc = place(p, v, ni, start, &mut move_range);
     ui_target(None);
     rc
 }
@@ -1784,7 +1790,7 @@ mod tests {
     fn watched_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         (dst..dst + n).for_each(|c| vol_alloc(v, c));
         ui_step(v, ni, lidx, n, dst);
-        out::with_run(|r| r.live.ends = None);
+        out::with_run(|r| r.live.again = 0.0);
         ui_cells(v, EV_WRITE, dst, 1);
         (dst..dst + n).for_each(|c| vol_release(v, c));
         move_range(v, ni, lidx, n, dst)
@@ -1805,7 +1811,7 @@ mod tests {
             relax: true,
             ..Planner::default()
         };
-        let rc = place(&mut p, v, ni, start, watched_move);
+        let rc = place(&mut p, v, ni, start, &mut watched_move);
         let run = out::uninstall().unwrap_or_default();
         assert!(rc == MV_OK || rc == MV_NOSPACE, "{what}");
         let st = v.stats.unwrap_or_default();
@@ -1865,10 +1871,11 @@ mod tests {
         let mut v = vol_of(300 * 102 + 2, &pieces);
         v.stats = Some(DfStats::default());
         let target = Target { ni: 1, start: 2 };
-        let (_, steps, again) = rehearse(&v, Some(target), &Step::default());
-        assert_eq!(again, u64::from(REHEARSED / 10));
+        let (ends, whole) = rehearse(&v, Some(target), &Step::default());
+        assert!(!whole);
+        let (_, steps) = ends.unwrap_or_default();
         let mut p = Planner::default();
-        assert_eq!(place(&mut p, &mut v, 1, 2, move_range), MV_OK);
+        assert_eq!(place(&mut p, &mut v, 1, 2, &mut move_range), MV_OK);
         let real = f64::from(v.stats.unwrap_or_default().moves);
         assert!(real > 2.0 * f64::from(REHEARSED), "{real}");
         assert!((steps as f64 / real - 1.0).abs() < 0.4, "{steps} of {real}");

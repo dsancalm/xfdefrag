@@ -32,8 +32,10 @@ pub struct Live {
     pub hl: Vec<u8>,
     pub target: Option<Target>,
     pub step: Step,
-    /// asked to stop after the file under way: what `rehearse` says
-    pub ends: Option<(u64, u64, u64)>,
+    /// asked to stop after the file under way: what `rehearse` said, if it
+    /// could, and when to ask it again
+    pub ends: Option<(u64, u64)>,
+    pub again: f64,
     /// seconds between `progress` events (INTERVAL; 0 in tests: all)
     pub every: f64,
     pub last: f64,
@@ -343,7 +345,9 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
     if !last || stop || l.finished {
         return ev;
     }
-    let (bytes, steps, _) = l.ends.unwrap_or_default();
+    let Some((bytes, steps)) = l.ends else {
+        return ev;
+    };
     ev.u64("stop_bytes", bytes.saturating_sub(st.bytes_copied))
         .u64("stop_steps", steps.saturating_sub(u64::from(st.moves)))
 }
@@ -376,16 +380,23 @@ fn interval() -> f64 {
 /// (`force`: always). Each shows what was read and written since the one
 /// before, so nothing stays marked once the work is elsewhere.
 fn draw(v: &Vol, force: bool) {
-    let moves = u64::from(v.stats.unwrap_or_default().moves);
+    let t = now_seconds();
     let asked = out::with_run(|r| {
         let l = &r.live;
         let last = r.stop_after_file.load(Ordering::SeqCst) && !r.stop.load(Ordering::SeqCst);
-        let known = l.ends.is_some_and(|(_, _, again)| moves < again);
-        (last && l.copy.is_none() && !l.finished && !known).then_some((l.target, l.step))
+        (last && l.copy.is_none() && !l.finished && t >= l.again).then_some((l.target, l.step))
     });
     if let Some((target, step)) = asked {
-        let ends = rehearse(v, target, &step);
-        out::with_run(|r| r.live.ends = Some(ends));
+        let (ends, whole) = rehearse(v, target, &step);
+        let took = now_seconds() - t;
+        out::with_run(|r| {
+            r.live.ends = ends;
+            r.live.again = if whole {
+                f64::INFINITY
+            } else {
+                t + 10.0 * took
+            };
+        });
     }
     let t = now_seconds();
     let ev = out::with_run(|r| {
@@ -546,7 +557,7 @@ pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
 pub fn ui_target(target: Option<Target>) {
     out::with_run(|r| {
         r.live.target = target;
-        r.live.ends = None;
+        r.live.again = 0.0;
     });
 }
 
@@ -557,7 +568,7 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
     out::with_run(|r| {
         let l = &mut r.live;
         if l.target.is_none() {
-            l.ends = None; // a file moved whole, in this step
+            l.again = 0.0; // a file moved whole, in this step
         }
         let placed = l
             .target
