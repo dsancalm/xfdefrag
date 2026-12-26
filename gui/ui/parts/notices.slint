@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// What the app has to say: notices and problems, in an Alert, and lines of small print.
+import { Theme } from "../theme/tokens.slint";
+import { Act, Fault, Fmt, Note, Notice, Tone } from "../state.slint";
+import { Alert, AlertVariant } from "../components/alert.slint";
+import { CollapsibleContent } from "../components/collapsible.slint";
+import { Icon, IconPaths } from "../components/icon.slint";
+import { FocusRing, Keys, Focus } from "../components/focus-ring.slint";
+import { SilentLead, SilentText, TypographyVariant } from "../components/text.slint";
+import { ScrollArea } from "../components/scroll-area.slint";
+
+export component NoticeBox inherits Alert {
+    in property <Notice> notice;
+    icon: IconPaths.glyph(notice.icon);
+    title: notice.title;
+    description: notice.text;
+    variant: notice.warning ? AlertVariant.warning : notice.destructive ? AlertVariant.destructive : AlertVariant.default;
+}
+
+/// A problem, with the system's own words folded below.
+export component FaultBox inherits Alert {
+    in property <Fault> fault;
+    property <bool> unfolded;
+
+    icon: IconPaths.alert-triangle;
+    title: fault.title;
+    description: fault.text;
+    variant: AlertVariant.destructive;
+
+    if root.fault.details != "" && root.fault.details != root.fault.text: VerticalLayout {
+        padding-top: 8px - 2px;
+        HorizontalLayout {
+            alignment: start;
+            summary := Rectangle {
+                accessible-role: button;
+                accessible-label: Fmt.t("error.details");
+                accessible-expandable: true;
+                accessible-expanded: root.unfolded;
+                // not every system passes on whether it is
+                accessible-description: Fmt.t(root.unfolded ? "error.unfolded" : "error.folded");
+                accessible-live-region: off;
+                accessible-action-default => { root.unfolded = !root.unfolded; Act.pressed-by-name(); }
+                min-height: 24px;
+                keys := Keys {
+                    // the area that scrolls to it leaves room for the ring
+                    x: -8px; y: -8px;
+                    width: parent.width + 16px; height: parent.height + 16px;
+                    activated => { root.unfolded = !root.unfolded; }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.unfolded = !root.unfolded; } }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Path { // the marker of a <summary>
+                        width: root.unfolded ? 12px : 10px;
+                        height: 24px;
+                        viewbox-width: root.unfolded ? 12 : 10;
+                        viewbox-height: 24;
+                        fill: Theme.muted-foreground;
+                        commands: root.unfolded ? "M0 7h12L6 17z" : "M0 6v12L10 12z";
+                    }
+                    SilentText { accessible-role: none; variant: TypographyVariant.small; text: Fmt.t("error.details"); wrap: no-wrap; vertical-alignment: center; }
+                }
+                FocusRing { active: keys.ring; radius: 0px; }
+            }
+        }
+        CollapsibleContent {
+            open: root.unfolded;
+            VerticalLayout {
+                padding-top: 4px;
+                Rectangle {
+                    height: min(160px, details.preferred-height);
+                    ScrollArea {
+                        details := TextInput {
+                            text: root.fault.details;
+                            read-only: true;
+                            single-line: false;
+                            wrap: word-wrap;
+                            font-family: Theme.font-mono;
+                            font-size: 12px;
+                            line-height-factor: 18 / 15.6;
+                            color: Theme.muted-foreground;
+                            selection-background-color: Theme.selection;
+                            selection-foreground-color: Theme.muted-foreground;
+                            accessible-role: text-input;
+                            accessible-label: Fmt.t("error.details");
+                            accessible-value: self.text;
+                            accessible-read-only: true;
+                            accessible-live-region: off;
+                        }
+                    }
+                    FocusRing { active: details.has-focus && Focus.keyboard; radius: 3px; }
+                }
+            }
+        }
+    }
+}
+
+export component NoteLine inherits Rectangle {
+    in property <Note> note;
+    in property <int> strong-weight: 500;
+
+    // what comes after a line break starts its own line
+    property <bool> below: note.text.starts-with("\n");
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: note.strong == "" ? note.text : note.strong + " " + note.text;
+
+    Icon {
+        x: 0; y: 1px;
+        source: IconPaths.glyph(root.note.icon);
+        color: root.note.tone == Tone.primary ? Theme.primary : root.note.tone == Tone.destructive ? Theme.destructive
+            : root.note.tone == Tone.muted ? Theme.muted-foreground : Theme.foreground;
+    }
+    VerticalLayout {
+        padding-left: 26px;
+        if root.note.strong == "": SilentText { accessible-role: none; variant: TypographyVariant.small; text: root.note.text; }
+        if root.note.strong != "": SilentLead { strong: root.note.strong; text: root.below ? "" : root.note.text; font-size: 13px; leading: 18px; }
+        if root.below: SilentLead { text: root.note.text; font-size: 13px; leading: 18px; }
+    }
+}

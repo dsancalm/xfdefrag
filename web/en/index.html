@@ -24,11 +24,14 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="XFDefrag: the cluster map of a volume, in order.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../img/apple-touch-icon.png" sizes="180x180" type="image/png">
+<link rel="icon" href="../favicon.svg" sizes="any" type="image/svg+xml">
 <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
 <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/atkinson-hyperlegible-next-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The first frame waits for the cover, so the page cross-fades in whole. -->
+<link rel="expect" href="#demo" blocking="render">
 <link rel="stylesheet" href="../css/tokens.css">
 <link rel="stylesheet" href="../css/site.css">
 <script src="../js/theme.js"></script>
@@ -67,8 +70,8 @@
       </ul>
     </nav>
     <details class="languages">
-      <summary class="tool text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>EN<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <div><a href="../" lang="es">Español</a><a href="../en/" lang="en">English</a></div>
+      <summary class="tool text"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="visually-hidden">Language: </span>EN<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div><a href="../" lang="es">Español</a><a href="../en/" lang="en" aria-current="page">English</a></div>
     </details>
     <button class="tool theme" type="button" id="theme" data-label-dark="Switch to dark theme" data-label-light="Switch to light theme" aria-label="Switch to dark theme">
       <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -86,26 +89,26 @@
 <section class="hero" aria-labelledby="titulo">
   <div class="wrap intro">
     <div class="pitch">
-      <a class="release" href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.6.9">v1.6.9 available<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
       <h1 id="titulo">Defragment<br><em>your drives.</em></h1>
       <p>Keep files in one piece on <strong>exFAT</strong> and <strong>FAT32</strong> USB drives, SD cards and external disks on <strong>macOS</strong> and <strong>Linux</strong>.</p>
       <div class="actions" data-get>
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download XFDefrag</a>
-        <a class="btn btn-outline" href="#como-funciona"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1"/></svg>How it works</a>
+        <a class="btn btn-outline" href="#como-funciona">How it works</a>
       </div>
-      <small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m9 12 2 2 4-4"/></svg>Free and open source <b>·</b> MIT License</small>
+      <small>Free and open source · MIT License · <a href="https://github.com/dsancalm/xfdefrag/releases/latest">Latest version</a></small>
+      <p class="get-note" id="get-hint" role="status"></p>
     </div>
-    <div class="art"><img src="../img/unidad.webp" width="1448" height="1086" alt="" fetchpriority="high"></div>
+    <div class="art"><picture><source type="image/avif" srcset="../img/unidad.avif 724w, ../img/unidad-2x.avif 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)"><img src="../img/unidad.webp" srcset="../img/unidad.webp 724w, ../img/unidad-2x.webp 1448w" sizes="(max-width: 760px) min(87vw, 440px), min(50vw, 621px)" width="1448" height="1086" alt="" fetchpriority="high"></picture></div>
   </div>
-  <div class="wrap" id="demo" hidden>
+  <div class="wrap" id="demo">
     <div class="simulator">
       <div class="controls">
         <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="m2 15 3-10q.3-1 2-1h10q1.7 0 2 1l3 10M6 17h.1m3 0h.1"/></svg>Drive map</h2>
-        <ul><li>Contiguous</li><li>Fragmented</li><li>Free</li></ul>
-        <button type="button" id="simulate"><span aria-hidden="true"></span><span>Simulate defragmentation</span></button>
+        <ul><li>In use</li><li>In pieces</li><li>Free</li><li>Reading</li><li>Writing</li></ul>
+        <button type="button" id="simulate" data-pause="Pause" data-resume="Resume" data-again="Play it again" data-running="Simulating the defragmentation." data-done="Simulation complete. No files in pieces."><span aria-hidden="true"></span><span>Simulate defragmentation</span><span aria-hidden="true"></span></button>
       </div>
-      <div class="blocks" aria-hidden="true"></div>
-      <p role="status" class="visually-hidden"></p>
+      <canvas data-scene="cover" aria-hidden="true"></canvas>
+      <p role="status" class="visually-hidden" id="demo-status"></p>
     </div>
   </div>
 </section>
@@ -114,7 +117,7 @@
   <div class="wrap work">
     <div class="work-head">
       <h2 id="como-titulo">How it works</h2>
-      <p>It reads the file system straight from the drive and moves each file with an operation that can’t stop halfway. The app speaks English or Spanish, following the system; these screenshots are in Spanish.</p>
+      <p>With use, files end up scattered in pieces across the drive. XFDefrag moves each one to a gap where it fits whole, with an operation that can’t stop halfway. The app speaks English or Spanish, following the system.</p>
       <ol class="work-index">
         <li><a href="#paso-unidad">Pick the drive</a></li>
         <li><a href="#paso-plan">Check the plan and start</a></li>
@@ -125,18 +128,18 @@
       <li id="paso-unidad">
         <h3>Pick the drive</h3>
         <p>Plug in the USB drive, card or disk: it shows up in the list within a few seconds, with nothing to press. When you pick it, the system asks you once for permission to use it. Internal disks show up with “Also show non-removable disks”, and you can also open a disk image.</p>
-        <figure><a class="zoom" href="../img/app-unidades-claro.png" data-big="../img/app-unidades-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro.avif 1040w, ../img/app-unidades-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-unidades-claro.webp 1040w, ../img/app-unidades-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-unidades-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="List of connected drives, with the name, type and size of each one; above it, the word Scanning."></picture></span></a><figcaption>Only removable drives show up. The list refreshes itself every 3 seconds.</figcaption></figure>
+        <figure><a class="zoom" href="../img/app-unidades-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro-en.avif 1040w, ../img/app-unidades-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-unidades-claro-en.webp 1040w, ../img/app-unidades-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-unidades-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="List of connected drives, with the name, type and size of each one; above it, the word Scanning."></picture></span></a><figcaption>Only removable drives show up. The list refreshes itself every 3 seconds.</figcaption></figure>
       </li>
       <li id="paso-plan">
         <h3>Check the plan and start</h3>
-        <p>It analyses the drive without changing anything and shows you the map and the most fragmented files. Then it works out the plan, also without writing. While it works, you see how long it has taken and how long it has left. The drive stays unmounted and you can stop it whenever you like: it undoes the move in progress and the files stay whole.</p>
-        <figure><a class="zoom" href="../img/app-analisis-claro.png" data-big="../img/app-analisis-claro-2x"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="../img/app-analisis-oscuro.avif 1040w, ../img/app-analisis-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="../img/app-analisis-oscuro.webp 1040w, ../img/app-analisis-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="../img/app-analisis-claro.avif 1040w, ../img/app-analisis-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-analisis-claro.webp 1040w, ../img/app-analisis-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-analisis-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="The XFDefrag app after analysing a 268 MB exFAT USB drive: on the left, the drive map with the areas in pieces in red; on the right, the total of 115 files in pieces, the most fragmented ones and the Defragment button. The app shown is in Spanish."></picture></span></a><figcaption>Analysis of an exFAT drive with 115 fragmented files.</figcaption></figure>
-        <figure><a class="zoom" href="../img/app-progreso-oscuro.png" data-big="../img/app-progreso-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro.avif 1040w, ../img/app-progreso-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-progreso-oscuro.webp 1040w, ../img/app-progreso-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-progreso-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progress at 57%: the drive map while it gathers the free space; on the right, files, steps, speed, time elapsed and time left, and the Stop button."></picture></span></a><figcaption>At 57%, gathering the free space. 10 seconds left.</figcaption></figure>
+        <p>It analyzes the drive without changing anything and shows you the map and the most fragmented files. Then it works out the plan, also without writing. While it works, you see how long it has taken and how long it has left. The drive stays unmounted, so you won’t see it in your file manager or in the Finder. You can stop it whenever you like: it undoes the move in progress and the files stay whole.</p>
+        <figure><a class="zoom" href="../img/app-analisis-claro-en.png"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="../img/app-analisis-oscuro-en.avif 1040w, ../img/app-analisis-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="../img/app-analisis-oscuro-en.webp 1040w, ../img/app-analisis-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="../img/app-analisis-claro-en.avif 1040w, ../img/app-analisis-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-analisis-claro-en.webp 1040w, ../img/app-analisis-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-analisis-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="The XFDefrag app after analyzing a 268 MB exFAT USB drive: on the left, the drive map with the areas in pieces in red; on the right, the total of 115 files in pieces, the most fragmented ones and the Defragment button."></picture></span></a><figcaption>Analysis of an exFAT drive with 115 fragmented files.</figcaption></figure>
+        <figure><a class="zoom" href="../img/app-progreso-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro-en.avif 1040w, ../img/app-progreso-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-progreso-oscuro-en.webp 1040w, ../img/app-progreso-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-progreso-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progress at 54%: the drive map while it gathers the free space; on the right, files, steps, speed, time elapsed and time left, and the Stop button."></picture></span></a><figcaption>At 54%, gathering the free space. 10 seconds left.</figcaption></figure>
       </li>
       <li id="paso-resultado">
         <h3>Check the result</h3>
-        <p>When it’s done, it reads the whole volume back to make sure there are no errors and shows you before and now. The drive is mounted again when you go back to the list or close the app.</p>
-        <figure><a class="zoom" href="../img/app-resultado-claro.png" data-big="../img/app-resultado-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro.avif 1040w, ../img/app-resultado-claro-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-resultado-claro.webp 1040w, ../img/app-resultado-claro-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-resultado-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Result: no file in pieces and a table comparing before and now."></picture></span></a><figcaption>No file in pieces, in 26 seconds.</figcaption></figure>
+        <p>When it’s done, it checks the drive’s structure for errors and shows you before and now. The drive is mounted again when you go back to the list or close the app.</p>
+        <figure><a class="zoom" href="../img/app-resultado-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro-en.avif 1040w, ../img/app-resultado-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-resultado-claro-en.webp 1040w, ../img/app-resultado-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-resultado-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Result: no files in pieces and a table comparing before and now."></picture></span></a><figcaption>No files in pieces, in 24 seconds.</figcaption></figure>
       </li>
     </ol>
   </div>
@@ -160,7 +163,12 @@
     </div>
     <div>
       <table class="bars">
-        <caption>Pieces of the 8 most fragmented files</caption>
+        <caption>Pieces of the 8 most fragmented files
+          <ul class="legend" aria-hidden="true">
+            <li><span class="key before"></span>Before</li>
+            <li><span class="key after"></span>After</li>
+          </ul>
+        </caption>
         <thead><tr><th scope="col">File</th><th scope="col">Pieces</th></tr></thead>
         <tbody>
           <tr class="file"><th scope="row"><code>/DEEP/a/F0186.BIN</code><span class="size">5.98 MiB</span></th><td><span class="bar before" data-v="118"><i></i>118<span class="what"> before</span></span><span class="bar after" data-v="1"><i></i>1<span class="what"> after</span></span></td></tr>
@@ -173,10 +181,6 @@
           <tr class="file"><th scope="row"><code>/DEEP/F0229.BIN</code><span class="size">4.11 MiB</span></th><td><span class="bar before" data-v="79"><i></i>79<span class="what"> before</span></span><span class="bar after" data-v="1"><i></i>1<span class="what"> after</span></span></td></tr>
         </tbody>
       </table>
-      <ul class="legend" aria-hidden="true">
-        <li><span class="key before"></span>Before</li>
-        <li><span class="key after"></span>After</li>
-      </ul>
     </div>
   </div>
 </section>
@@ -184,20 +188,20 @@
 <section class="section" id="cortes" aria-labelledby="cortes-titulo">
   <div class="wrap cuts">
     <div>
-      <h2 id="cortes-titulo">If the power goes halfway</h2>
-      <p class="cuts-intro">Until the entry changes, the file still points to its original data. After that it points to the copy, which has already been checked. A cut at any moment leaves every file whole.</p>
+      <h2 id="cortes-titulo">If the power goes out halfway</h2>
+      <p class="cuts-intro">XFDefrag copies the file to its new place and checks the copy before changing the entry that says where it is. Until that change the old place counts; after it, the new one. That’s why a cut at any moment leaves every file whole. <a href="https://github.com/dsancalm/xfdefrag/blob/main/README.md#pruebas">The tests</a> simulate cuts in the middle of a write.</p>
       <ol class="flow">
         <li class="flow-log">
           <h3>Writes it down first</h3>
           <p>Every move is recorded in a journal:</p>
           <dl>
             <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end (unless it doesn’t fit)</dd></div>
+            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end. If it doesn’t fit, only the one on the computer is kept</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
           <h3>It stops</h3>
-          <p>A power cut, a loose cable or someone unplugging the drive. The volume stays marked as dirty.</p>
+          <p>A power cut, a loose cable or someone unplugging the drive. The volume stays marked as dirty, which means it needs checking.</p>
         </li>
         <li class="flow-fix">
           <h3>It recovers</h3>
@@ -210,7 +214,7 @@
         </li>
       </ol>
     </div>
-    <figure class="cuts-shot"><a class="zoom" href="../img/app-recuperar-oscuro.png" data-big="../img/app-recuperar-oscuro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro.avif 1040w, ../img/app-recuperar-oscuro-2x.avif 2080w" sizes="(min-width: 960px) 600px, 92vw"><source type="image/webp" srcset="../img/app-recuperar-oscuro.webp 1040w, ../img/app-recuperar-oscuro-2x.webp 2080w" sizes="(min-width: 960px) 600px, 92vw"><img src="../img/app-recuperar-oscuro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Screen to recover a drive after a cut, with the steps it will take and the “Reparar ahora” (Repair now) button."></picture></span></a><figcaption>A drive after a cut, ready to be repaired.</figcaption></figure>
+    <figure class="cuts-shot"><a class="zoom" href="../img/app-recuperar-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro-en.avif 1040w, ../img/app-recuperar-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 640px, 92vw"><source type="image/webp" srcset="../img/app-recuperar-oscuro-en.webp 1040w, ../img/app-recuperar-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 640px, 92vw"><img src="../img/app-recuperar-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Screen to recover a drive after a cut, with the steps it will take and the “Repair now” button."></picture></span></a><figcaption>A drive after a cut, ready to be repaired.</figcaption></figure>
   </div>
 </section>
 
@@ -223,7 +227,7 @@
       <li class="tile tile-copy">
         <h3>Copy in one piece</h3>
         <p>Queue up the files you want and XFDefrag copies them to the drive one after another, each in a single block. With just one, you can choose its gap on the map. Handy for <code>.iso</code> or <code>.img</code> images and virtual disks.</p>
-        <figure><a class="zoom" href="../img/app-copia-claro.png" data-big="../img/app-copia-claro-2x"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro.avif 1040w, ../img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="../img/app-copia-claro.webp 1040w, ../img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="../img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Four files queued to be copied to the drive, with the place each one will take marked on the map."></picture></span></a><figcaption>Four files in the queue. The map shows where each one will go.</figcaption></figure>
+        <figure><a class="zoom" href="../img/app-copia-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro-en.avif 1040w, ../img/app-copia-claro-en-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="../img/app-copia-claro-en.webp 1040w, ../img/app-copia-claro-en-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="../img/app-copia-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Four files queued to be copied to the drive, with the place each one will take marked on the map."></picture></span></a><figcaption>Four files in the queue. The map shows where each one will go.</figcaption></figure>
       </li>
       <li class="tile tile-formats">
         <h3>exFAT and FAT32</h3>
@@ -262,13 +266,17 @@
 <section class="section" id="preguntas" aria-labelledby="preguntas-titulo">
   <div class="wrap faq">
     <div class="faq-head">
-      <h2 id="preguntas-titulo">Questions</h2>
+      <h2 id="preguntas-titulo">FAQ</h2>
       <p>Still wondering about something? <a href="https://github.com/dsancalm/xfdefrag/issues">Ask on GitHub</a>.</p>
     </div>
     <div class="faq-list">
       <details open>
-        <summary>Why defragment an SD card or a USB drive?</summary>
-        <p>On an SD card or an SSD, fragmentation doesn’t slow it down. Defragmenting helps when you need a file in one piece, such as a disk image for an emulator or a device that requires it.</p>
+        <summary>What is defragmenting for?</summary>
+        <p>On a hard disk you notice it in the speed: when a file is in pieces, the head has to jump from one to the next. Fragmentation doesn’t slow down an SD card or an SSD. There it helps when you need a file in one piece, such as a disk image for an emulator or a device that requires it.</p>
+      </details>
+      <details>
+        <summary>How do I know if my disk will work?</summary>
+        <p>Plug it in and open the app: the list only shows FAT and exFAT drives, each with its format. A Mac’s APFS or Mac OS Extended disks, Windows’ NTFS and Linux’s ext4 don’t show up, and XFDefrag doesn’t touch them.</p>
       </details>
       <details>
         <summary>Does it run on Windows?</summary>
@@ -276,11 +284,11 @@
       </details>
       <details>
         <summary>Why does it ask for the administrator password?</summary>
-        <p>To read and write the drive directly. The app asks once per drive, when you pick it, and never runs as administrator. On Linux it asks even to analyse.</p>
+        <p>To read and write the drive directly. The app asks once per drive, when you pick it, because it needs it to analyze the drive too. It never runs as administrator.</p>
       </details>
       <details>
         <summary>What if I unplug the drive halfway?</summary>
-        <p>The files stay whole. When you open it again, the app takes you to repair it. There’s more in <a href="#cortes">If the power goes halfway</a>.</p>
+        <p>The files stay whole. When you open it again, the app takes you to repair it. There’s more in <a href="#cortes">If the power goes out halfway</a>.</p>
       </details>
       <details>
         <summary>Is there still a terminal version?</summary>
@@ -299,7 +307,7 @@
     <div class="closing-top">
       <div class="closing-head">
         <h2 id="descargar-titulo">The app, for macOS and Linux</h2>
-        <p>Free and open source, under the MIT licence. The links always point to the latest release.</p>
+        <p>Free and open source, under the MIT License. The links always point to the latest release.</p>
         <div class="dl-primary get" data-get></div>
         <p class="backup">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
@@ -313,9 +321,9 @@
       <caption>All downloads</caption>
       <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
       <tbody>
-        <tr data-os="mac"><th scope="row"><span data-mine="Your system">macOS</span><small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Needs">macOS 11 or later, with Safari 16.4 or later</td></tr>
-        <tr data-os="linux-x64"><th scope="row"><span data-mine="Your system">Linux</span><small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td></tr>
-        <tr data-os="linux-arm64"><th scope="row"><span data-mine="Your system">Linux</span><small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian 12)</td></tr>
+        <tr data-os="mac"><th scope="row"><span data-mine="Your system">macOS</span><small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Needs">macOS 11 or later</td></tr>
+        <tr data-os="linux-x64"><th scope="row"><span data-mine="Your system">Linux</span><small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
+        <tr data-os="linux-arm64"><th scope="row"><span data-mine="Your system">Linux</span><small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
       </tbody>
     </table>
     <ul class="sums">
@@ -323,13 +331,14 @@
       <li><a href="https://github.com/dsancalm/xfdefrag/releases"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>Releases</a><span>release notes and earlier versions</span></li>
     </ul>
 
-    <div class="first-run">
+    <div class="first-run" id="primera-vez">
       <h3>Opening the app the first time</h3>
       <dl>
-        <div><dt>macOS</dt><dd>The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</dd></div>
+        <div><dt>macOS</dt><dd>Open the <code>.dmg</code> and drag XFDefrag to Applications. It isn’t signed with an Apple certificate, so macOS won’t open it the first time: close the warning, go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</dd></div>
         <div><dt>Linux</dt><dd>Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</dd></div>
-        <div><dt>Linux, permissions</dt><dd>The app uses udisks2 and a polkit agent, which common desktops such as GNOME or KDE include.</dd></div>
+        <div><dt>Linux, permissions</dt><dd>The app uses udisks2 and a polkit agent to open drives, and <code>xdg-desktop-portal</code> (or <code>zenity</code>) to pick files. Common desktops such as GNOME or KDE already include them.</dd></div>
       </dl>
+      <a class="made-with" href="https://slint.dev"><img src="../img/made-with-slint-dark.svg" width="140" height="64" loading="lazy" alt="#MadeWithSlint"></a>
     </div>
   </div>
 </section>
@@ -346,8 +355,8 @@
         <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
         <tbody>
           <tr><th scope="row"><span>macOS</span><small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-macos-universal.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-macos-universal.tar.gz</a></td><td data-label="Needs">macOS 10.13 or later</td></tr>
-          <tr><th scope="row"><span>Linux</span><small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-x86_64.tar.gz</a></td><td data-label="Needs">Any distribution</td></tr>
-          <tr><th scope="row"><span>Linux</span><small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-arm64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-arm64.tar.gz</a></td><td data-label="Needs">Any distribution</td></tr>
+          <tr><th scope="row"><span>Linux</span><small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-x86_64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-x86_64.tar.gz</a></td><td data-label="Needs">Linux, any distribution</td></tr>
+          <tr><th scope="row"><span>Linux</span><small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/xfdefrag-linux-arm64.tar.gz"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-linux-arm64.tar.gz</a></td><td data-label="Needs">Linux, any distribution</td></tr>
         </tbody>
       </table>
       <ul class="sums">
@@ -380,7 +389,7 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
           <li>With <code>-n</code> it shows what it would do without touching anything; with <code>-c</code> it also packs the free space together; with <code>-f</code> it defragments only the files or folders you name.</li>
           <li><code>xfdefrag copy</code> copies a file to the drive in one piece, and <code>xfdefrag recover</code> recovers a drive after a cut.</li>
           <li>With <code>--json</code> it reports what it does in lines other programs can read.</li>
-          <li>On Linux, writing to the drive needs <code>sudo</code> or membership of the <code>disk</code> group.</li>
+          <li>If it needs permission to open the drive, it asks for it. You can also run it with <code>sudo</code>.</li>
           <li>If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code class="cmd">sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>
@@ -393,14 +402,14 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 
 <footer class="foot">
   <div class="wrap">
-    <p><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="13" y="1" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="1" width="10" height="10" rx="2" fill="var(--map-write)"/><rect x="1" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="13" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="1" y="25" width="10" height="10" rx="2" fill="var(--map-used)"/><rect x="13" y="25" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="25" width="10" height="10" rx="2" fill="var(--primary)"/></svg><span>XFDefrag, under the MIT licence. Icons by <a href="../img/LICENSE-lucide.txt">Lucide</a> (ISC licence). No cookies, no analytics.</span></p>
+    <p><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="13" y="1" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="1" width="10" height="10" rx="2" fill="var(--map-write)"/><rect x="1" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="13" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="13" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="1" y="25" width="10" height="10" rx="2" fill="var(--map-used)"/><rect x="13" y="25" width="10" height="10" rx="2" fill="var(--primary)"/><rect x="25" y="25" width="10" height="10" rx="2" fill="var(--primary)"/></svg><span>XFDefrag, under the MIT License. Icons by <a href="../img/LICENSE-lucide.txt">Lucide</a> (ISC License). No cookies, no analytics.</span></p>
     <ul>
       <li><a href="https://github.com/dsancalm/xfdefrag">Source on GitHub</a></li>
       <li><a href="https://github.com/dsancalm/xfdefrag/releases/latest">Latest release</a></li>
       <li><a href="https://github.com/dsancalm/xfdefrag/issues">Report a problem</a></li>
       <li><a href="https://github.com/dsancalm/xfdefrag/blob/main/CONTRIBUTING.md">Contributing (in Spanish)</a></li>
       <li><a href="#cli">CLI (deprecated)</a></li>
-      <li><a href="../" hreflang="es" lang="es">Castellano</a></li>
+      <li><a href="../" hreflang="es" lang="es">Español</a></li>
     </ul>
   </div>
 </footer>
@@ -412,6 +421,8 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   </a>
   <p class="get-links"><a href="#archivos">All downloads</a></p>
 </template>
+<template id="get-mac-first">macOS won’t open it the first time: <a href="#primera-vez">how to open it</a>.</template>
+<template id="get-linux-first">To open it, first <a href="#primera-vez">make it executable</a>.</template>
 <template id="get-linux-x64">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
@@ -441,15 +452,15 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     <span>See the downloads<small>App for macOS and Linux</small></span>
   </a>
-  <p class="get-note">XFDefrag runs on macOS and Linux. You can browse the files from this device, but you’ll need a Mac or a Linux computer to use it.</p>
+  <p class="get-note">The app runs on macOS and Linux, not on this device. To download and use it, open this page on a Mac or a Linux computer.</p>
 </template>
 
 <dialog class="viewer" id="viewer" aria-label="Enlarged screenshot">
   <figure>
-    <div class="viewer-img"></div>
+    <div class="viewer-img" tabindex="0"></div>
     <figcaption></figcaption>
   </figure>
-  <button class="close" type="button" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+  <button class="close" type="button" autofocus aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
 </dialog>
 </body>
 </html>

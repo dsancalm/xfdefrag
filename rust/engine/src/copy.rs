@@ -156,7 +156,7 @@ fn tz_byte(tz15: i8) -> u8 {
 // Names
 // ------------------------------------------------------------------
 
-fn valid_name(u: &[u16]) -> bool {
+pub fn valid_name(u: &[u16]) -> bool {
     let n = u.len();
     if n == 0 || n > 255 {
         return false;

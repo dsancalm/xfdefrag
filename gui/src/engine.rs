@@ -20,6 +20,9 @@ pub struct Drive {
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
+    /// The system says that its media comes out (a card, a USB stick): not so
+    /// for an external hard disk.
+    pub media_removable: bool,
 }
 
 /// How a run ended, as the window and the app need it.
@@ -30,6 +33,8 @@ pub struct RunEnd {
     pub log: String,
     /// It sent an event after which the app must not mount the volume.
     unsafe_to_mount: bool,
+    /// It read the volume whole: it sent what it is ("info").
+    read: bool,
     /// It sent "done" (always its last event): false if it crashed.
     pub done: bool,
 }
@@ -126,6 +131,7 @@ pub fn run(
             exit: 3,
             log: String::new(),
             unsafe_to_mount: false,
+            read: false,
             done: true,
         });
     }
@@ -142,11 +148,7 @@ pub fn run(
     });
     // Before the slot is freed (closing the window then remounts what is
     // safe to mount).
-    let keep = match keep_after(end.unsafe_to_mount, end.done, end.exit) {
-        Some(false) if format_wrote_nothing(&args, end.exit) => None,
-        k => k,
-    };
-    if let (Some(dev), Some(keep)) = (held.as_deref(), keep) {
+    if let (Some(dev), Some(keep)) = (held.as_deref(), keep_of(&args, &end)) {
         st.held.keep_unmounted(dev, keep);
     }
     Ok(end)
@@ -168,12 +170,15 @@ fn run_engine(
     let l2 = Rc::clone(&log);
     let opts = RunOpts {
         stop,
+        stop_reading: true,
         log: Some(Box::new(move |t: &str| l2.borrow_mut().push_str(t))),
     };
     let mut unsafe_to_mount = false;
+    let mut read = false;
     let mut done = false;
     let exit = engine(args, opts, &mut |v| {
         unsafe_to_mount |= unsafe_event(&v);
+        read |= v["event"] == "info";
         done |= v["event"] == "done";
         send(v);
     });
@@ -182,6 +187,7 @@ fn run_engine(
         exit,
         log,
         unsafe_to_mount,
+        read,
         done,
     }
 }
@@ -231,6 +237,15 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
     } else {
         None
     }
+}
+
+/// keep_after for this run. A clean exit clears nothing if the run did not get
+/// to know the volume: a format that wrote nothing, or a stop that came before
+/// it was read.
+fn keep_of(args: &[String], end: &RunEnd) -> Option<bool> {
+    let keep = keep_after(end.unsafe_to_mount, end.done, end.exit);
+    let knew = !format_wrote_nothing(args, end.exit) && (end.exit != 3 || end.read);
+    keep.filter(|keep| *keep || knew)
 }
 
 /// A `format` that wrote nothing (`-n`, or stopped before writing): it read
@@ -291,6 +306,7 @@ fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
                 mounted_at: s("mounted_at"),
                 size: v["size"].as_u64().unwrap_or(0),
                 removable: v["removable"].as_bool().unwrap_or(false),
+                media_removable: v["media_removable"].as_bool().unwrap_or(false),
             }
         })
         .collect())
@@ -379,6 +395,25 @@ mod tests {
             &strings(&["check", "-n", "/dev/sdb1"]),
             0
         ));
+    }
+
+    /// Cancelled while the app reads again a drive it had found dirty: it must
+    /// not mount it on the way back to the list. One stopped after reading it
+    /// may be, as always.
+    #[test]
+    fn a_reading_cut_short_does_not_clear_the_repair_hold() {
+        fn cut(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+            sink(json!({ "v": 1, "event": "done", "exit": 3 }));
+            3
+        }
+        fn stopped(args: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
+            sink(json!({ "v": 1, "event": "info" }));
+            cut(args, opts, sink)
+        }
+        let args = strings(&["check", "/dev/sdb1"]);
+        let keep = |e: Engine| keep_of(&args, &run_engine(e, &args, Arc::default(), &mut |_| {}));
+        assert_eq!(keep(cut), None);
+        assert_eq!(keep(stopped), Some(false));
     }
 
     #[test]
@@ -550,15 +585,20 @@ mod tests {
             exit: 0,
             log: String::new(),
             unsafe_to_mount: false,
+            read: false,
             done: true,
         };
         let ev = [
             json!({ "v": 1, "event": "volume", "device": "/dev/disk4s1", "fs": "exFAT", "label": "USB",
-                    "mounted_at": "/Volumes/USB", "size": 1024, "removable": true }),
+                    "mounted_at": "/Volumes/USB", "size": 1024, "removable": true, "media_removable": true }),
+            json!({ "v": 1, "event": "volume", "device": "/dev/disk5s1", "fs": "exFAT", "label": "HDD",
+                    "mounted_at": "", "size": 2048, "removable": true, "media_removable": false }),
             json!({ "v": 1, "event": "done", "exit": 0 }),
         ];
         let d = drives_of(&ok, &ev).unwrap();
-        assert_eq!(d.len(), 1);
+        assert_eq!(d.len(), 2);
+        // an external disk is not a USB stick
+        assert_eq!([d[0].media_removable, d[1].media_removable], [true, false]);
         assert_eq!(
             (
                 d[0].device.as_str(),
@@ -574,6 +614,7 @@ mod tests {
             exit: 1,
             log: "error: no access".into(),
             unsafe_to_mount: false,
+            read: false,
             done: true,
         };
         let ev =
@@ -586,6 +627,7 @@ mod tests {
             exit: 1,
             log: String::new(),
             unsafe_to_mount: false,
+            read: false,
             done: false,
         };
         assert_eq!(drives_of(&crashed, &[]).unwrap_err(), "crashed: exit 1");

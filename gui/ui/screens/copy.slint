@@ -1,23 +1,33 @@
 // SPDX-License-Identifier: MIT
-import { Theme, Motion } from "../theme/tokens.slint";
-import { Act, CopyRow, Fmt, Glyph, State } from "../state.slint";
+import { Area, Theme, Motion } from "../theme/tokens.slint";
+import { Act, CopyRow, Fmt, Glyph, Note, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { FocusRing, Keys, Input } from "../components/focus-ring.slint";
-import { Icon, Icons } from "../components/icon.slint";
+import { Field, FieldLabel } from "../components/field.slint";
+import { FocusRing, Keys, Focus } from "../components/focus-ring.slint";
+import { Icon, IconPaths } from "../components/icon.slint";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemSize, ItemTitle } from "../components/item.slint";
 import { Select } from "../components/select.slint";
-import { ScrollArea } from "../components/scroll.slint";
-import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
-import { FaultBox, NoteLine, NoticeBox } from "../parts/alert.slint";
+import { ScrollArea } from "../components/scroll-area.slint";
+import { Separator } from "../components/separator.slint";
+import { Heading, SilentText, Typography, TypographyVariant } from "../components/text.slint";
+import { FaultBox, NoteLine, NoticeBox } from "../parts/notices.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { CollapsibleContent } from "../components/collapsible.slint";
 import { Rise } from "../parts/rise.slint";
+import { TooltipContent } from "../components/tooltip.slint";
 
 component QueueRow inherits Rectangle {
     in property <CopyRow> file;
     in property <bool> first;
+    in property <bool> last;
     /// Takes the focus: the row beside it, that had it, is going.
     in property <bool> grab;
+    /// The list is one stop of Tab: the arrows go from one file to another.
+    in property <bool> stop;
     callback removed();
+    callback moved(int);
+    callback reached();
     changed grab => { if grab { keys.focus(); } }
 
     // it slides to its new place when the rows above go; the focus is there
@@ -27,32 +37,49 @@ component QueueRow inherits Rectangle {
     height: shown.preferred-height;
 
     keys := Keys {
-        x: parent.width - 32px; y: 6px;
-        width: 24px; height: 24px;
+        // more than the button: the list that scrolls to it leaves room for the ring
+        x: parent.width - 44px; y: -2px;
+        width: 44px; height: max(40px, parent.height + 2px);
+        focus-on-tab-navigation: root.stop || self.has-focus;
+        changed has-focus => { if self.has-focus { root.reached(); } }
         accessible-role: button;
         accessible-label: root.file.remove-label;
         accessible-action-default => { root.removed(); }
         activated => { root.removed(); }
+        other-key(key) => {
+            if key == Key.DownArrow { root.moved(1); return true; }
+            if key == Key.UpArrow { root.moved(-1); return true; }
+            if key == Key.Delete || key == Key.Backspace { if !self.held { root.removed(); } return true; }
+            false
+        }
     }
     shown := Rise {
         y: root.at - root.y;
         Rectangle {
-            if !root.first: Rectangle { y: 0; height: 1px; background: Theme.border; }
-            Icon { x: 12px; y: 12px; source: Icons.file; color: Theme.muted-foreground; }
+            background: Theme.background; // two names pass over each other
+            border-top-left-radius: root.first ? 8.6px : 0;
+            border-top-right-radius: root.first ? 8.6px : 0;
+            border-bottom-left-radius: root.last ? 8.6px : 0;
+            border-bottom-right-radius: root.last ? 8.6px : 0;
+            if !root.first: Separator { y: 0; height: 1px; }
             VerticalLayout {
-                padding: 10px;
-                padding-left: 38px;
-                padding-right: 38px;
-                spacing: 2px;
-                Body { text: root.file.name; font-weight: 500; }
-                Tiny { text: root.file.place; }
-                if root.file.why != "": Tiny { text: root.file.why; color: Theme.destructive; }
+                Item {
+                    size: ItemSize.sm;
+                    ItemMedia { icon: IconPaths.file; }
+                    ItemContent {
+                        min-width: 0;
+                        ItemTitle { accessible-role: none; text: root.file.name; Tooltip { TooltipContent { text: root.file.name; } } }
+                        ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
+                        if root.file.why != "": ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.why; color: Theme.destructive; }
+                    }
+                    ItemActions { width: 20px; } // the room of the button to remove it
+                }
             }
             Rectangle {
-                x: parent.width - 32px; y: 6px;
+                x: parent.width - 36px; y: 6px; // the ring does not reach the scrollbar
                 width: 24px; height: 24px;
-                touch := TouchArea { clicked => { Input.keyboard = false; keys.focus(); root.removed(); } }
-                Icon { source: Icons.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { Focus.keyboard = false; keys.focus(); root.removed(); } }
+                Icon { source: IconPaths.x; color: touch.has-hover ? Theme.foreground : Theme.muted-foreground; }
                 FocusRing { active: keys.ring; radius: 3px; }
             }
         }
@@ -62,8 +89,36 @@ component QueueRow inherits Rectangle {
 export component CopyFiles inherits Side {
     /// The file whose row takes the focus of the one removed.
     property <string> next-focus;
+    property <int> stop; // where Tab gets into the queue
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
+    /// The queue takes what a tall window has to spare.
+    property <length> most: max(192px, Area.height - 560px);
+    // what goes away keeps its words until it is gone
+    property <string> gap: State.gap-text;
+    property <string> gap-said: State.gap-text;
+    property <string> nth: State.gap-nth;
+    property <string> nth-said: State.gap-nth;
+    property <bool> several-said: State.gap-several;
+    property <bool> auto-said: State.gap-auto;
+    function keep-gap() {
+        if root.gap != "" {
+            root.gap-said = root.gap;
+            root.nth-said = root.nth;
+            root.several-said = State.gap-several;
+            root.auto-said = State.gap-auto;
+        }
+    }
+    changed gap => { root.keep-gap(); }
+    changed nth => { root.keep-gap(); }
+    property <bool> several: root.gap != "" ? State.gap-several : root.several-said;
+    property <bool> auto: root.gap != "" ? State.gap-auto : root.auto-said;
+    property <string> nth-shown: root.gap != "" ? root.nth : root.nth-said;
+    property <string> gap-shown: root.gap != "" ? root.gap : root.gap-said;
+    property <Note> verdict: State.verdict;
+    property <Note> verdict-said: State.verdict;
+    property <bool> judged: root.verdict.text != "" || root.verdict.strong != "";
+    changed verdict => { if root.judged { root.verdict-said = root.verdict; } }
     // the button that picked the files goes once there are some, and is back when there are none
     changed empty => {
         if !root.empty { title.take(); root.removing = false; }
@@ -71,7 +126,7 @@ export component CopyFiles inherits Side {
 
     text := SideText {
         Rise { title := Heading { text: Fmt.t("copy.title"); grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: Fmt.t("copy.lead"); } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: Fmt.t("copy.lead"); } }
         // first: under the form it could be out of view
         if State.fault.title != "": Rise {
             order: 2;
@@ -80,93 +135,130 @@ export component CopyFiles inherits Side {
             FaultBox { fault: State.fault; }
         }
         for notice in State.notices: Rise { order: 2; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
-        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Muted { text: remark; } }
+        for remark in State.remarks: Rise { order: 3; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
 
         Rise {
             order: 3;
             Rectangle { height: 20px; }
             VerticalLayout {
-                spacing: 16px;
                 VerticalLayout {
-                    spacing: 6px;
-                    Body { text: Fmt.t("copy.file"); font-weight: 500; }
-                    if !root.empty: Rectangle {
-                        height: min(192px, 2px + rows.preferred-height);
-                        border-radius: 9.6px;
-                        border-width: 1px;
-                        border-color: Theme.input;
-                        background: Theme.background;
-                        ScrollArea {
-                            x: 1px; y: 1px;
-                            width: parent.width - 2px;
-                            height: parent.height - 2px;
-                            rows := VerticalLayout {
-                                for file[i] in State.queue: QueueRow {
-                                    file: file;
-                                    first: i == 0;
-                                    grab: file.path == root.next-focus;
-                                    removed => {
-                                        // the focus goes on to its neighbour, not to nowhere
-                                        root.removing = true;
-                                        root.next-focus = State.queue.length > 1 ? State.queue[i + 1 < State.queue.length ? i + 1 : i - 1].path : "";
-                                        Act.remove-file(file.path);
+                    FieldLabel { accessible-role: AccessibleRole.text; accessible-label: self.text; text: Fmt.t("copy.file"); }
+                    Rectangle { height: 6px; }
+                    Rectangle {
+                        height: root.empty ? 36px : min(root.most, 2px + rows.preferred-height);
+                        animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
+                        if root.empty: Button {
+                            y: 0;
+                            width: parent.width;
+                            init => { if root.removing { self.focus(); } root.removing = false; }
+                            variant: ButtonVariant.outline;
+                            align-start: true;
+                            icon: IconPaths.file;
+                            icon-color: Theme.muted-foreground;
+                            text: Fmt.t("copy.pick");
+                            clicked => { Act.pick-files(); }
+                        }
+                        Rectangle {
+                            visible: !root.empty;
+                            border-radius: 9.6px;
+                            border-width: 1px;
+                            border-color: Theme.input;
+                            background: Theme.background;
+                            clip: true;
+                            ScrollArea {
+                                x: 1px; y: 1px;
+                                width: parent.width - 2px;
+                                // more than the box while it grows, or there would be a bar
+                                height: max(parent.height - 2px, min(root.most - 2px, rows.preferred-height)); // while it shrinks, the rows are still on their way
+                                border-radius: 8.6px;
+                                clip: true;
+                                rows := VerticalLayout {
+                                    for file[i] in State.queue: QueueRow {
+                                        file: file;
+                                        first: i == 0;
+                                        last: i == State.queue.length - 1;
+                                        grab: file.path == root.next-focus;
+                                        stop: i == min(root.stop, State.queue.length - 1);
+                                        reached => { root.stop = i; root.next-focus = file.path; }
+                                        moved(by) => {
+                                            let to = clamp(i + by, 0, State.queue.length - 1);
+                                            root.next-focus = State.queue[to].path;
+                                        }
+                                        removed => {
+                                            // the focus goes on to its neighbour, not to nowhere
+                                            root.removing = true;
+                                            root.next-focus = State.queue.length > 1 ? State.queue[i + 1 < State.queue.length ? i + 1 : i - 1].path : "";
+                                            Act.remove-file(file.path);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if !root.empty: HorizontalLayout {
-                        alignment: start;
-                        Button { variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.add"); clicked => { Act.pick-files(); } }
-                    }
-                    if root.empty: Button {
-                        init => { if root.removing { self.focus(); } root.removing = false; }
-                        variant: ButtonVariant.outline;
-                        align-start: true;
-                        icon: Icons.file;
-                        icon-color: Theme.muted-foreground;
-                        text: Fmt.t("copy.pick");
-                        clicked => { Act.pick-files(); }
-                    }
-                }
-
-                VerticalLayout {
-                    spacing: 6px;
-                    Bare { text: State.dest-label; font-weight: 500; }
-                    Select { icon: Icons.folder; label: State.dest-label; options: State.folders; chosen: State.dest; picked(i) => { Act.set-dest(i); } }
-                }
-
-                if State.gap-text != "": VerticalLayout {
-                    spacing: 6px;
-                    Body { text: Fmt.t("copy.gap"); font-weight: 500; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        cross-axis-alignment: center;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            accessible-role: AccessibleRole.text;
-                            accessible-label: State.gap-text + ". " + State.gap-nth;
-                            accessible-live-region: polite;
-                            Bare { text: State.gap-text; }
-                            BareTiny { text: State.gap-nth; }
+                    CollapsibleContent {
+                        open: !root.empty;
+                        HorizontalLayout {
+                            padding-top: 6px;
+                            alignment: start;
+                            Button { variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.add"); clicked => { Act.pick-files(); } }
                         }
-                        if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-left; label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
-                        if State.gap-several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: Icons.chevron-right; label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
-                    }
-                    if State.gap-several && State.gap-auto: Tiny { text: Fmt.t("copy.gapAuto"); }
-                    if State.gap-several && !State.gap-auto: HorizontalLayout {
-                        alignment: start;
-                        Button { variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
                     }
                 }
 
+                Field {
+                    padding-top: 16px;
+                    FieldLabel { text: State.dest-label; accessible-role: none; }
+                    Select { icon: IconPaths.folder; label: State.dest-label; items: State.folders; current-index: State.dest; selected(i) => { Act.set-dest(i); } }
+                }
+
+                CollapsibleContent {
+                    open: State.gap-text != "";
+                    Field {
+                        padding-top: 16px;
+                        FieldLabel { accessible-role: AccessibleRole.text; accessible-label: self.text; text: Fmt.t("copy.gap"); }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            cross-axis-alignment: center;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                accessible-role: AccessibleRole.text;
+                                accessible-label: State.gap-text == "" ? "" : State.gap-text + ". " + State.gap-nth;
+                                accessible-live-region: polite;
+                                SilentText { accessible-role: none; text: root.gap-shown; }
+                                SilentText { accessible-role: none; variant: TypographyVariant.xs; text: root.nth-shown; }
+                            }
+                            if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-left; accessible-label: Fmt.t("copy.gapPrev"); idle: State.gap-first; clicked => { Act.step-gap(-1); } }
+                            if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
+                        }
+                        if root.several: Rectangle {
+                            height: max(24px, auto.preferred-height); // of the two: nothing below moves
+                            auto := Typography { variant: TypographyVariant.xs; x: 0; y: 0; width: parent.width; visible: root.auto; text: Fmt.t("copy.gapAuto"); }
+                            if !root.auto: Button { x: 0; y: 0; width: self.preferred-width; variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
+                        }
+                    }
+                }
+
+                Rectangle { height: 16px; }
                 Checkbox { text: Fmt.t("copy.replace"); checked: State.overwrite; toggled(on) => { Act.set-overwrite(on); } }
             }
         }
     }
 
     SideActions {
-        if State.verdict.text != "" || State.verdict.strong != "": VerticalLayout { padding-bottom: 8px; NoteLine { note: State.verdict; } }
+        CollapsibleContent {
+            open: root.judged;
+            Rectangle {
+                height: note.preferred-height;
+                animate height { duration: 180ms; easing: Motion.slide; enabled: Motion.on; }
+                clip: self.height != note.preferred-height;
+                note := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    padding-bottom: 8px;
+                    NoteLine { note: root.judged ? root.verdict : root.verdict-said; accessible-live-region: polite; }
+                }
+            }
+        }
         Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
     }
 }

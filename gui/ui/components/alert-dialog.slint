@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// The question before what cannot be undone (shadcn Alert Dialog): it wants an answer, so a
+// click on the layer does not close it. Escape is Cancel. Put it last in the window, as large as it.
+// From registry/components/alert-dialog.slint of shadcn-slint.
+
+import { Modal } from "popup-helpers.slint";
+import { AlertDialogPanel, ButtonVariant } from "alert-dialog-panel.slint";
+
+export { AlertDialogPanel, ButtonVariant }
+
+export component AlertDialog inherits Rectangle {
+    /// Only the app's state opens and closes it.
+    in property <bool> open;
+    in property <string> title;
+    /// What it is about (the drive), above the description, in the font of code.
+    in property <string> subject;
+    in property <string> description;
+    in property <string> cancel-text: "Cancel";
+    in property <string> action-text: "Continue";
+    /// Of the action's button; `destructive` for what erases.
+    in property <ButtonVariant> action-variant: ButtonVariant.default;
+    /// Answered, and it takes a while: both buttons off, and Escape does nothing.
+    in property <bool> busy;
+    /// Cancel or Escape was pressed.
+    callback cancelled();
+    /// The action's button was pressed.
+    callback confirmed();
+
+    Modal {
+        open: root.open;
+        // It wants an answer: the layer takes the clicks without closing it.
+        dismissible: false;
+        dismissed => {
+            if !root.busy {
+                root.cancelled();
+            }
+        }
+
+        AlertDialogPanel {
+            width: self.preferred-width;
+            height: self.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            title: root.title;
+            subject: root.subject;
+            description: root.description;
+            cancel-text: root.cancel-text;
+            action-text: root.action-text;
+            action-variant: root.action-variant;
+            busy: root.busy;
+            // nothing while it fades
+            cancelled => {
+                if root.open {
+                    root.cancelled();
+                }
+            }
+            confirmed => {
+                if root.open {
+                    root.confirmed();
+                }
+            }
+        }
+    }
+}

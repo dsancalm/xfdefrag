@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: MIT
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
-import { Heading, Muted, Small } from "../components/text.slint";
-import { NoteLine } from "../parts/alert.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { NoteLine } from "../parts/notices.slint";
 import { Figures } from "../parts/figures.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Reading } from "../parts/reading.slint";
 import { Rise } from "../parts/rise.slint";
 
 component Texts inherits VerticalLayout {
     Rise { Heading { text: State.title; grab: true; } }
-    Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+    Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
     if State.figures.length > 0: Rise { order: 2; Rectangle { height: 20px; } Figures { rows: State.figures; } }
-    if State.figures.length > 0: Rise { order: 3; Rectangle { height: 6px; } if State.plan-note != "": Small { text: State.plan-note; } }
+    if State.figures.length > 0: Rise { order: 3; Rectangle { height: 6px; } if State.plan-note != "": Typography { variant: TypographyVariant.small; text: State.plan-note; } }
     if State.notes.length > 0: Rise {
         order: 4;
         Rectangle { height: 24px; }
@@ -20,11 +21,10 @@ component Texts inherits VerticalLayout {
 }
 
 export component Plan inherits Side {
-    // once while it is worked out and again when it is there
     if !State.busy: SideText { Texts { } }
-    if State.busy: SideText { Texts { } }
+    if State.busy: Reading { }
 
-    if State.go-label != "": SideActions {
+    if !State.busy && State.go-label != "": SideActions {
         Button { size: ButtonSize.lg; variant: State.go-outline ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
     }
 }

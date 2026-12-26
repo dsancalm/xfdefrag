@@ -1,36 +1,25 @@
 // SPDX-License-Identifier: MIT
-// The one focus ring, for a focus that came from the keyboard: 2 px, solid,
-// 2 px away from the control. The last child of the control, out of layouts.
+// The focus ring, seen only when the focus comes from the keyboard (as
+// :focus-visible does), and what the app adds to tell when that is.
+// From registry/components/focus-ring.slint of shadcn-slint.
+// The last child of the control, out of layouts: it takes its size and draws
+// the ring round it: 2 px, solid, 2 px away.
+
 import { Theme } from "../theme/tokens.slint";
 
-/// What the user touched last: a focus set by the app shows its ring only
-/// after the keyboard.
-export global Input {
-    in-out property <bool> keyboard;
-    /// A dialog is open: the focus stays in it.
-    in-out property <bool> modal;
-}
-
-/// Where the focus lands when what had it goes away: a heading, not a stop of
-/// Tab. With a dialog open it waits until the dialog has given the focus back.
-export component Landing inherits FocusScope {
-    property <bool> wanted;
-    property <bool> modal: Input.modal;
-    focus-on-tab-navigation: false;
-    focus-on-click: false;
-    public function take() { if modal { wanted = true; } else { self.focus(); } }
-    changed modal => { if !modal && wanted { wanted = false; self.focus(); } }
-}
-
 export component FocusRing {
+    /// The control has the focus and it came from the keyboard.
     in property <bool> active;
     /// Of the control it goes round.
-    in property <length> radius: 9.6px;
+    in property <length> radius: Theme.radius-md;
+    in property <color> color: Theme.ring;
     /// Negative: inside the control.
     in property <length> offset: 2px;
 
+    // Without `inherits Rectangle`, whose `color` is `background`: it takes the size of its parent by hand.
     width: 100%;
     height: 100%;
+
     Rectangle {
         x: -root.offset - 2px;
         y: self.x;
@@ -38,39 +27,61 @@ export component FocusRing {
         height: parent.height - 2 * self.y;
         border-radius: root.radius + root.offset + 2px;
         border-width: 2px;
-        border-color: Theme.ring;
+        border-color: root.color;
         visible: root.active;
     }
 }
 
-/// The keyboard side of a control: focus, Return and Space.
+export global Focus {
+    /// What the user touched last: a focus set by the app shows its ring only
+    /// after the keyboard.
+    in-out property <bool> keyboard;
+    /// A dialog is open: the focus stays in it.
+    in-out property <bool> modal;
+}
+
+/// The FocusScope of every control, with Return and Space.
 export component Keys inherits FocusScope {
     /// The focus came from the keyboard.
-    out property <bool> ring: self.has-focus && by-keyboard;
+    out property <bool> ring: self.has-focus && keyboard-focus;
     callback activated();
     /// Gets the other keys.
     callback other-key(string) -> bool;
-    property <bool> by-keyboard;
+    /// The key is being held down.
+    out property <bool> held;
+    property <bool> keyboard-focus;
     // it would keep the first press from the TouchArea of the control, which gives it the focus
     focus-on-click: false;
 
     focus-gained(reason) => {
-        if reason == FocusReason.tab-navigation { Input.keyboard = true; }
-        if reason == FocusReason.pointer-click { Input.keyboard = false; }
-        if reason != FocusReason.window-activation { root.by-keyboard = Input.keyboard; }
+        if reason == FocusReason.tab-navigation { Focus.keyboard = true; }
+        if reason == FocusReason.pointer-click { Focus.keyboard = false; }
+        if reason != FocusReason.window-activation { root.keyboard-focus = Focus.keyboard; }
     }
     key-pressed(event) => {
         if event.modifiers.control || event.modifiers.meta || event.modifiers.alt { return reject; }
         if event.text == Key.Return || event.text == Key.Space {
-            Input.keyboard = true;
+            Focus.keyboard = true;
             if !event.repeat { root.activated(); }
             return accept;
         }
+        root.held = event.repeat;
         if root.other-key(event.text) {
-            Input.keyboard = true;
-            root.by-keyboard = true;
+            Focus.keyboard = true;
+            root.keyboard-focus = true;
             return accept;
         }
         reject
     }
+}
+
+/// Where the focus lands when what had it goes away: a heading, not a stop of
+/// Tab. With a dialog open it waits until the dialog has given the focus back.
+export component Landing inherits FocusScope {
+    property <bool> wanted;
+    property <bool> modal: Focus.modal;
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+    public function take() { if modal { wanted = true; } else { self.focus(); } }
+    changed modal => { if !modal && wanted { wanted = false; self.focus(); } }
 }

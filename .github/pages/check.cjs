@@ -7,7 +7,16 @@
 // missing path) and checks, in Chromium:
 //   - no console errors, CSP violations or failed requests, also from file://;
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
-//   - the download button offers the right file for each system;
+//   - both download buttons, the cover's and the last section's, offer the
+//     right file for each system, and the cover's then explains the first run;
+//   - the cover's simulation gets to its end and starts again;
+//   - an enlarged screenshot and its close button fit in a laptop's window,
+//     and a page in the dark theme prints in the light one;
+//   - a menu shuts when the keyboard moves on from it;
+//   - the page restored by the browser's back button has its menu shut and the
+//     theme last chosen;
+//   - with a script blocked, with fonts that never arrive or without storage the
+//     page still works;
 //   - on a phone (320 and 390 px) the page fits across, every control is 44 px
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
@@ -98,6 +107,8 @@ const CASES = [
   { name: 'Linux ARM (Firefox)', ua: UA.linuxFirefoxArm, uad: null, platform: 'Linux aarch64', file: 'xfdefrag-gui-linux-arm64.AppImage', hint: false },
   { name: 'Linux, architecture unknown (Firefox)', ua: UA.linuxFirefox, uad: null, platform: 'Linux x86_64', file: 'xfdefrag-gui-linux-x86_64.AppImage', hint: true },
   { name: 'Linux 32-bit ARM (Firefox)', ua: UA.linuxFirefoxArm32, uad: null, platform: 'Linux armv7l', file: null, note: 'linux-other' },
+  { name: 'Linux RISC-V (Firefox)', ua: UA.linuxFirefox.replace('x86_64', 'riscv64'), uad: null, platform: 'Linux riscv64', file: null, note: 'linux-other' },
+  { name: 'Safari on a Mac', ua: UA.ipad, uad: null, platform: 'MacIntel', file: 'xfdefrag-gui-macos-universal.dmg' },
   { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: null },
   { name: 'Android', ua: UA.android, uad: { platform: 'Android', arch: 'arm', bits: '64' }, platform: 'Linux armv81', file: null },
   { name: 'iPhone', ua: UA.iphone, uad: null, platform: 'iPhone', file: null, touch: 5 },
@@ -121,19 +132,115 @@ async function downloads(browser, base) {
     await page.goto(base, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => !!document.querySelector('[data-get] .get-links, [data-get] .get-note'));
     const got = await page.evaluate(() => ({
-      href: document.querySelector('[data-get] .btn').getAttribute('href'),
+      cover: document.querySelector('.hero [data-get] .btn').getAttribute('href'),
+      words: document.querySelector('.hero [data-get] .btn').textContent.trim(),
+      coverHint: !!document.querySelector('#get-hint a'),
+      href: document.querySelector('.dl-primary .btn').getAttribute('href'),
       hint: !!document.querySelector('[data-get] .get-note a'),
       mine: Array.from(document.querySelectorAll('#archivos tr.mine')).map((r) => r.dataset.os),
       note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
     }));
     const want = c.file ? REL + c.file : '#archivos';
+    const system = !c.file ? 'Ver las descargas' : c.file.endsWith('.dmg') ? 'Descargar para macOS' : 'Descargar para Linux';
     if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
+    else if (got.cover !== (c.file ? want : '#descargar')) fail(`download for ${c.name} on the cover: ${got.cover}`);
+    else if (!got.words.startsWith(system)) fail(`download for ${c.name} on the cover: says "${got.words}", expected "${system}"`);
+    else if (got.coverHint !== !!c.hint) fail(`download for ${c.name} on the cover: ARM hint ${got.coverHint ? 'shown' : 'missing'}`);
     else if (c.hint !== undefined && got.hint !== c.hint) fail(`download for ${c.name}: ARM hint ${got.hint ? 'shown' : 'missing'}`);
     else if (c.note && got.note !== c.note) fail(`download for ${c.name}: note ${got.note}, expected ${c.note}`);
     else if (!c.file && got.mine.length) fail(`download for ${c.name}: marks ${got.mine} as the visitor's system`);
     else ok(`download for ${c.name}: ${c.file || 'all downloads'}${got.hint ? ' (with the ARM hint)' : ''}`);
+    if (c.file) {
+      await page.evaluate(() => document.querySelector('.hero [data-get] .btn').addEventListener('click', (e) => e.preventDefault()));
+      await page.click('.hero [data-get] .btn');
+      const to = await page.evaluate(() => { const a = document.querySelector('#get-hint a[href^="#"]'); return !!a && !!document.querySelector(a.hash); });
+      if (to) ok(`${c.name}: the cover explains the first run after the download`); else fail(`${c.name}: no first-run link on the cover after the download`);
+    }
     await context.close();
   }
+}
+
+// Under reduced motion the simulation shows its end with one press.
+async function cover(browser, pages) {
+  for (const [lang, url] of pages) {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.fonts.ready);
+    const label = () => page.evaluate(() => document.querySelector('#simulate').innerText.trim());
+    const said = [await label()];
+    for (let i = 0; i < 2; i++) { await page.click('#simulate'); said.push(await label()); }
+    const status = await page.evaluate(() => document.querySelector('#demo-status').textContent);
+    if (said[0] === said[1] || said[0] !== said[2] || !status) fail(`${lang}: simulation: ${said.join(' > ')}, "${status}"`);
+    else ok(`${lang}: the simulation ends and starts again`);
+    await context.close();
+  }
+}
+
+// On a low window (a laptop) the close button must not end up over the
+// screenshot, and light text on white paper cannot be read.
+async function viewer(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 650 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.click('.zoom');
+  const got = await page.evaluate(() => {
+    const box = (s) => document.querySelector('.viewer ' + s).getBoundingClientRect();
+    const print = (e) => { dispatchEvent(new Event(e)); return document.documentElement.classList.contains('dark'); };
+    return { image: box('img').bottom, close: box('.close').top, end: box('.close').bottom, dark: [print('beforeprint'), print('afterprint')] };
+  });
+  if (got.close < got.image || got.end > 650) fail(`enlarged screenshot: ends at ${got.image}px, its close button is at ${got.close}px`);
+  else ok('an enlarged screenshot fits, with its close button under it');
+  if (got.dark[0] || !got.dark[1]) fail(`printing in the dark theme: ${got.dark}`); else ok('the dark theme prints in the light one');
+  await context.close();
+}
+
+// Back from the other language the browser may show the page as it was left:
+// its menu has to be shut, and the theme be the one chosen meanwhile.
+async function comeBack(browser, base) {
+  const context = await browser.newContext({ colorScheme: 'light' });
+  const page = await context.newPage();
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await page.focus('.languages summary');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+  if (await page.evaluate(() => document.activeElement.id !== 'theme' || document.querySelector('.languages').open)) fail('the language menu stays open behind the keyboard');
+  else ok('a menu shuts when the keyboard moves on');
+  await page.click('.languages summary');
+  const got = await page.evaluate(() => {
+    localStorage.setItem('xfdefrag-tema', 'oscuro');
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    return { open: document.querySelector('.languages').open, dark: document.documentElement.classList.contains('dark') };
+  });
+  if (got.open || !got.dark) fail(`coming back from the other language: ${JSON.stringify(got)}`);
+  else ok('coming back from the other language: menu shut, theme up to date');
+  await context.close();
+}
+
+// What can go wrong on the way: a script that a blocker stops must leave no dead
+// button, the map must not wait for the fonts, and without storage the theme
+// chosen by hand reaches the screenshots too.
+async function trouble(browser, base) {
+  const open = async (block, how) => {
+    const page = await (await browser.newContext({ colorScheme: 'light' })).newPage();
+    if (block) await page.route(block, how);
+    else await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    return page;
+  };
+  for (const script of ['main.js', 'clustermap.js']) {
+    const page = await open('**/' + script, (route) => route.abort());
+    const dead = await page.evaluate(() => ['#simulate', '#theme', '.copy'].filter((s) => document.querySelector(s).offsetParent));
+    if (dead.length) fail(`${script} blocked: still shows ${dead}`); else ok(`${script} blocked: no dead buttons`);
+  }
+  let page = await open('**/*.woff2', () => {});
+  if (await page.evaluate(() => document.querySelector('#demo canvas').width === 300)) fail('fonts that never arrive: no map on the cover');
+  else ok('fonts that never arrive: the map is drawn');
+  page = await open();
+  await page.click('#theme');
+  const media = await page.waitForFunction(() => document.documentElement.classList.contains('dark') && document.querySelector('picture[data-themed] source').media).then((m) => m.jsonValue());
+  if (media !== 'all') fail(`without storage: the dark theme leaves the screenshots on "${media}"`); else ok('without storage: the theme reaches the screenshots');
 }
 
 // A phone is not a narrow desktop: the page has to fit across, every control
@@ -152,7 +259,7 @@ async function fit(browser, base) {
       const page = await context.newPage();
       await page.goto(url, { waitUntil: 'networkidle' });
       await page.evaluate(() => document.fonts.ready);
-      const got = await page.evaluate((CONTROLS) => {
+      const got = await page.evaluate(({ CONTROLS, width }) => {
         const small = [];
         for (const sel of Object.keys(CONTROLS)) {
           document.querySelectorAll(sel).forEach((el) => {
@@ -162,11 +269,12 @@ async function fit(browser, base) {
           });
         }
         return {
-          wide: document.documentElement.scrollWidth - innerWidth,
+          // Not innerWidth: on a phone it grows with what sticks out.
+          wide: document.documentElement.scrollWidth - width,
           small: [...new Set(small)],
           code: Array.from(document.querySelectorAll('.code pre')).filter((p) => p.scrollWidth > p.clientWidth).length,
         };
-      }, CONTROLS);
+      }, { CONTROLS, width });
       if (got.wide > 0) fail(`${lang} at ${width}px: the page is ${got.wide}px wider than the screen`);
       else if (got.small.length) fail(`${lang} at ${width}px: controls under 44px: ${got.small.join(', ')}`);
       else if (got.code) fail(`${lang} at ${width}px: ${got.code} block(s) of commands scroll sideways`);
@@ -220,6 +328,10 @@ async function main() {
   }
 
   await downloads(browser, base);
+  await cover(browser, pages);
+  await viewer(browser, base);
+  await comeBack(browser, base);
+  await trouble(browser, base);
   await fit(browser, base);
 
   // Without JavaScript.

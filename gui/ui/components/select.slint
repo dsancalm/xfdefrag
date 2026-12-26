@@ -1,101 +1,96 @@
 // SPDX-License-Identifier: MIT
-// The select of shadcn/ui: a button that opens a list below, or above when
-// there is no room.
-import { Theme, Motion, Area } from "../theme/tokens.slint";
-import { Fmt, SelectOption } from "../state.slint";
-import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { Icon, Icons } from "icon.slint";
-import { Bare, BareTiny } from "text.slint";
-import { Panel } from "panel.slint";
-import { ListView } from "scroll.slint";
+// A button with the chosen option and a list with a tick on it.
+// Keyboard: Return, Space or the arrows open; the arrows, Home, End and what is
+// typed go through; Return or Space choose; Escape or Tab close.
+// From registry/components/select.slint of shadcn-slint. The app's: the list
+// opens above when there is no room below, and comes and goes with a movement.
 
-component Row inherits Rectangle {
-    in property <SelectOption> option;
-    VerticalLayout {
-        padding: 4px;
-        padding-left: 8px;
-        padding-right: 32px;
-        Bare { text: root.option.text; wrap: no-wrap; overflow: elide; }
-        if root.option.why != "": BareTiny { text: root.option.why; }
-    }
-}
+import { Motion, Area } from "../theme/tokens.slint";
+import { Act, PickerOption } from "../state.slint";
+import { PickerTrigger } from "popup-helpers.slint";
+import { PickerList, PickerMeasure } from "picker.slint";
 
 export component Select inherits Rectangle {
-    in property <[SelectOption]> options;
-    in property <int> chosen;
+    in property <[PickerOption]> items;
+    /// The chosen one; only the app's state changes it.
+    in property <int> current-index: -1;
+    /// Before the value (one of IconPaths).
     in property <string> icon;
+    /// What it chooses, for screen readers.
     in property <string> label;
     in property <bool> enabled: true;
     in property <length> max-list-height: 288px;
-    callback picked(int);
+    /// The user chose another option.
+    callback selected(index: int);
 
-    property <int> at: -1; // the option lit up
     property <bool> open;
+    property <int> highlight: -1;
     property <length> room-below: Area.height - root.absolute-position.y - root.height - 12px;
     property <length> room-above: root.absolute-position.y - 12px;
-    property <length> whole: 8px + rows.preferred-height;
-    property <bool> below: min(max-list-height, whole) <= room-below || room-below >= room-above;
-    property <length> list-height: min(max-list-height, whole, below ? room-below : room-above);
+    property <bool> below: min(max-list-height, all.preferred-height) <= room-below || room-below >= room-above;
+    property <length> list-height: min(max-list-height, all.preferred-height, below ? room-below : room-above);
 
-    height: 36px;
-    forward-focus: keys;
-    accessible-role: combobox;
-    // the chosen one goes in the name: Linux screen readers get no value from a combo box
-    accessible-label: label + ": " + options[chosen].text;
-    accessible-value: options[chosen].text;
-    accessible-enabled: enabled;
-    accessible-expandable: true;
-    accessible-expanded: open;
-    accessible-action-default => { root.show(); }
-    accessible-action-expand => { root.show(); }
-
-    function show() {
-        if !root.enabled { return; }
+    function show-list() {
+        if !root.enabled {
+            return;
+        }
         close.stop();
-        root.at = root.chosen;
+        root.highlight = root.current-index;
         root.open = true;
         popup.show();
     }
-    function hide() { if root.open { root.open = false; close.start(); } }
-    function pick(i: int) {
-        if root.open && root.options[i].enabled {
-            if i != root.chosen { root.picked(i); }
-            root.hide();
+
+    function close-list() {
+        if root.open {
+            root.open = false;
+            close.start();
         }
     }
-    close := Timer { interval: Motion.on ? 100ms : 1ms; running: false; triggered => { self.stop(); popup.close(); } }
 
-    keys := Keys {
+    function choose(index: int) {
+        if !root.open {
+            return;
+        }
+        if index != root.current-index {
+            root.selected(index);
+        }
+        close-list();
+    }
+
+    // it goes once it has faded
+    close := Timer {
+        interval: Motion.on ? 100ms : 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            popup.close();
+        }
+    }
+
+    height: 36px;
+
+    forward-focus: trigger;
+    accessible-role: combobox;
+    // the chosen one goes in the name: Linux screen readers get no value from a combo box
+    accessible-label: label + ": " + trigger.text;
+    accessible-value: trigger.text;
+    accessible-enabled: enabled;
+    accessible-expandable: true;
+    accessible-expanded: open;
+    accessible-action-expand => { show-list(); Act.pressed-by-name(); }
+    accessible-action-default => { show-list(); Act.pressed-by-name(); }
+
+    trigger := PickerTrigger {
         enabled: root.enabled;
-        activated => { root.show(); }
-        other-key(key) => {
-            if key == Key.DownArrow || key == Key.UpArrow { root.show(); return true; }
-            false
-        }
+        icon: root.icon;
+        text: root.items[root.current-index].label;
+        open: root.open;
+        open-requested => { root.show-list(); }
     }
-    TouchArea { enabled: root.enabled; clicked => { Input.keyboard = false; keys.focus(); root.show(); } }
 
-    Rectangle {
-        border-radius: 9.6px;
-        border-width: 1px;
-        border-color: Theme.input;
-        background: Theme.background;
-        opacity: root.enabled ? 1 : 0.5;
-        HorizontalLayout {
-            padding-left: 13px;
-            padding-right: 11px;
-            spacing: 10px;
-            if root.icon != "": VerticalLayout { alignment: center; Icon { source: root.icon; color: Theme.muted-foreground; } }
-            Bare { text: root.options[root.chosen].text; vertical-alignment: center; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; min-width: 0; }
-            VerticalLayout { alignment: center; Icon { source: Icons.chevron-down; color: Theme.muted-foreground; } }
-        }
-    }
-    FocusRing { active: keys.ring; }
-
-    // only to measure
-    Rectangle {
-        height: 0; width: 0; visible: false;
-        rows := VerticalLayout { x: 0; for o in root.options: Row { option: o; width: root.width - 8px; } }
+    all := PickerMeasure {
+        items: root.items;
+        width: root.width;
     }
 
     popup := PopupWindow {
@@ -104,86 +99,47 @@ export component Select inherits Rectangle {
         y: -root.absolute-position.y;
         width: Area.width;
         height: Area.height;
-        close-policy: no-auto-close;
-        forward-focus: inside;
+        close-policy: PopupClosePolicy.no-auto-close;
 
-        inside := FocusScope {
+        // Gets the keys while the list is open. The keyboard stays here: screen
+        // readers are told that it is on the option lit up.
+        FocusScope {
             property <bool> open: root.open;
-            property <float> k;
-            animate k { duration: root.open ? 200ms : 100ms; easing: Motion.settle; enabled: Motion.on; }
-            init => { k = 1; go(root.at); }
-            changed open => { k = self.open ? 1 : 0; }
+            property <float> shown;
+            animate shown { duration: root.open ? 200ms : 100ms; easing: Motion.settle; enabled: Motion.on; }
+            init => {
+                shown = 1;
+                self.focus();
+            }
+            changed open => { shown = self.open ? 1 : 0; }
+
             focus-on-tab-navigation: false;
-            property <string> typed;
-            typing := Timer { interval: 1s; running: false; triggered => { self.stop(); typed = ""; } }
-            // the keyboard stays here: screen readers are told that it is on the option lit up
             accessible-role: AccessibleRole.list;
             accessible-label: root.label;
-            accessible-delegate-focus: root.at;
-
-            function go(to: int) {
-                let next = clamp(to, 0, root.options.length - 1);
-                // those that cannot be chosen are at the ends
-                if !root.options[next].enabled { return; }
-                root.at = next;
-                let top = root.at * list.content-height / max(1, root.options.length);
-                if top + list.content-y < 0 { list.content-y = -top; }
-                if top + 28px + list.content-y > list.height { list.content-y = list.height - top - 28px; }
-            }
+            accessible-delegate-focus: list.highlight;
             key-pressed(event) => {
-                if event.text == Key.DownArrow { go(root.at + 1); }
-                if event.text == Key.UpArrow { go(root.at - 1); }
-                if event.text == Key.PageDown { go(root.at + 8); }
-                if event.text == Key.PageUp { go(root.at - 8); }
-                if event.text == Key.Home { go(0); }
-                if event.text == Key.End { go(root.options.length - 1); }
-                if event.text == Key.Return || event.text == Key.Space { root.pick(root.at); }
-                if event.text == Key.Escape || event.text == Key.Tab { root.hide(); }
-                if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta {
-                    typed += event.text;
-                    typing.stop();
-                    typing.start();
-                    let found = Fmt.seek(root.options, typed, root.at);
-                    if found >= 0 { go(found); }
+                if event.text == Key.Escape || event.text == Key.Tab {
+                    root.close-list();
                 }
+                list.handle-key(event);
                 accept
             }
 
-            TouchArea { clicked => { root.hide(); } }
-            Panel {
+            TouchArea {
+                clicked => { root.close-list(); }
+            }
+
+            list := PickerList {
                 x: root.absolute-position.x;
                 y: root.absolute-position.y + (root.below ? root.height + 4px : -4px - root.list-height)
-                    + (root.open ? (root.below ? -8px : 8px) * (1 - parent.k) : 0);
+                    + (root.open ? (root.below ? -8px : 8px) * (1 - parent.shown) : 0);
                 width: root.width;
                 height: root.list-height;
-                opacity: parent.k;
-                face: Theme.popover;
-                radius: 12px;
-                list := ListView {
-                    x: 4px; y: 4px;
-                    width: parent.width - 8px;
-                    height: parent.height - 8px;
-                    for o[i] in root.options: Row {
-                        option: o;
-                        width: list.width;
-                        border-radius: 7.2px;
-                        background: i == root.at && o.enabled ? Theme.accent : transparent;
-                        opacity: o.enabled ? 1 : 0.5;
-                        accessible-role: list-item;
-                        accessible-label: o.why == "" ? o.text : o.text + ". " + o.why;
-                        accessible-enabled: o.enabled;
-                        accessible-item-selectable: true;
-                        accessible-item-selected: i == root.chosen;
-                        accessible-item-index: i;
-                        accessible-item-count: root.options.length;
-                        accessible-action-default => { root.pick(i); }
-                        TouchArea {
-                            changed has-hover => { if self.has-hover { root.at = i; } }
-                            clicked => { root.pick(i); }
-                        }
-                        if i == root.chosen: Icon { x: parent.width - 24px; source: Icons.check; }
-                    }
-                }
+                opacity: parent.shown;
+                highlight: root.highlight;
+                items: root.items;
+                current-index: root.current-index;
+                chosen(index) => { root.choose(index); }
             }
         }
     }

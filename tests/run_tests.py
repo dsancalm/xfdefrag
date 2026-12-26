@@ -740,6 +740,8 @@ def cli_guards_linux(ctx, label):
     disk = part.dev = run(["losetup", "-P", "--show", "-f", part.path]).stdout.strip()
     mnts = []
     try:
+        if shutil.which("udevadm"):  # it can take the nodes away and create them again
+            run(["udevadm", "settle"])
         for _ in range(50):  # udev may take a moment to create the nodes
             if os.path.exists(disk + "p2"):
                 break

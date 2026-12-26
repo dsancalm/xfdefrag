@@ -49,6 +49,7 @@ slint::include_modules!();
 struct Events {
     st: Arc<AppState>,
     /// set once the window is made, which comes after the backend
+    #[cfg(target_os = "linux")]
     map: Rc<OnceCell<map::MapPanel>>,
     /// the system's settings may have changed while another app was in front
     #[cfg(target_os = "macos")]
@@ -78,6 +79,7 @@ impl CustomApplicationHandler for Events {
         _: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {
+        #[cfg(target_os = "linux")]
         if let (winit::event::WindowEvent::RedrawRequested, Some(map)) = (event, self.map.get()) {
             map.drawn();
         }
@@ -98,7 +100,9 @@ impl CustomApplicationHandler for Events {
 fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
     let st = &app.sys.st;
     let quitting = st.quitting.load(Ordering::SeqCst);
-    if st.job.running() && !quitting {
+    // between two files of a queue no job runs
+    let working = st.job.running() || app.screen() == Screen::Progress;
+    if working && !quitting {
         let a = app.clone();
         return app.sys.spawn(async move { a.close_requested().await });
     }
@@ -126,6 +130,40 @@ fn paint_title_bar(win: &AppWindow) {
             window.setBackgroundColor(Some(&color));
         }
     });
+}
+
+/// What Slint's menu bar has no items for: Edit, without which the system's
+/// file panel takes no Command+V; and the name of «About», in the app's language.
+#[cfg(target_os = "macos")]
+fn finish_menu() {
+    use objc2::{sel, MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    use objc2_foundation::NSString;
+    let Some(main) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(bar) = NSApplication::sharedApplication(main).mainMenu() else {
+        return;
+    };
+    let t = |key| NSString::from_str(i18n::t(key));
+    if let Some(about) = bar.itemAtIndex(0).and_then(|m| m.submenu()?.itemAtIndex(0)) {
+        about.setTitle(&t("menu.about"));
+    }
+    // with no target they go to whatever has the focus, and are off if it takes none
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(main), &t("menu.edit"));
+    for (title, action, key) in [
+        ("edit.cut", sel!(cut:), "x"),
+        ("edit.copy", sel!(copy:), "c"),
+        ("edit.paste", sel!(paste:), "v"),
+        ("edit.all", sel!(selectAll:), "a"),
+    ] {
+        let key = NSString::from_str(key);
+        // SAFETY: the actions are those of every text field.
+        unsafe { edit.addItemWithTitle_action_keyEquivalent(&t(title), Some(action), &key) };
+    }
+    let item = NSMenuItem::new(main);
+    item.setSubmenu(Some(&edit));
+    bar.insertItem_atIndex(&item, 1);
 }
 
 fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> {
@@ -167,11 +205,13 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     } else {
         i18n::Lang::En
     });
+    #[cfg(target_os = "linux")]
     let panel = Rc::<OnceCell<_>>::default();
     #[cfg(target_os = "macos")]
     let shown = Rc::<OnceCell<_>>::default();
     let events = Events {
         st: st.clone(),
+        #[cfg(target_os = "linux")]
         map: panel.clone(),
         #[cfg(target_os = "macos")]
         win: shown.clone(),
@@ -200,11 +240,25 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
                 let _ = win.window().winit_window().await;
                 paint_title_bar(&win);
             }
+            // the bar comes with the window, a turn of the loop later
+            slint::Timer::single_shot(std::time::Duration::from_millis(100), finish_menu);
         });
     }
 
     let map = map::MapPanel::new(&win);
+    #[cfg(target_os = "linux")]
     let _ = panel.set(map.clone());
+    // From macOS 14 on, Slint draws from the display link, with no
+    // RedrawRequested. The software renderer has no notifier: Linux needs it.
+    #[cfg(target_os = "macos")]
+    {
+        let map = map.clone();
+        let _ = win.window().set_rendering_notifier(move |state, _| {
+            if let slint::RenderingState::AfterRendering = state {
+                map.drawn();
+            }
+        });
+    }
     let app = flow::App::new(Desktop::new(st, win.as_weak()));
     let view = view::View::new(app.clone(), &win, map.clone());
 
@@ -220,6 +274,8 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     // INFALLIBLE, in these three: the window lives until run ends
     let act = win.global::<Act>();
     act.on_open_repo(system::open_repo);
+    let w = win.as_weak();
+    act.on_pressed_by_name(move || w.unwrap().window().request_redraw());
     let w = win.as_weak();
     act.on_load_licences(move || load_licences(&w.unwrap()));
     let (a, w) = (app.clone(), win.as_weak());

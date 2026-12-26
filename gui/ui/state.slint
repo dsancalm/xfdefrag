@@ -14,7 +14,7 @@ export struct Notice { icon: Glyph, warning: bool, destructive: bool, title: str
 /// A line of small print with its icon; `strong` goes first, in bold.
 export struct Note { icon: Glyph, tone: Tone, strong: string, text: string }
 export enum DriveKind { usb, sd, disk }
-export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-full: string, kind: DriveKind }
+export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-short: string, place-full: string, kind: DriveKind }
 export enum FigureKind { text, num, bytes }
 /// A row of figures. With `kind` num or bytes the value runs from `from` to `to` (Fmt.num, Fmt.bytes) and ends as `value`.
 export struct Figure { label: string, was: string, value: string, kind: FigureKind, from: float, to: float }
@@ -24,8 +24,8 @@ export struct Swatch { image: image, label: string }
 export struct RecoverStep { title: string, text: string, command: string, tail: string }
 export struct CopyRow { path: string, name: string, place: string, why: string, remove-label: string }
 export struct FsOption { name: string, note: string, enabled: bool }
-/// `why`: small, below; the reason of one that cannot be chosen.
-export struct SelectOption { text: string, why: string, enabled: bool }
+/// `description`: small, below; the reason of one that cannot be chosen.
+export struct PickerOption { label: string, description: string, disabled: bool }
 export struct Licence { names: string, text: string }
 
 /// Texts and numbers in the window's language (src/i18n.rs), fixed for the whole run.
@@ -34,20 +34,24 @@ export global Fmt {
     pure callback t(string) -> string;
     pure callback num(float) -> string;
     pure callback bytes(float) -> string;
+    pure callback percent(float) -> string;
     /// The text cut at its spaces: for a paragraph with two weights.
     pure callback words(string) -> [string];
-    /// The next option that what was typed takes to, from `at`; -1: none.
-    pure callback seek([SelectOption], string, int) -> int;
+    /// The next option that what was typed takes to, from `at`; -1: none;
+    /// -2: none, and the last key writes nothing.
+    pure callback seek([PickerOption], string, int) -> int;
 }
 
 /// The map: src/map.rs paints it.
 export global Map {
     /// One image per row of cells, top to bottom: only the rows that change are drawn again.
     in property <[image]> rows;
-    /// Columns of the map: its height is width / 64 * rows.length.
-    out property <int> cols: 64;
+    /// From a cell to the next: the height of the map is pitch * rows.length.
+    in property <length> pitch;
     /// The width of the map on the screen; the window writes it, map.rs fits the images to it.
     in-out property <length> width;
+    /// The height there is for it, whatever the screen has below; the window writes it.
+    in-out property <length> room;
     /// The pointer is over a cell that can be chosen.
     in property <bool> pointer;
     /// Something moves: the window calls `frame` each time the screen draws.
@@ -56,6 +60,16 @@ export global Map {
     callback resized();
     callback moved(length, length);
     callback clicked(length, length);
+    /// The place of the file, framed: one cell among thousands is hard to find.
+    in property <bool> spot;
+    in property <length> spot-x;
+    in property <length> spot-y;
+    in property <length> spot-width;
+    in property <length> spot-height;
+    /// it was framed somewhere else, and goes from there
+    in property <bool> spot-goes;
+    /// what is under the pointer, when it can be chosen
+    in property <string> hint;
     // the two small maps of the drive list (32 columns, 4 rows)
     in property <image> demo-before;
     in property <image> demo-after;
@@ -117,6 +131,11 @@ export global State {
     in property <[Notice]> notices;
     in property <[FileRow]> files;
     in property <string> more-label; // see all, see fewer; empty: no button
+    in property <int> files-few; // the rows that «see fewer» leaves
+    in property <bool> folding; // on its way to them
+    in property <bool> nothing; // to defragment: the copy is the main button
+    in property <bool> can-gather; // free space in more than one piece
+    in property <bool> full;
     in property <string> listed-note;
     in property <bool> consolidate;
 
@@ -127,6 +146,7 @@ export global State {
     in property <float> percent; // 0 to 1
     in property <string> percent-text;
     in property <string> of-text;
+    in property <bool> of-below; // a longer one, on a line of its own
     in property <string> phase;
     in property <string> file;
     in property <string> file-full;
@@ -150,7 +170,7 @@ export global State {
     // ---- copy
     in property <[CopyRow]> queue;
     in property <string> dest-label;
-    in property <[SelectOption]> folders;
+    in property <[PickerOption]> folders;
     in property <int> dest;
     in property <string> gap-text; // empty: no gap to choose
     in property <string> gap-nth;
@@ -159,6 +179,9 @@ export global State {
     in property <bool> gap-last;
     in property <bool> gap-auto;
     in property <bool> overwrite;
+    in property <bool> replace-ask; // the question is open
+    in property <string> replace-title;
+    in property <string> replace-names;
     in property <Note> verdict; // `text` and `strong` empty: none
 
     // ---- format; also headline, busy
@@ -166,7 +189,7 @@ export global State {
     in property <bool> formatting;
     in property <[FsOption]> fs-options;
     in property <int> fs-chosen;
-    in property <[SelectOption]> units;
+    in property <[PickerOption]> units;
     in property <int> unit-chosen;
     in property <string> label;
     in property <bool> label-ok;
@@ -207,6 +230,9 @@ export global Act {
 
     callback set-consolidate(bool);
     callback toggle-files();
+    callback folded();
+    /// how many of them fit in the panel
+    callback fit-files(int);
     callback open-copy();
     callback open-format();
 
@@ -215,7 +241,10 @@ export global Act {
     callback set-dest(int);
     callback step-gap(int);
     callback reset-gap();
+    /// A screen reader pressed something: unlike a click, that alone does not wake the window up.
+    callback pressed-by-name();
     callback set-overwrite(bool);
+    callback answer-replace(bool);
 
     callback set-fs(int);
     callback set-unit(int);

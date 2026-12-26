@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Theme switch, language menu, download button for the visitor's system,
-// header that steps aside, steps list, FAT-chain figure, copy buttons,
+// header that steps aside, steps list, figures that play once, copy buttons,
 // screenshot viewer and chart bars. The page works without it: every download
 // is already listed in the HTML.
 (function () {
   'use strict';
 
   var root = document.documentElement;
-  var lang = root.lang;
 
   function store(key, value) {
     try {
@@ -19,16 +18,20 @@
 
   // ------------------------------------------------------------------ theme
 
+  var saved = store('xfdefrag-tema');
   var themeButton = document.getElementById('theme');
   var systemDark = matchMedia('(prefers-color-scheme: dark)');
 
   // <picture data-themed> has dark <source>s with a prefers-color-scheme
-  // query; when the visitor picks a theme by hand, force them on or off.
+  // query, and so do the two theme-color <meta>s (light, then dark); when the
+  // visitor picks a theme by hand, force them on or off.
   function syncTheme() {
     var dark = root.classList.contains('dark');
-    var saved = store('xfdefrag-tema');
     document.querySelectorAll('picture[data-themed] source[media]').forEach(function (s) {
       s.media = saved ? (dark ? 'all' : 'not all') : '(prefers-color-scheme: dark)';
+    });
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m, i) {
+      m.setAttribute('media', saved ? (dark === (i === 1) ? 'all' : 'not all') : '(prefers-color-scheme: ' + (i ? 'dark' : 'light') + ')');
     });
     if (themeButton) themeButton.setAttribute('aria-label', themeButton.dataset[dark ? 'labelLight' : 'labelDark']);
   }
@@ -39,7 +42,8 @@
       var dark = !root.classList.contains('dark');
       var apply = function () {
         root.classList.toggle('dark', dark);
-        store('xfdefrag-tema', dark ? 'oscuro' : 'claro');
+        saved = dark ? 'oscuro' : 'claro';
+        store('xfdefrag-tema', saved);
         syncTheme();
       };
       // The other theme cross-fades in, header and all, where the browser has
@@ -51,7 +55,7 @@
     });
   }
   var onSystemTheme = function (e) {
-    if (store('xfdefrag-tema')) return;
+    if (saved) return;
     root.classList.toggle('dark', e.matches);
     syncTheme();
   };
@@ -75,72 +79,27 @@
     if (!menu.contains(e.target)) toggleMenu(false);
     if (!languages.contains(e.target)) languages.open = false;
   });
+  // The keyboard moved on: an open menu would stay over the page.
+  document.addEventListener('focusin', e => {
+    if (!menu.contains(e.target) && !nav.contains(e.target)) toggleMenu(false);
+    if (!languages.contains(e.target)) languages.open = false;
+  });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (nav.classList.contains('open')) { toggleMenu(false); menu.focus(); }
     if (languages.open) { languages.open = false; languages.querySelector('summary').focus(); }
   });
-  matchMedia('(max-width:920px)').addEventListener('change', () => toggleMenu(false));
 
-  // Illustrative cluster map. Keep the number of occupied blocks constant.
-  const demo = document.getElementById('demo');
-  const grid = demo.querySelector('.blocks');
-  const button = document.getElementById('simulate');
-  const label = button.lastElementChild;
-  const startLabel = label.textContent;
-  const simStatus = demo.querySelector('[role=status]');
-  const text = (es, en) => lang === 'es' ? es : en;
-  let seed = 523;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const pattern = [];
-  while (pattern.length < 360) {
-    const color = random();
-    const count = Math.ceil(random() * 6);
-    for (let i = 0; i < count; i++) pattern.push(color < .47 ? '' : color < .75 ? 'free' : 'frag');
-  }
-  const cells = pattern.slice(0,360).map(() => grid.appendChild(document.createElement('i')));
-  const used = cells.filter((_,i) => pattern[i] !== 'free').length;
-  let cursor = 0, timer;
-  function reset() {
-    cursor = 0;
-    cells.forEach((cell,i) => { cell.className = pattern[i]; });
-    label.textContent = startLabel;
-    simStatus.textContent = text('Unidad fragmentada','Fragmented drive');
-    button.className = '';
-  }
-  function tick() {
-    const end = matchMedia('(prefers-reduced-motion: reduce)').matches ? cells.length : cursor + 3;
-    while (cursor < end) {
-      cells[cursor].className = cursor < used ? '' : 'free';
-      cursor++;
-    }
-    if (cursor === cells.length) {
-      clearInterval(timer);
-      timer = null;
-      button.className = 'done';
-      label.textContent = text('Reiniciar simulación','Reset simulation');
-      simStatus.textContent = text('Simulación completa. Ningún archivo fragmentado.','Simulation complete. No fragmented files.');
-    } else {
-      cells[cursor].className = 'scan';
-      label.textContent = text('Pausar','Pause') + ' · ' + Math.floor(cursor / cells.length * 100) + '%';
-    }
-  }
-  button.addEventListener('click', () => {
-    if (cursor === cells.length) return reset();
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
-      button.className = '';
-      label.textContent = text('Reanudar','Resume');
-      return;
-    }
-    simStatus.textContent = text('Simulando desfragmentación','Simulating defragmentation');
-    button.className = 'running';
-    timer = setInterval(tick, 45);
-    tick();
+  // Back from the other language, the browser may bring the page as it was
+  // left: with its menu open, and in the theme it had then.
+  window.addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    toggleMenu(false);
+    languages.open = false;
+    saved = store('xfdefrag-tema') || saved;
+    root.classList.toggle('dark', saved ? saved === 'oscuro' : systemDark.matches);
+    syncTheme();
   });
-  reset();
-  demo.hidden = false;
 
   // --------------------------------------------------------------- download
 
@@ -163,7 +122,7 @@
     if (!/Linux/i.test(platform) && !/Linux/.test(ua)) return result('other');
 
     var hint = ua + ' ' + (navigator.platform || '');
-    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // 32-bit: no build
+    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b|riscv|ppc|loong/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // no build
     if (/aarch64|arm64|armv8/i.test(hint)) return result('linux-arm64');
     if (uad && uad.getHighEntropyValues) {
       return uad.getHighEntropyValues(['architecture', 'bitness']).then(function (v) {
@@ -180,22 +139,31 @@
     var tpl = document.getElementById('get-' + found.os);
     var hint = !found.sure && found.os === 'linux-x64' ? document.getElementById('get-arm-hint') : null;
     document.querySelectorAll('.dl-primary[data-get]').forEach(function (box) {
-      if (!tpl) return;
       box.textContent = '';
       box.appendChild(tpl.content.cloneNode(true));
       if (hint) box.appendChild(hint.content.cloneNode(true));
     });
-    const primary = document.querySelector('.actions .btn');
-    if (tpl && ['mac','linux-arm64','linux-x64'].includes(found.os)) {
-      primary.href = tpl.content.querySelector('.btn').href;
-    } else primary.href = '#archivos';
     var row = document.querySelector('#archivos tr[data-os="' + found.os + '"]');
     if (row) row.classList.add('mine');
+    // The button of the cover takes the words of that system's, and its file;
+    // without one it goes on to the whole section, with its note.
+    const primary = document.querySelector('.actions .btn');
+    const note = document.getElementById('get-hint');
+    const button = tpl.content.querySelector('.btn');
+    primary.replaceChildren(...button.cloneNode(true).childNodes);
+    if (row) primary.href = button.href;
+    if (hint) note.append(...hint.content.cloneNode(true).querySelector('p').childNodes);
+    // Neither system opens the file as it comes: say so once it is on its way.
+    if (row) {
+      primary.addEventListener('click', () => {
+        note.replaceChildren(document.getElementById('get-' + found.os.split('-')[0] + '-first').content.cloneNode(true));
+      });
+    }
   });
 
   // ------------------------------------------------------------------ header
   // Hidden while the reader scrolls down, back on the first scroll up, and
-  // always there while something in it has the focus.
+  // always there while a menu of it is open or the keyboard is in it.
 
   var header = document.querySelector('.top');
   if (header) {
@@ -206,7 +174,7 @@
       requestAnimationFrame(function () {
         var y = window.scrollY;
         if (Math.abs(y - lastY) > 4) {
-          header.classList.toggle('away', y > lastY && y > 320 && !header.contains(document.activeElement));
+          header.classList.toggle('away', y > lastY && y > 320 && !header.querySelector(':focus-visible, [open], .open'));
           lastY = y;
         }
         ticking = false;
@@ -216,8 +184,8 @@
   }
 
   // -------------------------------------------------------------- steps list
-  // The list next to "how it works" marks the step whose screen is in the
-  // middle of the window.
+  // The list next to "how it works" marks the last step that has reached the
+  // middle of the window, also after a jump to the top.
 
   var stepLinks = document.querySelectorAll('.work-index a');
   if (stepLinks.length && 'IntersectionObserver' in window) {
@@ -228,28 +196,31 @@
       });
     };
     mark(stepLinks[0].hash.slice(1));
-    var steps = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) mark(e.target.id); });
+    var steps = new IntersectionObserver(function () {
+      var reached = Array.from(stepLinks).filter(function (a) { return document.querySelector(a.hash).getBoundingClientRect().top < innerHeight * 0.55; });
+      mark((reached.pop() || stepLinks[0]).hash.slice(1));
     }, { rootMargin: '-45% 0px -45% 0px' });
     stepLinks.forEach(function (a) {
       var step = document.getElementById(a.hash.slice(1));
       if (step) steps.observe(step);
     });
+    steps.observe(document.querySelector('.hero'));
   }
 
-  // --------------------------------------------------------------- FAT chain
-  // The figure of the exFAT flag reads its clusters once, when it is on screen.
+  // --------------------------------------------------------------- figures
+  // The figure of the exFAT flag reads its clusters, and the chart draws its
+  // bars, once: when they are well inside the window.
 
-  var chains = document.querySelectorAll('.chain');
-  if (chains.length && 'IntersectionObserver' in window) {
+  var figures = document.querySelectorAll('.chain, .bars');
+  if (figures.length && 'IntersectionObserver' in window) {
     var play = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (!e.isIntersecting) return;
         e.target.classList.add('play');
         play.unobserve(e.target);
       });
-    }, { threshold: 0.8 });
-    chains.forEach(function (c) { play.observe(c); });
+    }, { rootMargin: '0px 0px -25%' });
+    figures.forEach(function (c) { play.observe(c); });
   }
 
   // ------------------------------------------------------------ copy buttons
@@ -299,20 +270,17 @@
       link.addEventListener('click', function (e) {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
-        var picture = document.createElement('picture');
-        ['avif', 'webp'].forEach(function (type) {
-          var s = document.createElement('source');
-          s.type = 'image/' + type;
-          s.srcset = link.dataset.big + '.' + type;
-          picture.appendChild(s);
-        });
+        var shot = link.querySelector('img');
         var img = document.createElement('img');
-        img.src = link.getAttribute('href');
-        img.alt = link.querySelector('img').alt;
+        // The one on the page (light or dark), at twice its size.
+        img.src = shot.currentSrc.replace(/(-2x)?\.(avif|webp)$/, '-2x.$2') || link.href;
+        // Until that one arrives, the one already loaded.
+        img.style.background = 'url("' + shot.currentSrc + '") 0 0 / 100% 100%';
+        img.alt = shot.alt;
         img.width = 2080;
         img.height = 1360;
-        picture.appendChild(img);
-        holder.replaceChildren(picture);
+        holder.replaceChildren(img);
+        holder.scrollTo(0, 0);
         caption.textContent = link.parentNode.querySelector('figcaption').textContent;
         viewer.showModal();
       });
@@ -330,6 +298,9 @@
     bars.forEach(function (b) { max = Math.max(max, +b.dataset.v); });
     bars.forEach(function (b) {
       b.querySelector('i').style.width = 'calc(' + (+b.dataset.v / max) + ' * (100% - 3em))';
+    });
+    table.querySelectorAll('.file').forEach(function (row, n) {
+      row.querySelectorAll('i').forEach(function (i) { i.style.animationDelay = n * 40 + 'ms'; });
     });
   });
 })();

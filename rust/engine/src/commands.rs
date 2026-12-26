@@ -305,12 +305,24 @@ fn open_fs(v: &mut Vol, force: bool) -> i32 {
     0
 }
 
+/// open_fs for the first reading of a run, which "Parar" cuts if the caller
+/// asked for that (RunOpts::stop_reading) and nothing was written yet, not
+/// even by a repair. Cut: -1 without a word, and `v.d.cut`.
+fn open_first(v: &mut Vol, force: bool) -> i32 {
+    v.d.stoppable = out::stop_reading() && !out::changed();
+    let r = open_fs(v, force);
+    v.d.stoppable = false;
+    r
+}
+
 /// `open_dry`: a dry run opens a dirty volume to tell first whether
 /// 'recover' is due, then refuses it unmounted without --force (mounted,
-/// "dirty" is normal). 0 or -1 (said).
+/// "dirty" is normal). 0 or -1 (said, unless cut as in open_first).
 fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
-    if open_fs(v, true) < 0 {
-        journal_hint_unreadable(&mut v.d, o);
+    if open_first(v, true) < 0 {
+        if !v.d.cut {
+            journal_hint_unreadable(&mut v.d, o);
+        }
         return -1;
     }
     let pending = journal_hint(v, o);
@@ -395,10 +407,12 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             v.d.mountpoint
         );
     }
-    if open_fs(&mut v, true) < 0 {
-        journal_hint_unreadable(&mut v.d, o);
+    if open_first(&mut v, true) < 0 {
+        if !v.d.cut {
+            journal_hint_unreadable(&mut v.d, o);
+        }
         disk_close(&mut v.d);
-        return EXIT_ERR;
+        return if v.d.cut { EXIT_STOPPED } else { EXIT_ERR };
     }
     let pending = journal_hint(&mut v, o);
     if v.was_dirty && v.d.mountpoint.is_empty() {
@@ -461,6 +475,13 @@ fn cmd_defrag(o: &Opts) -> i32 {
     rc
 }
 
+/// Stopped before the volume is touched.
+fn stopped_unwritten(rc: &mut i32, o: &Opts) {
+    msg!("{}", nothing_more_changed("Stopped"));
+    result_event(o.dry_run, true, &DfStats::default(), 0.0);
+    *rc = EXIT_STOPPED;
+}
+
 /// The body of `cmd_defrag` once the device is open: true when the volume
 /// is still to be closed (out_vol), false when it is not open (out_disk).
 fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
@@ -474,11 +495,14 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         );
     }
     if (if write {
-        open_fs(v, o.force)
+        open_first(v, o.force)
     } else {
         open_dry(v, o)
     }) < 0
     {
+        if v.d.cut {
+            stopped_unwritten(rc, o);
+        }
         return false;
     }
     v.verify = !o.no_verify;
@@ -531,10 +555,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
     msg!(".\n");
 
     if write && out::stopped() {
-        // before the volume is touched
-        msg!("{}", nothing_more_changed("Stopped"));
-        result_event(false, true, &DfStats::default(), 0.0);
-        *rc = EXIT_STOPPED;
+        stopped_unwritten(rc, o);
         return true;
     }
     if write {
@@ -720,11 +741,15 @@ fn cmd_copy(o: &Opts) -> i32 {
         return rc;
     }
     if (if write {
-        open_fs(&mut v, o.force)
+        open_first(&mut v, o.force)
     } else {
         open_dry(&mut v, o)
     }) < 0
     {
+        if v.d.cut {
+            msg!("{}", nothing_more_changed("Stopped"));
+            rc = EXIT_STOPPED;
+        }
         disk_close(&mut v.d);
         return rc;
     }
@@ -799,6 +824,7 @@ fn cmd_list(o: &Opts) -> i32 {
             .u64("size", x.size)
             .bool("removable", x.removable)
             .bool("internal", x.internal)
+            .bool("media_removable", x.media_removable)
             .emit();
     }
     msg!(

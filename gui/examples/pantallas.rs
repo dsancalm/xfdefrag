@@ -51,7 +51,8 @@ fn drive(device: &str, name: &str, fs: &str, size: f64, at: &str, kind: DriveKin
         name: s(name),
         fs: s(fs),
         size: s(bytes(size)),
-        place: s(place),
+        place: s(&place),
+        place_short: s(place),
         place_full: s(at),
         kind,
     }
@@ -124,11 +125,11 @@ fn copy_row(name: &str, size: f64, dir: &str, why: &str) -> CopyRow {
         remove_label: s(tv("copy.remove", &[("a", name.into())])),
     }
 }
-fn option(text: &str, why: &str) -> SelectOption {
-    SelectOption {
-        text: s(text),
-        why: s(t(why)),
-        enabled: why.is_empty(),
+fn option(text: &str, why: &str) -> PickerOption {
+    PickerOption {
+        label: s(text),
+        description: s(t(why)),
+        disabled: !why.is_empty(),
     }
 }
 
@@ -172,7 +173,7 @@ fn legend(st: &State, maps: &MapPanel, keys: &[(&str, map::Swatch)]) {
         keys.iter()
             .map(|(k, c)| Swatch {
                 label: s(t(k)),
-                image: maps.swatch(*c),
+                image: maps.swatch(*c, false),
             })
             .collect(),
     ));
@@ -280,6 +281,8 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     map(&[0]);
                     st.set_title(s(t("analysis.reading")));
                     st.set_lead(s(t("analysis.readingLead")));
+                    st.set_go_label(s(t("analysis.cancel")));
+                    st.set_figures(list(vec![figure("progress.elapsed", "0:07".into())]));
                 }
                 "analysis-fault" | "analysis-cut" => {
                     map(&[0]);
@@ -383,7 +386,10 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
             st.set_title(s(t(title)));
             st.set_lead(s(lead));
             match name {
-                "plan-computing" => st.set_busy(true),
+                "plan-computing" => {
+                    st.set_busy(true);
+                    st.set_go_label(s(t("analysis.cancel")));
+                }
                 "plan-nothing" => {
                     st.set_go_label(s(t("analysis.copy")));
                     st.set_go_outline(true);
@@ -441,11 +447,21 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
             })));
             st.set_percent(0.58);
             st.set_percent_text(s(i18n::percent(0.58)));
+            st.set_of_below(name == "progress-copy");
             st.set_of_text(s(tv(
-                "progress.of",
+                if name == "progress-copy" {
+                    "progress.verified"
+                } else {
+                    "progress.of"
+                },
                 &[("a", bytes(187e6)), ("b", bytes(322e6))],
             )));
             st.set_stopping(name == "progress-stopping");
+            st.set_lead(s(t(match name {
+                "progress-stopping" => "progress.stoppingHelp",
+                "progress-copy" => "progress.stopCopyHelp",
+                _ => "progress.stopHelp",
+            })));
             st.set_go_label(s(t(if name == "progress-stopping" {
                 "progress.stopping"
             } else {
@@ -904,7 +920,7 @@ fn main() {
     fmt.on_bytes(|n| bytes(n.into()).into());
     fmt.on_words(|x| list(x.split_whitespace().map(SharedString::from).collect()));
     fmt.on_seek(|options, typed, at| {
-        let text = |o: SelectOption| if o.enabled { o.text } else { "".into() };
+        let text = |o: PickerOption| if o.disabled { "".into() } else { o.label };
         seek(&options.iter().map(text).collect::<Vec<_>>(), &typed, at)
     });
     answer(&app);

@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use crate::flow::{App, Drive, Released, RunEnd, System};
+use crate::flow::{App, Drive, Identity, Released, RunEnd, System};
 use crate::map::MapPanel;
 use crate::view::View;
 use crate::{AppWindow, State};
@@ -47,11 +47,22 @@ pub struct Fake {
     pub engine: RefCell<Run>,
     pub list: Part<bool, Result<Vec<Drive>, String>>,
     pub open: Part<(), Result<(), String>>,
+    pub held: Cell<bool>,
+    /// the drive there is under the name of the one chosen
+    pub plugged: RefCell<Identity>,
     pub release: Part<(), Result<(), String>>,
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
+    /// What it takes to know the size of a file.
+    pub measure: Part<(), ()>,
+    /// The image is no longer there.
+    pub gone: Cell<bool>,
     pub quits: Cell<u32>,
+    /// how many times the engine was asked to stop
+    pub stops: Cell<u32>,
+    /// the name that went with the last question about a drive
+    pub asked_for: RefCell<String>,
 }
 
 impl System for Fake {
@@ -73,14 +84,22 @@ impl System for Fake {
         let answer = (self.list.borrow().clone())(all);
         answer.await
     }
-    async fn open_drive(&self, _: &str) -> Result<(), String> {
+    async fn open_drive(&self, _: &str, name: &str) -> Result<Identity, String> {
+        *self.asked_for.borrow_mut() = name.into();
         let answer = (self.open.borrow().clone())(());
-        answer.await
+        self.held.set(false);
+        answer.await?;
+        self.held.set(true);
+        Ok(self.plugged.borrow().clone())
+    }
+    async fn holds(&self, _: &str) -> bool {
+        self.held.get()
     }
     fn drive_state(&self, _: &str) -> Released {
         self.state.get()
     }
     async fn release_drive(&self, _: &str, _: bool) -> Result<(), String> {
+        self.held.set(false);
         let answer = (self.release.borrow().clone())(());
         answer.await
     }
@@ -107,15 +126,22 @@ impl System for Fake {
             done: true,
         })
     }
-    fn stop_engine(&self) {}
+    fn stop_engine(&self) {
+        self.stops.set(self.stops.get() + 1);
+    }
     async fn file_size(&self, path: &str, _: Option<&str>) -> Result<u64, String> {
+        let measured = (self.measure.borrow().clone())(());
+        measured.await;
         Ok(self.sizes.borrow().get(path).copied().unwrap_or(1))
     }
     async fn is_device(&self, _: &str) -> bool {
         false
     }
     async fn on_fat_volume(&self, _: &str) -> Result<bool, String> {
-        Ok(false)
+        match self.gone.get() {
+            true => Err("no_such_file".into()),
+            false => Ok(false),
+        }
     }
     async fn pick_files(&self, _: bool) -> Result<Vec<String>, String> {
         let answer = (self.pick.borrow().clone())(());
@@ -150,6 +176,7 @@ pub fn usb() -> Drive {
         mounted_at: String::new(),
         size: 1,
         removable: true,
+        media_removable: true,
         image: false,
     }
 }
@@ -157,6 +184,7 @@ pub fn usb() -> Drive {
 pub struct Bench {
     pub app: Rc<App<Fake>>,
     pub win: AppWindow,
+    pub map: MapPanel,
 }
 
 impl Bench {
@@ -172,23 +200,30 @@ impl Bench {
         thread_local!(static READY: () = init_no_event_loop());
         READY.with(|_| {});
         let app = App::new(Fake {
+            held: Cell::new(false),
             tasks: RefCell::default(),
             clock: Cell::new(100.0),
             engine: RefCell::new(Rc::new(check)),
             list: part(|_| Ok(vec![])),
             open: part(|_| Ok(())),
+            plugged: RefCell::default(),
             release: part(|_| Ok(())),
             pick: part(|_| Ok(vec![])),
             state: Cell::new(Released::None),
             sizes: RefCell::default(),
+            measure: part(|_| ()),
+            gone: Cell::new(false),
             quits: Cell::new(0),
+            stops: Cell::new(0),
+            asked_for: RefCell::default(),
         });
         let win = AppWindow::new().unwrap();
         // all of it in view: what is scrolled out of it is not said
         win.window().set_size(LogicalSize::new(1400.0, 4000.0));
         win.show().unwrap();
-        View::new(app.clone(), &win, MapPanel::new(&win));
-        let b = Rc::new(Self { app, win });
+        let map = MapPanel::new(&win);
+        View::new(app.clone(), &win, map.clone());
+        let b = Rc::new(Self { app, win, map });
         b.settle();
         b
     }

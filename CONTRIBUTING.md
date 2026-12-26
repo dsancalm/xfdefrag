@@ -28,7 +28,7 @@ Antes de abrir un *issue*, busca si ya existe uno parecido. Si no, incluye:
 - Qué hiciste en la app, paso a paso, y el mensaje que salió (con **Detalles** abierto, si lo
   tiene).
 - Si el volumen quedó dañado: la salida de `fsck` (`fsck.exfat`/`fsck.vfat` en Linux, *Primeros
-  auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si **Recuperar** lo arregló.
+  auxilios* o `fsck_exfat`/`fsck_msdos` en macOS) y si **Reparar ahora** lo arregló.
 
 Si puedes reproducirlo con una imagen pequeña (`dd`, `mkfs`, unos cuantos archivos), adjunta los
 pasos. Es lo que más ayuda. **No subas imágenes con datos personales.**

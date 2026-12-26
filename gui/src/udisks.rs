@@ -111,8 +111,21 @@ fn device_of(block: &Props) -> String {
 /// removable flags or USB bus. The fs is FAT12/FAT16/FAT32 when udisks
 /// knows it, where the engine's `list` says only "FAT".
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
-    let c = connect()?;
-    let objs = objects(&c)?;
+    Ok(drives_in(&objects(&connect()?)?, all))
+}
+
+/// `dev` with its numbers padded: in order, loop2 goes before loop10.
+fn natural(dev: &str) -> String {
+    dev.as_bytes()
+        .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
+        .map(|run| match String::from_utf8_lossy(run) {
+            n if run[0].is_ascii_digit() => format!("{n:0>20}"),
+            text => text.into_owned(),
+        })
+        .collect()
+}
+
+fn drives_in(objs: &Objects, all: bool) -> Vec<Drive> {
     let mut out = Vec::new();
     for ifaces in objs.values() {
         let Some(block) = ifaces.get(BLOCK) else {
@@ -160,10 +173,11 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
                 .unwrap_or_default(),
             size: t(block, "Size"),
             removable,
+            media_removable: drive.is_some_and(|d| b(d, "MediaRemovable")),
         });
     }
-    out.sort_by(|a, b| a.device.cmp(&b.device));
-    Ok(out)
+    out.sort_by_cached_key(|d| natural(&d.device));
+    out
 }
 
 /// udisks2 errors as the codes the window translates; anything else is
@@ -207,8 +221,9 @@ pub struct Held {
 impl Held {
     /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
     /// returns the raw descriptor (kept open here). Nothing to do if it is
-    /// open already and still reads.
-    pub fn acquire(&self, dev: &str) -> Result<i32, String> {
+    /// open already and still reads. udisks2 writes the question itself, with
+    /// the drive's name.
+    pub fn acquire(&self, dev: &str, _name: &str) -> Result<i32, String> {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
         if let Some(h) = held.get(dev) {
@@ -228,6 +243,9 @@ impl Held {
                 .map_err(|e| code(e, "unmount_failed"))?;
             unmounted = true;
             self.ours.lock().unwrap().insert(dev.to_string());
+            // the system took it for good: what was said of the last one
+            // with this name is not of this one
+            self.keep.lock().unwrap().remove(dev);
         }
         let mut opts: HashMap<&str, Value> = HashMap::new();
         opts.insert("flags", Value::I32(libc::O_EXCL));
@@ -405,6 +423,59 @@ mod tests {
             .insert(dev.to_string(), Open { fd, path });
         h.ours.lock().unwrap().insert(dev.to_string());
         raw
+    }
+
+    /// What udisks2 says of `dev`, on a drive with these properties.
+    fn volume(objs: &mut Objects, dev: &str, media_removable: bool) {
+        let path = |kind: &str| {
+            let name = dev.rsplit('/').next().unwrap();
+            OwnedObjectPath::try_from(format!("/org/freedesktop/UDisks2/{kind}/{name}")).unwrap()
+        };
+        let props = |all: Vec<(&str, Value)>| -> Props {
+            let own = |(k, v): (&str, Value)| (k.to_string(), v.try_into().unwrap());
+            all.into_iter().map(own).collect()
+        };
+        let device = [dev.as_bytes(), b"\0"].concat();
+        let block = props(vec![
+            ("Device", device.into()),
+            ("Drive", Value::from(path("drives"))),
+            ("IdUsage", "filesystem".into()),
+            ("IdType", "exfat".into()),
+            ("Size", 1024u64.into()),
+            ("HintSystem", false.into()),
+        ]);
+        let drive = props(vec![
+            ("Removable", true.into()),
+            ("MediaRemovable", media_removable.into()),
+            ("ConnectionBus", "usb".into()),
+        ]);
+        objs.insert(path("block_devices"), [(BLOCK.to_string(), block)].into());
+        objs.insert(path("drives"), [(DRIVE.to_string(), drive)].into());
+    }
+
+    // An external disk is as removable as a stick for the list, but whoever
+    // sees a stick there takes it for another drive.
+    #[test]
+    fn an_external_disk_is_listed_and_is_not_said_to_be_a_stick() {
+        let mut objs = Objects::new();
+        volume(&mut objs, "/dev/sdb1", true);
+        volume(&mut objs, "/dev/sdc1", false);
+        let drives = drives_in(&objs, false);
+        let said = |d: &Drive| (d.device.clone(), d.removable, d.media_removable);
+        let said: Vec<_> = drives.iter().map(said).collect();
+        let is = |dev: &str, media| (dev.to_string(), true, media);
+        assert_eq!(said, [is("/dev/sdb1", true), is("/dev/sdc1", false)]);
+    }
+
+    #[test]
+    fn the_drives_are_in_the_order_a_person_counts() {
+        let mut objs = Objects::new();
+        for dev in ["loop10", "sda10", "loop2", "sda2", "loop1p1"] {
+            volume(&mut objs, &format!("/dev/{dev}"), true);
+        }
+        let drives = drives_in(&objs, true);
+        let order: Vec<_> = drives.iter().map(|d| &d.device[5..]).collect();
+        assert_eq!(order, ["loop1p1", "loop2", "loop10", "sda2", "sda10"]);
     }
 
     // The password is asked for once: every run reuses the descriptor

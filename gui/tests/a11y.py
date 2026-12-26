@@ -112,11 +112,16 @@ class Window:
 
     def click(self, name, role="button"):
         """The action of the first one that is on, as a screen reader asks for it."""
-        def still():  # while a screen changes, what is going can be found too
+        def still():
+            """Where it stays: while a screen changes, what is going can be found
+            too, and each part that goes gives all the nodes other names."""
             n = self.find(name, role)
-            time.sleep(0.15)
-            again = self.find(name, role)
-            return n and again and n.path == again.path and n
+            for _ in range(6 if n else 0):
+                time.sleep(0.15)
+                again = self.find(name, role)
+                if not again or again.path != n.path:
+                    return None
+            return n
         self.act(self.wait(still, 10, "no %s with %r" % (role, name)))
 
     def act(self, node):
@@ -163,15 +168,28 @@ class Window:
         time: what is scrolled out of sight is not in the tree."""
         x, y, w, h = self.box(node)
         self.mouse(x + w / 2, y + h / 2, "click", "--repeat", "40", "--delay", "5", "4")
+        time.sleep(0.25)
+        def quiet():
+            """What is seen, once it no longer moves."""
+            last = None
+            while True:
+                try:
+                    now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
+                except dbus.DBusException:
+                    now = None  # one of them has just gone
+                if now and now == last:
+                    return now
+                last = now
+                time.sleep(0.25)
         last = None
         while True:
-            time.sleep(0.25)
-            now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
+            now = quiet()
             if now == last:
                 return
             last = now
             yield
             self.xdotool("click", "5")
+            time.sleep(0.25)
 
     def pointer(self):
         """The shape of the mouse pointer, to compare it with another."""

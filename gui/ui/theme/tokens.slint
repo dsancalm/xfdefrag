@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The app's colours, with the names of shadcn/ui: the same values as the
-// website's (web/, checked against v1.6.9's tokens.css).
+// The theme of shadcn-slint (registry/theme/tokens.slint) with the app's values:
+// the colours are the website's (web/, checked against v1.6.9's tokens.css).
+// Only the tokens that the app's components use.
 import { State } from "../state.slint";
 
 export enum ThemeMode { light, dark }
@@ -8,6 +9,8 @@ export enum ThemeMode { light, dark }
 export global Theme {
     in-out property <ThemeMode> mode: ThemeMode.dark;
     out property <bool> is-dark: mode == ThemeMode.dark;
+    /// The other theme has just come: all of it at once, no colour on its way.
+    in-out property <bool> switching;
 
     out property <color> background: is-dark ? #141312 : #F2F0EB;
     out property <color> foreground: is-dark ? #ECE8E1 : #1C1B19;
@@ -24,17 +27,39 @@ export global Theme {
     out property <color> warning-foreground: is-dark ? #F2CF8A : #5E410C;
     out property <color> border: is-dark ? #312E2A : #DAD6CD;
     out property <color> input: is-dark ? #756E64 : #8E877B;
+    // behind a box to tick (bg-transparent dark:bg-input/30 in shadcn/ui)
+    out property <color> input-background: is-dark ? input.transparentize(70%) : transparent;
     out property <color> ring: is-dark ? #52C48C : #1B6F44;
+    // under dialogs
+    out property <color> overlay: is-dark ? #00000099 : #00000066;
     out property <color> map-well: is-dark ? #191816 : #E9E6E0;
     out property <color> selection: primary.transparentize(72%);
+
+    // --radius: 0.75rem
+    out property <length> radius-sm: 7.2px;
+    out property <length> radius-md: 9.6px;
+    out property <length> radius-lg: 12px;
+    out property <length> radius-xl: 16.8px;
 
     out property <string> font-sans: "Atkinson Hyperlegible Next";
     // the name inside the file, whatever its weight (400) says
     out property <string> font-mono: "Atkinson Hyperlegible Mono ExtraLight";
+    out property <length> text-xs: 12px;
+    out property <length> text-sm: 14px;
+    out property <length> text-lg: 16px;
+    out property <length> text-2xl: 22px;
+    out property <length> text-3xl: 30px;
+    out property <int> font-normal: 400;
+    out property <int> font-medium: 500;
+    out property <int> font-semibold: 600;
+
+    out property <duration> duration-fast: 150ms;
 }
 
 export global Motion {
     out property <bool> on: !State.reduced-motion;
+    /// For the colours.
+    out property <bool> tint: on && !Theme.switching;
     /// Things arrive fast and settle slowly.
     out property <easing> settle: cubic-bezier(0.22, 1, 0.36, 1);
     /// Rows that make room: 1 - (1 - t)³.

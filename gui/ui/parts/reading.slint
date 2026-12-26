@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+import { Act, State } from "../state.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { Figures } from "figures.slint";
+import { SideText } from "frame.slint";
+import { Rise } from "rise.slint";
+
+/// What the task panel says while the drive is read. The way out is up here
+/// and not among the actions: one of them would be under the pointer, and
+/// pressed, if the reading ended just before the click.
+export component Reading inherits SideText {
+    // most readings are over sooner: this would only flash
+    Rise { order: 10; Heading { text: State.title; grab: true; } }
+    Rise { order: 11; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
+    // its room is there from the start: the button does not move when it comes
+    Rectangle {
+        height: 64px;
+        if State.figures.length > 0: Rise { y: 16px; width: parent.width; height: self.preferred-height; Figures { rows: State.figures; } }
+    }
+    Rise {
+        order: 12;
+        HorizontalLayout {
+            alignment: start;
+            Button { variant: ButtonVariant.outline; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        }
+    }
+}

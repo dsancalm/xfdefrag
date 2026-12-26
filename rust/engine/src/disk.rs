@@ -67,6 +67,11 @@ pub struct Disk {
     fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
     fail_write_at: i64,
+    /// A stop cuts the reads: set only while the volume is read for the first
+    /// time and nothing has been written (open_first in commands.rs).
+    pub stoppable: bool,
+    /// A stop cut a read, which failed without a word.
+    pub cut: bool,
     bounce: AlignedBuf,
 }
 
@@ -93,6 +98,8 @@ impl Default for Disk {
             corrupt_readback: false,
             fail_read_at: -1,
             fail_write_at: -1,
+            stoppable: false,
+            cut: false,
             bounce: AlignedBuf::default(),
         }
     }
@@ -403,6 +410,8 @@ pub fn disk_media(d: &Disk) -> i32 {
 /// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
 /// the C (std's end-of-file error carries no errno).
 fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
+    #[cfg(test)]
+    out::note_read(buf.len());
     f.read_exact_at(buf, off).map_err(|e| errno_of(&e))
 }
 
@@ -431,6 +440,10 @@ fn abs_in_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
     }
 }
 
+/// How much is read between two looks at the stop, while it counts: well under
+/// a second also on a USB 2.0 port.
+const READ_PART: usize = 1 << 20;
+
 /// disk_read without reporting anything: Ok, or Err((-1 = read error or
 /// -2 = beyond the end of the device, errno)).
 fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> {
@@ -448,7 +461,15 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     let bs = u64::from(d.blksz);
     let len = buf.len() as u64;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
-        full_pread(f, buf, abs).map_err(|e| (-1, e))
+        let part = if d.stoppable { READ_PART } else { buf.len() };
+        for (i, b) in buf.chunks_mut(part).enumerate() {
+            d.cut = d.stoppable && out::stopped();
+            if d.cut {
+                return Err((-1, libc::ECANCELED));
+            }
+            full_pread(f, b, abs + (i * part) as u64).map_err(|e| (-1, e))?;
+        }
+        Ok(())
     } else {
         let a0 = abs / bs * bs;
         let a1 = (abs + len).div_ceil(bs) * bs;
@@ -466,10 +487,11 @@ pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32
 }
 
 /// `disk_read`: read `buf.len()` bytes at filesystem offset `off`. 0, or -1
-/// (said, code "io").
+/// (said, code "io"; not if a stop cut it).
 pub fn disk_read(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
     match read_quiet(d, off, buf) {
         Ok(()) => 0,
+        Err(_) if d.cut => -1,
         Err((r, e)) => {
             let abs = d.base.wrapping_add(off);
             errcode("io");

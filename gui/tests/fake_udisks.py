@@ -111,7 +111,7 @@ class Manager(dbus.service.Object):
         for o in self.objs:
             out[o.__dbus_object_path__] = o.ifaces()
             removable = o.cfg.get("removable", True)
-            out[o.drive] = {DRIVE: {"Removable": dbus.Boolean(removable), "MediaRemovable": dbus.Boolean(False),
+            out[o.drive] = {DRIVE: {"Removable": dbus.Boolean(removable), "MediaRemovable": dbus.Boolean(o.cfg.get("media", removable)),
                                     "ConnectionBus": "usb" if removable else ""}}
         return out
 

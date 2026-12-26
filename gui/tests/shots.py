@@ -205,9 +205,14 @@ def pick_gap(e, s, args, tx, suffix, dev):
     per = -(-fs.ncl // 2048)
     clickable = [c for c in range(-(-fs.ncl // per)) if any(g[0] < 2 + (c + 1) * per and g[0] + g[1] > 2 + c * per for g in fits)]
     cell = clickable[-1]
-    x, y, w, _ = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
-    x, y, pitch = x + 24, y + 24, (w - 48) / 64  # the frame around it: 12 px at scale 2
-    at = lambda c: (x + (c % 64 + .5) * pitch, y + (c // 64 + .5) * pitch)
+    x, y, w, h = s.box(next(n for n in s.all("image") if tx("Mapa de clústeres", "Cluster map") in n.name))
+    x, y, w, h = x + 24, y + 24, w - 48, h - 48  # the frame around it: 12 px at scale 2
+    # the window chooses the columns, by its height; what is left over goes at both sides
+    rows = lambda n: -(-(-(-fs.ncl // per)) // n)
+    cols = next(n for n in range(48, 129) if w // (w // n) == n and abs(w // n * rows(n) - h) <= 1)
+    pitch = w // cols
+    x += (w - cols * pitch) / 2
+    at = lambda c: (x + (c % cols + .5) * pitch, y + (c // cols + .5) * pitch)
     other = next(c for c in range(cell, -1, -1) if c not in clickable)
     def shape(c):  # it follows from the second movement on
         s.mouse(*at(c))
@@ -248,18 +253,6 @@ def focus(s):
 def expect(cond, what):
     if not cond:
         raise AssertionError(what)
-
-
-def expect_seen(s, text, above):
-    """That all of `text` shows in the panel: not cut off by the buttons
-    below (the first of them is `above`), nor by the top of the window."""
-    def seen():
-        n = next((n for n in s.nodes() if text in n.name), None)
-        if not n:
-            return False
-        _, y, _, h = s.box(n)
-        return y >= 0 and h > 0 and y + h <= s.box(s.find(above))[1]
-    s.wait(seen, 5, "%r is cut off" % text)
 
 
 def copy_queue(e, s, tx, args, suffix, copied):
@@ -306,7 +299,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.click(tx("Copiar más archivos", "Copy more files"))
     pick(folder, big, mid, small, iso)
     s.wait(lambda: queue() == [big, iso, mid, small], 10, "largest first")
-    s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each one in one piece"))
+    s.wait_text(tx("Caben los 4, cada uno en una pieza", "All 4 fit, each in one piece"))
     # the same name from another folder would replace the first one
     other = os.path.join(folder, "otra")
     os.mkdir(other)
@@ -324,7 +317,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     with open(os.path.join(other, "z.img"), "wb") as f:
         f.truncate(80_000_000)
     pick(os.path.join(other, "z.img"), "z.img")
-    s.wait_text(tx("no cabe en una pieza junto con los demás", "it doesn’t fit in one piece along with the others"))
+    s.wait_text(tx("no cabe en una pieza en el espacio que queda", "it doesn’t fit in one piece in the space that’s left"))
     expect(not ready(), "a queue that does not fit can be copied")
     remove("z.img")
     top()
@@ -348,20 +341,19 @@ def copy_queue(e, s, tx, args, suffix, copied):
     end.set()
     watcher.join()
     expect(not asleep.is_set(), "it could sleep in the middle of the queue")
-    s.wait_text(tx("Ya hay algo con ese nombre", "There’s already something with that name"))
+    s.wait_text(tx("Ya hay un archivo con ese nombre", "There’s already a file with that name"))
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
-    copy_now(s, tx)
-    s.wait_text(tx("No se copió nada", "Nothing was copied"), 120)
-    expect_seen(s, tx("No se copió nada", "Nothing was copied"), tx("Copiar en una pieza", "Copy in one piece"))
     with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
         f.write(os.urandom(100_000))
-    replace = tx("Reemplazar", "Replace")
-    any(s.find(replace, "checkbox") for _ in s.down(s.all("combobox")[0]))  # the panel is longer than the window
-    s.click(replace, "checkbox")
-    copy_now(s, tx)
+    time.sleep(0.6)
+    s.click(tx("Reemplazar y copiar", "Replace and copy"))
+    s.wait_text(tx("No reemplazar", "Don’t replace"))
+    shot(s, args.out, "07g2-reemplazar" + suffix)
+    s.key("Tab", "Return")  # the question starts on the button that keeps the file
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
+    s.wait(lambda: not s.find(tx("No reemplazar", "Don’t replace")), 3, "the question is still over the window")
 
     # stopped in the second of three: the first stays, the others wait
     parts = ["a.bin", "b.bin", "c.bin"]
@@ -421,7 +413,10 @@ def copy_now(s, tx):
 def percent(s):
     """What the progress bar says to a screen reader; -1 if there is none."""
     bars = s.all("progress")
-    return s.value(bars[0]) if bars else -1
+    try:
+        return s.value(bars[0]) if bars else -1
+    except dbus.DBusException:
+        return -1  # it has just gone
 
 
 IGNORE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)
@@ -619,7 +614,7 @@ def main():
         s.click(tx("Desfragmentar ahora", "Defragment now"))
         s.wait(lambda: percent(s) >= 1 and re.search(r"[1-9]\d?\s?%", s.text()) and tx("Agrupando", "Gathering") in s.text(), 120)
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
-        expect(focus(s) == tx("Desfragmentando", "Defragmenting"), "the focus is not on the heading: %s" % s.focused())
+        s.wait(lambda: focus(s) == tx("Desfragmentando", "Defragmenting"), 5, "the focus on the heading")
         shot(s, args.out, "04-progreso" + suffix, 0.25)
         # held until going back to the list: the password was asked once
         s.wait_text(tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 600)
@@ -764,10 +759,10 @@ def main():
         old = e.loop("old.img")
         e.udisks([{"device": old, "removable": True}])
         s = e.app()
-        s.wait_text(tx("solo se puede formatear", "can only be formatted"))
+        s.wait_text(tx("solo formatear", "format only"))
         shot(s, args.out, "01c-unidades-fat16" + suffix)
-        s.click(tx("solo se puede formatear", "can only be formatted"))
-        s.wait_text(tx("solo admite FAT32 y exFAT", "only supports FAT32 and exFAT"))
+        s.click(tx("solo formatear", "format only"))
+        s.wait_text(tx("solo desfragmenta FAT32 y exFAT", "only defragments FAT32 and exFAT"))
         expect(e.calls() == ["open rw flags=128 " + old], e.calls())
         s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("Sistema de archivos", "File system"))

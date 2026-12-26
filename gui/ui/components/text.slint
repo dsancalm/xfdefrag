@@ -1,38 +1,57 @@
 // SPDX-License-Identifier: MIT
-// The text styles of the app.
+// The type scale of shadcn/ui with the app's sizes, and what the app builds on it.
+// From registry/components/text.slint of shadcn-slint. It is a Text, not a box
+// with one inside: the app cuts texts with an ellipsis and aligns them.
 import { Theme } from "../theme/tokens.slint";
 import { Fmt } from "../state.slint";
 import { Landing } from "focus-ring.slint";
 
-/// 14 px on a line of 20. The Bare ones are for what a control says in its
-/// own label: screen readers do not find them.
-export component Bare inherits Text {
-    in property <length> leading: 20px;
-    font-size: 14px;
-    color: Theme.foreground;
-    wrap: word-wrap;
+export enum TypographyVariant { h1, h2, p, lead, large, small, xs, muted }
+
+/// For screen readers it is not there: something around it says it. Whoever uses
+/// it repeats `accessible-role: none`: for Slint, what the base says is a role.
+export component SilentText inherits Text {
+    in property <TypographyVariant> variant: TypographyVariant.p;
+    /// The height of a line.
+    in property <length> leading: variant == TypographyVariant.h1 ? 36px
+        : variant == TypographyVariant.h2 ? 28px
+        : variant == TypographyVariant.lead || variant == TypographyVariant.large ? 24px
+        : variant == TypographyVariant.small ? 18px
+        : variant == TypographyVariant.xs ? 16px
+        : 20px;
+
+    property <bool> heading: variant == TypographyVariant.h1 || variant == TypographyVariant.h2;
+
+    color: variant == TypographyVariant.lead || variant == TypographyVariant.muted
+        || variant == TypographyVariant.small || variant == TypographyVariant.xs ? Theme.muted-foreground : Theme.foreground;
+    font-size: variant == TypographyVariant.h1 ? Theme.text-3xl
+        : variant == TypographyVariant.h2 ? Theme.text-2xl
+        : variant == TypographyVariant.lead || variant == TypographyVariant.large ? Theme.text-lg
+        : variant == TypographyVariant.small ? 13px
+        : variant == TypographyVariant.xs ? Theme.text-xs
+        : Theme.text-sm;
+    font-weight: heading || variant == TypographyVariant.large ? Theme.font-semibold : Theme.font-normal;
     // v1.6.9's WebKit rounded each letter to whole pixels, which at 14 px ran wider
-    letter-spacing: self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
+    letter-spacing: variant == TypographyVariant.h1 ? -0.54px
+        : variant == TypographyVariant.h2 ? -0.264px
+        : self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
     // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
     line-height-factor: root.leading / (root.font-size * 1.3);
+    wrap: word-wrap;
     accessible-role: none;
 }
-export component BareMuted inherits Bare { color: Theme.muted-foreground; }
-/// 13 px on 18: notes and helps.
-export component BareSmall inherits BareMuted { font-size: 13px; leading: 18px; }
-/// 12 px on 16.
-export component BareTiny inherits BareMuted { font-size: 12px; leading: 16px; }
 
-export component Body inherits Bare { accessible-role: AccessibleRole.text; accessible-label: self.text; }
-export component Muted inherits BareMuted { accessible-role: AccessibleRole.text; accessible-label: self.text; }
-export component Small inherits BareSmall { accessible-role: AccessibleRole.text; accessible-label: self.text; }
-export component Tiny inherits BareTiny { accessible-role: AccessibleRole.text; accessible-label: self.text; }
+export component Typography inherits SilentText {
+    accessible-role: AccessibleRole.text;
+    accessible-label: self.text;
+    accessible-live-region: off; // what it is in says it whole
+}
 
 /// The heading of a screen. It takes the focus when what had it goes away
 /// with the screen before, so that Tab and screen readers carry on from here.
 export component Heading inherits Rectangle {
     in property <string> text;
-    in property <bool> large; // 30 px instead of 22
+    in property <bool> large; // h1 instead of h2
     /// Takes the focus as soon as it is there.
     in property <bool> grab;
 
@@ -44,13 +63,7 @@ export component Heading inherits Rectangle {
 
     scope := Landing { }
     VerticalLayout {
-        Bare {
-            text: root.text;
-            font-size: root.large ? 30px : 22px;
-            leading: root.large ? 36px : 28px;
-            letter-spacing: root.large ? -0.54px : -0.264px;
-            font-weight: 600;
-        }
+        SilentText { accessible-role: none; text: root.text; variant: root.large ? TypographyVariant.h1 : TypographyVariant.h2; }
     }
 }
 
@@ -63,7 +76,8 @@ component Word inherits Rectangle {
     in property <length> room; // a longer one is cut
     width: min(large.preferred-width / 16, root.room);
     height: word.preferred-height;
-    word := Bare {
+    word := SilentText {
+        accessible-role: none;
         width: 100%;
         text: root.text;
         font-size: root.font-size;
@@ -86,16 +100,14 @@ component Word inherits Rectangle {
     }
 }
 
-/// Two texts that run on in one paragraph: the first one stands out.
-export component Lead inherits Rectangle {
+/// Two texts that run on in one paragraph: the first one stands out. Mute: what
+/// it is in says it.
+export component SilentLead inherits Rectangle {
     in property <string> strong;
     in property <string> text;
-    in property <length> font-size: 14px;
+    in property <length> font-size: Theme.text-sm;
     in property <length> leading: 20px;
-    in property <int> strong-weight: 500;
-
-    accessible-role: AccessibleRole.text;
-    accessible-label: strong == "" ? text : text == "" ? strong : strong + " " + text;
+    in property <int> strong-weight: Theme.font-medium;
 
     // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
     // whole pixel, which made the spaces uneven: it is measured 16 times as large.
@@ -107,4 +119,10 @@ export component Lead inherits Rectangle {
         for word in Fmt.words(root.strong): Word { text: word; font-size: root.font-size; leading: root.leading; font-weight: root.strong-weight; room: root.width; ink: Theme.foreground; }
         for word in Fmt.words(root.text): Word { text: word; font-size: root.font-size; leading: root.leading; room: root.width; }
     }
+}
+
+export component Lead inherits SilentLead {
+    accessible-role: AccessibleRole.text;
+    accessible-label: self.strong == "" ? self.text : self.text == "" ? self.strong : self.strong + " " + self.text;
+    accessible-live-region: off;
 }

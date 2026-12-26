@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// What a tooltip shows: `Text { Tooltip { TooltipContent { text: "…"; } } }`.
+// The Tooltip is Slint's, which waits a moment and opens over the window: the
+// one in shadcn-slint is drawn in its place and the panels that scroll would
+// cut it. Slint's draws its own box below, in the colours of its style, and
+// cannot be inherited: this covers that box.
+// From registry/components/tooltip.slint of shadcn-slint, without the arrow,
+// as it comes out at the pointer.
+
+import { Theme } from "../theme/tokens.slint";
+import { SilentText, TypographyVariant } from "text.slint";
+
+export component TooltipContent inherits Rectangle {
+    in property <string> text;
+
+    min-width: min(line.preferred-width + 18px, 400px);
+    preferred-width: self.min-width;
+    min-height: body.preferred-height + 14px;
+    preferred-height: self.min-height;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.popover;
+
+    // how wide it is on one line
+    line := SilentText {
+        accessible-role: none;
+        width: 0;
+        visible: false;
+        text: root.text;
+        variant: TypographyVariant.xs;
+        wrap: no-wrap;
+    }
+    body := SilentText {
+        accessible-role: none;
+        x: 9px;
+        width: root.min-width - 18px;
+        text: root.text;
+        variant: TypographyVariant.xs;
+        color: Theme.foreground;
+    }
+}

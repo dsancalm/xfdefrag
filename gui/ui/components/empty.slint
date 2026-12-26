@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+// What there is when there is nothing to show: an icon, a title and a description.
+// From registry/components/empty.slint of shadcn-slint. The app's: all of it at
+// the start of the line, as the rest of the screen, instead of in the middle.
+// `Empty { EmptyHeader { EmptyMedia {} EmptyTitle {} EmptyDescription {} } }`.
+
+import { Theme } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+import { Typography, TypographyVariant } from "text.slint";
+
+export component Empty inherits Rectangle {
+    vertical-stretch: 0;
+
+    VerticalLayout {
+        padding-top: 40px;
+        padding-bottom: 44px;
+
+        // Slint counts the lines of a text at the width its column offers, not at a
+        // smaller one it is given, but in a row that starts at the left
+        HorizontalLayout {
+            alignment: start;
+            @children
+        }
+    }
+}
+
+export component EmptyHeader inherits VerticalLayout {
+    width: 460px;
+    spacing: 6px;
+    @children
+}
+
+export component EmptyMedia inherits HorizontalLayout {
+    /// One of IconPaths.
+    in property <string> icon;
+
+    alignment: start;
+    padding-bottom: 8px;
+
+    Icon {
+        source: root.icon;
+        size: 32px;
+        weight: 1.5;
+        color: Theme.muted-foreground;
+    }
+}
+
+export component EmptyTitle inherits Typography {
+    variant: TypographyVariant.large;
+}
+
+export component EmptyDescription inherits Typography {
+    variant: TypographyVariant.muted;
+}

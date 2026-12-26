@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+// Work in progress: Lucide's refresh-cw, turning once every 3 s; still with less motion.
+// From registry/components/spinner.slint of shadcn-slint, with another figure.
+// The turn is worked out in the line itself: the software renderer has no rotation.
+// Silent: the text beside it says what goes on.
+
+import { Theme, Motion } from "../theme/tokens.slint";
+import { Icon } from "icon.slint";
+
+export component Spinner inherits Icon {
+    /// Nobody sees it: it does not turn.
+    in property <bool> hidden;
+    // 25 steps a second, of half a pixel at the rim: they are not told from 60, and on a
+    // Mac each picture costs the same, however little changes, on the screen seen the longest
+    property <int> step;
+    Timer {
+        interval: 40ms;
+        running: Motion.on && !root.hidden;
+        triggered => { root.step = Math.mod(root.step + 1, 75); }
+    }
+    property <angle> start: 360deg * step / 75;
+    property <float> s: sin(start);
+    property <float> c: cos(start);
+
+    source: "M " + at(3, 12) + " A 9 9 0 0 1 " + at(12, 3) + " A 9.75 9.75 0 0 1 " + at(18.74, 5.74) + " L " + at(21, 8)
+        + " M " + at(21, 3) + " L " + at(21, 8) + " L " + at(16, 8)
+        + " M " + at(21, 12) + " A 9 9 0 0 1 " + at(12, 21) + " A 9.75 9.75 0 0 1 " + at(5.26, 18.26) + " L " + at(3, 16)
+        + " M " + at(8, 16) + " L " + at(3, 16) + " L " + at(3, 21);
+    size: 14px;
+    color: Theme.muted-foreground;
+
+    /// Where the point is after the turn.
+    pure function at(x: float, y: float) -> string {
+        round-2(12 + (x - 12) * root.c - (y - 12) * root.s) + " " + round-2(12 + (x - 12) * root.s + (y - 12) * root.c)
+    }
+
+    pure function round-2(v: float) -> float {
+        round(v * 100) / 100
+    }
+}

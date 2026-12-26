@@ -420,10 +420,12 @@ Medidas en el mismo Linux sin tarjeta gráfica y sin nada más en marcha, a esca
 núcleo; memoria, PSS de todos los procesos), la v1.6.9 y la v1.7.0 gastan: en la lista, 4,8 % y 249 MB
 frente a 3,1 % y 28 MB; con el análisis en pantalla y nada en marcha, 2,4 % y 263 MB frente a 0,0 % y
 34 MB; desfragmentando con el mismo plan y hasta el mismo punto, 51 % y 279 MB a unos 29 cuadros por
-segundo frente a 24 % y 36 MB a unos 62. La ventana tarda en salir 1,3-1,5 s frente a 0,25-0,39 s. En un
-Mac de GitHub (Apple Silicon, escala 1; memoria, `phys_footprint`): en la lista, 0,9 % y 82 MB frente a
-0,9 % y 41 MB; desfragmentando, 20 % y 132 MB frente a 6 % y 54 MB. Con el pintor por software serían
-10 % y 35 MB, pero a escala 2 pintaría cuatro veces más.
+segundo frente a 24 % y 36 MB a unos 62. La ventana tarda en salir 1,3-1,5 s frente a 0,25-0,39 s. Lo
+medido entonces en un Mac no vale: tenía «Reducir movimiento» puesto y el mapa no se movía. Medido otra
+vez con la v1.7.1 en un Mac de GitHub (Apple Silicon, escala 1, máquina virtual; memoria,
+`phys_footprint`), la v1.6.9 y la v1.7.1 gastan: en la lista, 6 % y 90 MB frente a 6-12 % y 54-70 MB;
+con el análisis en pantalla y nada en marcha, 0 % y 111 MB frente a 0 % y 83-93 MB; desfragmentando,
+24 % y 152 MB frente a 28-35 % y 132-151 MB, con el mapa a la frecuencia de la pantalla.
 Consequences: Sustituye la forma de empaquetar del ADR-012 (se mantienen los tres ficheros, sus
 nombres y el identificador de la app) y los recortes del ADR-020 (mapa a 16 cuadros por segundo) y
 del ADR-026 (icono a 8 pasos por segundo): el mapa va a la frecuencia de la pantalla mientras algo se
@@ -434,3 +436,37 @@ X11 y el teclado que winit abre al arrancar. Deja de hacer falta Safari 16.4 en 
 ventanas para elegir archivos ya no las pone GTK desde dentro de la app: las abre
 `xdg-desktop-portal` o, si no está, `zenity`. Las pruebas de extremo a extremo manejan la app por
 AT-SPI, como un lector de pantalla.
+
+## ADR-028: Parar corta también la primera lectura, si quien llama lo pide (v1.7.1)
+Status: accepted (2026-12-25)
+Context: El motor solo miraba la parada entre pasos. Al cerrar la app mientras leía la unidad había
+que esperar a que la leyera entera: 14,5 s medidos con un disco frenado, minutos con uno grande y
+lento. La v1.3.0 hace lo mismo, y `rust/eq` lo compara (`stop`, con la entrada cerrada desde el
+principio, y el `plan` que manda `defrag` aunque se pare enseguida).
+Decision: `RunOpts::stop_reading`. Con él, la primera lectura del volumen (`open_first` en
+`commands.rs`) va en trozos de 1 MiB y mira la parada antes de cada uno; si llega, la ejecución acaba
+con 3, sin `info`, sin errores ni avisos y sin mirar el diario, que a medio leer podría parecer roto.
+Solo vale mientras no se ha escrito nada: tras un `recover` que cambió algo, en el diario, en la
+verificación y en la comprobación final se lee como siempre. Es un campo de `RunOpts` y no un cambio
+del motor para que `xfdefrag-json`, que no lo pone, siga igual que la v1.3.0 (ADR-004). La app lo pone
+siempre. Una ejecución que acaba con 3 sin `info` no dice nada del volumen, así que la app no cambia
+lo que sabía de si se puede montar (`gui/src/engine.rs`).
+Consequences: La espera pasa a ser la del trozo en curso y, en FAT32, la de contar los clústeres ya
+leídos. Lo prueban `a_stop_ends_the_first_reading_at_once…` y `a_stop_at_any_read_of_a_defragmentation…`
+(`vol.rs`), que paran en cada una de las lecturas.
+
+## ADR-029: La app comprueba que la unidad es la que se eligió antes de tocarla (v1.7.1)
+Status: accepted (2026-12-25)
+Context: El sistema da los nombres de dispositivo (`/dev/sdb1`, `disk4s1`) por orden de conexión: si se
+desconecta una unidad y se conecta otra, la segunda puede quedarse con el nombre de la primera. La app
+abría lo que hubiera con ese nombre: con el laboratorio, una unidad recién conectada se podía formatear
+tras una pregunta que nombraba a la anterior.
+Decision: `Identity` (`gui/src/flow.rs`): el tamaño y el número de serie del volumen, que pone quien lo
+formatea; sin FAT ni exFAT, el primer sector entero. Se lee del mismo descriptor con el que va a
+trabajar el motor (`identity` en `gui/src/system.rs`) cada vez que se abre la unidad. Si no coincide,
+la app la suelta sin escribir y lo dice. Tras un formateo que termina bien solo cuenta el tamaño, porque
+el número es nuevo. La cola de copia guarda de qué unidad era y se vacía si se abre otra.
+Consequences: Una unidad formateada fuera de la app, o cuyo formateo se cortó, tampoco se reconoce si
+se vuelve a conectar: hay que volver a la lista y elegirla. Dos copias exactas (clonadas) no se
+distinguen. Un formateo ya confirmado no se repite solo si la unidad se
+desconecta: hay que volver a confirmarlo.

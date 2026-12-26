@@ -5,7 +5,7 @@
  * slowed down (not the webview's processes).
  *   cc -shared -fPIC -O2 -o slow_writes.so slow_writes.c -ldl
  *   XFDEFRAG_SLOW_US=3000 LD_PRELOAD=$PWD/slow_writes.so ...
- * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 200 ms
+ * While the file named by XFDEFRAG_SLOW_FILE exists, each write waits 400 ms
  * instead: the test creates it just before pressing Stop, so that the
  * "stopping" screen lasts long enough to be seen.
  * While the file named by XFDEFRAG_FAIL_FILE exists, they fail with EIO, as
@@ -37,7 +37,7 @@ static int wait_a_bit(void)
 		return -1;
 	}
 	const char *f = getenv("XFDEFRAG_SLOW_FILE");
-	usleep(f && access(f, F_OK) == 0 ? 200000 : (useconds_t)slow);
+	usleep(f && access(f, F_OK) == 0 ? 400000 : (useconds_t)slow);
 	return 0;
 }
 

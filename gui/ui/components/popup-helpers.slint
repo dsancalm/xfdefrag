@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+// What the overlays share: the dark layer, the keyboard scope and the set-up of
+// the dialogs, the button that opens a list and the floating surface.
+// From registry/components/popup-helpers.slint of shadcn-slint.
+
+import { Theme, Motion } from "../theme/tokens.slint";
+import { FocusRing, Keys, Focus } from "focus-ring.slint";
+import { Icon } from "icon.slint";
+import { Surface } from "card.slint";
+import { SilentText } from "text.slint";
+
+// The dark layer over the whole window, under a dialog. It takes the clicks.
+export component Overlay inherits Rectangle {
+    /// The layer was clicked, that is, out of the panel.
+    callback clicked();
+
+    background: Theme.overlay;
+    accessible-role: none;
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The keyboard of a dialog: Escape is `dismissed` and no other key goes past
+// it. As the dialog lives in a PopupWindow, Tab does not leave it.
+export component ModalScope inherits FocusScope {
+    /// Escape was pressed with the focus in the dialog.
+    callback dismissed();
+
+    focus-on-tab-navigation: false;
+    focus-on-click: false;
+
+    key-pressed(event) => {
+        if event.text == Key.Tab || event.text == Key.Backtab {
+            return reject;
+        }
+        if event.text == Key.Escape {
+            root.dismissed();
+        }
+        accept
+    }
+}
+
+// What Dialog and AlertDialog are built on: a PopupWindow over the whole window
+// with the dark layer and the scope of Escape. What it holds (the panel) goes
+// over the layer, comes in from below and takes the focus in its `init`; when
+// the dialog closes, the focus goes back to where it was.
+export component Modal inherits Rectangle {
+    /// Only whoever uses it changes it: `dismissed` asks for it.
+    in property <bool> open;
+    /// A click on the layer closes the dialog.
+    in property <bool> dismissible: true;
+    /// Escape was pressed or the layer was clicked.
+    callback dismissed();
+
+    function dismiss() {
+        if root.open {
+            root.dismissed();
+        }
+    }
+
+    function show() {
+        close.stop();
+        Focus.modal = true;
+        popup.show();
+    }
+
+    changed open => {
+        if open {
+            show();
+        } else {
+            close.start();
+        }
+    }
+    init => {
+        if open {
+            show();
+        }
+    }
+
+    // it goes once it has faded
+    close := Timer {
+        interval: Motion.on ? 150ms : 1ms;
+        running: false;
+        triggered => {
+            self.stop();
+            popup.close();
+            Focus.modal = false;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        close-policy: PopupClosePolicy.no-auto-close;
+
+        ModalScope {
+            property <bool> open: root.open;
+            property <float> shown;
+            property <float> rise: 1; // only on the way in
+            animate shown { duration: root.open ? 250ms : 150ms; easing: Motion.settle; enabled: Motion.on; }
+            animate rise { duration: 250ms; easing: Motion.settle; enabled: Motion.on; }
+            init => { shown = 1; rise = 0; }
+            changed open => { shown = self.open ? 1 : 0; }
+
+            dismissed => { root.dismiss(); }
+
+            Overlay {
+                opacity: parent.shown;
+                clicked => {
+                    if root.dismissible {
+                        root.dismiss();
+                    }
+                }
+            }
+
+            Rectangle {
+                y: 12px * parent.rise;
+                opacity: parent.shown;
+                @children
+            }
+        }
+    }
+}
+
+// The button of Select: an icon, the text and an arrow that turns over with the
+// list open. A click, Return, Space or the arrows ask for the list.
+export component PickerTrigger inherits Rectangle {
+    in property <bool> enabled: true;
+    /// What is chosen.
+    in property <string> text;
+    /// Before the text (one of IconPaths); empty, none.
+    in property <string> icon;
+    /// The list is open.
+    in property <bool> open;
+    callback open-requested();
+
+    forward-focus: focus;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: Theme.input;
+    background: Theme.background;
+    opacity: enabled ? 1 : 0.5;
+
+    focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
+        enabled: root.enabled;
+        activated => { root.open-requested(); }
+        other-key(key) => {
+            if key == Key.DownArrow || key == Key.UpArrow {
+                root.open-requested();
+                return true;
+            }
+            false
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            Focus.keyboard = false;
+            focus.focus();
+            root.open-requested();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 11px;
+        spacing: 10px;
+
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            color: Theme.muted-foreground;
+        }
+        SilentText {
+            accessible-role: none;
+            horizontal-stretch: 1;
+            min-width: 0;
+            text: root.text;
+            vertical-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        // Lucide's chevron-down, that turns over: the software renderer has no rotation
+        Icon {
+            property <float> up: root.open ? 1 : 0;
+            animate up { duration: root.open ? 200ms : 100ms; easing: Motion.settle; enabled: Motion.on; }
+            y: (parent.height - self.height) / 2;
+            source: "M 6 " + (9 + 6 * up) + " L 12 " + (15 - 6 * up) + " L 18 " + (9 + 6 * up);
+            color: Theme.muted-foreground;
+        }
+    }
+
+    FocusRing {
+        active: focus.ring;
+        radius: root.border-radius;
+    }
+}
+
+// The surface of the floating panels: dialogs and lists.
+export component PopoverSurface inherits Surface {
+    background: Theme.popover;
+}

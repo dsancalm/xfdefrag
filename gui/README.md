@@ -81,7 +81,7 @@ se hace uniendo dos compilaciones con `lipo`; las órdenes están en
   antes y espera a que el motor acabe.
 - **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
   pantalla de copia propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás
-  donde cabe llevan un punto en el mapa y se eligen con un clic o con los botones «anterior» y
+  donde cabe van en verde en el mapa y se eligen con un clic o con los botones «anterior» y
   «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
 - **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, cada una
   con su `--start` (`src/queue.rs`, ADR-019). `cargo test` prueba esas reglas.

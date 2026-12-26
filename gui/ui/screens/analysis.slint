@@ -1,67 +1,84 @@
 // SPDX-License-Identifier: MIT
-import { Theme } from "../theme/tokens.slint";
+import { Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fmt, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { Bare, BareTiny, Body, Heading, Muted, Tiny } from "../components/text.slint";
-import { Tip } from "../components/tip.slint";
-import { FaultBox, NoticeBox } from "../parts/alert.slint";
+import { ItemContent, ItemDescription, ItemTitle } from "../components/item.slint";
+import { Separator } from "../components/separator.slint";
+import { Heading, Typography, TypographyVariant } from "../components/text.slint";
+import { TooltipContent } from "../components/tooltip.slint";
+import { FaultBox, NoticeBox } from "../parts/notices.slint";
 import { Side, SideActions, SideText } from "../parts/frame.slint";
+import { Reading } from "../parts/reading.slint";
 import { Rise } from "../parts/rise.slint";
 
 export component Analysis inherits Side {
     // each state comes in as a screen of its own, and takes the focus
     if State.fault.title != "": SideText {
         Rise { FaultBox { fault: State.fault; grab: true; } }
-        for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Muted { text: remark; } }
+        for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
     }
-    if State.fault.title == "" && !State.analysis-ready: SideText {
+    if State.fault.title == "" && !State.analysis-ready: Reading { }
+    if State.fault.title == "" && State.analysis-ready: panel := SideText {
         Rise { Heading { text: State.title; grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
-    }
-    if State.fault.title == "" && State.analysis-ready: SideText {
-        Rise { Heading { text: State.title; grab: true; } }
-        Rise { order: 1; Rectangle { height: 4px; } Muted { text: State.lead; } }
+        Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: State.lead; } }
         for notice[i] in State.notices: Rise { order: 2 + i; Rectangle { height: 16px; } NoticeBox { notice: notice; } }
         if State.files.length > 0: Rise {
             order: min(4, 2 + State.notices.length);
             Rectangle { height: 24px; }
-            Body { text: Fmt.t("analysis.top"); font-weight: 600; }
+            HorizontalLayout {
+                spacing: 12px;
+                cross-axis-alignment: center;
+                Typography { text: Fmt.t("analysis.top"); font-weight: 600; horizontal-stretch: 1; }
+                if State.more-label != "": Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } }
+            }
             Rectangle { height: 8px; }
         }
         if State.files.length > 0: Rise {
             order: min(4, 3 + State.notices.length);
-            for file[i] in State.files: Rectangle {
-                height: i == 0 ? 56px : 57px;
-                accessible-role: AccessibleRole.text;
-                accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
-                if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
-                HorizontalLayout {
-                    padding-top: i == 0 ? 8px : 9px;
-                    padding-bottom: 8px;
-                    spacing: 12px;
-                    VerticalLayout {
-                        alignment: start;
-                        horizontal-stretch: 1;
-                        min-width: 0;
-                        Bare { text: file.name; font-weight: 500; wrap: no-wrap; overflow: elide; min-width: 0; Tooltip { Tip { text: file.path; } } }
-                        Rectangle { height: 1.5px; }
-                        BareTiny { text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
-                    }
-                    VerticalLayout {
-                        alignment: start;
-                        Bare { text: file.pieces; font-weight: 600; color: Theme.destructive; horizontal-alignment: right; wrap: no-wrap; }
-                        Rectangle { height: 3px; }
-                        BareTiny { text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+            property <int> fit: floor((panel.height - self.y - 24px) / 57px);
+            changed fit => { Act.fit-files(self.fit); }
+            init => { Act.fit-files(self.fit); }
+            Rectangle {
+                // «see fewer»: it folds first, and then the rows go
+                property <bool> folding: State.folding;
+                property <float> fold: folding ? 1 : 0;
+                animate fold { duration: folding ? 280ms : 0ms; easing: Motion.slide; enabled: Motion.on; }
+                // from the last row in view: a list of thousands would only move at the very end
+                property <length> seen: min(rows.preferred-height, 57px * (State.files-few + 2));
+                height: folding ? seen + (57px * State.files-few - 1px - seen) * fold : rows.preferred-height;
+                animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on && !folding; }
+                clip: self.height != rows.preferred-height;
+                Timer { interval: Motion.on ? 280ms : 1ms; running: State.folding; triggered => { Act.folded(); } }
+                rows := VerticalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    for file[i] in State.files: Rectangle {
+                        height: i == 0 ? 56px : 57px;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: "\{file.path}, \{file.pieces}, \{file.size}";
+                        if i > 0: Separator { y: 0; height: 1px; }
+                        HorizontalLayout {
+                            padding-top: i == 0 ? 8px : 9px;
+                            padding-bottom: 8px;
+                            spacing: 12px;
+                            ItemContent {
+                                alignment: start;
+                                min-width: 0;
+                                ItemTitle { accessible-role: none; text: file.name; Tooltip { TooltipContent { text: file.path; } } }
+                                ItemDescription { accessible-role: none; text: file.dir; wrap: no-wrap; overflow: elide; min-width: 0; }
+                            }
+                            ItemContent {
+                                alignment: start;
+                                horizontal-stretch: 0;
+                                ItemTitle { accessible-role: none; text: file.pieces; font-weight: Theme.font-semibold; color: Theme.destructive; horizontal-alignment: right; min-width: self.preferred-width; }
+                                ItemDescription { accessible-role: none; text: file.size; horizontal-alignment: right; wrap: no-wrap; }
+                            }
+                        }
                     }
                 }
             }
-        }
-        if State.more-label != "": Rise {
-            order: 4;
-            Rectangle { height: 8px; }
-            HorizontalLayout { alignment: start; Button { variant: ButtonVariant.link; font-size: 13px; text: State.more-label; clicked => { Act.toggle-files(); } } }
-            if State.listed-note != "": VerticalLayout { padding-top: 4px; Tiny { text: State.listed-note; } }
+            if State.listed-note != "": VerticalLayout { padding-top: 8px; Typography { variant: TypographyVariant.xs; text: State.listed-note; } }
         }
     }
 
@@ -70,15 +87,16 @@ export component Analysis inherits Side {
         if State.other-label != "": Button { variant: ButtonVariant.outline; text: State.other-label; clicked => { Act.other(); } }
     }
     if State.fault.title == "" && State.analysis-ready: SideActions {
-        Checkbox {
+        // an empty drive has neither
+        if State.go-label != "" && State.can-gather: Checkbox {
             text: Fmt.t("analysis.consolidate");
-            help: Fmt.t("analysis.consolidateHelp");
+            description: Fmt.t("analysis.consolidateHelp");
             checked: State.consolidate;
             toggled(on) => { Act.set-consolidate(on); }
         }
-        Rectangle { height: 0; }
-        Button { size: ButtonSize.lg; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
-        Button { variant: ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
+        if State.go-label != "" && State.can-gather: Rectangle { height: 0; }
+        if State.go-label != "": Button { size: State.nothing ? ButtonSize.default : ButtonSize.lg; variant: State.nothing ? ButtonVariant.outline : ButtonVariant.default; text: State.go-label; enabled: State.go-enabled; clicked => { Act.go(); } }
+        Button { size: State.nothing && !State.full ? ButtonSize.lg : ButtonSize.default; variant: State.nothing && !State.full ? ButtonVariant.default : ButtonVariant.outline; text: Fmt.t("analysis.copy"); clicked => { Act.open-copy(); } }
         Button { variant: ButtonVariant.ghost; text: Fmt.t("analysis.format"); clicked => { Act.open-format(); } }
     }
 }

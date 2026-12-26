@@ -65,7 +65,7 @@ class Run(shots.Env):
         self.analyzed(s)
 
     def analyzed(self, s):
-        s.wait(lambda: s.find(self.tx("Desfragmentar…", "Defragment…")), 60, "the analysis")
+        s.wait(lambda: s.find(self.tx("Copiar archivos en una pieza", "Copy files in one piece")), 60, "the analysis")  # an empty drive has no «Desfragmentar…»
 
     def defragment(self, s, gather=False):
         if gather:
@@ -234,6 +234,7 @@ def keyboard(e):
     go = tx("Desfragmentar ahora", "Defragment now")
     s.wait(lambda: s.find(go))
     reach(go)
+    time.sleep(0.6)  # as copy_now: its first half second takes no key either
     s.key("Return")
     s.wait(lambda: percent(s) >= 5)
     e.slow()
@@ -246,6 +247,7 @@ def keyboard(e):
     s.key("Return")
     s.wait_text("TESTVOL")
     reach("TESTVOL")
+    time.sleep(0.5)  # the same
     s.key("Return")
     e.analyzed(s)
     # copy: the file, the folder with the arrows, the gap with its buttons
@@ -312,6 +314,7 @@ def keyboard(e):
     s.key("Escape")
     s.wait(lambda: tx("¿Borrar todo", "Erase everything") not in s.text(), 5, "Escape closes the question")
     reach(tx("Formatear…", "Format…"))
+    time.sleep(0.5)  # sooner it is the second half of a double click (view.rs, double)
     s.key("Return")
     s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
     time.sleep(0.3)
@@ -323,12 +326,12 @@ def keyboard(e):
     reach(tx("Unidades", "Drives"))
     s.key("Return")
     s.wait_text(tx("Elige una unidad", "Choose a drive"))
-    reach(tx("Licencias", "Licences"))
+    reach(tx("Licencias", "Licenses"))
     s.key("Return")
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 10)
     s.key("Escape")
-    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5, "Escape closes the licences")
-    s.wait(lambda: focus(s) == tx("Licencias", "Licences"), 5, "the keyboard goes back to the button: %s" % s.focused())
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licenses") not in s.text(), 5, "Escape closes the licences")
+    s.wait(lambda: focus(s) == tx("Licencias", "Licenses"), 5, "the keyboard goes back to the button: %s" % s.focused())
     e.stop_app(s)
 
 
@@ -349,8 +352,8 @@ def tour(e, s, tag, size=None):
 
     s.wait_text("TESTVOL")
     look("1-list")
-    s.click(tx("Licencias", "Licences"))
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 10)
+    s.click(tx("Licencias", "Licenses"))
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 10)
     look("2-licences")
     s.click(tx("Cerrar", "Close"))
     e.choose(s)
@@ -404,8 +407,9 @@ def mouse(e):
 
     def toggles(name, role):
         def on():
-            n = s.find(name, role)
+            n = s.wait(lambda: s.find(name, role), 3)
             return n.has(a11y.CHECKED) or n.has(a11y.PRESSED)  # a switch is «pressed»
+        time.sleep(0.5)  # what is above it has made room
         for dx in (10, None):  # the mark, the text
             was = on()
             s.press(name, role, dx)
@@ -414,13 +418,15 @@ def mouse(e):
             time.sleep(0.3)
 
     toggles(tx("discos no extraíbles", "non-removable disks"), "switch")
-    s.press(tx("Licencias", "Licences"))
-    s.wait_text(tx("Licencias de terceros", "Third-party licences"), 5)
+    s.press(tx("Licencias", "Licenses"))
+    s.wait_text(tx("Licencias de terceros", "Third-party licenses"), 5)
     s.press(tx("Cerrar", "Close"))
-    s.wait(lambda: tx("Licencias de terceros", "Third-party licences") not in s.text(), 5)
+    s.wait(lambda: tx("Licencias de terceros", "Third-party licenses") not in s.text(), 5)
     s.press("TESTVOL", dx=10)
     e.analyzed(s)
     toggles(tx("Agrupar también", "Also gather"), "checkbox")
+    s.press(tx("Ver todos", "Show all"))  # the few of before all fit: nothing would scroll
+    time.sleep(1)
     row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
     x, y, w, h = was = row()
     s.mouse(x + w / 2, y + h / 2, "click", "1")
@@ -497,12 +503,12 @@ def odd_names(e):
     s.wait_text("Cañón 写真🎮")
     e.shot(s, "odd-1-list")
     e.choose(s, "Cañón 写真🎮")
-    more = tx("Ver los", "Show all")
-    any(s.find(more) for _ in s.down(next(n for n in s.nodes() if "WWWW" in n.name)))  # below what is in sight
-    s.click(more)
+    more = tx("Ver todos", "Show all")
+    if s.find(more):  # in a tall window they all fit
+        s.click(more)
     names, seen = {"写真のバックアップ_2024年12月_家族旅行.img", "🎮 Partidas guardadas 💾🕹️.bin", "W" * 120 + ".bin"}, set()
     time.sleep(0.5)
-    for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.fullmatch(r"\d+ (piezas|pieces)", n.name)))):
+    for i, _ in enumerate(s.down(next(n for n in s.nodes() if re.search(r", \d+ (piezas|pieces), ", n.name)))):
         seen |= {name for name in names if any("/" + name + ", " in n.name for n in s.nodes())}  # a row: path, pieces, size
         if i % 6 == 0:
             e.shot(s, "odd-2-analysis-%d" % (i // 6), 0)
@@ -520,8 +526,11 @@ def odd_names(e):
     s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(names[0])
     e.shot(s, "odd-6-queue")
+    # it is said before copying, and only that one has to go
+    expect(not s.find(tx("Copiar en una pieza", "Copy in one piece")), "it lets copy a name that is not valid")
+    s.click("malo?.bin")
     copy_now(s, tx)
-    s.wait_text(tx("El nombre no vale en FAT ni exFAT", "The name isn’t valid"), 60)
+    s.wait_text(tx("Copiados 2 de 2", "Copied 2 of 2"), 60)
     e.shot(s, "odd-7-copied")
     s.click(tx("Analizar otra vez", "Analyze again"))
     time.sleep(0.5)
@@ -840,8 +849,9 @@ def motion(e):
             expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
             expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
         else:
-            for name, f, ms in (("Scanning", idle, None), ("a screen", come, 400), ("the map at work", work, None)):
-                expect(rate(f, ms)[0] >= 45, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
+            # the icon takes 25 steps a second
+            for name, f, ms, least in (("Scanning", idle, None, 20), ("a screen", come, 400, 45), ("the map at work", work, None, 45)):
+                expect(rate(f, ms)[0] >= least, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
 
 
 def memory(e):

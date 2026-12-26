@@ -160,6 +160,16 @@ pub fn roughly(sec: f64) -> String {
 
 /// A part of one: 12,5 % in Spanish (its space does not break), 12.5% in English.
 pub fn percent(p: f64) -> String {
+    percent_with(p, 0)
+}
+
+/// The one that runs: always with its decimal below 10 %, so that it does not
+/// jump between 1,9 % and 2 %.
+pub fn running_percent(p: f64) -> String {
+    percent_with(p, (p > 0.0 && p < 0.1) as usize)
+}
+
+fn percent_with(p: f64, digits: usize) -> String {
     // the point is moved, not multiplied: 0.07 * 100 is 7.000000000000001
     // INFALLIBLE: a part of a total that is not 0, so a finite number
     let hundred: f64 = format!("{p}e2").parse().unwrap();
@@ -167,7 +177,7 @@ pub fn percent(p: f64) -> String {
         Lang::Es => "\u{a0}",
         Lang::En => "",
     };
-    format!("{}{space}%", decimal(hundred, 0, 1))
+    format!("{}{space}%", decimal(hundred, digits, 1))
 }
 
 /// Key, Spanish, English. {n}, {a}… are replaced when used (`tv`).
@@ -180,22 +190,24 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("drives.noName", "Sin nombre", "No name"),
     ("drives.mountedAt", "montada en {a}", "mounted at {a}"),
     ("drives.notMounted", "sin montar", "not mounted"),
-    ("drives.oldFat", "solo se puede formatear", "can only be formatted"),
+    ("drives.oldFat", "solo formatear", "format only"),
     ("drives.openImage", "Abrir una imagen de disco…", "Open a disk image…"),
-    ("drives.showAll", "Mostrar también discos no extraíbles", "Also show non-removable disks"),
+    ("drives.showAll", "Incluir discos no extraíbles", "Also show non-removable disks"),
     ("drives.password", "Al elegir una unidad, el sistema te pedirá permiso una vez para usarla.", "When you choose a drive, the system will ask once for permission to use it."),
+    ("drives.plugged", "Conectada: {a}", "Plugged in: {a}"),
+    ("drives.unplugged", "Desconectada: {a}", "Unplugged: {a}"),
     ("drives.empty.title", "No hay ninguna unidad FAT o exFAT conectada", "No FAT or exFAT drive is connected"),
-    ("drives.empty.body", "Conecta un pendrive o una tarjeta SD y aparecerá aquí en unos segundos. Si es un disco interno, activa «Mostrar también discos no extraíbles».", "Connect a USB stick or an SD card and it will show up here in a few seconds. For an internal disk, turn on “Also show non-removable disks”."),
+    ("drives.empty.body", "Conecta un pendrive, una tarjeta SD o un disco externo y aparecerá aquí en unos segundos. Si ya está conectado y no sale, tiene otro formato (APFS, NTFS…); si es interno, activa «Incluir discos no extraíbles».", "Connect a USB stick, an SD card or an external disk and it will show up here in a few seconds. If it’s connected and isn’t listed, it has another format (APFS, NTFS…). For an internal disk, turn on “Also show non-removable disks”."),
     ("drives.noUdisks.title", "No se pueden buscar unidades", "Can’t look for drives"),
     ("drives.noUdisks.body", "La app usa udisks2 para encontrar las unidades y pedir permiso para abrirlas, y no responde. Si no lo tienes, instala el paquete udisks2; si lo tienes, reinícialo. También puedes abrir una imagen de disco.", "The app uses udisks2 to find drives and ask for permission to open them, and it isn’t answering. If you don’t have it, install the udisks2 package; if you do, restart it. You can also open a disk image."),
     ("drives.github", "Ver el código en GitHub", "View the source on GitHub"),
-    ("licenses.open", "Licencias", "Licences"),
-    ("licenses.title", "Licencias de terceros", "Third-party licences"),
-    ("licenses.body", "XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.", "XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licences."),
+    ("licenses.open", "Licencias", "Licenses"),
+    ("licenses.title", "Licencias de terceros", "Third-party licenses"),
+    ("licenses.body", "XFDefrag lleva dentro estos programas, fuentes e iconos de código abierto. Estos son sus avisos de copyright y sus licencias.", "XFDefrag includes these open source programs, fonts and icons. Here are their copyright notices and licenses."),
     ("licenses.loading", "Cargando…", "Loading…"),
     ("licenses.dev", "La lista se crea al compilar la app.", "The list is made when the app is built."),
     ("licenses.system", "Bibliotecas del sistema", "System libraries"),
-    ("licenses.systemBody", "Acompañan a la app dentro del AppImage; casi todas son de Ubuntu. Junto a cada una está la dirección de su código fuente. Los textos completos de las licencias están al final.", "They go with the app inside the AppImage; most come from Ubuntu. The address of its source code is next to each one. The full licence texts are at the end."),
+    ("licenses.systemBody", "Acompañan a la app dentro del AppImage; casi todas son de Ubuntu. Junto a cada una está la dirección de su código fuente. Los textos completos de las licencias están al final.", "They go with the app inside the AppImage; most come from Ubuntu. The address of its source code is next to each one. The full license texts are at the end."),
     ("licenses.close", "Cerrar", "Close"),
     ("drives.loading", "Buscando unidades…", "Looking for drives…"),
     ("drives.notMountedAgain", "No se pudo volver a montar {a}", "Couldn’t mount {a} again"),
@@ -216,7 +228,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("map.title", "Mapa de la unidad", "Drive map"),
     ("map.cell", "Cada celda: {a}", "Each cell: {a}"),
     ("map.aria", "Mapa de clústeres de la unidad: {a}", "Cluster map of the drive: {a}"),
-    ("map.noData", "La unidad aún no se ha leído", "The drive hasn’t been read yet"),
+    ("map.noData", "No hay mapa de esta unidad", "There’s no map of this drive"),
     ("map.reading", "Leyendo la unidad…", "Reading the drive…"),
     ("cls.0", "Libre", "Free"),
     ("cls.1", "En uso", "In use"),
@@ -225,7 +237,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("cls.3long", "Del sistema (no se mueve)", "System (not moved)"),
     ("cls.4", "Leyendo", "Reading"),
     ("cls.5", "Escribiendo", "Writing"),
-    ("cls.t", "Aquí irá el archivo", "The file goes here"),
+    ("cls.t", "Aquí irá el archivo", "The file will go here"),
     ("cls.tn", "Aquí irán los archivos", "The files will go here"),
     ("cls.g", "Huecos donde cabe", "Gaps it fits in"),
     // Facts of the volume
@@ -239,15 +251,21 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("facts.folders1", "1 carpeta", "1 folder"),
     ("facts.free", "Espacio libre", "Free space"),
     ("facts.holes", "{n} huecos; el mayor, {a}", "{n} gaps; the largest, {a}"),
-    ("facts.oneHole", "en un solo hueco", "in a single block"),
+    ("facts.oneHole", "en un solo hueco", "in a single gap"),
     ("facts.noHole", "sin espacio libre", "no free space"),
     // Screen 2: analysis
     ("analysis.reading", "Leyendo la unidad", "Reading the drive"),
     ("analysis.readingLead", "Puede tardar un poco en unidades grandes.", "This can take a while on large drives."),
+    ("analysis.asking", "Abriendo la unidad", "Opening the drive"),
+    ("analysis.askingLead", "El sistema desmonta la unidad y te pide permiso para usarla.", "The system unmounts the drive and asks for your permission to use it."),
+    ("analysis.cancel", "Cancelar", "Cancel"),
+    ("analysis.cancelling", "Cancelando…", "Cancelling…"),
     ("analysis.title", "{n} archivos en piezas", "{n} files in pieces"),
     ("analysis.title1", "1 archivo en piezas", "1 file in pieces"),
     ("analysis.title0", "Ningún archivo en piezas", "No files in pieces"),
     ("analysis.lead", "En total, {a} repartidos en {n} piezas.", "{a} in all, split into {n} pieces."),
+    ("analysis.titleEmpty", "La unidad está vacía", "The drive is empty"),
+    ("analysis.leadEmpty", "No hay archivos que desfragmentar.", "There are no files to defragment."),
     ("analysis.lead0", "Cada archivo está en un solo bloque.", "Every file is in a single block."),
     ("analysis.folders", "Hay {n} carpetas en piezas.", "{n} folders are in pieces."),
     ("analysis.folders1", "Hay 1 carpeta en piezas.", "1 folder is in pieces."),
@@ -257,7 +275,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("analysis.badTitle", "La unidad ha tenido fallos", "The drive has had failures"),
     ("analysis.badBody", "El sistema anotó errores al leerla o escribirla. Copia lo importante a otro sitio antes de mover nada.", "The system noted errors reading or writing it. Copy what matters somewhere else before moving anything."),
     ("analysis.pieces", "{n} piezas", "{n} pieces"),
-    ("analysis.seeAll", "Ver los {n}", "Show all {n}"),
+    ("analysis.seeAll", "Ver todos", "Show all"),
     ("analysis.seeFewer", "Ver menos", "Show fewer"),
     ("analysis.listed", "Se muestran los {n} más troceados.", "Showing the {n} most fragmented."),
     ("analysis.consolidate", "Agrupar también el espacio libre", "Also gather the free space"),
@@ -266,20 +284,23 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("analysis.copy", "Copiar archivos en una pieza…", "Copy files in one piece…"),
     ("analysis.format", "Formatear…", "Format…"),
     ("error.read", "No se pudo leer la unidad", "The drive could not be read"),
+    ("error.oldFat", "Esta unidad solo se puede formatear", "This drive can only be formatted"),
     ("error.work", "No se pudo terminar", "The job couldn’t be finished"),
     ("error.retry", "Probar otra vez", "Try again"),
     ("error.details", "Detalles", "Details"),
+    ("error.unfolded", "Desplegado", "Expanded"),
+    ("error.folded", "Plegado", "Collapsed"),
     // Screen 3: plan
     ("plan.computing", "Calculando el plan", "Working out the plan"),
     ("plan.computingLead", "XFDefrag simula el trabajo sin escribir nada en la unidad.", "XFDefrag simulates the work without writing anything to the drive."),
     ("plan.title", "Revisa el plan", "Review the plan"),
     ("plan.lead", "Calculado sin escribir nada en la unidad.", "Worked out without writing anything to the drive."),
-    ("plan.files", "Archivos que deja en una pieza", "Files put in one piece"),
+    ("plan.files", "Archivos y carpetas que deja en una pieza", "Files and folders put in one piece"),
     ("plan.packed", "Movimientos para agrupar", "Moves to gather free space"),
     ("plan.bytes", "Datos que se copian", "Data copied"),
     ("plan.steps", "Pasos", "Steps"),
-    ("plan.mark", "Al final marca {n} archivos como contiguos (exFAT), sin moverlos.", "At the end it marks {n} files as contiguous (exFAT), without moving them."),
-    ("plan.mark1", "Al final marca 1 archivo como contiguo (exFAT), sin moverlo.", "At the end it marks 1 file as contiguous (exFAT), without moving it."),
+    ("plan.mark", "Al final anota en la unidad que {n} archivos están en una pieza. Eso no los mueve.", "At the end it notes on the drive that {n} files are in one piece. That doesn’t move them."),
+    ("plan.mark1", "Al final anota en la unidad que 1 archivo está en una pieza. Eso no lo mueve.", "At the end it notes on the drive that 1 file is in one piece. That doesn’t move it."),
     ("plan.failed", "{n} archivos no caben en una pieza porque no hay ningún hueco libre tan grande.", "{n} files don’t fit in one piece because there’s no free space that large."),
     ("plan.failed1", "1 archivo no cabe en una pieza porque no hay ningún hueco libre tan grande.", "1 file doesn’t fit in one piece because there’s no free space that large."),
     ("plan.unmount", "La unidad está desmontada. Se vuelve a montar cuando vuelvas a la lista de unidades o cierres la app.", "The drive is unmounted. It’s mounted again when you go back to the list of drives or close the app."),
@@ -288,17 +309,21 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("plan.stop", "Puedes detenerlo cuando quieras. Deshace el movimiento que esté haciendo y los archivos quedan enteros.", "You can stop it at any time. It undoes the move it’s making and the files stay whole."),
     ("plan.unplug", "No desconectes la unidad", "Don’t unplug the drive"),
     ("plan.unplugRest", "hasta que termine.", "until it finishes."),
+    ("plan.imageKeep", "No apagues el equipo", "Don’t turn the computer off"),
+    ("plan.long", "Son muchos datos: en un disco duro puede tardar horas.", "It’s a lot of data: on a hard disk it can take hours."),
     ("plan.go", "Desfragmentar ahora", "Defragment now"),
     ("plan.nothing", "No hay nada que hacer", "Nothing to do"),
     ("plan.nothingLead", "Todos los archivos están ya en un bloque.", "Every file is already in one block."),
     ("plan.nothingFree", "Todos los archivos están en un bloque y el espacio libre no se puede agrupar más.", "Every file is in one block and the free space can’t be gathered any further."),
     ("plan.stuck", "No se puede mover ningún archivo", "No file can be moved"),
-    ("plan.stuckRest", "Libera espacio y vuelve a intentarlo.", "Free up some space and try again."),
+    ("plan.stuckRest", "Vuelve a Unidades: la unidad se monta otra vez y puedes borrar algo para hacer sitio.", "Go back to Drives: the drive is mounted again and you can delete something to make room."),
     // Screen 4: progress
     ("progress.title", "Desfragmentando", "Defragmenting"),
     ("progress.copyTitle", "Copiando en una pieza", "Copying in one piece"),
     ("progress.stoppingTitle", "Deteniendo", "Stopping"),
     ("progress.of", "{a} de {b}", "{a} of {b}"),
+    ("progress.copied", "Copiados {a} de {b}", "Copied {a} of {b}"),
+    ("progress.verified", "Comprobados {a} de {b}", "Checked {a} of {b}"),
     ("progress.files", "Archivos", "Files"),
     ("progress.file", "Archivo", "File"),
     ("progress.marked", "Marcados", "Marked"),
@@ -313,26 +338,31 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("phase.defragment", "Desfragmentando", "Defragmenting"),
     ("phase.make_room", "Haciendo sitio para", "Making room for"),
     ("phase.consolidate", "Agrupando el espacio libre: moviendo", "Gathering the free space: moving"),
-    ("phase.mark_contiguous", "Marcando los archivos contiguos (exFAT)", "Marking contiguous files (exFAT)"),
+    ("phase.mark_contiguous", "Anotando los archivos en una pieza", "Noting the files in one piece"),
     ("phase.done", "Comprobando el resultado…", "Checking the result…"),
     ("phase.copy", "Copiando", "Copying"),
     ("phase.verify", "Comprobando lo copiado", "Checking what was copied"),
     ("progress.unplugTitle", "No desconectes la unidad hasta que termine", "Don’t unplug the drive until it finishes"),
-    ("progress.unplugBody", "Si cierras la ventana, XFDefrag te pide confirmación y se detiene sin dejar ningún archivo a medias.", "If you close the window, XFDefrag asks first and stops without leaving any file half-done."),
+    ("progress.unplugBody", "Si cierras la ventana, XFDefrag te pide confirmación y se detiene sin dejar ningún archivo a medias. Si es un portátil, no cierres la tapa.", "If you close the window, XFDefrag asks first and stops without leaving any file half-done. On a laptop, keep the lid open."),
     ("progress.stop", "Detener", "Stop"),
     ("progress.stopping", "Deteniendo…", "Stopping…"),
     ("progress.stopHelp", "Se detiene enseguida, deshace el movimiento que esté haciendo y los archivos quedan enteros.", "It stops right away, undoes the move it’s making and the files stay whole."),
+    ("progress.stopCopyHelp", "Se detiene enseguida y borra lo que lleva copiado de este archivo. Los demás quedan enteros.", "It stops right away and deletes what it has copied of this file. The others stay whole."),
     ("progress.stoppingHelp", "Deshaciendo el movimiento en curso. No desconectes la unidad todavía.", "Undoing the move in progress. Don’t unplug the drive yet."),
+    ("progress.stoppingCopyHelp", "Borrando lo que llevaba copiado de este archivo. No desconectes la unidad todavía.", "Deleting what was copied of this file. Don’t unplug the drive yet."),
+    ("phase.last", "Último archivo", "Last file"),
     ("progress.finishing", "Comprobando la unidad…", "Checking the drive…"),
     // Screen 5: result
+    ("result.instant", "menos de 1 s", "less than 1 s"),
     ("result.done0", "Ningún archivo en piezas", "No files in pieces"),
     ("result.doneN", "{n} archivos siguen en piezas", "{n} files are still in pieces"),
     ("result.done1", "1 archivo sigue en piezas", "1 file is still in pieces"),
     ("result.lead", "Terminado en {a}.", "Finished in {a}."),
     ("result.mountLater", "La unidad se vuelve a montar cuando vuelvas a la lista de unidades o cierres la app.", "The drive is mounted again when you go back to the list of drives or close the app."),
     ("result.kept", "XFDefrag dejó la unidad sin montar porque encontró un problema. Vuelve a analizarla para ver qué necesita.", "XFDefrag left the drive unmounted because it found a problem. Analyze it again to see what it needs."),
+    ("result.keptIo", "La unidad queda sin montar. Para usarla con el sistema, desconéctala y vuelve a conectarla.", "The drive is left unmounted. To use it with the system, unplug it and plug it in again."),
     ("result.stoppedTitle", "Detenido antes de terminar", "Stopped before finishing"),
-    ("result.stoppedLead", "Lo detuviste a los {a}. Los archivos están enteros.", "You stopped it at {a}. The files are whole."),
+    ("result.stoppedLead", "Lo detuviste tras {a}. Los archivos están enteros.", "You stopped it after {a}. The files are whole."),
     ("result.planChanged", "La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.", "The drive changed after the plan was worked out, so XFDefrag stopped as soon as it noticed. What it had already moved stays moved, and the files are whole."),
     ("result.canResume", "Puedes seguir cuando quieras.", "You can carry on whenever you like."),
     ("result.before", "Antes", "Before"),
@@ -341,16 +371,19 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("result.holes", "Huecos de espacio libre", "Free space gaps"),
     ("result.largest", "Hueco libre más grande", "Largest free space"),
     ("result.copied", "Datos copiados", "Data copied"),
-    ("result.consistent", "Al terminar, XFDefrag releyó el volumen entero y no encontró errores.", "When it finished, XFDefrag read the whole volume again and found no errors."),
+    ("result.consistent", "Después, XFDefrag revisó la estructura de la unidad y no encontró errores.", "XFDefrag then checked the drive’s structure and found no errors."),
     ("result.failed", "{n} archivos no cupieron en una pieza porque no había ningún hueco libre tan grande. Prueba otra vez y, si siguen igual, libera espacio.", "{n} files didn’t fit in one piece because there was no free space that large. Try again, and if they still don’t fit, free up some space."),
     ("result.failed1", "1 archivo no cupo en una pieza porque no había ningún hueco libre tan grande. Prueba otra vez y, si sigue igual, libera espacio.", "1 file didn’t fit in one piece because there was no free space that large. Try again, and if it still doesn’t fit, free up some space."),
     ("result.unread", "El trabajo terminó, pero la unidad no se pudo volver a leer.", "The job finished, but the drive couldn’t be read again."),
     ("result.resume", "Seguir desfragmentando…", "Carry on defragmenting…"),
+    ("result.copyTitles", "Copiados, cada uno en una pieza", "Copied, each in one piece"),
     ("result.copyTitle", "Copiado en una pieza", "Copied in one piece"),
     ("result.copyLead", "{a} está en {b}, en un solo bloque.", "{a} is in {b}, in a single block."),
     ("result.copySome", "Copia terminada, con archivos sin copiar", "Copy finished, with files not copied"),
+    ("result.copyNone", "No se ha copiado ninguno de los {b} archivos.", "None of the {b} files has been copied."),
     ("result.copyQueue", "Copiados {a} de {b} archivos en {c}, cada uno en un solo bloque.", "Copied {a} of {b} files to {c}, each one in a single block."),
     ("result.copyUndone", "El que estaba a medias no se copió.", "The one in progress wasn’t copied."),
+    ("result.copyAllWaiting", "Siguen en la cola.", "They are still in the queue."),
     ("result.copyWaiting", "Los que faltan siguen en la cola.", "The rest are still in the queue."),
     ("result.copyRest", "Volver a la cola…", "Back to the queue…"),
     ("result.copyStopped", "Copia detenida", "Copy stopped"),
@@ -371,7 +404,9 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("recover.s3", "Deja el volumen marcado como limpio", "Marks the volume as clean"),
     ("recover.s3b", "Después puedes analizarlo y desfragmentarlo otra vez.", "Then you can analyze it and defragment it again."),
     ("recover.title", "Hay que repararla", "It needs repairing"),
-    ("recover.lead", "Antes de seguir con esta unidad hay que repararla. La reparación no toca lo que hay dentro de tus archivos.", "Repair it before you do anything else with this drive. The repair doesn’t touch what’s inside your files."),
+    ("recover.lead", "La reparación no toca lo que hay dentro de tus archivos. Hasta entonces no se puede hacer nada más con esta unidad.", "The repair doesn’t touch what’s inside your files. Until then, nothing else can be done with this drive."),
+    ("recover.goingLead", "La reparación no toca lo que hay dentro de tus archivos. No desconectes la unidad hasta que termine.", "The repair doesn’t touch what’s inside your files. Don’t unplug the drive until it finishes."),
+    ("recover.reconnect", "Primero vuelve a conectar la unidad.", "First, plug the drive back in."),
     ("recover.go", "Reparar ahora", "Repair now"),
     ("recover.going", "Reparando…", "Repairing…"),
     ("recover.failed", "No se pudo reparar", "The repair failed"),
@@ -407,10 +442,13 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("copy.remove", "Quitar {a} de la cola", "Remove {a} from the queue"),
     ("copy.in", "{a}, en {b}", "{a}, in {b}"),
     ("copy.dest", "Carpeta de destino en {a}", "Destination folder on {a}"),
+    ("copy.destHere", "Carpeta de destino en la unidad", "Destination folder on the drive"),
     ("copy.root", "/ (carpeta principal)", "/ (top folder)"),
+    ("copy.rootOf", "la carpeta principal de {a}", "the top folder of {a}"),
     ("copy.replace", "Reemplazar si ya existe", "Replace it if it exists"),
     ("copy.gap", "Hueco", "Gap"),
     ("copy.gapOf", "{a} libres", "{a} free"),
+    ("copy.gapsHere", "{n} huecos; el menor, {a}. Otro clic: el siguiente.", "{n} gaps; the smallest, {a}. Click again for the next one."),
     ("copy.gapNth", "Hueco {n} de los {m} donde cabe", "Gap {n} of the {m} it fits in"),
     ("copy.gapOnly", "El único hueco donde cabe", "The only gap it fits in"),
     ("copy.gapAuto", "Es el más pequeño donde cabe. Para cambiarlo, haz clic en otro en el mapa.", "It’s the smallest one it fits in. To change it, click another one on the map."),
@@ -418,20 +456,37 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("copy.gapPrev", "Hueco anterior", "Previous gap"),
     ("copy.gapNext", "Hueco siguiente", "Next gap"),
     ("copy.fits", "Cabe en una pieza.", "It fits in one piece."),
-    ("copy.fitAll", "Caben los {n}, cada uno en una pieza.", "All {n} fit, each one in one piece."),
+    ("copy.fitAll", "Caben los {n}, cada uno en una pieza.", "All {n} fit, each in one piece."),
+    ("copy.fitBoth", "Caben los dos, cada uno en una pieza.", "Both fit, each in one piece."),
     ("copy.fitAllRest", "Se copian uno detrás de otro, del más grande al más pequeño.", "They are copied one after another, from largest to smallest."),
     ("copy.noFit", "No cabe en una pieza.", "It doesn’t fit in one piece."),
     ("copy.noFitRest", "El hueco libre más grande es de {a}. Desfragmenta agrupando el espacio libre, o libera espacio.", "The largest free space is {a}. Defragment and gather the free space, or free up some space."),
-    ("copy.tooLarge", "Demasiado grande para FAT.", "Too large for FAT."),
-    ("copy.tooLargeRest", "FAT no admite archivos de 4 GiB o más; exFAT sí.", "FAT doesn’t allow files of 4 GiB or more; exFAT does."),
+    ("copy.noFitFree", "Solo quedan {a} libres. Libera espacio y prueba otra vez.", "There’s only {a} free. Free up some space and try again."),
+    ("copy.noRoom", "No queda espacio libre en la unidad. Borra algo y prueba otra vez.", "There’s no free space left on the drive. Delete something and try again."),
+    ("copy.tooLarge", "Demasiado grande para FAT32.", "Too large for FAT32."),
+    ("copy.tooLargeRest", "FAT32 no admite archivos de 4 GiB (4,29 GB) o más; exFAT sí.", "FAT32 doesn’t allow files of 4 GiB (4.29 GB) or more; exFAT does."),
     ("obstacle.no_space", "No cabe en una pieza", "Doesn’t fit in one piece"),
-    ("obstacle.too_large", "Demasiado grande para FAT", "Too large for FAT"),
+    ("obstacle.folder", "Hay una carpeta con ese nombre", "There’s a folder with that name"),
+    ("obstacle.bad_name", "El nombre no vale en FAT ni exFAT", "The name isn’t valid on FAT or exFAT"),
+    ("obstacle.too_large", "Demasiado grande para FAT32", "Too large for FAT32"),
     ("obstacle.same_name", "Se llama igual que otro de la cola", "Same name as another file in the queue"),
-    ("stops.no_space", "no cabe en una pieza junto con los demás. Quítalo, desfragmenta agrupando el espacio libre, o libera espacio.", "it doesn’t fit in one piece along with the others. Remove it, defragment and gather the free space, or free up some space."),
+    ("stops.no_space", "no cabe en una pieza en el espacio que queda. Quítalo, desfragmenta agrupando el espacio libre, o libera espacio.", "it doesn’t fit in one piece in the space that’s left. Remove it, defragment and gather the free space, or free up some space."),
     ("stops.same_name", "se llama igual que otro de la cola y van a la misma carpeta. Quita uno de los dos.", "it has the same name as another file in the queue, and they go to the same folder. Remove one of them."),
-    ("stops.too_large", "FAT no admite archivos de 4 GiB o más; exFAT sí. Quítalo de la cola.", "FAT doesn’t allow files of 4 GiB or more; exFAT does. Remove it from the queue."),
+    ("stops.folder", "en el destino hay una carpeta con ese nombre. Cambia el nombre del archivo o elige otra carpeta.", "there’s a folder with that name at the destination. Rename the file or choose another folder."),
+    ("stops.bad_name", r#"un nombre no puede llevar " * / : < > ? \ | ni acabar en punto o espacio. Cámbialo y añade el archivo otra vez."#, r#"a name can’t contain " * / : < > ? \ | or end in a dot or a space. Change it and add the file again."#),
+    ("stops.too_large", "FAT32 no admite archivos de 4 GiB (4,29 GB) o más; exFAT sí. Quítalo de la cola.", "FAT32 doesn’t allow files of 4 GiB (4.29 GB) or more; exFAT does. Remove it from the queue."),
     ("copy.cut", "Copiados antes del fallo: {a} de {b} archivos, enteros en la unidad. Los demás siguen en la cola.", "Copied before the failure: {a} of {b} files, whole on the drive. The rest are still in the queue."),
     ("copy.go", "Copiar en una pieza", "Copy in one piece"),
+    ("copy.goReplace", "Reemplazar y copiar…", "Replace and copy…"),
+    ("copy.exists", "Ya hay otro con ese nombre.", "There’s already one with that name."),
+    ("copy.existMany", "{n} ya están en la unidad.", "{n} are already on the drive."),
+    ("copy.existManyRest", "Puedes reemplazarlos o quitarlos de la cola.", "You can replace them or remove them from the queue."),
+    ("copy.existsRest", "Puedes reemplazarlo o quitarlo de la cola.", "You can replace it or remove it from the queue."),
+    ("copy.askOne", "¿Reemplazar este archivo de la unidad?", "Replace this file on the drive?"),
+    ("copy.askMany", "¿Reemplazar estos {n} archivos de la unidad?", "Replace these {n} files on the drive?"),
+    ("copy.askBody", "Lo que hay ahora en la unidad con ese nombre se borra. No se puede deshacer.", "What the drive has under that name now is erased. This can’t be undone."),
+    ("copy.askKeep", "No reemplazar", "Don’t replace"),
+    ("copy.askGo", "Reemplazar y copiar", "Replace and copy"),
     ("copy.none", "No se copió nada. El motivo está en la lista.", "Nothing was copied. The list says why."),
     ("copy.error", "No se pudo copiar", "Couldn’t copy the file"),
     // Screen 8: format
@@ -442,9 +497,10 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("format.exfat", "Para unidades de cualquier tamaño. Admite archivos de 4 GiB o más. Lo leen Windows, macOS, Linux y muchos televisores y consolas recientes.", "For drives of any size. Takes files of 4 GiB and over. Windows, macOS, Linux and many recent TVs and consoles read it."),
     ("format.fat32", "Lo lee casi cualquier aparato, también los antiguos. No admite archivos de 4 GiB o más ni clústeres de más de 64 KB.", "Almost any device reads it, old ones too. No files of 4 GiB or more, and no clusters above 64 KB."),
     ("format.clusterTitle", "Tamaño de clúster", "Cluster size"),
-    ("format.cluster", "Es el bloque más pequeño que puede ocupar un archivo. Con clústeres grandes, cada archivo pequeño desperdicia más espacio; con clústeres pequeños, la tabla de la unidad crece. 64 KB va bien casi siempre.", "The smallest block a file can take. Large clusters waste more space on each small file; small ones make the drive’s table bigger. 64 KB suits almost every drive."),
+    ("format.cluster", "Es el bloque más pequeño que puede ocupar un archivo. Con clústeres grandes, cada archivo pequeño desperdicia más espacio; con clústeres pequeños, la tabla de la unidad crece. El recomendado va bien casi siempre.", "The smallest block a file can take. Large clusters waste more space on each small file; small ones make the drive’s table bigger. The recommended size suits almost every drive."),
     ("format.title", "Elige cómo formatearla", "Choose how to format it"),
     ("format.lead", "No se escribe nada hasta que lo confirmes.", "Nothing is written until you confirm."),
+    ("format.opening", "Abriendo la unidad…", "Opening the drive…"),
     ("format.progressLead", "Lo que había en la unidad ya no se puede recuperar.", "What was on the drive can no longer be recovered."),
     ("format.half", "El formateo se quedó a medias y lo que había en la unidad puede haberse perdido. Formatéala otra vez.", "Formatting stopped halfway, and what was on the drive may be lost. Format it again."),
     ("format.reading", "Mirando qué tamaños caben en la unidad…", "Checking which sizes fit the drive…"),
@@ -459,7 +515,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("format.why.tooSmall", "La unidad es demasiado pequeña para este tamaño", "The drive is too small for this size"),
     ("format.why.tooBig", "La unidad es demasiado grande para este tamaño", "The drive is too large for this size"),
     ("format.label", "Nombre", "Name"),
-    ("format.labelFat32", "Hasta 11 letras sin acentos, números y espacios. Se guarda en mayúsculas.", "Up to 11 letters without accents, digits and spaces. Saved in capitals."),
+    ("format.labelFat32", r#"Hasta 11 caracteres, sin acentos ni " * + , . / : ; < = > ? [ \ ] |. Se guarda en mayúsculas."#, r#"Up to 11 characters, no accents or " * + , . / : ; < = > ? [ \ ] |. Saved in capitals."#),
+    ("format.labelBad", "Ese nombre no vale. {a}", "That name can’t be used. {a}"),
     ("format.labelExfat", r#"Hasta 11 caracteres, sin " * / : < > ? \ |"#, r#"Up to 11 characters, without " * / : < > ? \ |"#),
     ("format.go", "Formatear…", "Format…"),
     ("format.going", "Formateando…", "Formatting…"),
@@ -472,7 +529,9 @@ const TEXTS: &[(&str, &str, &str)] = &[
     // Closing with work going
     ("close.title", "¿Detener y cerrar?", "Stop and close?"),
     ("close.body", "XFDefrag deshace el movimiento en curso, deja la unidad en orden y se cierra. Los archivos quedan enteros.", "XFDefrag undoes the move in progress, leaves the drive in order and closes. The files stay whole."),
-    ("close.reading", "XFDefrag deja de leer la unidad y se cierra. Si el sistema te está pidiendo permiso, responde antes a su ventana.", "XFDefrag stops reading the drive and closes. If the system is asking for permission, answer its window first."),
+    ("close.copying", "XFDefrag borra lo que lleva copiado de este archivo, deja la unidad en orden y se cierra. Los demás quedan enteros.", "XFDefrag deletes what it has copied of this file, leaves the drive in order and closes. The others stay whole."),
+    ("close.reading", "XFDefrag deja de leer la unidad y se cierra.", "XFDefrag stops reading the drive and closes."),
+    ("close.asking", "Responde antes a la ventana en la que el sistema te pide permiso. Después XFDefrag se cierra.", "Answer the window where the system asks for permission first. Then XFDefrag closes."),
     ("close.finishTitle", "¿Cerrar al terminar?", "Close when it finishes?"),
     ("close.formatting", "El formateo ya ha empezado y no se puede deshacer: lo que había en la unidad se pierde. XFDefrag lo termina y se cierra.", "Formatting has already started and can’t be undone: what was on the drive is lost. XFDefrag finishes it and closes."),
     ("close.repairing", "XFDefrag termina la reparación y se cierra.", "XFDefrag finishes the repair and closes."),
@@ -482,34 +541,40 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("close.stop", "Detener y cerrar", "Stop and close"),
     ("close.waiting", "Deteniendo…", "Stopping…"),
     // Errors (the codes of the engine and the app)
-    ("err.not_found", "La unidad ya no está conectada.", "The drive is no longer connected."),
+    ("err.not_found", "La unidad ya no está conectada. Si la has vuelto a conectar, elígela otra vez en la lista.", "The drive is no longer connected. If you have plugged it in again, choose it again from the list."),
     ("err.not_device", "Eso no es una unidad ni una imagen de disco.", "That’s not a drive or a disk image."),
+    ("err.other_drive", "Esta no es la unidad que elegiste, o se ha formateado después. Por si acaso, no se escribe en ella. Conecta la de antes y prueba otra vez, o vuelve a la lista y elige esta.", "This isn’t the drive you chose, or it has been formatted since. To be safe, nothing is written to it. Plug the first one back in and try again, or go back to the list and choose this one."),
+    ("err.image_gone", "El archivo de la imagen ya no está donde estaba. Si está en otro disco, conéctalo y prueba otra vez.", "The image file is no longer where it was. If it is on another disk, connect it and try again."),
+    ("err.permission_image", "No hay permiso para leer el archivo de la imagen o para escribir en él. Dale los dos o copia la imagen a otra carpeta.", "There’s no permission to read the image file or to write to it. Give it both, or copy the image to another folder."),
     ("err.image_on_fat", "Esta imagen está dentro de una unidad FAT o exFAT montada, y XFDefrag trabajaría sobre esa unidad en vez de sobre la imagen. Copia la imagen a otra unidad y ábrela desde allí.", "This image is inside a mounted FAT or exFAT drive, and XFDefrag would work on that drive instead of the image. Copy the image to another drive and open it from there."),
     ("err.not_fat", "No tiene un sistema de archivos FAT ni exFAT.", "It doesn’t have a FAT or exFAT file system."),
     ("err.unsupported", "XFDefrag no admite este tipo de FAT o exFAT.", "XFDefrag doesn’t support this kind of FAT or exFAT."),
-    ("err.old_fat", "Es una unidad FAT12 o FAT16, y XFDefrag solo admite FAT32 y exFAT desde la versión 1.5. La versión 1.4 todavía las admite.", "It’s a FAT12 or FAT16 drive, and XFDefrag only supports FAT32 and exFAT since version 1.5. Version 1.4 still supports them."),
+    ("err.old_fat", "Es una unidad FAT12 o FAT16, y XFDefrag solo desfragmenta FAT32 y exFAT. Al formatearla se borra todo. Para conservar tus archivos, usa la versión 1.4, que todavía la admite.", "It’s a FAT12 or FAT16 drive, and XFDefrag only defragments FAT32 and exFAT. Formatting it erases everything. To keep your files, use version 1.4, which still supports it."),
     ("err.several_partitions", "Tiene varias particiones FAT o exFAT, o alguna que no se puede leer. Elige una partición, no el disco entero.", "It has several FAT or exFAT partitions, or one that can’t be read. Choose a partition, not the whole disk."),
     ("err.mounted", "La unidad está montada y hay que desmontarla primero.", "The drive is mounted. Unmount it first."),
     ("err.unmount_failed", "No se pudo desmontar la unidad. Cierra los programas que la estén usando y prueba otra vez. Si sigue igual, expúlsala desde el sistema y vuelve a conectarla.", "The drive couldn’t be unmounted. Close the programs using it and try again. If that doesn’t help, eject it from the system and plug it in again."),
+    ("err.in_use", "No se pudo desmontar la unidad: la está usando «{b}». Si es un programa tuyo, ciérralo; si es del sistema, espera un poco. Después, prueba otra vez.", "The drive couldn’t be unmounted: “{b}” is using it. If it’s a program of yours, close it; if it’s part of the system, wait a little. Then try again."),
     ("err.permission", "El sistema no da permiso para abrir {a}. Puede que tu usuario no tenga acceso o que no haya una ventana para pedir la contraseña.", "The system doesn’t allow opening {a}. Your user may not have access, or there may be no window to ask for the password."),
     ("err.cancelled", "No se dio permiso para volver a abrir la unidad.", "Permission to open the drive again wasn’t given."),
     ("err.read_only", "Está protegida contra escritura. Quita la pestaña de protección, si la tiene, y prueba otra vez.", "It’s write-protected. Turn off its lock switch, if it has one, and try again."),
     ("err.busy", "Otro programa está usando la unidad. Ciérralo y prueba otra vez.", "Another program is using the drive. Close it and try again."),
     ("err.dirty", "La unidad está marcada como sucia. Repárala primero con el sistema.", "The drive is marked as dirty. Repair it with the system first."),
-    ("err.inconsistent", "La estructura del volumen tiene errores. Repárala con el sistema (fsck o Primeros auxilios).", "The structure of the volume has errors. Repair it with the system (fsck or First Aid)."),
-    ("err.io", "Error de lectura o escritura en la unidad. Puede estar dañada o mal conectada.", "Read or write error on the drive. It may be damaged or badly connected."),
+    ("err.inconsistent", "La estructura del volumen tiene errores. La unidad queda sin montar: repárala con el sistema (fsck o Primeros auxilios) y prueba otra vez.", "The structure of the volume has errors. The drive is left unmounted: repair it with the system (fsck or First Aid) and try again."),
+    ("err.io", "Error de lectura o escritura en la unidad. Mira que esté bien conectada y prueba otra vez; si sigue igual, puede estar dañada.", "Read or write error on the drive. Check that it’s properly connected and try again. If nothing changes, it may be damaged."),
     ("err.journal", "El diario de recuperación que se guarda en la unidad está incompleto. Abre XFDefrag en el ordenador que empezó el trabajo. Si ya no puedes, repara la unidad con el sistema.", "The recovery journal kept on the drive is incomplete. Open XFDefrag on the computer that started the job. If you no longer can, repair the drive with the system."),
     ("err.journal_write", "No se pudo guardar el diario de recuperación en este ordenador. Mira si el disco está lleno o si falta permiso en la carpeta de XFDefrag. La unidad está bien.", "The recovery journal couldn’t be saved on this computer. Check whether the disk is full or XFDefrag’s folder lacks permission. The drive is fine."),
     ("err.journal_stale", "La unidad cambió desde el último trabajo hecho en este ordenador. Abre XFDefrag en el último ordenador donde la usaste. Si ya no puedes, repárala con el sistema.", "The drive has changed since the last job done on this computer. Open XFDefrag on the last computer you used it with. If you no longer can, repair it with the system."),
     ("err.no_such_file", "El archivo o la carpeta no existe, o no es un archivo normal.", "The file or folder doesn’t exist, or isn’t a regular file."),
+    ("err.no_folder", "La carpeta de destino ya no está en la unidad. Elige otra.", "The destination folder is no longer on the drive. Choose another."),
     ("err.source_on_dest", "Este archivo ya está en {a}. Para dejarlo en una pieza, desfragmenta la unidad en vez de copiarlo.", "This file is already on {a}. To put it in one piece, defragment the drive instead of copying it."),
     ("err.source_permission", "No tienes permiso para leer el archivo que quieres copiar.", "You don’t have permission to read the file you want to copy."),
     ("err.source_io", "No se pudo leer el archivo que quieres copiar, o cambió mientras se copiaba. El problema no es de la unidad.", "The file you want to copy couldn’t be read, or it changed while it was being copied. The problem isn’t the drive."),
     ("err.fd_mismatch", "La unidad que abrió el sistema no es la elegida.", "The drive the system opened isn’t the one chosen."),
-    ("err.exists", "Ya hay algo con ese nombre en el destino. Un archivo se puede sustituir marcando «Reemplazar si ya existe»; una carpeta, no.", "There’s already something with that name there. A file can be replaced by ticking “Replace it if it exists”; a folder can’t."),
+    ("err.exists", "Ya hay un archivo con ese nombre.", "There’s already a file with that name."),
+    ("err.exists_kept", "Ese nombre ya lo tiene una carpeta, o un archivo que usa XFDefrag, y no se puede reemplazar. Cambia el nombre del archivo o elige otra carpeta de destino.", "A folder, or a file XFDefrag uses, already has that name and can’t be replaced. Rename the file or choose another destination folder."),
     ("err.no_space", "No hay un hueco libre tan grande, o la carpeta de destino no admite más entradas.", "There’s no free space that large, or the destination folder can’t hold more entries."),
     ("err.gap_taken", "El archivo ya no cabe en ese hueco, porque creció o porque el hueco se ocupó. No se escribió nada. Mira dónde cabe ahora y copia otra vez.", "The file no longer fits in that gap, because it grew or the gap was taken. Nothing was written. Check where it fits now and copy again."),
-    ("err.too_large", "FAT no admite archivos de 4 GiB o más.", "FAT doesn’t allow files of 4 GiB or more."),
+    ("err.too_large", "FAT32 no admite archivos de 4 GiB (4,29 GB) o más.", "FAT32 doesn’t allow files of 4 GiB (4.29 GB) or more."),
     ("err.invalid_name", r#"El nombre no vale en FAT ni exFAT: no puede llevar " * / : < > ? \ | ni acabar en punto o espacio. Cámbialo y añade el archivo otra vez."#, r#"The name isn’t valid on FAT or exFAT: it can’t contain " * / : < > ? \ | or end in a dot or a space. Change it and add the file again."#),
     ("err.cluster_size", "Ese tamaño de clúster no cabe en esta unidad con este sistema de archivos.", "That cluster size doesn’t fit this drive with this file system."),
     ("err.bad_label", "El nombre no vale para este sistema de archivos.", "The name isn’t valid for this file system."),
@@ -532,6 +597,12 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("edit.all", "Seleccionar todo", "Select all"),
     // The macOS menu
     ("menu.quit", "Salir de XFDefrag", "Quit XFDefrag"),
+    ("menu.about", "Acerca de XFDefrag", "About XFDefrag"),
+    ("menu.services", "Servicios", "Services"),
+    ("menu.hide", "Ocultar XFDefrag", "Hide XFDefrag"),
+    ("menu.hideOthers", "Ocultar otros", "Hide Others"),
+    ("menu.showAll", "Mostrar todo", "Show All"),
+    ("menu.edit", "Edición", "Edit"),
     ("menu.window", "Ventana", "Window"),
     ("menu.minimize", "Minimizar", "Minimize"),
     ("menu.zoom", "Zoom", "Zoom"),
@@ -541,12 +612,13 @@ const TEXTS: &[(&str, &str, &str)] = &[
 
 /// Where what was typed takes to in a list: the next one after `at` that starts
 /// with it, or whose last part does (folders are whole paths). A letter again
-/// goes on to the one after; an empty text is never chosen. -1: none.
+/// goes on to the one after; an empty text is never chosen. -1: none;
+/// -2: none, and the last key writes nothing.
 pub fn seek<S: AsRef<str>>(texts: &[S], typed: &str, at: i32) -> i32 {
     // the keys that write nothing come as control characters or from the private area
     let nothing = |c: &char| c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(c);
     if typed.chars().last().is_some_and(|c| nothing(&c)) {
-        return -1; // an arrow after some letters moves by itself
+        return -2; // an arrow after some letters moves by itself
     }
     let typed: Vec<char> = typed.chars().filter(|c| !nothing(c)).collect();
     let Some(first) = typed.first() else {
@@ -581,9 +653,9 @@ mod tests {
         // Shift, an arrow and a letter that starts none move nothing
         assert_eq!(
             ["\u{10}", "\u{f701}", "z", ""].map(|k| seek(&folders, k, 1)),
-            [-1; 4]
+            [-2, -2, -1, -1]
         );
-        assert_eq!(seek(&folders, "m\u{f729}", 0), -1);
+        assert_eq!(seek(&folders, "m\u{f729}", 0), -2);
         assert_eq!(seek(&["64 KB", "128 KB"], "\u{10}1", 0), 1);
         assert_eq!(seek::<&str>(&[], "a", 0), -1);
     }
@@ -617,6 +689,9 @@ mod tests {
             "12,3\u{a0}%",
         ];
         same(all(), es);
+        // the figure that runs keeps its width from 1,9 % to 2 %
+        let run = [0.0, 0.02, 0.1].map(running_percent);
+        assert_eq!(run, ["0\u{a0}%", "2,0\u{a0}%", "10\u{a0}%"]);
         set_lang(Lang::En);
         let en = [
             "1,234", "12,345", "999 B", "1.3 KB", "100 MB", "64.0 GB", "1.5 KB", "7%", "12.3%",
@@ -674,6 +749,14 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(f) else {
                 continue;
             };
+            // what is asked for by name, even if no text is left of its first part
+            for call in ["Fmt.t(", " t(", "(t("] {
+                let asked = text.split(call).skip(1).filter_map(|s| s.strip_prefix('"'));
+                for key in asked.filter_map(|s| s.split('"').next()) {
+                    let known = TEXTS.iter().any(|t| t.0 == key);
+                    assert!(known, "{key} in {}", f.display());
+                }
+            }
             let imported = |s: &str| s.ends_with(".slint");
             for key in text.split('"').filter(|s| is_key(s) && !imported(s)) {
                 n += 1;

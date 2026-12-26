@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// The lines of the icons, on a grid of 24 × 24: `Icon { source: IconPaths.check; }`.
+// As registry/components/icon-paths.slint of shadcn-slint, with its names, but
+// drawn by Lucide (ISC), as the app always has: some are not in shadcn-slint,
+// and the two hands do not go together.
+
+import { Glyph } from "../state.slint";
+
+export global IconPaths {
+    out property <string> usb: "M9 7a1 1 0 1 0 2 0a1 1 0 1 0-2 0M3 20a1 1 0 1 0 2 0a1 1 0 1 0-2 0M4.7 19.3 19 5m2-2-3 1 2 2ZM9.26 7.68 5 12l2 5m3-3 5 2 3.5-3.5m-.5-.5 1-1 1 1-1 1Z";
+    out property <string> hard-drive: "M10 16h.01M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM21.946 12.013H2.054M6 16h.01";
+    /// The app's own, drawn like the rest.
+    out property <string> sd-card: "M8 2h7l4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5ZM9 6v3M12 6v3M15 6v3";
+    out property <string> chevron-right: "m9 18 6-6-6-6";
+    out property <string> chevron-left: "m15 18-6-6 6-6";
+    out property <string> refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5";
+    out property <string> disc: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M6 12c0-1.7.7-3.2 1.8-4.2M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M18 12c0 1.7-.7 3.2-1.8 4.2";
+    out property <string> info: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 16v-4M12 8h.01";
+    out property <string> alert-triangle: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01";
+    out property <string> check-circle: "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M16 9l-5.5 5.5L8 12";
+    out property <string> circle-x: "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M15 9l-6 6M9 9l6 6";
+    out property <string> check: "M20 6 9 17l-5-5";
+    out property <string> hand: "M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15";
+    out property <string> square: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z";
+    out property <string> file: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5";
+    out property <string> folder: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z";
+    out property <string> x: "M18 6 6 18M6 6l12 12";
+
+    public pure function glyph(g: Glyph) -> string {
+        if g == Glyph.info { return info; }
+        if g == Glyph.warning { return alert-triangle; }
+        if g == Glyph.check { return check; }
+        if g == Glyph.circle-check { return check-circle; }
+        if g == Glyph.circle-x { return circle-x; }
+        if g == Glyph.hand { return hand; }
+        if g == Glyph.disk { return hard-drive; }
+        ""
+    }
+}

@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// The pieces of a form: a control with its label and a line of help below.
+// From registry/components/field.slint of shadcn-slint.
+
+import { Theme } from "../theme/tokens.slint";
+import { SilentText, Typography, TypographyVariant } from "text.slint";
+
+export component Field inherits VerticalLayout {
+    spacing: 6px;
+    alignment: start;
+    horizontal-stretch: 1;
+}
+
+/// Silent (see SilentText), as the control below says it: where it does not, it takes a role.
+export component FieldLabel inherits SilentText {
+    font-weight: Theme.font-medium;
+}
+
+export component FieldDescription inherits Typography {
+    in property <bool> invalid;
+
+    variant: TypographyVariant.xs;
+    color: invalid ? Theme.destructive : Theme.muted-foreground;
+}

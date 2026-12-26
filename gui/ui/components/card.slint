@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: MIT
+// A raised surface that groups what it holds.
+// From registry/components/card.slint of shadcn-slint; the app has no headers,
+// so there is only Card.
+
+import { Theme } from "../theme/tokens.slint";
+
+/// The background, edge and shadow of the app's cards, dialogs and lists: a
+/// hairline and two shadows; on dark, light from above.
+export component Surface inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.radius-xl;
+    // the far shadow
+    drop-shadow-offset-y: Theme.is-dark ? 12px : 10px;
+    drop-shadow-blur: Theme.is-dark ? 32px : 28px;
+    drop-shadow-spread: Theme.is-dark ? -12px : -10px;
+    drop-shadow-color: Theme.is-dark ? #000000b3 : #1C1B1929;
+
+    Rectangle { // the hairline
+        x: -1px;
+        y: -1px;
+        width: parent.width + 2px;
+        height: parent.height + 2px;
+        border-radius: root.border-radius + 1px;
+        border-width: 1px;
+        border-color: Theme.is-dark ? #ffffff12 : #1C1B1912;
+    }
+    Rectangle { // the near shadow; on dark, the light on the top edge
+        border-radius: root.border-radius;
+        background: Theme.is-dark ? #ffffff.transparentize(95%) : root.background;
+        drop-shadow-offset-y: Theme.is-dark ? 0 : 1px;
+        drop-shadow-blur: Theme.is-dark ? 0 : 2px;
+        drop-shadow-color: Theme.is-dark ? transparent : #1C1B190D;
+    }
+    if Theme.is-dark: Rectangle {
+        y: 1px;
+        height: parent.height - 1px;
+        border-radius: root.border-radius;
+        background: root.background;
+    }
+}
+
+export component Card inherits Surface {
+    /// Air above and below; 0 so that something gets to the edge.
+    in property <length> top-space: 24px;
+    in property <length> bottom-space: 24px;
+
+    VerticalLayout {
+        padding-top: root.top-space;
+        padding-bottom: root.bottom-space;
+        spacing: 24px;
+        @children
+    }
+}

@@ -1,48 +1,94 @@
 // SPDX-License-Identifier: MIT
-// The switch of shadcn/ui with its label.
+// An on/off switch: a track, a thumb that slides and its label.
+// From registry/components/switch.slint of shadcn-slint. The app's: `checked`
+// changes only with the app's state (`toggled` asks for it).
+
 import { Theme, Motion } from "../theme/tokens.slint";
-import { FocusRing, Keys, Input } from "focus-ring.slint";
-import { BareMuted } from "text.slint";
+import { FocusRing, Keys, Focus } from "focus-ring.slint";
+import { SilentText, TypographyVariant } from "text.slint";
 
 export component Switch inherits Rectangle {
     in property <bool> checked;
-    in property <bool> enabled: true;
+    /// To the right of the switch; a click on it counts too.
     in property <string> text;
-    callback toggled(bool);
+    in property <bool> enabled: true;
+    /// The user asks for another state: the new value of `checked`.
+    callback toggled(checked: bool);
 
-    function flip() { if root.enabled { root.toggled(!root.checked); } }
+    property <length> track-width: 32px;
+    property <length> track-height: 18px;
+    property <length> thumb-size: track-height - 2px;
 
-    forward-focus: keys;
+    function toggle() {
+        if !root.enabled {
+            return;
+        }
+        root.toggled(!root.checked);
+    }
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
     accessible-role: switch;
-    accessible-label: text;
     accessible-checkable: true;
     accessible-checked: checked;
+    accessible-label: text;
     accessible-enabled: enabled;
-    accessible-action-default => { root.flip(); }
+    accessible-action-default => { toggle(); }
 
-    TouchArea { enabled: root.enabled; clicked => { Input.keyboard = false; keys.focus(); root.flip(); } }
+    forward-focus: focus;
+    focus := Keys {
+        // the area that scrolls to it leaves room for the ring
+        x: -8px; y: -8px;
+        width: parent.width + 16px; height: parent.height + 16px;
+        enabled: root.enabled;
+        activated => { root.toggle(); }
+    }
 
-    track := Rectangle {
-        x: 0;
-        width: 32px; height: 18.4px;
-        keys := Keys { enabled: root.enabled; activated => { root.flip(); } }
-        Rectangle {
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            Focus.keyboard = false;
+            focus.focus();
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+
+        track := Rectangle {
+            width: root.track-width;
+            height: root.track-height;
+            y: (parent.height - self.height) / 2;
+            // not the label: each change turns it off for a moment, while the list is read again
             opacity: root.enabled ? 1 : 0.5;
-            border-radius: 9.2px;
-            background: root.checked ? Theme.primary : Theme.input.transparentize(Theme.is-dark ? 20% : 0%);
-            animate background { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+            border-radius: self.height / 2;
+            background: root.checked ? Theme.primary : Theme.is-dark ? Theme.input.transparentize(20%) : Theme.input;
+            animate background { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.tint; }
+
             Rectangle {
-                x: root.checked ? 15px : 1px;
-                width: 16px; height: 16px;
-                border-radius: 8px;
+                x: root.checked ? parent.width - self.width - 1px : 1px;
+                width: root.thumb-size;
+                height: root.thumb-size;
+                border-radius: self.height / 2;
                 background: !Theme.is-dark ? Theme.background : root.checked ? Theme.primary-foreground : Theme.foreground;
-                animate x { duration: 150ms; easing: Motion.std; enabled: Motion.on; }
+                animate x { duration: Theme.duration-fast; easing: Motion.std; enabled: Motion.on; }
+            }
+
+            FocusRing {
+                active: focus.ring;
+                radius: track.border-radius;
             }
         }
-        FocusRing { active: keys.ring; radius: 9.2px; }
-    }
-    HorizontalLayout {
-        padding-left: 42px;
-        BareMuted { text: root.text; font-size: 13px; leading: 18.57px; vertical-alignment: center; }
+
+        SilentText {
+            accessible-role: none;
+            text: root.text;
+            variant: TypographyVariant.small;
+            vertical-alignment: center;
+        }
     }
 }

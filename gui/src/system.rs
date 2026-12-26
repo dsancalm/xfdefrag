@@ -6,12 +6,17 @@
 use serde_json::Value;
 use slint::{ComponentHandle, Weak};
 use std::cell::Cell;
+use std::fs::File;
 use std::future::Future;
+use std::os::fd::BorrowedFd;
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::flow::{Drive, Released, RunEnd, System};
+use xfdefrag_engine::disk::Disk;
+
+use crate::flow::{Drive, Identity, Released, RunEnd, System};
 use crate::{drives, engine, AppWindow};
 
 #[derive(Default)]
@@ -109,22 +114,36 @@ impl System for Desktop {
             mounted_at: d.mounted_at,
             size: d.size,
             removable: d.removable,
+            media_removable: d.media_removable,
             image: false,
         });
         Ok(shown.collect())
     }
 
     /// Takes the job slot, so that closing the window asks first.
-    async fn open_drive(&self, device: &str) -> Result<(), String> {
+    async fn open_drive(&self, device: &str, name: &str) -> Result<Identity, String> {
         let (st, device) = (self.st.clone(), device.to_string());
+        let name = name.to_string();
         off(move || {
             let _busy = st.job.begin()?;
             if st.quitting.load(Ordering::SeqCst) {
                 return Err("closing".into()); // quit is letting the drives go
             }
-            st.held.acquire(&device).map(|_| ())
+            let fd = st.held.acquire(&device, &name)?;
+            // SAFETY: open for as long as it is held, and only this job, whose
+            // slot is taken, lets it go.
+            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+            Ok(identity(
+                fd.try_clone_to_owned().map_err(|e| e.to_string())?.into(),
+            ))
         })
         .await
+    }
+
+    async fn holds(&self, device: &str) -> bool {
+        let (st, device) = (self.st.clone(), device.to_string());
+        let open = off(move || Ok(st.held.fd(&device).is_ok())).await;
+        open.unwrap_or(false)
     }
 
     fn drive_state(&self, device: &str) -> Released {
@@ -228,6 +247,66 @@ impl System for Desktop {
             st.let_go();
             let _ = slint::quit_event_loop(); // an error: it has ended already
         });
+    }
+}
+
+/// Which drive or image this is. Of the first sector only what a run, a mount
+/// or fsck does not change: the serial number given when it was formatted, or
+/// all of it if it is not FAT or exFAT.
+fn identity(f: File) -> Identity {
+    // raw devices on macOS read whole sectors, into an aligned buffer
+    #[repr(C, align(4096))]
+    struct Sector([u8; 4096]);
+    let mut s = Sector([0; 4096]);
+    let read = f.read_exact_at(&mut s.0, 0).is_ok();
+    let volume = match &s.0 {
+        _ if !read => &[][..],
+        s if &s[3..11] == b"EXFAT   " => &s[100..104],
+        s if &s[82..87] == b"FAT32" => &s[67..71],
+        s if &s[54..57] == b"FAT" => &s[39..43],
+        s => &s[..512],
+    };
+    let mut d = Disk::default();
+    d.fd = Some(f);
+    xfdefrag_engine::plat::plat_geometry(&mut d);
+    Identity {
+        bytes: d.size,
+        volume: volume.into(),
+    }
+}
+
+/// The program that keeps a drive from being unmounted, in what diskutil says:
+/// "Volume X on disk2s1 failed to unmount: dissented by PID 257 (/…/mds_stores)"
+/// (diskutil unmount) or "Unmount was dissented by PID 257 (/…/mds_stores)"
+/// (unmountDisk). Its manual does not say so: these are the texts people report
+/// (github.com/elfmz/far2l/issues/956, github.com/ITzTravelInTime/TINU/issues/22),
+/// also without the name (github.com/hypriot/flash/issues/174). Some(""): in use,
+/// by nobody knows what.
+#[cfg(any(test, target_os = "macos"))]
+fn dissenter(said: &str) -> Option<&str> {
+    let (_, who) = said.split_once("dissented by PID ")?;
+    let who = who.lines().next().unwrap_or("");
+    let path = who.split_once('(').and_then(|(_, p)| p.rsplit_once(')'));
+    Some(path.map_or("", |(p, _)| crate::flow::base(p)))
+}
+
+/// Unmounts with `unmount`, up to three times if the drive is in use, with
+/// `wait` in between: what looks at a drive just plugged in (Spotlight) lets go
+/// of it soon. Never by force: that could cut a write.
+#[cfg(any(test, target_os = "macos"))]
+pub fn unmount_patiently(
+    mut unmount: impl FnMut() -> Result<(), String>,
+    wait: Duration,
+) -> Result<(), String> {
+    let mut tries = 1;
+    loop {
+        let Err(said) = unmount() else { return Ok(()) };
+        match dissenter(&said) {
+            Some(_) if tries < 3 => std::thread::sleep(wait),
+            None | Some("") => return Err(format!("unmount_failed: {said}")),
+            Some(program) => return Err(format!("in_use: {program}: {said}")),
+        }
+        tries += 1;
     }
 }
 
@@ -397,6 +476,63 @@ mod tests {
         );
     }
 
+    // Another drive may come under the name of the one unplugged; the same one
+    // comes back marked dirty, or with more in use.
+    #[test]
+    fn a_drive_is_the_same_one_whatever_was_done_to_it_and_another_is_not() {
+        let path = std::env::temp_dir().join(format!("xfdefrag-id-{}.img", std::process::id()));
+        let id = |tag: (usize, &[u8]), serial: (usize, u8), state: (usize, u8)| {
+            let mut s = [0u8; 4096];
+            s[tag.0..tag.0 + tag.1.len()].copy_from_slice(tag.1);
+            (s[serial.0], s[state.0]) = (serial.1, state.1);
+            std::fs::write(&path, s).unwrap();
+            identity(File::open(&path).unwrap()).volume
+        };
+        let exfat = |serial, flags| id((3, b"EXFAT   "), (103, serial), (106, flags));
+        assert_eq!(exfat(1, 0), exfat(1, 2));
+        assert_ne!(exfat(1, 0), exfat(2, 0));
+        let fat32 = |serial, dirty| id((82, b"FAT32   "), (67, serial), (65, dirty));
+        assert_eq!(fat32(1, 0), fat32(1, 1));
+        assert_ne!(fat32(1, 0), fat32(2, 0));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    // Spotlight reads a drive just plugged in and lets go of it in seconds:
+    // the user should not have to press Retry for that. If it goes on, they
+    // need to know which program to close.
+    #[test]
+    fn a_drive_in_use_is_tried_again_and_then_the_program_is_named() {
+        let mds = "Unmount of disk2 failed: at least one volume could not be unmounted\n\
+            Unmount was dissented by PID 257 (/System/Library/Frameworks/CoreServices.framework/\
+            Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores)\n\
+            Dissenter parent PPID 1 (/sbin/launchd)";
+        let far = "Volume AM32G on disk2s1 failed to unmount: dissented by PID 50539 \
+            (/Applications/far2l (old).app/Contents/MacOS/far2l)\n\
+            Dissenter parent PPID 1 (/sbin/launchd)";
+        let nameless = "Unmount was dissented by PID 24954";
+        let gone = "Unable to find disk for /dev/disk9s1";
+        let tries = |said: &str, busy: u32| {
+            let mut n = 0;
+            let end = unmount_patiently(
+                || {
+                    n += 1;
+                    if n > busy {
+                        return Ok(());
+                    }
+                    Err(said.to_string())
+                },
+                Duration::ZERO,
+            );
+            (n, end.map_err(|e| e.replace(said, "…")))
+        };
+        assert_eq!(tries(mds, 2), (3, Ok(())));
+        assert_eq!(tries(mds, 9), (3, Err("in_use: mds_stores: …".into())));
+        assert_eq!(tries(far, 9), (3, Err("in_use: far2l: …".into())));
+        // nothing to name, or nothing to wait for
+        assert_eq!(tries(nameless, 9), (3, Err("unmount_failed: …".into())));
+        assert_eq!(tries(gone, 9), (1, Err("unmount_failed: …".into())));
+    }
+
     // A window that is slow to paint (or hidden for hours) must not gather
     // maps in memory, nor lose anything the flow decides with.
     #[test]
@@ -475,7 +611,7 @@ mod tests {
     fn nothing_starts_once_the_app_is_closing() {
         let sys = Desktop::new(Arc::default(), Weak::default());
         sys.st.let_go();
-        let open = block_on(sys.open_drive("/dev/nonexistent"));
+        let open = block_on(sys.open_drive("/dev/nonexistent", ""));
         assert_eq!(open, Err("closing".to_string()));
         let args = vec!["check".into()];
         let run = block_on(sys.run_engine(args, "x.img", false, &mut |_| ()));

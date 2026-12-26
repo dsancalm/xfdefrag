@@ -57,6 +57,7 @@ DROPPED_EVENTS = ("progress",)
 # (event, field) left out on purpose, with why.
 IGNORED_FIELDS = {
     ("version", "version"): "the engine reports its own version, not 1.3.0",
+    ("volume", "media_removable"): "new in v1.7.1, for the drive's icon",
 }
 # Texts of "message" that since v1.6.1 say what to do in the app, not in
 # the v1.3 CLI: (v1.3 text, new text), each an exact piece of a message;
