@@ -740,9 +740,10 @@ impl<S: System> View<S> {
                 false => "error.read",
             });
             p.fault = fault(d, title.into(), problem, &d.details);
-            // with a bad connection it is not the drive that has something wrong
+            // with a bad connection it is not the drive that has something wrong;
+            // of a damaged one, the problem says it
             let kept = match &*problem.code {
-                "not_open" => "",
+                "not_open" | "inconsistent" => "",
                 "io" if d.released == Released::Kept => t("result.keptIo"),
                 _ => released_note(d.released),
             };

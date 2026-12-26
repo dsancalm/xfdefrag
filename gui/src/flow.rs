@@ -1386,9 +1386,7 @@ impl<S: System> App<S> {
         if c.failed_with("inconsistent") {
             // let go of, or the system's repair says that it is in use
             self.release_for_repair().await;
-            return self.set(|d| d.fail_from(&c, false));
-        }
-        if c.warned("dirty") || c.failed_with("dirty") {
+        } else if c.warned("dirty") || c.failed_with("dirty") {
             return self.to_dirty().await;
         }
         let a = analysis_from(&c.events).filter(|_| c.exit == 0);

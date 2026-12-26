@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::flow::{Drive, Identity, Released};
+use crate::flow::{Drive, Identity, Problem, Released};
 use crate::testing::{check, later, never_says, now, says, usb, Bench};
 use crate::{Act, DriveKind, Screen, State};
 
@@ -709,6 +709,33 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     let said = b.screen();
     says(&said, "Formatear");
     says(&said, "queda sin montar");
+}
+
+// The map and the figures of the reading before stayed next to the error; and
+// after a crash of the app, nothing said that it was left unmounted.
+#[test]
+fn a_drive_found_damaged_on_reading_it_again_shows_nothing_of_the_reading_before() {
+    for crashed in [false, true] {
+        let b = Bench::unopened();
+        b.choose(usb());
+        b.sys().state.set(Released::Kept);
+        b.engine(|_, send| {
+            send(error("inconsistent"));
+            Ok(1)
+        });
+        assert!(b.app.data().analysis.is_some());
+        b.go(|a| async move { a.analyze().await });
+        assert!(b.app.data().analysis.is_none());
+        if crashed {
+            // what after_work puts over it
+            let (code, message) = ("crashed".into(), String::new());
+            b.app.set(|d| d.problem = Some(Problem { code, message }));
+            says(&b.screen(), "dejó la unidad sin montar");
+        } else {
+            never_says(&b.screen(), "dejó la unidad sin montar"); // said by the error
+            says(&b.screen(), "queda sin montar");
+        }
+    }
 }
 
 // To read it again says the same: "try again" as the main button led nowhere.
