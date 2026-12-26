@@ -1935,7 +1935,8 @@ fn drive_row(d: &FlowDrive) -> Drive {
         name: shown_label(d).into(),
         fs: (&d.fs).into(),
         size: bytes(d.size as f64).into(),
-        place_short: if full == d.mounted_at {
+        // the folder; what is said instead of one stays whole
+        place_short: if !full.is_empty() && full == d.mounted_at {
             short.into()
         } else {
             place.clone().into()

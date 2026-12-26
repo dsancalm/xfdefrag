@@ -599,6 +599,16 @@ fn a_drive_being_read_can_be_cancelled_from_the_window() {
     assert_eq!(b.app.data().screen, Screen::Analysis);
 }
 
+// In a narrow window the row said nothing of where it is.
+#[test]
+fn a_drive_not_mounted_says_so_also_where_there_is_little_room() {
+    let b = Bench::unopened();
+    lists(&b, vec![usb()]);
+    refresh(&b);
+    let row = b.win.global::<State>().get_drives().row_data(0).unwrap();
+    assert_eq!(row.place_short, "sin montar");
+}
+
 #[test]
 fn an_external_hard_disk_is_not_drawn_as_a_usb_stick() {
     let b = Bench::new();
