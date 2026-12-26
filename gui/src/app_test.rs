@@ -791,6 +791,34 @@ fn a_low_window_keeps_the_list_of_files_short() {
     assert_eq!(s.get_more_label(), "Ver todos");
 }
 
+// It was said to be empty, with no way to defragment nor gather the free space
+// that a copy then asked to gather.
+#[test]
+fn a_drive_with_folders_and_no_files_can_be_defragmented() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        check(args, &mut |mut e: Value| {
+            if e["event"] == "info" {
+                (e["files"], e["folders"]) = (json!(0), json!(6));
+                e["free_pieces"] = json!(3);
+            }
+            if e["event"] == "fragmentation" {
+                e["folders"] = json!(4);
+            }
+            send(e);
+        })
+    });
+    b.choose(usb());
+    let said = b.screen();
+    never_says(&said, "La unidad está vacía");
+    says(
+        &said,
+        "No hay archivos que desfragmentar. Hay 4 carpetas en piezas.",
+    );
+    says(&said, "Desfragmentar…");
+    says(&said, "Agrupar");
+}
+
 // «Ver menos» took the rows away first, and the list then folded over a blank.
 #[test]
 fn seeing_fewer_files_keeps_the_rows_until_the_list_has_folded() {

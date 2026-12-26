@@ -767,7 +767,7 @@ impl<S: System> View<S> {
         } else if let Some(a) = ready {
             let frag = a.frag.as_ref();
             let n_files = frag.map_or(0, |f| f.files);
-            let bare = a.info.files == 0;
+            let bare = a.info.files == 0 && a.info.folders == 0;
             p.title = match n_files {
                 0 if bare => t("analysis.titleEmpty").into(),
                 0 => t("analysis.title0").into(),
@@ -776,7 +776,7 @@ impl<S: System> View<S> {
             let mut lead = vec![];
             if n_files == 0 {
                 lead.push(
-                    t(if bare {
+                    t(if a.info.files == 0 {
                         "analysis.leadEmpty"
                     } else {
                         "analysis.lead0"
