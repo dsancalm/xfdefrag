@@ -405,7 +405,8 @@ impl MapView {
         if width <= 0. {
             return;
         }
-        let wide = (width * dpr).round() as usize;
+        // a pixel for each column at least: a tiled window can be that narrow
+        let wide = ((width * dpr).round() as usize).max(self.cols);
         self.pitch = (wide / self.cols).max(1);
         let gap = (self.pitch as f64 * 0.18).max(1.5 * dpr).round() as usize;
         let side = self.pitch.saturating_sub(gap).max(1);
@@ -1107,6 +1108,25 @@ fn framed(cols: usize, a: usize, b: usize) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A desktop that tiles its windows can leave the map with fewer pixels than
+    // columns: the app closed, in the middle of the work if there was any.
+    #[test]
+    fn a_map_narrower_than_its_columns_is_painted_all_the_same() {
+        for width in [1., 23., 44., 63., 70., 130.] {
+            for dpr in [1., 1.25, 2.] {
+                let mut b = bench(full());
+                b.map.fit(width, dpr, false);
+                b.set(full(), |s| {
+                    s.targets = vec![(60, 200)];
+                    s.marks = Some(vec![1; 2048]);
+                });
+                b.run(5000.);
+                let paints = |map: &MapView| map.rows.iter().all(|r| r.wide >= map.cols);
+                assert!(paints(&b.map), "{width} {dpr}");
+            }
+        }
+    }
 
     // A file of 5 KB from the end of a row to the start of the next was
     // framed as two whole rows: 128 cells for 2.
