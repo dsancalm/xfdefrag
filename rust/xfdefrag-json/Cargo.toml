@@ -1,6 +1,6 @@
 [package]
 name = "xfdefrag-json"
-version = "1.7.1"
+version = "1.7.2"
 description = "Test driver for xfdefrag-engine: the --json CLI contract on stdin/stdout (not shipped, ADR-007)"
 edition.workspace = true
 rust-version.workspace = true

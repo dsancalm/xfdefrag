@@ -5488,7 +5488,7 @@ checksum = "083a6e8d274c0502e7dc9b37f9bc26fdaf666efc9002c38815ea50d19a179aac"
 
 [[package]]
 name = "xfdefrag-engine"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "core-foundation-sys",
  "libc",
@@ -5497,7 +5497,7 @@ dependencies = [
 
 [[package]]
 name = "xfdefrag-gui"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "async-channel",
  "core-foundation-sys",

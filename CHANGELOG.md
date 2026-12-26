@@ -4,6 +4,12 @@ Lo que cambia en cada versión para quien usa la app. Lo escribe el workflow de 
 los PR, y es también el texto de cada *release*: no lo cambies a mano. Las anteriores a la 1.7.0 están en
 [Releases](https://github.com/dsancalm/xfdefrag/releases).
 
+## 1.7.2
+
+### Arreglos
+
+- «Detener» termina el archivo que se está moviendo y dice cuánto falta ([#70](https://github.com/dsancalm/xfdefrag/pull/70))
+
 ## 1.7.1
 
 ### Arreglos

@@ -135,7 +135,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "xfdefrag-engine"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "core-foundation-sys",
  "libc",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "xfdefrag-json"
-version = "1.7.1"
+version = "1.7.2"
 dependencies = [
  "libc",
  "serde",
