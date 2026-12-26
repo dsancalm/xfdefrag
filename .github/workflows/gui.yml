@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y exfatprogs
           python3 rust/eq/mkimg.py usb.img exfat 16 8 3 0.5
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: drive-in-pieces
           path: usb.img
@@ -102,7 +102,7 @@ jobs:
           sudo apt-get install -y exfatprogs xvfb xdotool imagemagick x11-utils at-spi2-core dbus python3-dbus python3-gi libxkbcommon-x11-0
           cargo build --locked
           sudo /usr/bin/python3 tests/checks.py target/debug/xfdefrag-gui "$RUNNER_TEMP/window" short
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure() && runner.os == 'Linux'
         with:
           name: window

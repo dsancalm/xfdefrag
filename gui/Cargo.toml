@@ -7,7 +7,7 @@ authors = ["xfdefrag"]
 license = "MIT"
 repository = "https://github.com/dsancalm/xfdefrag"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.92"
 
 [workspace]
 
@@ -15,7 +15,7 @@ rust-version = "1.88"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "unstable-winit-030", "raw-window-handle-06", "renderer-software"] }
 async-channel = "2"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
-rfd = "0.17"
+rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "0.3"
@@ -23,7 +23,8 @@ libc = "0.2"
 xfdefrag-engine = { path = "../rust/engine" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5"
+futures-lite = "2"
+zbus = "6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Metal: there the software renderer paints the whole window in every frame

@@ -364,14 +364,16 @@ fn on_fat(path: &str) -> Result<bool, String> {
 /// or else zenity. Without both rfd says the same as if the user closed it.
 #[cfg(target_os = "linux")]
 fn file_dialog() -> bool {
-    let portal = || {
-        let c = zbus::blocking::Connection::session()?;
+    let portal = async {
+        let c = zbus::Connection::session().await?;
         let at = "/org/freedesktop/portal/desktop";
         let chooser = "org.freedesktop.portal.FileChooser";
-        zbus::blocking::Proxy::new(&c, PORTAL, at, chooser)?.get_property::<u32>("version")
+        let p = zbus::Proxy::new(&c, PORTAL, at, chooser).await?;
+        p.get_property::<u32>("version").await
     };
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|d| d.join("zenity").is_file()) || portal().is_ok()
+    std::env::split_paths(&path).any(|d| d.join("zenity").is_file())
+        || zbus::block_on(portal).is_ok()
 }
 
 /// Opens the project's page in the browser. The address is fixed here: the
@@ -398,41 +400,43 @@ pub fn open_repo() {
 /// one at once.
 #[cfg(target_os = "linux")]
 pub fn watch_motion(tell: impl Fn(bool) + Send + 'static) {
-    use zbus::blocking::{connection::Builder, Proxy};
-    use zbus::zvariant::{OwnedValue, Value};
+    use futures_lite::StreamExt;
+    use zbus::{connection::Builder, OwnedVariant, Proxy, Variant};
     /// What it is called for all desktops, and in GNOME, whose portal may be
     /// older than that; how each says less motion.
     const ALL: (&str, &str) = ("org.freedesktop.appearance", "reduced-motion");
     const GNOME: (&str, &str) = ("org.gnome.desktop.interface", "enable-animations");
-    fn less(v: &Value) -> Option<bool> {
+    fn less(v: &Variant) -> Option<bool> {
         match v {
-            Value::Value(v) => less(v), // Read wraps it twice
-            Value::U32(v) => Some(*v == 1),
-            Value::Bool(animations) => Some(!animations),
+            Variant::Variant(v) => less(v), // Read wraps it twice
+            Variant::U32(v) => Some(*v == 1),
+            Variant::Bool(animations) => Some(!animations),
             _ => None,
         }
     }
-    let watch = move || -> zbus::Result<()> {
+    let watch = async move {
         // a portal that does not answer must not hold the window back
-        let c = Builder::session()?
+        let c = Builder::session()
             .method_timeout(Duration::from_secs(5))
-            .build()?;
+            .build()
+            .await?;
         let at = "/org/freedesktop/portal/desktop";
-        let p = Proxy::new(&c, PORTAL, at, "org.freedesktop.portal.Settings")?;
-        let changes = p.receive_signal("SettingChanged")?;
-        let read = |key: (&str, &str)| {
+        let p = Proxy::new(&c, PORTAL, at, "org.freedesktop.portal.Settings").await?;
+        let mut changes = p.receive_signal("SettingChanged").await?;
+        let read = async |key: (&str, &str)| {
             // ReadOne came with version 2 of the portal
-            let v = p
-                .call::<_, _, OwnedValue>("ReadOne", &key)
-                .or_else(|_| p.call("Read", &key));
+            let mut v = p.call::<_, _, OwnedVariant>("ReadOne", &key).await;
+            if v.is_err() {
+                v = p.call("Read", &key).await;
+            }
             v.ok().and_then(|v| less(&v))
         };
-        let (all, gnome) = (read(ALL), read(GNOME));
+        let (all, gnome) = (read(ALL).await, read(GNOME).await);
         let (mut a, mut b) = (all.unwrap_or(false), gnome.unwrap_or(false));
         tell(a || b);
-        for m in changes {
+        while let Some(m) = changes.next().await {
             let body = m.body();
-            let Ok((space, key, v)) = body.deserialize::<(&str, &str, Value)>() else {
+            let Ok((space, key, v)) = body.deserialize::<(&str, &str, Variant)>() else {
                 continue;
             };
             match (space, key) {
@@ -442,10 +446,10 @@ pub fn watch_motion(tell: impl Fn(bool) + Send + 'static) {
             }
             tell(a || b);
         }
-        Ok(())
+        zbus::Result::Ok(())
     };
     // without a portal there is nothing to follow
-    std::thread::spawn(watch);
+    std::thread::spawn(|| zbus::block_on(watch));
 }
 
 /// Whether the system asks for less motion.

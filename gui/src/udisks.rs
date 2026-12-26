@@ -10,8 +10,7 @@ use std::fs::File;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::sync::Mutex;
-use zbus::blocking::Connection;
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+use zbus::{block_on, Connection, DBusError, OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::engine::Drive;
 
@@ -22,7 +21,7 @@ const PART: &str = "org.freedesktop.UDisks2.Partition";
 const DRIVE: &str = "org.freedesktop.UDisks2.Drive";
 const ESP_GPT: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 
-type Props = HashMap<String, OwnedValue>;
+type Props = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
 /// A block device (udisks2 opens it); anything else is an image file.
@@ -32,19 +31,18 @@ pub fn is_device(dev: &str) -> bool {
 }
 
 fn connect() -> Result<Connection, String> {
-    Connection::system().map_err(|_| "no_udisks".to_string())
+    block_on(Connection::system()).map_err(|_| "no_udisks".to_string())
 }
 
 fn objects(c: &Connection) -> Result<Objects, String> {
-    let reply = c
-        .call_method(
-            Some(DEST),
-            "/org/freedesktop/UDisks2",
-            Some("org.freedesktop.DBus.ObjectManager"),
-            "GetManagedObjects",
-            &(),
-        )
-        .map_err(|_| "no_udisks".to_string())?;
+    let reply = block_on(c.call_method(
+        Some(DEST),
+        "/org/freedesktop/UDisks2",
+        Some("org.freedesktop.DBus.ObjectManager"),
+        "GetManagedObjects",
+        &(),
+    ))
+    .map_err(|_| "no_udisks".to_string())?;
     reply
         .body()
         .deserialize::<Objects>()
@@ -53,31 +51,31 @@ fn objects(c: &Connection) -> Result<Objects, String> {
 
 fn s(p: &Props, k: &str) -> String {
     match p.get(k).map(|v| &**v) {
-        Some(Value::Str(x)) => x.to_string(),
+        Some(Variant::Str(x)) => x.to_string(),
         _ => String::new(),
     }
 }
 fn b(p: &Props, k: &str) -> bool {
-    matches!(p.get(k).map(|v| &**v), Some(Value::Bool(true)))
+    matches!(p.get(k).map(|v| &**v), Some(Variant::Bool(true)))
 }
 fn t(p: &Props, k: &str) -> u64 {
     match p.get(k).map(|v| &**v) {
-        Some(Value::U64(x)) => *x,
+        Some(Variant::U64(x)) => *x,
         _ => 0,
     }
 }
 fn o(p: &Props, k: &str) -> String {
     match p.get(k).map(|v| &**v) {
-        Some(Value::ObjectPath(x)) => x.to_string(),
+        Some(Variant::ObjectPath(x)) => x.to_string(),
         _ => String::new(),
     }
 }
 /// A byte string (ay), without its final NUL.
-fn bytes_of(v: &Value) -> String {
+fn bytes_of(v: &Variant) -> String {
     let mut out = Vec::new();
-    if let Value::Array(a) = v {
+    if let Variant::Array(a) = v {
         for x in a.iter() {
-            if let Value::U8(c) = x {
+            if let Variant::U8(c) = x {
                 out.push(*c);
             }
         }
@@ -89,7 +87,7 @@ fn bytes_of(v: &Value) -> String {
 }
 fn mount_points(p: Option<&Props>) -> Vec<String> {
     match p.and_then(|p| p.get("MountPoints")).map(|v| &**v) {
-        Some(Value::Array(a)) => a.iter().map(bytes_of).filter(|m| !m.is_empty()).collect(),
+        Some(Variant::Array(a)) => a.iter().map(bytes_of).filter(|m| !m.is_empty()).collect(),
         _ => Vec::new(),
     }
 }
@@ -183,22 +181,24 @@ fn drives_in(objs: &Objects, all: bool) -> Vec<Drive> {
 /// udisks2 errors as the codes the window translates; anything else is
 /// `otherwise: <udisks2's message>` (shown under "Details").
 fn code(e: zbus::Error, otherwise: &str) -> String {
-    if let zbus::Error::MethodError(name, msg, _) = &e {
-        let n = name.as_str();
-        let m = msg.as_deref().unwrap_or("");
-        // the user said no; without "Dismissed" it is the system that does
-        if n.ends_with(".NotAuthorizedDismissed") || n.ends_with(".Cancelled") {
-            return "cancelled".into();
-        }
-        if n.contains("NotAuthorized") {
-            return "permission".into();
-        }
-        if n.ends_with(".DeviceBusy") || m.contains("busy") {
-            return format!("busy: {m}");
-        }
-        return format!("{otherwise}: {m}");
+    let (n, m) = match &e {
+        zbus::Error::MethodError(name, msg, _) => (name.as_ref(), msg.as_deref()),
+        // the same, for the errors that D-Bus itself names
+        zbus::Error::FDO(e) => (e.name(), e.description()),
+        _ => return format!("{otherwise}: {e}"),
+    };
+    let (n, m) = (n.as_str(), m.unwrap_or(""));
+    // the user said no; without "Dismissed" it is the system that does
+    if n.ends_with(".NotAuthorizedDismissed") || n.ends_with(".Cancelled") {
+        return "cancelled".into();
     }
-    format!("{otherwise}: {e}")
+    if n.contains("NotAuthorized") {
+        return "permission".into();
+    }
+    if n.ends_with(".DeviceBusy") || m.contains("busy") {
+        return format!("busy: {m}");
+    }
+    format!("{otherwise}: {m}")
 }
 
 struct Open {
@@ -238,8 +238,8 @@ impl Held {
         let path = &path;
         let mut unmounted = false;
         if !mount_points(ifaces.get(FS)).is_empty() {
-            let opts: HashMap<&str, Value> = HashMap::new();
-            c.call_method(Some(DEST), path, Some(FS), "Unmount", &(opts,))
+            let opts: HashMap<&str, Variant> = HashMap::new();
+            block_on(c.call_method(Some(DEST), path, Some(FS), "Unmount", &(opts,)))
                 .map_err(|e| code(e, "unmount_failed"))?;
             unmounted = true;
             self.ours.lock().unwrap().insert(dev.to_string());
@@ -247,19 +247,19 @@ impl Held {
             // with this name is not of this one
             self.keep.lock().unwrap().remove(dev);
         }
-        let mut opts: HashMap<&str, Value> = HashMap::new();
-        opts.insert("flags", Value::I32(libc::O_EXCL));
-        let reply = c
-            .call_method(Some(DEST), path, Some(BLOCK), "OpenDevice", &("rw", opts))
-            .map_err(|e| {
-                let c2 = code(e, "open_failed");
-                // Leave it as it was: mounted.
-                if unmounted && mount(&c, path).is_ok() {
-                    self.ours.lock().unwrap().remove(dev);
-                }
-                c2
-            })?;
-        let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
+        let mut opts: HashMap<&str, Variant> = HashMap::new();
+        opts.insert("flags", Variant::I32(libc::O_EXCL));
+        let reply =
+            block_on(c.call_method(Some(DEST), path, Some(BLOCK), "OpenDevice", &("rw", opts)))
+                .map_err(|e| {
+                    let c2 = code(e, "open_failed");
+                    // Leave it as it was: mounted.
+                    if unmounted && mount(&c, path).is_ok() {
+                        self.ours.lock().unwrap().remove(dev);
+                    }
+                    c2
+                })?;
+        let fd: zbus::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
         // try_clone's copy is close-on-exec: no program the app starts gets
         // it; the engine, in this process, works on a copy of it (--fd).
         let fd = File::from(OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?);
@@ -398,9 +398,8 @@ fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, P
 }
 
 fn mount(c: &Connection, path: &OwnedObjectPath) -> Result<(), zbus::Error> {
-    let opts: HashMap<&str, Value> = HashMap::new();
-    c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,))
-        .map(|_| ())
+    let opts: HashMap<&str, Variant> = HashMap::new();
+    block_on(c.call_method(Some(DEST), path, Some(FS), "Mount", &(opts,))).map(|_| ())
 }
 
 #[cfg(test)]
@@ -431,14 +430,14 @@ mod tests {
             let name = dev.rsplit('/').next().unwrap();
             OwnedObjectPath::try_from(format!("/org/freedesktop/UDisks2/{kind}/{name}")).unwrap()
         };
-        let props = |all: Vec<(&str, Value)>| -> Props {
-            let own = |(k, v): (&str, Value)| (k.to_string(), v.try_into().unwrap());
+        let props = |all: Vec<(&str, Variant)>| -> Props {
+            let own = |(k, v): (&str, Variant)| (k.to_string(), v.try_into().unwrap());
             all.into_iter().map(own).collect()
         };
         let device = [dev.as_bytes(), b"\0"].concat();
         let block = props(vec![
             ("Device", device.into()),
-            ("Drive", Value::from(path("drives"))),
+            ("Drive", Variant::from(path("drives"))),
             ("IdUsage", "filesystem".into()),
             ("IdType", "exfat".into()),
             ("Size", 1024u64.into()),
@@ -476,6 +475,20 @@ mod tests {
         let drives = drives_in(&objs, true);
         let order: Vec<_> = drives.iter().map(|d| &d.device[5..]).collect();
         assert_eq!(order, ["loop1p1", "loop2", "loop10", "sda2", "sda10"]);
+    }
+
+    // Whoever answers with an error of D-Bus' own says why as udisks2 does:
+    // a drive in use is still tried again, and the rest is shown without the
+    // error's name.
+    #[test]
+    fn an_error_of_dbus_itself_is_read_as_one_of_udisks2() {
+        let failed = |m: &str| zbus::fdo::Error::Failed(m.into()).into();
+        let busy = "target is busy";
+        assert_eq!(
+            code(failed(busy), "unmount_failed"),
+            format!("busy: {busy}")
+        );
+        assert_eq!(code(failed("no"), "open_failed"), "open_failed: no");
     }
 
     // The password is asked for once: every run reuses the descriptor
