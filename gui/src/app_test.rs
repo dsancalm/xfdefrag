@@ -2444,6 +2444,34 @@ fn the_queue_waits_for_its_drive_and_is_not_for_another() {
     assert!(b.app.data().copy_queue.is_empty());
 }
 
+// The files copied before the failure were on the first one, and the second was
+// said to have them.
+#[test]
+fn what_was_copied_to_a_drive_is_not_said_of_the_next_one() {
+    let b = Bench::unopened();
+    plug(&b, 1);
+    b.choose(usb());
+    let n = Cell::new(0);
+    copy(
+        &b,
+        &[("/a", 1000), ("/b", 1000), ("/c", 1000)],
+        move |send| {
+            if n.replace(n.get() + 1) == 0 {
+                return Ok(0);
+            }
+            send(error("io"));
+            Ok(1)
+        },
+    );
+    says(&b.screen(), "Copiados antes del fallo: 1 de 3");
+    back(&b);
+    plug(&b, 2);
+    *b.sys().open.borrow_mut() = Rc::new(|_| now(Err("in_use: Fotos: busy".into())));
+    b.choose(usb());
+    assert!(b.app.data().problem.is_some());
+    never_says(&b.screen(), "Copiados antes del fallo");
+}
+
 // It said to repair it with the system and kept it open: "Device or resource
 // busy".
 #[test]

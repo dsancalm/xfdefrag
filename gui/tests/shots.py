@@ -413,7 +413,10 @@ def copy_now(s, tx):
 def percent(s):
     """What the progress bar says to a screen reader; -1 if there is none."""
     bars = s.all("progress")
-    return s.value(bars[0]) if bars else -1
+    try:
+        return s.value(bars[0]) if bars else -1
+    except dbus.DBusException:
+        return -1  # it has just gone
 
 
 IGNORE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)

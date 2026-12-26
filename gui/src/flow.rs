@@ -962,7 +962,6 @@ impl<S: System> App<S> {
             // the files waiting were for another
             if d.queue_of.take().is_some_and(|of| !of.may_be(&id)) {
                 d.copy_queue = vec![];
-                d.copy_cut = None;
             }
             d.identity = Some(id);
             Ok(())
@@ -1212,13 +1211,13 @@ impl<S: System> App<S> {
             d.analysis = None;
             d.plan = None;
             d.work = None;
+            d.copy_cut = None; // those are on the drive before
             d.consolidate = false;
             // kept if it is the same drive, plugged in again: ask_for sees
             d.queue_of = d.identity.take().or(d.queue_of.take());
             if d.queue_of.is_none() || !d.is_device() {
                 d.queue_of = None;
                 d.copy_queue = vec![];
-                d.copy_cut = None;
             }
         });
         self.analyze().await;
