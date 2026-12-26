@@ -4,6 +4,12 @@ Lo que cambia en cada versión para quien usa la app. Lo escribe el workflow de 
 los PR, y es también el texto de cada *release*: no lo cambies a mano. Las anteriores a la 1.7.0 están en
 [Releases](https://github.com/dsancalm/xfdefrag/releases).
 
+## 1.7.1
+
+### Arreglos
+
+- El mapa vuelve a verse y a moverse en macOS, y los huecos al copiar se leen ([#67](https://github.com/dsancalm/xfdefrag/pull/67))
+
 ## 1.7.0
 
 La ventana está hecha de nuevo con [Slint](https://slint.dev), en vez de con una página web por dentro.
