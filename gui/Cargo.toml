@@ -23,7 +23,7 @@ libc = "0.2"
 xfdefrag-engine = { path = "../rust/engine" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5"
+zbus = "6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Metal: there the software renderer paints the whole window in every frame
