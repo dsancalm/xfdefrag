@@ -365,6 +365,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("progress.safeCheck", "Solo falta comprobar la unidad. No la desconectes todavía.", "Only checking the drive is left. Don’t unplug it yet."),
     ("progress.safeLeft", "Quedan unos {a}", "About {a} left"),
     ("progress.safeSoon", "Quedan unos segundos", "A few seconds left"),
+    ("progress.safeLate", "Esperando a que la unidad termine de escribir…", "Waiting for the drive to finish writing…"),
     ("progress.safeUnknown", "Calculando el tiempo que queda…", "Working out the time left…"),
     ("progress.stopCopyHelp", "Se detiene enseguida y borra lo que lleva copiado de este archivo. Los demás quedan enteros.", "It stops right away and deletes what it has copied of this file. The others stay whole."),
     ("progress.stoppingHelp", "Deshaciendo el movimiento en curso. No desconectes la unidad todavía.", "Undoing the move in progress. Don’t unplug the drive yet."),

@@ -1927,8 +1927,13 @@ fn stop_waits_for_the_file_being_moved_and_says_how_long_second_by_second() {
         // the drive takes in what was written, and the engine says nothing
         me.advance(7.0);
         says(&me.screen(), "Quedan unos 2 min 3 s");
-        me.advance(200.0);
+        me.advance(125.0);
         says(&me.screen(), "Quedan unos segundos");
+        me.advance(60.0);
+        says(
+            &me.screen(),
+            "Esperando a que la unidad termine de escribir",
+        );
         send(with(moving(1000), json!({ "phase": "done", "path": "" })));
         let text = me.screen();
         says(&text, "Solo falta comprobar la unidad");

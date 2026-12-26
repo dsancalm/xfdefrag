@@ -1502,6 +1502,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_stop_left(match d.stops_at.map(|at| at - now) {
         _ if checking => SharedString::default(),
         None => t("progress.safeUnknown").into(),
+        // the drive takes in what was written, and nobody knows how long that is
+        Some(left) if left < -5.0 => t("progress.safeLate").into(),
         Some(left) if left < 1.0 => t("progress.safeSoon").into(),
         Some(left) => tv("progress.safeLeft", &[("a", countdown(left))]).into(),
     });

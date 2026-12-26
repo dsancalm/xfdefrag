@@ -8,8 +8,8 @@ use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
-    cl_busy, node_find_extent, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS,
-    OWNER_NONE,
+    cl_busy, node_find_extent, node_path, vol_free_count, Node, Vol, NF_MOVABLE, N_DIR, N_ROOT,
+    N_SYS, OWNER_NONE,
 };
 
 /// What `ui_cells` marks on the live map (not `--json` events).
@@ -58,8 +58,9 @@ pub struct Target {
 /// owner until it is done (a copy takes them only once all is written).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Step {
-    /// the file it moves
+    /// the file it moves, from this cluster of it on
     pub ni: u32,
+    pub lidx: u32,
     pub start: u32,
     pub end: u32,
     /// written so far: [start, written)
@@ -310,12 +311,23 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     }
 }
 
+/// How many of the `n` clusters of a file from `l` on hold data: the rest of an
+/// exFAT file with room set aside is not copied (`copy_data`).
+fn with_data(v: &Vol, f: &Node, l: u32, n: u32) -> u32 {
+    let data = f.valid.div_ceil(u64::from(v.cs));
+    data.saturating_sub(u64::from(l)).min(u64::from(n)) as u32
+}
+
 /// What is left until the file under way is in its place: clusters to write and
 /// steps. An estimate: a file with no room to slide is copied twice.
 fn left_of_file(l: &Live, v: &Vol) -> (u32, u32) {
     let s = &l.step;
-    let moving = s.end - s.start;
-    let (mut left, mut steps) = (s.end.saturating_sub(s.written), u32::from(moving > 0));
+    let moving = match v.nodes.get(s.ni as usize) {
+        Some(f) => with_data(v, f, s.lidx, s.end - s.start),
+        None => 0,
+    };
+    let mut left = (s.start + moving).saturating_sub(s.written);
+    let mut steps = u32::from(s.end > s.start);
     let Some(t) = l.target else {
         return (left, steps);
     };
@@ -323,7 +335,7 @@ fn left_of_file(l: &Live, v: &Vol) -> (u32, u32) {
     let end = t.start + f.nclusters;
     // its own clusters that are elsewhere, but for those the step puts in place
     let away = f.ext.iter().filter(|e| e.pstart != t.start + e.lstart);
-    let mut own: u32 = away.map(|e| e.len).sum();
+    let mut own: u32 = away.map(|e| with_data(v, f, e.lstart, e.len)).sum();
     if s.ni == t.ni && (t.start..end).contains(&s.start) {
         own = own.saturating_sub(moving);
     }
@@ -347,7 +359,8 @@ fn left_of_file(l: &Live, v: &Vol) -> (u32, u32) {
         } else {
             c - from
         };
-        if moving == 0 || o != s.ni {
+        let there = with_data(v, g, 0, there);
+        if s.end == s.start || o != s.ni {
             left += there;
             steps += 1;
         } else {
@@ -472,6 +485,7 @@ pub fn ui_copy_begin(v: &Vol, first: u32, ncl: u32, size: u64) {
             hl: vec![0; ncells as usize],
             step: Step {
                 ni: OWNER_NONE,
+                lidx: 0,
                 start: first,
                 end: first.wrapping_add(ncl),
                 written: first,
@@ -587,6 +601,7 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
             .is_some_and(|t| t.ni == ni && t.start.wrapping_add(lidx) == dst);
         l.step = Step {
             ni,
+            lidx,
             start: dst,
             end: dst.wrapping_add(n),
             written: dst,
@@ -621,7 +636,7 @@ mod tests {
     use crate::disk::Disk;
     use crate::out::Run;
     use crate::util::bit_set;
-    use crate::vol::{Extent, Node, N_FILE};
+    use crate::vol::{Extent, N_FILE};
     use serde_json::{json, Value};
 
     fn node(ntype: u8, flags: u8, ext: &[(u32, u32)]) -> Node {
@@ -951,6 +966,8 @@ mod tests {
         v.nodes.push(node(N_FILE, NF_MOVABLE, &[(10, 4), (20, 4)]));
         v.nodes.push(node(N_FILE, NF_MOVABLE, &[(14, 3)]));
         (v.nodes[1].nclusters, v.nodes[2].nclusters) = (8, 3);
+        // the last cluster of the first one is only set aside: it is not copied
+        (v.nodes[1].valid, v.nodes[2].valid) = (7 * 512 - 1, 3 * 512);
         for (c, o) in [(10..14, 1), (20..24, 1), (14..17, 2)] {
             c.for_each(|c: u32| v.owner[(c - 2) as usize] = o);
         }
@@ -967,7 +984,7 @@ mod tests {
         (14..17).for_each(|c: u32| v.owner[(c - 2) as usize] = OWNER_NONE);
         ui_cells(&v, EV_DONE, 30, 3);
         ui_step(&v, 1, 4, 4, 14);
-        ui_cells(&v, EV_WRITE, 14, 4); // all written, not yet checked
+        ui_cells(&v, EV_WRITE, 14, 3); // all written, not yet checked
         ui_live_end(&v);
         let ev = out::uninstall().unwrap_or_default().events();
         let cs = u64::from(v.cs);
@@ -985,9 +1002,9 @@ mod tests {
             said,
             [
                 (None, None),
-                left(7, 2),
-                left(5, 2),
-                left(4, 1),
+                left(6, 2),
+                left(4, 2),
+                left(3, 1),
                 left(0, 1),
                 (None, None)
             ]

@@ -2423,7 +2423,7 @@ mod u2_tests {
     #[test]
     fn a_stop_after_the_file_under_way_loses_nothing_of_what_was_copied() {
         for fs in ["exfat", "fat32"] {
-            let img = temp_img(fs, &fat32_image());
+            let img = temp_img(&format!("stop-after-{fs}"), &fat32_image());
             let f = OpenOptions::new().write(true).open(&img.0).expect("open");
             f.set_len(72 << 20).expect("grow");
             let p = img.0.to_str().unwrap_or("");
@@ -2435,7 +2435,7 @@ mod u2_tests {
             };
             ok(&["format", "-y", "--type", fs, "--unit", "1024", p]);
             // each after a gap: none is in pieces, and they can be gathered
-            let src = temp_img("src", &[7; 5 << 10]);
+            let src = temp_img("stop-after-src", &[7; 5 << 10]);
             for (name, start) in [("A", "3000"), ("B", "4000"), ("C", "5000")] {
                 let to = format!("{p}:/{name}");
                 let from = src.0.to_str().unwrap_or("");
