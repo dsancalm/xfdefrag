@@ -360,6 +360,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("result.lead", "Terminado en {a}.", "Finished in {a}."),
     ("result.mountLater", "La unidad se vuelve a montar cuando vuelvas a la lista de unidades o cierres la app.", "The drive is mounted again when you go back to the list of drives or close the app."),
     ("result.kept", "XFDefrag dejó la unidad sin montar porque encontró un problema. Vuelve a analizarla para ver qué necesita.", "XFDefrag left the drive unmounted because it found a problem. Analyze it again to see what it needs."),
+    ("result.keptIo", "La unidad queda sin montar. Para usarla con el sistema, desconéctala y vuelve a conectarla.", "The drive is left unmounted. To use it with the system, unplug it and plug it in again."),
     ("result.stoppedTitle", "Detenido antes de terminar", "Stopped before finishing"),
     ("result.stoppedLead", "Lo detuviste tras {a}. Los archivos están enteros.", "You stopped it after {a}. The files are whole."),
     ("result.planChanged", "La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo en cuanto lo notó. Lo que ya había movido sigue movido y los archivos están enteros.", "The drive changed after the plan was worked out, so XFDefrag stopped as soon as it noticed. What it had already moved stays moved, and the files are whole."),

@@ -728,9 +728,12 @@ fn the_one_way_out_for_an_old_fat_drive_is_to_format_it() {
     assert_eq!(b.app.data().screen, Screen::Format);
 }
 
+// It may be only the cable, and that comes first; but with a bad sector in its
+// tables nothing else in the app mends it. It was left unmounted without a word.
 #[test]
-fn a_drive_that_cannot_be_read_is_not_offered_for_formatting_it_may_be_only_the_cable() {
+fn a_drive_that_cannot_be_read_can_be_tried_again_or_formatted_and_is_said_to_be_unmounted() {
     let b = Bench::new();
+    b.sys().state.set(Released::Kept);
     b.engine(|_, send| {
         send(error("io"));
         Ok(1)
@@ -738,7 +741,9 @@ fn a_drive_that_cannot_be_read_is_not_offered_for_formatting_it_may_be_only_the_
     b.choose(usb());
     let said = b.screen();
     says(&said, "bien conectada");
-    never_says(&said, "Formatear");
+    says(&said, "Probar otra vez");
+    says(&said, "Formatear…");
+    says(&said, "La unidad queda sin montar");
 }
 
 #[test]

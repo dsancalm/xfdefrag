@@ -11,7 +11,7 @@ use std::task::{Context, Waker};
 
 use crate::flow::{
     base, dir_of, label_ok, released_note, App, Data, Drive as FlowDrive, FormatFs, FormatSize,
-    Info, Kind, Problem, RecoverKind, System,
+    Info, Kind, Problem, RecoverKind, Released, System,
 };
 use crate::gaps::{cell_of, clusters_of, gaps_for};
 use crate::i18n::{
@@ -742,7 +742,8 @@ impl<S: System> View<S> {
             p.fault = fault(d, title.into(), problem, &d.details);
             // with a bad connection it is not the drive that has something wrong
             let kept = match &*problem.code {
-                "io" | "not_open" => "",
+                "not_open" => "",
+                "io" if d.released == Released::Kept => t("result.keptIo"),
                 _ => released_note(d.released),
             };
             p.remarks = remarks([cut_note(d), kept.into()]);
@@ -758,9 +759,10 @@ impl<S: System> View<S> {
                 };
                 p.go = t(label).into();
                 p.go_enabled = true;
-                // only for what a format mends: a damaged or half-formatted volume; one with no
-                // FAT or exFAT boot sector it cannot (the engine finds no volume there)
-                if ["unsupported", "inconsistent"].contains(&&*problem.code) {
+                // only for what a format mends: a damaged or half-formatted volume, or a sector
+                // of its tables that cannot be read; one with no FAT or exFAT boot sector it
+                // cannot (the engine finds no volume there)
+                if ["unsupported", "inconsistent", "io"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
                 }
             }
