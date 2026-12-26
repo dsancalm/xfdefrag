@@ -3,13 +3,13 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::defrag::{free_runs, node_needs_flag, pick_outside, self_shift};
+use crate::defrag::{free_runs, node_needs_flag, rehearse};
 use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
 use crate::vol::{
-    cl_busy, node_find_extent, node_path, vol_free_count, Node, Vol, NF_MOVABLE, N_DIR, N_ROOT,
-    N_SYS, OWNER_NONE,
+    cl_busy, node_find_extent, node_path, vol_free_count, Vol, NF_MOVABLE, N_DIR, N_ROOT, N_SYS,
+    OWNER_NONE,
 };
 
 /// What `ui_cells` marks on the live map (not `--json` events).
@@ -32,6 +32,8 @@ pub struct Live {
     pub hl: Vec<u8>,
     pub target: Option<Target>,
     pub step: Step,
+    /// asked to stop after the file under way: what `rehearse` says
+    pub ends: Option<(u64, u64, u64)>,
     /// seconds between `progress` events (INTERVAL; 0 in tests: all)
     pub every: f64,
     pub last: f64,
@@ -67,6 +69,8 @@ pub struct Step {
     pub written: u32,
     /// the class of what is written
     pub class: u8,
+    /// bytes copied before it
+    pub before: u64,
 }
 
 // ------------------------------------------------------------------
@@ -311,102 +315,6 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     }
 }
 
-/// How many of the `n` clusters of a file from `l` on hold data: the rest of an
-/// exFAT file with room set aside is not copied (`copy_data`).
-fn with_data(v: &Vol, f: &Node, l: u32, n: u32) -> u32 {
-    let data = f.valid.div_ceil(u64::from(v.cs));
-    data.saturating_sub(u64::from(l)).min(u64::from(n)) as u32
-}
-
-/// What is left until the file under way is in its place: clusters to write and
-/// steps. An estimate of what `place` will do, piece by piece.
-fn left_of_file(l: &Live, v: &Vol) -> (u64, u32) {
-    let s = &l.step;
-    let under_way = s.end > s.start;
-    let moving = match v.nodes.get(s.ni as usize) {
-        Some(f) => with_data(v, f, s.lidx, s.end - s.start),
-        None => 0,
-    };
-    let mut left = u64::from((s.start + moving).saturating_sub(s.written));
-    let mut steps = u32::from(under_way);
-    let Some(t) = l.target else {
-        return (left, steps);
-    };
-    let f = &v.nodes[t.ni as usize];
-    // what the step takes is counted already, wherever it goes
-    let mut taken = 0;
-    if under_way && s.ni == t.ni {
-        taken += u64::from(moving);
-    }
-    let mut from = 0..0; // where the step takes them
-    let g = v.nodes.get(s.ni as usize);
-    if let Some(e) = g.and_then(|g| g.ext.iter().rev().find(|e| e.lstart <= s.lidx)) {
-        let at = e.pstart + (s.lidx - e.lstart);
-        from = at..at + (s.end - s.start);
-    }
-    let mut after = 0;
-    let mut room = None;
-    let (mut run, mut whole) = (None, OWNER_NONE);
-    let (mut gap, mut own) = (0, 0); // clusters of the last gap, and of its own since
-    for e in &f.ext {
-        let at = t.start + e.lstart;
-        if e.pstart == at {
-            run = None;
-            continue;
-        }
-        let data = u64::from(with_data(v, f, e.lstart, e.len));
-        after += data;
-        // over itself: out and back if that takes fewer steps and there is room
-        let shift = self_shift(e, at);
-        let mut hops = false;
-        if shift != 0 && e.len.div_ceil(shift) > 4 {
-            let free = || pick_outside(v, t.start, f.nclusters, f.nclusters);
-            let out = *room.get_or_insert_with(|| free().map_or(0, |r| r.1));
-            hops = out > shift;
-            if hops {
-                after += data;
-                steps += 2 * e.len.div_ceil(out);
-            }
-        }
-        for c in at..at + e.len {
-            if under_way && s.ni == t.ni && (s.start..s.end).contains(&c) {
-                run = None;
-                continue;
-            }
-            let o = v.owner[(c - 2) as usize];
-            let new = run.replace(o) != Some(o);
-            if new && o != t.ni {
-                gap = 0;
-            }
-            if o == t.ni {
-                // it goes as fast as the last gap lets it, one after another
-                own = if new { 0 } else { own };
-                let piece = [shift, gap].into_iter().filter(|&n| n > 0).min();
-                steps += u32::from(!hops && own % piece.unwrap_or(u32::MAX) == 0);
-                own += 1;
-                continue;
-            }
-            gap += 1;
-            steps += u32::from(new && !hops);
-            if o == OWNER_NONE || from.contains(&c) {
-                continue;
-            }
-            // what other files have there goes first: whole if in one piece
-            let g = &v.nodes[o as usize];
-            if g.ext.len() > 1 {
-                after += 1;
-                steps += u32::from(new);
-            } else if whole != o {
-                whole = o;
-                after += u64::from(with_data(v, g, 0, g.nclusters));
-                steps += 1;
-            }
-        }
-    }
-    left += after.saturating_sub(taken);
-    (left, steps)
-}
-
 /// `draw_json`: the `progress` event at time `t`. `last`: asked to stop after
 /// the file under way.
 fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
@@ -435,9 +343,9 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
     if !last || stop || l.finished {
         return ev;
     }
-    let (left, steps) = left_of_file(l, v);
-    ev.u64("stop_bytes", left * u64::from(v.cs))
-        .u64("stop_steps", u64::from(steps))
+    let (bytes, steps, _) = l.ends.unwrap_or_default();
+    ev.u64("stop_bytes", bytes.saturating_sub(st.bytes_copied))
+        .u64("stop_steps", steps.saturating_sub(u64::from(st.moves)))
 }
 
 /// The fields of the `progress` event of `copy` and `format`: `done` bytes of
@@ -468,6 +376,17 @@ fn interval() -> f64 {
 /// (`force`: always). Each shows what was read and written since the one
 /// before, so nothing stays marked once the work is elsewhere.
 fn draw(v: &Vol, force: bool) {
+    let moves = u64::from(v.stats.unwrap_or_default().moves);
+    let asked = out::with_run(|r| {
+        let l = &r.live;
+        let last = r.stop_after_file.load(Ordering::SeqCst) && !r.stop.load(Ordering::SeqCst);
+        let known = l.ends.is_some_and(|(_, _, again)| moves < again);
+        (last && !l.finished && !known).then_some((l.target, l.step))
+    });
+    if let Some((target, step)) = asked {
+        let ends = rehearse(v, target, &step);
+        out::with_run(|r| r.live.ends = Some(ends));
+    }
     let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
@@ -527,6 +446,7 @@ pub fn ui_copy_begin(v: &Vol, first: u32, ncl: u32, size: u64) {
                 end: first.wrapping_add(ncl),
                 written: first,
                 class: C_USED,
+                before: 0,
             },
             every: interval(),
             t0: now_seconds(),
@@ -624,7 +544,10 @@ pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
 /// File `ni` is being put in one piece from cluster `start` on (None: that
 /// ended, whether it could be done or not).
 pub fn ui_target(target: Option<Target>) {
-    out::with_run(|r| r.live.target = target);
+    out::with_run(|r| {
+        r.live.target = target;
+        r.live.ends = None;
+    });
 }
 
 /// A step begins: logical clusters [lidx, lidx+n) of node `ni` go to
@@ -633,6 +556,9 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
     let whole = n == v.nodes[ni as usize].nclusters;
     out::with_run(|r| {
         let l = &mut r.live;
+        if l.target.is_none() {
+            l.ends = None; // a file moved whole, in this step
+        }
         let placed = l
             .target
             .is_some_and(|t| t.ni == ni && t.start.wrapping_add(lidx) == dst);
@@ -643,6 +569,7 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
             end: dst.wrapping_add(n),
             written: dst,
             class: if whole || placed { C_USED } else { C_FRAG },
+            before: v.stats.unwrap_or_default().bytes_copied,
         };
     });
 }
@@ -673,7 +600,7 @@ mod tests {
     use crate::disk::Disk;
     use crate::out::Run;
     use crate::util::bit_set;
-    use crate::vol::{Extent, N_FILE};
+    use crate::vol::{Extent, Node, N_FILE};
     use serde_json::{json, Value};
 
     fn node(ntype: u8, flags: u8, ext: &[(u32, u32)]) -> Node {
@@ -989,82 +916,33 @@ mod tests {
         assert_eq!(ev[3]["phase"], "done");
     }
 
-    // The app counts down to the moment it can stop: what this file still needs,
-    // not what the whole work does.
+    // The app counts down to the moment it can stop, once it is asked to.
     #[test]
     fn asked_to_stop_after_the_file_it_says_what_is_left_of_it() {
         out::install(Run::default());
         let mut v = small_vol();
-        // a file in pieces 10-13 and 20-23 that goes to 10-17, where another
-        // one has 2 of its 3 clusters, 14-16 being in one piece
-        v.ncl = 40;
-        v.owner = vec![OWNER_NONE; 40];
-        v.nodes.truncate(1);
-        v.nodes.push(node(N_FILE, NF_MOVABLE, &[(10, 4), (20, 4)]));
-        v.nodes.push(node(N_FILE, NF_MOVABLE, &[(14, 3)]));
-        (v.nodes[1].nclusters, v.nodes[2].nclusters) = (8, 3);
-        // the last cluster of the first one is only set aside: it is not copied
-        (v.nodes[1].valid, v.nodes[2].valid) = (7 * 512 - 1, 3 * 512);
-        for (c, o) in [(10..14, 1), (20..24, 1), (14..17, 2)] {
-            c.for_each(|c: u32| v.owner[(c - 2) as usize] = o);
-        }
+        v.ncl = 20;
+        v.owner.resize(20, OWNER_NONE);
+        v.stats = Some(DfStats::default());
+        // of its two clusters, the last one is only set aside: it is not copied
+        (v.nodes[2].nclusters, v.nodes[2].valid) = (2, 512);
         ui_live_begin(&v);
         out::with_run(|r| r.live.every = 0.0);
-        ui_phase("defragment", Some("/a"), 1, 1);
-        ui_target(Some(Target { ni: 1, start: 10 }));
-        ui_redraw(&v); // not asked yet
+        ui_step(&v, 2, 0, 2, 12);
+        ui_cells(&v, EV_READ, 4, 1); // not asked yet
         out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
-        ui_redraw(&v); // both files to move
-        ui_step(&v, 2, 0, 3, 30);
-        ui_cells(&v, EV_WRITE, 30, 2); // the other one is on its way out
-        v.nodes[2].ext[0].pstart = 30;
-        (14..17).for_each(|c: u32| v.owner[(c - 2) as usize] = OWNER_NONE);
-        ui_cells(&v, EV_DONE, 30, 3);
-        ui_step(&v, 1, 4, 4, 14);
-        ui_cells(&v, EV_WRITE, 14, 3); // all written, not yet checked
-
-        // each side of 13-14, in place, the other file has a piece: one leaves
-        v.nodes[1] = node(N_FILE, NF_MOVABLE, &[(30, 3), (13, 2), (36, 3)]);
-        v.nodes[2] = node(N_FILE, NF_MOVABLE, &[(10, 3), (15, 3)]);
-        (v.nodes[1].nclusters, v.nodes[2].nclusters) = (8, 6);
-        (v.nodes[1].valid, v.nodes[2].valid) = (8 * 512, 6 * 512);
-        v.owner = vec![OWNER_NONE; 40];
-        for (c, o) in [
-            (10..13, 2),
-            (13..15, 1),
-            (15..18, 2),
-            (30..33, 1),
-            (36..39, 1),
-        ] {
-            c.for_each(|c: u32| v.owner[(c - 2) as usize] = o);
-        }
-        ui_step(&v, 2, 0, 3, 22);
-        ui_cells(&v, EV_WRITE, 22, 1);
+        ui_cells(&v, EV_WRITE, 12, 1);
+        v.stats = Some(DfStats {
+            bytes_copied: 512,
+            ..DfStats::default()
+        });
+        ui_redraw(&v); // all written, not yet checked
         ui_live_end(&v);
         let ev = out::uninstall().unwrap_or_default().events();
-        let cs = u64::from(v.cs);
-        let said: Vec<_> = ev[2..]
-            .iter()
-            .map(|e| {
-                (
-                    e["stop_bytes"].as_u64().map(|b| b / cs),
-                    e["stop_steps"].as_u64(),
-                )
-            })
-            .collect();
-        let left = |cl, steps| (Some(cl), Some(steps));
-        assert_eq!(
-            said,
-            [
-                (None, None),
-                left(6, 3), // 17, which is free, goes on its own
-                left(4, 3),
-                left(3, 1),
-                left(0, 1),
-                left(11, 4), // both pieces out, and in the two of the file
-                (None, None)
-            ]
-        );
+        let said = |e: &serde_json::Value| (e["stop_bytes"].as_u64(), e["stop_steps"].as_u64());
+        let said: Vec<_> = ev[2..].iter().map(said).collect();
+        let left = |bytes| (Some(bytes), Some(1));
+        assert_eq!(said, [(None, None), left(512), left(0), (None, None)]);
     }
 
     #[test]

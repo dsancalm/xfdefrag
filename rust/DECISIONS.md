@@ -478,15 +478,17 @@ deshacía el paso en curso. Al agrupar el espacio libre se empieza por los archi
 paró al 4 %, el primero no había terminado y el disco quedó como al principio.
 Decision: `RunOpts::stop_after_file`. Con él, `defrag` termina el archivo en curso, no empieza otro y
 acaba con 3. Los `progress` llevan desde entonces `stop_bytes` y `stop_steps`, lo que falta hasta ese
-momento (`left_of_file` en `report.rs`), y con eso la app calcula el tiempo con el ritmo que ya había
-medido (ADR-025). Lo enseña en un aviso rojo, en una cuenta atrás que va con el reloj de la ventana,
-porque el motor puede callar varios segundos mientras la unidad escribe. El primer «Detener» es ese;
-el botón pasa a «Detener ya», que es la parada de siempre (`stop`). Cerrar la app, marcar archivos y
-copiar a la unidad siguen parando enseguida. Se descartó dejar el archivo partido donde se parara: un
-disco sin nada fragmentado acabaría con un archivo en dos piezas.
-Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. El tiempo es una
-estimación: `left_of_file` cuenta los pasos que dará `place` sin simularlo, y casi siempre se desvía
-menos de un 25 % (1.900 discos al azar; `what_is_left_of_a_file_in_pieces…` los compara con los reales).
-Es un campo de `RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo
-prueba `a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas
-en exFAT y en FAT32.
+momento, y con eso la app calcula el tiempo con el ritmo que ya había medido (ADR-025). Lo enseña en un
+aviso rojo, en una cuenta atrás que va con el reloj de la ventana, porque el motor puede callar varios
+segundos mientras la unidad escribe. El primer «Detener» es ese; el botón pasa a «Detener ya», que es la
+parada de siempre (`stop`). Cerrar la app, marcar archivos y copiar a la unidad siguen parando enseguida.
+Lo que falta no se estima: `rehearse` (`defrag.rs`) ejecuta el mismo `place` en una copia del modelo, sin
+disco, y cuenta. Contarlo con reglas aparte fallaba con archivos en piezas (decía 115 s y eran 14). Se
+descartó dejar el archivo partido donde se parara: un disco sin nada fragmentado acabaría con un archivo
+en dos piezas.
+Consequences: Detener puede tardar minutos si el archivo es enorme, y se ve cuántos. Si quedan más de
+2.000 pasos (un archivo en miles de piezas), se ensayan 2.000, el resto se calcula en proporción y se
+repite cada 200. La copia ocupa unos 4 bytes por clúster mientras dura el ensayo. Es un campo de
+`RunOpts`, así que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo prueba
+`a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas en
+exFAT y en FAT32.

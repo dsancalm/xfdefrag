@@ -5,7 +5,7 @@
 //! A `Vol` owns its `Disk` (`d`), its journal (`j`) and the defrag totals
 //! (`stats`).
 
-use crate::defrag::{verify_chunks, DfStats, VChunk, MV_ERR, MV_FATAL, MV_OK};
+use crate::defrag::{verify_chunks, DfStats, MvRun, VChunk, MV_ERR, MV_FATAL, MV_OK};
 use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
 use crate::exfat::{exfat_load, exfat_patch_first, exfat_set_dirty};
@@ -290,6 +290,8 @@ pub struct Vol {
     pub j: Option<Journal>,
     /// Defrag totals while defrag runs.
     pub stats: Option<DfStats>,
+    /// what `place` is moving into the free part of the window
+    pub round: Vec<MvRun>,
     /// data copy buffer (defrag)
     pub iobuf: AlignedBuf,
     /// read back moved data
