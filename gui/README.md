@@ -79,8 +79,9 @@ se hace uniendo dos compilaciones con `lipo`; las órdenes están en
   cuando el archivo que mueve esté en su sitio (`RunOpts::stop_after_file`) y
   un aviso rojo dice cuánto falta (ADR-030). Pasa entonces a ser «Detener
   ya», que activa la parada del motor (`RunOpts::stop`): abandona el
-  movimiento en curso (o lo termina, si ya escribía el cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
-  antes y espera a que el motor acabe.
+  movimiento en curso (o lo termina, si ya escribía el cambio) y acaba. Si
+  cierras la ventana mientras trabaja, la app pregunta antes y espera a que el
+  motor acabe.
 - **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
   pantalla de copia propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás
   donde cabe van en verde en el mapa y se eligen con un clic o con los botones «anterior» y

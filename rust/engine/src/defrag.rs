@@ -458,7 +458,7 @@ struct Planner {
 
 /// `self_shift`: does piece e, when moved to target t, overlap its own
 /// current location? Returns the shift (0 if no overlap).
-fn self_shift(e: &Extent, t: u32) -> u32 {
+pub(crate) fn self_shift(e: &Extent, t: u32) -> u32 {
     let a0 = e.pstart;
     let a1 = e.pstart.wrapping_add(e.len);
     let b0 = t;
@@ -617,7 +617,7 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
 
 /// `pick_outside`: a free run outside window [s, s+n), as (start, length):
 /// best fit for `want`, else the largest.
-fn pick_outside(v: &Vol, s: u32, n: u32, want: u32) -> Option<(u32, u32)> {
+pub(crate) fn pick_outside(v: &Vol, s: u32, n: u32, want: u32) -> Option<(u32, u32)> {
     let (mut bs, mut bl, mut fit_s, mut fit_l) = (0u32, 0u32, 0u32, u32::MAX);
     let sn = s.wrapping_add(n);
     for r in &free_runs(v) {
@@ -1643,6 +1643,106 @@ mod tests {
                 "1111000011111111111100111100000011111111",
             ]
         );
+    }
+
+    /// Puts file 1 in one piece at `start` in a volume of `ncl` clusters with
+    /// these files, asked to stop after it. After each step: the steps and the
+    /// clusters that were said to be left, and those that really were.
+    fn told(ncl: u32, files: &[&[(u32, u32)]], start: u32) -> Vec<[u64; 4]> {
+        out::install(Run::default());
+        let (mut v, _) = gen(1, FS_FAT32, true);
+        v.ncl = ncl;
+        v.busy = vec![0; ncl.div_ceil(64) as usize];
+        v.owner = vec![OWNER_NONE; ncl as usize];
+        v.fat = vec![0; (ncl as usize + 2) * 4 + 512];
+        v.fat_dirty = vec![0; v.fat.len()];
+        v.nodes.truncate(1);
+        for pieces in files {
+            let mut f = Node {
+                ntype: N_FILE,
+                flags: NF_MOVABLE,
+                ..Node::default()
+            };
+            for &(pstart, len) in *pieces {
+                f.ext.push(Extent {
+                    lstart: f.nclusters,
+                    pstart,
+                    len,
+                });
+                f.nclusters += len;
+                for c in pstart..pstart + len {
+                    bit_set(&mut v.busy, u64::from(c - 2));
+                    v.owner[(c - 2) as usize] = v.nodes.len() as u32;
+                }
+            }
+            f.valid = u64::from(f.nclusters) * u64::from(v.cs);
+            v.nodes.push(f);
+        }
+        ui_live_begin(&v);
+        out::with_run(|r| {
+            r.live.every = 0.0;
+            r.stop_after_file
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        v.stats = Some(DfStats::default());
+        let mut p = Planner {
+            seen: vec![0; v.nodes.len() + 1],
+            ..Planner::default()
+        };
+        ui_target(Some(Target { ni: 1, start }));
+        ui_redraw(&v);
+        assert_eq!(place(&mut p, &mut v, 1, start), MV_OK);
+        let (cs, st) = (u64::from(v.cs), v.stats.unwrap());
+        let run = out::uninstall().unwrap();
+        let of = |e: &serde_json::Value, k: &str| e[k].as_u64();
+        let told = run.captured.iter().filter_map(|o| match o {
+            Out::Event(e) => Some([
+                of(e, "stop_steps")?,
+                of(e, "stop_bytes")? / cs,
+                u64::from(st.moves) - of(e, "steps")?,
+                (st.bytes_copied - of(e, "bytes_copied")?) / cs,
+            ]),
+            _ => None,
+        });
+        told.collect()
+    }
+
+    // The time left to stop comes from these: with a file in pieces all it had
+    // to do counted as one step, and 24 s were said to be 15.
+    #[test]
+    fn what_is_left_of_a_file_in_pieces_is_what_it_takes() {
+        let photos: Vec<_> = (0..20).map(|i| [(110 + 11 * i, 1)]).collect();
+        let film: Vec<_> = (0..20).map(|i| (100 + 11 * i, 10)).collect();
+        let mut among: Vec<&[(u32, u32)]> = vec![&film];
+        among.extend(photos.iter().map(|p| &p[..]));
+        for (what, ncl, files, start) in [
+            // two halves and a gap of 2 between them, the rest taken: it slides
+            (
+                "slides",
+                208,
+                vec![&[(2, 100), (104, 100)][..], &[(204, 6)]],
+                2,
+            ),
+            // the same with room elsewhere: out and back
+            ("hops", 600, vec![&[(2, 100), (104, 100)][..]], 2),
+            (
+                "scattered",
+                600,
+                vec![&[(20, 5), (300, 50), (90, 7)][..]],
+                400,
+            ),
+            ("among others", 400, among, 100),
+        ] {
+            let told = told(ncl, &files, start);
+            assert!(!told.is_empty(), "{what}");
+            for [steps, clusters, real_steps, real] in &told {
+                assert_eq!(clusters, real, "{what}, clusters to write");
+                assert!(
+                    steps.abs_diff(*real_steps) <= 2 + real_steps / 20,
+                    "{what}: {steps} steps said, {real_steps} taken"
+                );
+            }
+        }
     }
 
     #[test]

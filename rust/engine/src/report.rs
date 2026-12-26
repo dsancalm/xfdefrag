@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::defrag::{free_runs, node_needs_flag};
+use crate::defrag::{free_runs, node_needs_flag, pick_outside, self_shift};
 use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
@@ -319,54 +319,89 @@ fn with_data(v: &Vol, f: &Node, l: u32, n: u32) -> u32 {
 }
 
 /// What is left until the file under way is in its place: clusters to write and
-/// steps. An estimate: a file with no room to slide is copied twice.
-fn left_of_file(l: &Live, v: &Vol) -> (u32, u32) {
+/// steps. An estimate of what `place` will do, piece by piece.
+fn left_of_file(l: &Live, v: &Vol) -> (u64, u32) {
     let s = &l.step;
+    let under_way = s.end > s.start;
     let moving = match v.nodes.get(s.ni as usize) {
         Some(f) => with_data(v, f, s.lidx, s.end - s.start),
         None => 0,
     };
-    let mut left = (s.start + moving).saturating_sub(s.written);
-    let mut steps = u32::from(s.end > s.start);
+    let mut left = u64::from((s.start + moving).saturating_sub(s.written));
+    let mut steps = u32::from(under_way);
     let Some(t) = l.target else {
         return (left, steps);
     };
     let f = &v.nodes[t.ni as usize];
-    let end = t.start + f.nclusters;
-    // its own clusters that are elsewhere, but for those the step puts in place
-    let away = f.ext.iter().filter(|e| e.pstart != t.start + e.lstart);
-    let mut own: u32 = away.map(|e| with_data(v, f, e.lstart, e.len)).sum();
-    if s.ni == t.ni && (t.start..end).contains(&s.start) {
-        own = own.saturating_sub(moving);
+    // what the step takes is counted already, wherever it goes
+    let mut taken = 0;
+    if under_way && s.ni == t.ni {
+        taken += u64::from(moving);
     }
-    left += own;
-    steps += u32::from(own > 0);
-    // what other files have there goes first: whole if in one piece
-    let mut c = t.start;
-    while c < end {
-        let o = v.owner[(c - 2) as usize];
-        if o == OWNER_NONE || o == t.ni {
-            c += 1;
+    let mut after = 0;
+    let mut room = None;
+    let (mut run, mut whole) = (None, OWNER_NONE);
+    let (mut gap, mut own) = (0, 0); // clusters of the last gap, and of its own since
+    for e in &f.ext {
+        let at = t.start + e.lstart;
+        if e.pstart == at {
+            run = None;
             continue;
         }
-        let g = &v.nodes[o as usize];
-        let from = c;
-        while c < end && v.owner[(c - 2) as usize] == o {
-            c += 1;
+        let data = u64::from(with_data(v, f, e.lstart, e.len));
+        after += data;
+        // over itself: out and back if that takes fewer steps and there is room
+        let shift = self_shift(e, at);
+        let mut hops = false;
+        if shift != 0 && e.len.div_ceil(shift) > 4 {
+            let free = || pick_outside(v, t.start, f.nclusters, f.nclusters);
+            let out = *room.get_or_insert_with(|| free().map_or(0, |r| r.1));
+            hops = out > shift;
+            if hops {
+                after += data;
+                steps += 2 * e.len.div_ceil(out);
+            }
         }
-        let there = if g.ext.len() == 1 {
-            g.nclusters
-        } else {
-            c - from
-        };
-        let there = with_data(v, g, 0, there);
-        if s.end == s.start || o != s.ni {
-            left += there;
-            steps += 1;
-        } else {
-            left += there.saturating_sub(moving); // on its way out
+        for c in at..at + e.len {
+            if under_way && s.ni == t.ni && (s.start..s.end).contains(&c) {
+                run = None;
+                continue;
+            }
+            let o = v.owner[(c - 2) as usize];
+            let new = run.replace(o) != Some(o);
+            if new && o != t.ni {
+                gap = 0;
+            }
+            if o == t.ni {
+                // it goes as fast as the last gap lets it, one after another
+                own = if new { 0 } else { own };
+                let piece = [shift, gap].into_iter().filter(|&n| n > 0).min();
+                steps += u32::from(!hops && own % piece.unwrap_or(u32::MAX) == 0);
+                own += 1;
+                continue;
+            }
+            gap += 1;
+            steps += u32::from(new && !hops);
+            if o == OWNER_NONE {
+                continue;
+            }
+            // what other files have there goes first: whole if in one piece
+            let g = &v.nodes[o as usize];
+            let leaving = under_way && s.ni == o;
+            if g.ext.len() > 1 {
+                after += 1;
+                steps += u32::from(new && !leaving);
+                if new && leaving {
+                    taken += u64::from(s.end - s.start);
+                }
+            } else if whole != o && !leaving {
+                whole = o;
+                after += u64::from(with_data(v, g, 0, g.nclusters));
+                steps += 1;
+            }
         }
     }
+    left += after.saturating_sub(taken);
     (left, steps)
 }
 
@@ -399,7 +434,7 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
         return ev;
     }
     let (left, steps) = left_of_file(l, v);
-    ev.u64("stop_bytes", u64::from(left) * u64::from(v.cs))
+    ev.u64("stop_bytes", left * u64::from(v.cs))
         .u64("stop_steps", u64::from(steps))
 }
 
@@ -1002,8 +1037,8 @@ mod tests {
             said,
             [
                 (None, None),
-                left(6, 2),
-                left(4, 2),
+                left(6, 3), // 17, which is free, goes on its own
+                left(4, 3),
                 left(3, 1),
                 left(0, 1),
                 (None, None)
