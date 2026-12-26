@@ -51,7 +51,7 @@ impl Drop for Awake {
 }
 
 #[cfg(target_os = "linux")]
-use zbus::blocking::{connection::Builder, Connection};
+use zbus::{block_on, connection::Builder, Connection};
 
 /// What holds the inhibition: the connection it was asked on (the desktop
 /// drops it when that closes) or logind's descriptor.
@@ -61,9 +61,8 @@ pub type Awake = Box<dyn Send>;
 #[cfg(target_os = "linux")]
 pub fn stay_awake() -> Option<Awake> {
     // a service that does not answer must not hold the run back
-    let connect = |b: zbus::Result<Builder<'static>>| {
-        b.and_then(|b| b.method_timeout(std::time::Duration::from_secs(5)).build())
-            .ok()
+    let connect = |b: Builder<'static>| {
+        block_on(b.method_timeout(std::time::Duration::from_secs(5)).build()).ok()
     };
     connect(Builder::session())
         .and_then(ask_desktop)
@@ -87,21 +86,21 @@ fn ask_desktop(c: Connection) -> Option<Awake> {
     const SUSPEND: u32 = 4; // not 8 (idle), which keeps the screen on too
     let gnome = "org.gnome.SessionManager";
     let fdo = "org.freedesktop.PowerManagement";
-    c.call_method(
+    block_on(c.call_method(
         Some(gnome),
         "/org/gnome/SessionManager",
         Some(gnome),
         "Inhibit",
         &("XFDefrag", 0u32, why(), SUSPEND),
-    )
+    ))
     .or_else(|_| {
-        c.call_method(
+        block_on(c.call_method(
             Some(fdo),
             "/org/freedesktop/PowerManagement/Inhibit",
             Some("org.freedesktop.PowerManagement.Inhibit"),
             "Inhibit",
             &("XFDefrag", why()),
-        )
+        ))
     })
     .ok()?;
     Some(Box::new(c))
@@ -111,16 +110,15 @@ fn ask_desktop(c: Connection) -> Option<Awake> {
 /// (IdleAction), or a program that follows its locks.
 #[cfg(target_os = "linux")]
 fn ask_logind(c: Connection) -> Option<Awake> {
-    let reply = c
-        .call_method(
-            Some("org.freedesktop.login1"),
-            "/org/freedesktop/login1",
-            Some("org.freedesktop.login1.Manager"),
-            "Inhibit",
-            &("idle", "XFDefrag", why(), "block"),
-        )
-        .ok()?;
-    let fd: zbus::zvariant::OwnedFd = reply.body().deserialize().ok()?;
+    let reply = block_on(c.call_method(
+        Some("org.freedesktop.login1"),
+        "/org/freedesktop/login1",
+        Some("org.freedesktop.login1.Manager"),
+        "Inhibit",
+        &("idle", "XFDefrag", why(), "block"),
+    ))
+    .ok()?;
+    let fd: zbus::OwnedFd = reply.body().deserialize().ok()?;
     Some(Box::new(fd))
 }
 
@@ -177,9 +175,7 @@ mod tests {
             Bus(p, addr.trim().to_string())
         }
         fn builder(&self) -> Builder<'static> {
-            Builder::address(self.1.as_str())
-                .unwrap()
-                .method_timeout(std::time::Duration::from_secs(5))
+            Builder::address(self.1.as_str()).method_timeout(std::time::Duration::from_secs(5))
         }
     }
 
@@ -212,13 +208,7 @@ mod tests {
     struct Logind(Sender<std::os::unix::net::UnixStream>);
     #[zbus::interface(name = "org.freedesktop.login1.Manager")]
     impl Logind {
-        fn inhibit(
-            &self,
-            what: &str,
-            _who: &str,
-            _why: &str,
-            mode: &str,
-        ) -> zbus::zvariant::OwnedFd {
+        fn inhibit(&self, what: &str, _who: &str, _why: &str, mode: &str) -> zbus::OwnedFd {
             assert_eq!((what, mode), ("idle", "block"));
             let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
             self.0.send(ours).unwrap();
@@ -229,15 +219,15 @@ mod tests {
     /// Whether the connection that asked goes away: the desktop then drops
     /// what it asked for.
     fn gone(bus: &Bus, name: &str) -> bool {
-        let c = bus.builder().build().unwrap();
+        let c = block_on(bus.builder().build()).unwrap();
         let there = || {
-            let r = c.call_method(
+            let r = block_on(c.call_method(
                 Some("org.freedesktop.DBus"),
                 "/org/freedesktop/DBus",
                 Some("org.freedesktop.DBus"),
                 "NameHasOwner",
                 &(name,),
-            );
+            ));
             r.unwrap().body().deserialize::<bool>().unwrap()
         };
         (0..100).any(|_| {
@@ -250,15 +240,14 @@ mod tests {
     fn gnome_is_asked_not_to_suspend_until_the_run_ends() {
         let bus = Bus::start();
         let (tx, rx) = channel();
-        let _gnome = bus
-            .builder()
-            .name("org.gnome.SessionManager")
-            .unwrap()
-            .serve_at("/org/gnome/SessionManager", Gnome(tx))
-            .unwrap()
-            .build()
-            .unwrap();
-        let c = bus.builder().build().unwrap();
+        let _gnome = block_on(
+            bus.builder()
+                .name("org.gnome.SessionManager")
+                .serve_at("/org/gnome/SessionManager", Gnome(tx))
+                .build(),
+        )
+        .unwrap();
+        let c = block_on(bus.builder().build()).unwrap();
         let me = c.unique_name().unwrap().to_string();
         let awake = ask_desktop(c).expect("GNOME was not asked");
         assert_eq!(rx.try_recv(), Ok(4)); // suspend; the screen may turn off
@@ -271,15 +260,14 @@ mod tests {
     fn kde_and_xfce_are_asked_when_there_is_no_gnome() {
         let bus = Bus::start();
         let (tx, rx) = channel();
-        let _kde = bus
-            .builder()
-            .name("org.freedesktop.PowerManagement")
-            .unwrap()
-            .serve_at("/org/freedesktop/PowerManagement/Inhibit", Fdo(tx))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert!(ask_desktop(bus.builder().build().unwrap()).is_some());
+        let _kde = block_on(
+            bus.builder()
+                .name("org.freedesktop.PowerManagement")
+                .serve_at("/org/freedesktop/PowerManagement/Inhibit", Fdo(tx))
+                .build(),
+        )
+        .unwrap();
+        assert!(ask_desktop(block_on(bus.builder().build()).unwrap()).is_some());
         assert!(rx.try_recv().is_ok());
     }
 
@@ -290,16 +278,16 @@ mod tests {
         use std::io::Read;
         let bus = Bus::start();
         let (tx, rx) = channel();
-        let _logind = bus
-            .builder()
-            .name("org.freedesktop.login1")
-            .unwrap()
-            .serve_at("/org/freedesktop/login1", Logind(tx))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert!(ask_desktop(bus.builder().build().unwrap()).is_none());
-        let awake = ask_logind(bus.builder().build().unwrap()).expect("logind was not asked");
+        let _logind = block_on(
+            bus.builder()
+                .name("org.freedesktop.login1")
+                .serve_at("/org/freedesktop/login1", Logind(tx))
+                .build(),
+        )
+        .unwrap();
+        assert!(ask_desktop(block_on(bus.builder().build()).unwrap()).is_none());
+        let awake =
+            ask_logind(block_on(bus.builder().build()).unwrap()).expect("logind was not asked");
         let mut lock = rx.try_recv().unwrap();
         lock.set_read_timeout(Some(std::time::Duration::from_millis(300)))
             .unwrap();

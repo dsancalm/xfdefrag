@@ -199,6 +199,7 @@ que están en las tablas.
 | [objc2-foundation 0.3.2](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-metal 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
+| [objc2-uniform-type-identifiers 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [once_cell 1.21.4](https://github.com/matklad/once_cell) | Linux, macOS | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [ordered-stream 0.2.1](https://github.com/z-galaxy/ordered-stream) | Linux | MIT OR Apache-2.0 | Daniel De Graaf &lt;code@danieldg.net><br>Zeeshan Ali Khan &lt;zeenix@z-gala.xyz> | [10](#texto-10), [11](#texto-11) |
 | [owned_ttf_parser 0.25.3](https://github.com/alexheretic/owned-ttf-parser) | Linux | Apache-2.0 | Alex Butler &lt;alexheretic@gmail.com> | [6](#texto-6) |
@@ -221,7 +222,7 @@ que están en las tablas.
 | [piper 0.2.5](https://github.com/smol-rs/piper) | Linux | MIT OR Apache-2.0 | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [png 0.18.1](https://github.com/image-rs/image-png) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [10](#texto-10), [11](#texto-11) |
 | [polling 3.12.0](https://github.com/smol-rs/polling) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
-| [pollster 0.4.0](https://github.com/zesterer/pollster) | Linux | Apache-2.0 OR MIT | Copyright (c) 2020-2021 Joshua Barretto | [10](#texto-10), [11](#texto-11) |
+| [pollster 1.0.3](https://github.com/zesterer/pollster) | Linux | MIT OR Apache-2.0 | Copyright (c) 2020-2021 Joshua Barretto | [10](#texto-10), [11](#texto-11) |
 | [polycool 0.4.0](https://github.com/linebender/kurbo) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Raph Levien | [10](#texto-10), [11](#texto-11) |
 | [portable-atomic 1.15.0](https://github.com/taiki-e/portable-atomic) | Linux, macOS | Apache-2.0 OR MIT | Autores de portable-atomic | [6](#texto-6), [10](#texto-10) |
 | [potential_utf 0.1.6](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
@@ -236,7 +237,7 @@ que están en las tablas.
 | [read-fonts 0.41.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
 | [read-fonts 0.47.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
 | [resvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
-| [rfd 0.17.2](https://github.com/PolyMeilex/rfd) | Linux, macOS | MIT | Copyright (c) 2022 Bartłomiej Maryńczak | [4](#texto-4) |
+| [rfd 0.18.0](https://github.com/PolyMeilex/rfd) | Linux, macOS | MIT | Copyright (c) 2022 Bartłomiej Maryńczak | [4](#texto-4) |
 | [rgb 0.8.53](https://github.com/kornelski/rust-rgb) | Linux, macOS | MIT | Copyright (c) 2019 Kornel | [4](#texto-4) |
 | [roxmltree 0.21.3](https://github.com/RazrFalcon/roxmltree) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Yevhenii Reizner | [11](#texto-11), [14](#texto-14) |
 | [rustc-hash 1.1.0](https://github.com/rust-lang-nursery/rustc-hash) | macOS | Apache-2.0 OR MIT | The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
@@ -335,8 +336,10 @@ que están en las tablas.
 | [yeslogic-fontconfig-sys 6.0.2](https://github.com/yeslogic/fontconfig-rs) | Linux | MIT | Copyright 2019 YesLogic Pty. Ltd.<br>Copyright 2016 Manuel Reinhardt<br>Copyright 2014 Austin Bonander<br>Copyright 2013 The Servo Project Developers. | [14](#texto-14) |
 | [yoke 0.8.4](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
 | [zbus 5.19.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
+| [zbus 6.9.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zbus-lockstep 0.5.2](https://github.com/luukvanderduim/zbus-lockstep) | Linux | MIT | Luuk van der Duim &lt;luukvanderduim@gmail.com><br>Tait Hoyem&lt;tait@tait.tech> | [10](#texto-10) |
 | [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
+| [zbus_utils 6.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zcheapstr 1.4.0](https://github.com/z-galaxy/zcheapstr/) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zcheapstr contributors | [10](#texto-10) |
 | [zeno 0.3.3](https://github.com/dfrg/zeno) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
@@ -345,8 +348,10 @@ que están en las tablas.
 | [zerotrie 0.2.5](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
 | [zerovec 0.11.9](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
 | [zmij 1.0.23](https://github.com/dtolnay/zmij) | Linux, macOS | MIT | David Tolnay &lt;dtolnay@gmail.com> | [10](#texto-10) |
-| [zune-core 0.5.6](https://github.com/etemesi254/zune-image) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [48](#texto-48) |
-| [zune-jpeg 0.5.18](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [48](#texto-48) |
+| [zocket 0.2.1](https://github.com/z-galaxy/zocket) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zocket contributors | [10](#texto-10) |
+| [zruntime 0.2.5](https://github.com/z-galaxy/zruntime) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zruntime contributors<br>Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina &amp; Zeeshan Ali Khan | [48](#texto-48) |
+| [zune-core 0.5.6](https://github.com/etemesi254/zune-image) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [49](#texto-49) |
+| [zune-jpeg 0.5.18](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [49](#texto-49) |
 | [zvariant 5.15.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Zeeshan Ali Khan &lt;zeeshanak@gnome.org><br>turbocooler &lt;turbocooler@cocaine.ninja> | [10](#texto-10) |
 
@@ -357,12 +362,12 @@ Skia dibuja la ventana.
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
 | [Skia m157](https://github.com/rust-skia/skia) | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved. | [41](#texto-41) |
-| [skcms (in Skia)](https://skia.googlesource.com/skcms) | BSD-3-Clause | Copyright (c) 2018 Google Inc. All rights reserved. | [49](#texto-49) |
+| [skcms (in Skia)](https://skia.googlesource.com/skcms) | BSD-3-Clause | Copyright (c) 2018 Google Inc. All rights reserved. | [50](#texto-50) |
 | [Expat (in Skia)](https://github.com/libexpat/libexpat) | MIT | Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper<br>Copyright (c) 2001-2025 Expat maintainers | [10](#texto-10) |
-| [libjpeg-turbo (in Skia)](https://github.com/libjpeg-turbo/libjpeg-turbo) | IJG AND BSD-3-Clause AND Zlib | Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.<br>Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved. | [50](#texto-50) |
-| [libpng (in Skia)](https://github.com/pnggroup/libpng) | libpng-2.0 | Copyright (c) 1995-2026 The PNG Reference Library Authors.<br>Copyright (c) 2018-2026 Cosmin Truta.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.<br>Copyright (c) 1996-1997 Andreas Dilger.<br>Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are<br>Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from<br>Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88, | [51](#texto-51) |
+| [libjpeg-turbo (in Skia)](https://github.com/libjpeg-turbo/libjpeg-turbo) | IJG AND BSD-3-Clause AND Zlib | Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.<br>Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved. | [51](#texto-51) |
+| [libpng (in Skia)](https://github.com/pnggroup/libpng) | libpng-2.0 | Copyright (c) 1995-2026 The PNG Reference Library Authors.<br>Copyright (c) 2018-2026 Cosmin Truta.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.<br>Copyright (c) 1996-1997 Andreas Dilger.<br>Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are<br>Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from<br>Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88, | [52](#texto-52) |
 | [Wuffs (in Skia)](https://github.com/google/wuffs) | Apache-2.0 OR MIT | Copyright 2023 The Wuffs Authors | [10](#texto-10) |
-| [zlib (in Skia)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [52](#texto-52) |
+| [zlib (in Skia)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [53](#texto-53) |
 
 ## Solo en la AppImage de Linux
 
@@ -370,21 +375,21 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [53](#texto-53) |
-| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [54](#texto-54) |
-| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [55](#texto-55) |
-| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [56](#texto-56) |
+| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [54](#texto-54) |
+| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [55](#texto-55) |
+| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [56](#texto-56) |
+| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [57](#texto-57) |
 | [mimalloc (in type2-runtime)](https://github.com/microsoft/mimalloc) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | [4](#texto-4) |
-| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [57](#texto-57) |
-| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [52](#texto-52) |
-| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [58](#texto-58) |
-| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [59](#texto-59) |
-| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [60](#texto-60) |
-| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [61](#texto-61) |
-| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [62](#texto-62) |
-| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [63](#texto-63) |
-| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [64](#texto-64) |
-| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [65](#texto-65) |
+| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [58](#texto-58) |
+| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [53](#texto-53) |
+| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [59](#texto-59) |
+| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [60](#texto-60) |
+| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [61](#texto-61) |
+| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [62](#texto-62) |
+| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [63](#texto-63) |
+| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [64](#texto-64) |
+| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [65](#texto-65) |
+| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [66](#texto-66) |
 
 ### libfuse, con licencia LGPL-2.1
 
@@ -4469,6 +4474,38 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ### Texto 48
 
 ````text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
+benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
+(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+````
+
+### Texto 49
+
+````text
 zlib License
 
 (C) zune-image developers
@@ -4490,7 +4527,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Texto 49
+### Texto 50
 
 ````text
 //
@@ -4523,7 +4560,7 @@ freely, subject to the following restrictions:
 --------------------------------------------------------------------------------
 ````
 
-### Texto 50
+### Texto 51
 
 ````text
 This software is based in part on the work of the Independent JPEG Group.
@@ -4928,7 +4965,7 @@ TO DO
 Please send bug reports, offers of help, etc. to jpeg-info@jpegclub.org.
 ````
 
-### Texto 51
+### Texto 52
 
 ````text
 COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
@@ -5058,7 +5095,7 @@ this source code in a product, acknowledgment is not required but would
 be appreciated.
 ````
 
-### Texto 52
+### Texto 53
 
 ````text
 Copyright notice:
@@ -5084,7 +5121,7 @@ Copyright notice:
   jloup@gzip.org          madler@alumni.caltech.edu
 ````
 
-### Texto 53
+### Texto 54
 
 ````text
 MIT License
@@ -5116,7 +5153,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Texto 54
+### Texto 55
 
 ````text
 MIT License
@@ -5156,7 +5193,7 @@ the following terms:
   https://zlib.net/zlib_license.html
 ````
 
-### Texto 55
+### Texto 56
 
 ````text
 The following files may be used under the terms of the GNU Lesser
@@ -5681,7 +5718,7 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ````
 
-### Texto 56
+### Texto 57
 
 ````text
 The squashfuse distribution as a whole is copyright Dave
@@ -5716,7 +5753,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 57
+### Texto 58
 
 ````text
 musl as a whole is licensed under the following standard MIT license:
@@ -5905,7 +5942,7 @@ permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ````
 
-### Texto 58
+### Texto 59
 
 ````text
 BSD License
@@ -5939,7 +5976,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 59
+### Texto 60
 
 ````text
 Source: http://xkbcommon.org/
@@ -6009,7 +6046,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
 SOFTWARE.
 ````
 
-### Texto 60
+### Texto 61
 
 ````text
 This package was debianized by ISHIKAWA Mutsumi <ishikawa@debian.org> on
@@ -6068,7 +6105,7 @@ Debian license:
   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Texto 61
+### Texto 62
 
 ````text
 This package was downloaded from
@@ -6156,7 +6193,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 62
+### Texto 63
 
 ````text
 This package was debianized by Jamey Sharp <sharpone@debian.org> on
@@ -6202,7 +6239,7 @@ Software without prior written authorization from the
 authors.
 ````
 
-### Texto 63
+### Texto 64
 
 ````text
 This package was downloaded from
@@ -6393,7 +6430,7 @@ information in this document.  This documentation is provided ``as is''
 without express or implied warranty.
 ````
 
-### Texto 64
+### Texto 65
 
 ````text
 This package was downloaded from
@@ -6440,7 +6477,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 65
+### Texto 66
 
 ````text
 This package was downloaded from
