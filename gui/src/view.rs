@@ -15,7 +15,7 @@ use crate::flow::{
 };
 use crate::gaps::{cell_of, clusters_of, gaps_for};
 use crate::i18n::{
-    block_size, bytes, duration, num, percent, roughly, running_percent, seek, t, tn, tv,
+    block_size, bytes, countdown, duration, num, percent, roughly, running_percent, seek, t, tn, tv,
 };
 use crate::map::{parse_cells, MapPanel, Shown, Swatch};
 use crate::queue::{CopySource, Obstacle};
@@ -414,7 +414,9 @@ impl<S: System> View<S> {
 
     /// The main button: what it does is what it says (Panel::go).
     fn go(&self) {
-        let amid = self.app.sys.now() - self.amid.get() < DOUBLE_CLICK;
+        let now = self.app.sys.now();
+        let amid = now - self.amid.get() < DOUBLE_CLICK;
+        let in_a_row = now - self.tried.get() < DOUBLE_CLICK;
         if amid || self.double() || !self.offers(|s| s.get_go_enabled()) {
             return;
         }
@@ -439,6 +441,9 @@ impl<S: System> View<S> {
             Screen::Analysis => self.run(|a| async move { a.make_plan().await }),
             Screen::Plan if plan_is_empty(&self.app.data()) => self.app.open_copy(),
             Screen::Plan => self.run(|a| async move { a.defragment().await }),
+            // clicks in a row on «Detener» do not ask for «Detener ya», which
+            // undoes what was copied
+            Screen::Progress if in_a_row && self.app.data().stopping_after_file => {}
             Screen::Progress => self.app.stop(),
             Screen::Result => {
                 let resume = {
@@ -1372,6 +1377,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let copying = d.kind == Kind::Copy;
     // agreeing to close stops it too
     let stopping = d.stopping || d.closing;
+    let last_file = d.stopping_after_file && !stopping;
     let phase = p.map_or("start", |p| &p.phase);
     // Percentage: bytes copied over those of the dry run (defrag), or bytes copied and read back
     // over twice those of the whole queue (copy: it reads them back when all are written).
@@ -1392,7 +1398,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             part.floor()
         }
     };
-    let pct = if phase == "done" && d.finishing && !stopping {
+    let pct = if phase == "done" && d.finishing && !stopping && !last_file {
         100.0
     } else if total > 0 {
         let (n, of) = match p {
@@ -1439,7 +1445,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_file_full(path.into());
     s.set_phase(if d.finishing && !d.closing {
         t("progress.finishing").into()
-    } else if stopping {
+    } else if stopping || last_file && phase != "done" {
         // the title and the line below say the rest
         t(match s.get_file().is_empty() {
             true if d.closing => "progress.stopping",
@@ -1474,7 +1480,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     }
     let speed = Some(d.speed).filter(|v| p.is_some() && now - d.copied_at < 3.0 && *v != 0.0);
     // undoing the last move, or reading the drive again: nobody knows how long
-    let over = stopping || d.finishing || phase == "done";
+    let checking = d.finishing || phase == "done";
+    let over = stopping || last_file || checking;
     let left = d.left.filter(|_| !over);
     let or_dash = |s: Option<String>| s.unwrap_or("–".into());
     let per_sec = |v| tv("progress.perSec", &[("a", bytes(v))]);
@@ -1482,13 +1489,37 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     figures.push(figure("progress.elapsed", duration(now - d.started_at)));
     figures.push(figure("progress.left", or_dash(left.map(roughly))));
 
+    s.set_stop_notice(match last_file {
+        true => Notice {
+            icon: Glyph::Warning,
+            destructive: true,
+            title: t("progress.safeTitle").into(),
+            text: t(match checking {
+                true => "progress.safeCheck",
+                false => "progress.safeText",
+            })
+            .into(),
+            ..Notice::default()
+        },
+        false => Notice::default(),
+    });
+    // by the clock, not by the engine, which may say nothing for a while
+    s.set_stop_left(match d.stops_at.map(|at| at - now) {
+        _ if checking => SharedString::default(),
+        None => t("progress.safeUnknown").into(),
+        // the drive takes in what was written, and nobody knows how long that is
+        Some(left) if left < -5.0 => t("progress.safeLate").into(),
+        Some(left) if left < 1.0 => t("progress.safeSoon").into(),
+        Some(left) => tv("progress.safeLeft", &[("a", countdown(left))]).into(),
+    });
+
     Panel {
         back: "top.drives",
         map: Some(MapState {
             live: true,
             ..MapState::default()
         }),
-        title: t(if stopping {
+        title: t(if stopping || last_file {
             "progress.stoppingTitle"
         } else if copying {
             "progress.copyTitle"
@@ -1500,17 +1531,22 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
             (true, true) => "progress.stoppingCopyHelp",
             (true, false) => "progress.stoppingHelp",
             (false, true) => "progress.stopCopyHelp",
+            (false, false) if last_file && checking => "progress.finishing",
+            (false, false) if last_file => "progress.stopNowHelp",
+            (false, false) if d.can_stop_after_file() => "progress.stopFileHelp",
             (false, false) => "progress.stopHelp",
         })
         .into(),
         figures,
-        go: t(if stopping {
+        go: t(if stopping || last_file && checking {
             "progress.stopping"
+        } else if last_file {
+            "progress.stopNow"
         } else {
             "progress.stop"
         })
         .into(),
-        go_enabled: !stopping && !d.finishing,
+        go_enabled: !stopping && !d.finishing && !(last_file && checking),
         go_outline: true,
         ..Panel::default()
     }

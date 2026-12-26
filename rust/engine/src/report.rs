@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::defrag::{free_runs, node_needs_flag};
+use crate::defrag::{free_runs, node_needs_flag, rehearse};
 use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
@@ -32,6 +32,10 @@ pub struct Live {
     pub hl: Vec<u8>,
     pub target: Option<Target>,
     pub step: Step,
+    /// asked to stop after the file under way: what `rehearse` said, if it
+    /// could, and when to ask it again
+    pub ends: Option<(u64, u64)>,
+    pub again: f64,
     /// seconds between `progress` events (INTERVAL; 0 in tests: all)
     pub every: f64,
     pub last: f64,
@@ -58,12 +62,17 @@ pub struct Target {
 /// owner until it is done (a copy takes them only once all is written).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Step {
+    /// the file it moves, from this cluster of it on
+    pub ni: u32,
+    pub lidx: u32,
     pub start: u32,
     pub end: u32,
     /// written so far: [start, written)
     pub written: u32,
     /// the class of what is written
     pub class: u8,
+    /// bytes copied before it
+    pub before: u64,
 }
 
 // ------------------------------------------------------------------
@@ -308,8 +317,9 @@ fn mark(l: &mut Live, start: u32, len: u32, what: u8) {
     }
 }
 
-/// `draw_json`: the `progress` event at time `t`.
-fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
+/// `draw_json`: the `progress` event at time `t`. `last`: asked to stop after
+/// the file under way.
+fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool, last: bool) -> Event {
     let cells = json_cells(v, l.per, l.ncells, Some(l));
     if let Some((done, total)) = l.copy {
         return bytes_progress(l.phase, done, total, t - l.t0, stop)
@@ -319,7 +329,7 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
     }
     // without stats, their fields read 0
     let st = v.stats.unwrap_or_default();
-    Event::new("progress")
+    let ev = Event::new("progress")
         .str("phase", if l.finished { "done" } else { l.phase })
         .str("path", if l.finished { "" } else { &l.path })
         .u64("item", if l.finished { 0 } else { u64::from(l.item) })
@@ -331,7 +341,15 @@ fn draw_json(l: &Live, v: &Vol, t: f64, stop: bool) -> Event {
         .u64("steps", u64::from(st.moves))
         .num("elapsed", t - l.t0)
         .bool("stopping", stop && !l.finished)
-        .str("cells", &cells)
+        .str("cells", &cells);
+    if !last || stop || l.finished {
+        return ev;
+    }
+    let Some((bytes, steps)) = l.ends else {
+        return ev;
+    };
+    ev.u64("stop_bytes", bytes.saturating_sub(st.bytes_copied))
+        .u64("stop_steps", steps.saturating_sub(u64::from(st.moves)))
 }
 
 /// The fields of the `progress` event of `copy` and `format`: `done` bytes of
@@ -363,13 +381,32 @@ fn interval() -> f64 {
 /// before, so nothing stays marked once the work is elsewhere.
 fn draw(v: &Vol, force: bool) {
     let t = now_seconds();
+    let asked = out::with_run(|r| {
+        let l = &r.live;
+        let last = r.stop_after_file.load(Ordering::SeqCst) && !r.stop.load(Ordering::SeqCst);
+        (last && l.copy.is_none() && !l.finished && t >= l.again).then_some((l.target, l.step))
+    });
+    if let Some((target, step)) = asked {
+        let (ends, whole) = rehearse(v, target, &step);
+        let took = now_seconds() - t;
+        out::with_run(|r| {
+            r.live.ends = ends;
+            r.live.again = if whole {
+                f64::INFINITY
+            } else {
+                t + 10.0 * took
+            };
+        });
+    }
+    let t = now_seconds();
     let ev = out::with_run(|r| {
         let stop = r.stop.load(Ordering::SeqCst);
+        let last = r.stop_after_file.load(Ordering::SeqCst);
         let l = &mut r.live;
         if !force && t - l.last < l.every {
             return None;
         }
-        let ev = draw_json(l, v, t, stop);
+        let ev = draw_json(l, v, t, stop, last);
         l.hl.fill(0);
         // on a huge drive drawing takes a while, and nothing is copied meanwhile:
         // at most a tenth of the time
@@ -414,10 +451,13 @@ pub fn ui_copy_begin(v: &Vol, first: u32, ncl: u32, size: u64) {
             ncells,
             hl: vec![0; ncells as usize],
             step: Step {
+                ni: OWNER_NONE,
+                lidx: 0,
                 start: first,
                 end: first.wrapping_add(ncl),
                 written: first,
                 class: C_USED,
+                before: 0,
             },
             every: interval(),
             t0: now_seconds(),
@@ -515,7 +555,10 @@ pub fn ui_cells(v: &Vol, ev: i32, start: u32, len: u32) {
 /// File `ni` is being put in one piece from cluster `start` on (None: that
 /// ended, whether it could be done or not).
 pub fn ui_target(target: Option<Target>) {
-    out::with_run(|r| r.live.target = target);
+    out::with_run(|r| {
+        r.live.target = target;
+        r.live.again = 0.0;
+    });
 }
 
 /// A step begins: logical clusters [lidx, lidx+n) of node `ni` go to
@@ -524,14 +567,20 @@ pub fn ui_step(v: &Vol, ni: u32, lidx: u32, n: u32, dst: u32) {
     let whole = n == v.nodes[ni as usize].nclusters;
     out::with_run(|r| {
         let l = &mut r.live;
+        if l.target.is_none() {
+            l.again = 0.0; // a file moved whole, in this step
+        }
         let placed = l
             .target
             .is_some_and(|t| t.ni == ni && t.start.wrapping_add(lidx) == dst);
         l.step = Step {
+            ni,
+            lidx,
             start: dst,
             end: dst.wrapping_add(n),
             written: dst,
             class: if whole || placed { C_USED } else { C_FRAG },
+            before: v.stats.unwrap_or_default().bytes_copied,
         };
     });
 }
@@ -843,6 +892,8 @@ mod tests {
         // a large file is minutes
         out::install(Run::default());
         let v = small_vol();
+        // only defrag takes notice of it
+        out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
         ui_copy_begin(&v, 7, 2, 700); // two clusters of 512, the last one not full
         out::with_run(|r| r.live.every = 0.0);
         ui_copy_wrote(&v, 7, 2, 700);
@@ -876,6 +927,35 @@ mod tests {
         assert_eq!(ev[2]["bytes_copied"], 0);
         assert_eq!(ev[3]["stopping"], false);
         assert_eq!(ev[3]["phase"], "done");
+    }
+
+    // The app counts down to the moment it can stop, once it is asked to.
+    #[test]
+    fn asked_to_stop_after_the_file_it_says_what_is_left_of_it() {
+        out::install(Run::default());
+        let mut v = small_vol();
+        v.ncl = 20;
+        v.owner.resize(20, OWNER_NONE);
+        v.stats = Some(DfStats::default());
+        // of its two clusters, the last one is only set aside: it is not copied
+        (v.nodes[2].nclusters, v.nodes[2].valid) = (2, 512);
+        ui_live_begin(&v);
+        out::with_run(|r| r.live.every = 0.0);
+        ui_step(&v, 2, 0, 2, 12);
+        ui_cells(&v, EV_READ, 4, 1); // not asked yet
+        out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
+        ui_cells(&v, EV_WRITE, 12, 1);
+        v.stats = Some(DfStats {
+            bytes_copied: 512,
+            ..DfStats::default()
+        });
+        ui_redraw(&v); // all written, not yet checked
+        ui_live_end(&v);
+        let ev = out::uninstall().unwrap_or_default().events();
+        let said = |e: &serde_json::Value| (e["stop_bytes"].as_u64(), e["stop_steps"].as_u64());
+        let said: Vec<_> = ev[2..].iter().map(said).collect();
+        let left = |bytes| (Some(bytes), Some(1));
+        assert_eq!(said, [(None, None), left(512), left(0), (None, None)]);
     }
 
     #[test]

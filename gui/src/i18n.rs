@@ -158,6 +158,16 @@ pub fn roughly(sec: f64) -> String {
     }
 }
 
+/// An estimate that is seen counting down: 45 s, 2 min 5 s or 1 h 20 min 5 s.
+pub fn countdown(sec: f64) -> String {
+    let s = sec.ceil().max(1.0) as u64;
+    match (s / 3600, s % 3600 / 60, s % 60) {
+        (0, 0, s) => format!("{s} s"),
+        (0, m, s) => format!("{m} min {s} s"),
+        (h, m, s) => format!("{h} h {m} min {s} s"),
+    }
+}
+
 /// A part of one: 12,5 % in Spanish (its space does not break), 12.5% in English.
 pub fn percent(p: f64) -> String {
     percent_with(p, 0)
@@ -306,7 +316,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("plan.unmount", "La unidad está desmontada. Se vuelve a montar cuando vuelvas a la lista de unidades o cierres la app.", "The drive is unmounted. It’s mounted again when you go back to the list of drives or close the app."),
     ("plan.imageNote", "Ningún otro programa debe usar la imagen mientras XFDefrag trabaja.", "Don’t let any other program use the image while XFDefrag works."),
     ("plan.verify", "Cada archivo se copia y se comprueba antes de cambiarlo de sitio.", "Each file is copied and checked before it’s moved over."),
-    ("plan.stop", "Puedes detenerlo cuando quieras. Deshace el movimiento que esté haciendo y los archivos quedan enteros.", "You can stop it at any time. It undoes the move it’s making and the files stay whole."),
+    ("plan.stop", "Puedes detenerlo cuando quieras: termina el archivo que esté moviendo o, si no quieres esperar, lo deja donde estaba. Todos quedan enteros.", "You can stop it at any time: it finishes the file it’s moving or, if you’d rather not wait, leaves it where it was. They all stay whole."),
     ("plan.unplug", "No desconectes la unidad", "Don’t unplug the drive"),
     ("plan.unplugRest", "hasta que termine.", "until it finishes."),
     ("plan.imageKeep", "No apagues el equipo", "Don’t turn the computer off"),
@@ -347,6 +357,16 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("progress.stop", "Detener", "Stop"),
     ("progress.stopping", "Deteniendo…", "Stopping…"),
     ("progress.stopHelp", "Se detiene enseguida, deshace el movimiento que esté haciendo y los archivos quedan enteros.", "It stops right away, undoes the move it’s making and the files stay whole."),
+    ("progress.stopFileHelp", "Termina de mover este archivo, para no perder lo hecho, y se detiene.", "It finishes moving this file, so that nothing done is lost, and stops."),
+    ("progress.stopNow", "Detener ya", "Stop now"),
+    ("progress.stopNowHelp", "«Detener ya» no espera y deja este archivo donde estaba.", "“Stop now” doesn’t wait and leaves this file where it was."),
+    ("progress.safeTitle", "Espera para detener de forma segura", "Wait to stop safely"),
+    ("progress.safeText", "XFDefrag está terminando de mover este archivo para no perder lo hecho. No desconectes la unidad.", "XFDefrag is finishing moving this file so that nothing done is lost. Don’t unplug the drive."),
+    ("progress.safeCheck", "Solo falta comprobar la unidad. No la desconectes todavía.", "Only checking the drive is left. Don’t unplug it yet."),
+    ("progress.safeLeft", "Quedan unos {a}", "About {a} left"),
+    ("progress.safeSoon", "Quedan unos segundos", "A few seconds left"),
+    ("progress.safeLate", "Esperando a que la unidad termine de escribir…", "Waiting for the drive to finish writing…"),
+    ("progress.safeUnknown", "Calculando el tiempo que queda…", "Working out the time left…"),
     ("progress.stopCopyHelp", "Se detiene enseguida y borra lo que lleva copiado de este archivo. Los demás quedan enteros.", "It stops right away and deletes what it has copied of this file. The others stay whole."),
     ("progress.stoppingHelp", "Deshaciendo el movimiento en curso. No desconectes la unidad todavía.", "Undoing the move in progress. Don’t unplug the drive yet."),
     ("progress.stoppingCopyHelp", "Borrando lo que llevaba copiado de este archivo. No desconectes la unidad todavía.", "Deleting what was copied of this file. Don’t unplug the drive yet."),

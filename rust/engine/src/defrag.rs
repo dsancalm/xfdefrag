@@ -1,13 +1,13 @@
 //! defrag.c: the defragmentation engine (U5).
 
-use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write};
+use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::out::{self, Event};
 use crate::report::{
-    ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Target, EV_DONE, EV_READ,
+    ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Step, Target, EV_DONE, EV_READ,
     EV_WRITE,
 };
-use crate::util::{hash64, human_size, sort_keys, AlignedBuf, SortKey};
+use crate::util::{bit_clr, bit_set, hash64, human_size, sort_keys, AlignedBuf, SortKey};
 use crate::vol::{
     cl_busy, cl_off, cl_valid, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
     fatlink_prepare, node_cluster_at, node_find_extent, node_path, node_replace, step_commit,
@@ -15,6 +15,7 @@ use crate::vol::{
     FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DfOpts {
@@ -647,7 +648,7 @@ fn pick_outside(v: &Vol, s: u32, n: u32, want: u32) -> Option<(u32, u32)> {
 
 /// Logical clusters [l, l+k) of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct MvRun {
+pub struct MvRun {
     l: u32,
     k: u32,
 }
@@ -696,11 +697,15 @@ fn fillable_runs(v: &Vol, f: &Node, s: u32, skip: Option<&[bool]>) -> Vec<MvRun>
     mv
 }
 
+/// `move_range`, or `rehearse_move`.
+type Move<'a> = &'a mut dyn FnMut(&mut Vol, u32, u32, u32, u32) -> i32;
+
 /// `place`: make file ni contiguous at [s, s+n), moving other files'
 /// clusters out of the way as needed.
-fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
+fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move<'_>) -> i32 {
     let n0 = v.nodes[ni as usize].nclusters;
     let mut guard: u64 = 0;
+    v.round.clear();
     loop {
         if out::stopped() {
             return MV_STOPPED;
@@ -760,6 +765,7 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
         }
         if !mv.is_empty() {
             let mut rc = MV_OK;
+            v.round.clone_from(&mv);
             for r in &mv {
                 if rc != MV_OK {
                     break;
@@ -852,13 +858,117 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32) -> i32 {
     }
 }
 
+/// The bytes a step writes: only what holds data is copied.
+fn step_bytes(v: &Vol, ni: u32, lidx: u32, n: u32) -> u64 {
+    let data = v.nodes[ni as usize].valid.div_ceil(u64::from(v.cs));
+    data.saturating_sub(u64::from(lidx)).min(u64::from(n)) * u64::from(v.cs)
+}
+
+/// What `move_range` does to the parts of the model `place` looks at, and to
+/// the totals.
+fn rehearse_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
+    let bytes = step_bytes(v, ni, lidx, n);
+    if let Some(st) = v.stats.as_mut() {
+        st.bytes_copied += bytes;
+        st.moves += 1;
+    }
+    let f = &mut v.nodes[ni as usize];
+    for e in &f.ext {
+        for l in e.lstart.max(lidx)..(e.lstart + e.len).min(lidx + n) {
+            let i = e.pstart + (l - e.lstart) - 2;
+            bit_clr(&mut v.busy, u64::from(i));
+            v.owner[i as usize] = OWNER_NONE;
+        }
+    }
+    for i in dst - 2..dst - 2 + n {
+        bit_set(&mut v.busy, u64::from(i));
+        v.owner[i as usize] = ni;
+    }
+    node_replace(f, lidx, n, dst);
+    MV_OK
+}
+
+/// Most that `rehearse` works out at once, in steps and in time: a file in
+/// thousands of pieces can take many more, and nothing is copied meanwhile.
+const REHEARSED: u32 = 2000;
+const REHEARSING: Duration = Duration::from_secs(1);
+
+/// The bytes copied and the steps there will be once `step`, if there is one
+/// under way, is over and the file of `target` is in its place; and whether
+/// that is all worked out. It does it in a copy of the model, so it is what
+/// `place` will do. Past REHEARSED or REHEARSING, the rest is taken to go like
+/// what was done; None if that put nothing in its place.
+pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u64)>, bool) {
+    let now = v.stats.unwrap_or_default();
+    let (mut bytes, mut moves) = (now.bytes_copied, u64::from(now.moves));
+    let n = step.end - step.start;
+    if n != 0 {
+        bytes = step.before + step_bytes(v, step.ni, step.lidx, n);
+        moves += 1;
+    }
+    let Some(t) = target else {
+        return (Some((bytes, moves)), true);
+    };
+    let mut m = Vol::new(Disk::default());
+    (m.cs, m.ncl) = (v.cs, v.ncl);
+    (m.busy, m.owner) = (v.busy.clone(), v.owner.clone());
+    let node = |f: &Node| Node {
+        flags: f.flags,
+        valid: f.valid,
+        nclusters: f.nclusters,
+        ext: f.ext.clone(),
+        ..Node::default()
+    };
+    m.nodes = v.nodes.iter().map(node).collect();
+    if n != 0 {
+        rehearse_move(&mut m, step.ni, step.lidx, n, step.start);
+    }
+    m.stats = Some(DfStats::default());
+    let to_go = |m: &Vol| {
+        let away = |e: &&Extent| e.pstart != t.start + e.lstart;
+        let f = &m.nodes[t.ni as usize];
+        f.ext.iter().filter(away).map(|e| e.len).sum::<u32>()
+    };
+    let all = to_go(&m);
+    let began = Instant::now();
+    let mut go = |m: &mut Vol, ni, lidx, n, dst| {
+        if m.stats.is_some_and(|st| st.moves >= REHEARSED) || began.elapsed() > REHEARSING {
+            return MV_STOPPED;
+        }
+        rehearse_move(m, ni, lidx, n, dst)
+    };
+    for r in &v.round {
+        if node_cluster_at(&m.nodes[t.ni as usize], r.l) != t.start + r.l {
+            go(&mut m, t.ni, r.l, r.k, t.start + r.l);
+        }
+    }
+    let mut p = Planner {
+        relax: true, // the window is chosen already
+        ..Planner::default()
+    };
+    let whole = place(&mut p, &mut m, t.ni, t.start, &mut go) != MV_STOPPED;
+    let placed = all - to_go(&m);
+    if !whole && placed == 0 {
+        return (None, false);
+    }
+    let times = if whole {
+        1.0
+    } else {
+        f64::from(all) / f64::from(placed)
+    };
+    let st = m.stats.unwrap_or_default();
+    bytes += (st.bytes_copied as f64 * times) as u64;
+    moves += (f64::from(st.moves) * times) as u64;
+    (Some((bytes, moves)), whole)
+}
+
 /// Makes file ni contiguous in the cheapest window, if there is one.
 fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
     let Some(start) = best_window(p, v, ni) else {
         return MV_NOSPACE;
     };
     ui_target(Some(Target { ni, start }));
-    let rc = place(p, v, ni, start);
+    let rc = place(p, v, ni, start, &mut move_range);
     ui_target(None);
     rc
 }
@@ -903,7 +1013,7 @@ fn consolidate(v: &mut Vol) -> i32 {
                 }) else {
                     break;
                 };
-                if out::stopped() {
+                if out::stopping() {
                     rc = MV_STOPPED;
                     break;
                 }
@@ -1000,7 +1110,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         let ni = q[qi];
         let item = (qi as u32).saturating_add(1).min(ntargets);
         qi += 1;
-        if out::stopped() {
+        if out::stopping() {
             rc = MV_STOPPED;
             break;
         }
@@ -1047,7 +1157,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
         if v.nodes[ni as usize].ext.len() <= 1 || tries[ni as usize] >= 4 {
             continue;
         }
-        if out::stopped() {
+        if out::stopping() {
             rc = MV_STOPPED;
             break;
         }
@@ -1131,7 +1241,7 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             let ni = i;
             i += 1;
             if selected(n) && node_needs_flag(v, n) {
-                if out::stopped() {
+                if out::stopping() {
                     rc = MV_STOPPED;
                     break;
                 }
@@ -1162,6 +1272,7 @@ mod tests {
     use crate::util::{bit_get, bit_set, rd32, wr32};
     use crate::vol::{FS_FAT32, N_FILE, N_ROOT};
     use std::fmt::Write as _;
+    use std::sync::atomic::Ordering;
 
     /// A volume of `ncl` clusters with the given busy clusters (no owner).
     fn vol_with(ncl: u32, busy: &[u32]) -> Vol {
@@ -1643,6 +1754,131 @@ mod tests {
                 "1111000011111111111100111100000011111111",
             ]
         );
+    }
+
+    /// A volume of `ncl` clusters with one file, in these pieces.
+    fn vol_of(ncl: u32, pieces: &[(u32, u32)]) -> Vol {
+        let (mut v, _) = gen(1, FS_FAT32, true);
+        v.ncl = ncl;
+        v.busy = vec![0; ncl.div_ceil(64) as usize];
+        v.owner = vec![OWNER_NONE; ncl as usize];
+        v.fat = vec![0; ncl as usize * 4 + 8];
+        v.fat_dirty = vec![0; v.fat.len().div_ceil(v.ss as usize)];
+        v.nodes.truncate(1);
+        let mut f = Node {
+            flags: NF_MOVABLE,
+            ..Node::default()
+        };
+        for &(pstart, len) in pieces {
+            f.ext.push(Extent {
+                lstart: f.nclusters,
+                pstart,
+                len,
+            });
+            f.nclusters += len;
+            for c in pstart..pstart + len {
+                bit_set(&mut v.busy, u64::from(c - 2));
+                v.owner[c as usize - 2] = 1;
+            }
+        }
+        f.valid = u64::from(f.nclusters) * u64::from(v.cs);
+        v.nodes.push(f);
+        v
+    }
+
+    /// `move_range`, with a `progress` halfway that works out again what is left.
+    fn watched_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
+        (dst..dst + n).for_each(|c| vol_alloc(v, c));
+        ui_step(v, ni, lidx, n, dst);
+        out::with_run(|r| r.live.again = 0.0);
+        ui_cells(v, EV_WRITE, dst, 1);
+        (dst..dst + n).for_each(|c| vol_release(v, c));
+        move_range(v, ni, lidx, n, dst)
+    }
+
+    /// Puts file `ni` in one piece at `start`, asked to stop after it, and
+    /// checks what was said at each step to be left. Returns the steps.
+    fn check_told(v: &mut Vol, ni: u32, start: u32, what: &str) -> u64 {
+        v.stats = Some(DfStats::default());
+        out::install(Run::default());
+        ui_live_begin(v);
+        out::with_run(|r| {
+            r.live.every = 0.0;
+            r.stop_after_file.store(true, Ordering::SeqCst);
+        });
+        ui_target(Some(Target { ni, start }));
+        let mut p = Planner {
+            relax: true,
+            ..Planner::default()
+        };
+        let rc = place(&mut p, v, ni, start, &mut watched_move);
+        let run = out::uninstall().unwrap_or_default();
+        assert!(rc == MV_OK || rc == MV_NOSPACE, "{what}");
+        let st = v.stats.unwrap_or_default();
+        for e in run.events() {
+            let of = |k: &str| e[k].as_u64().unwrap_or_default();
+            if e["stop_steps"].is_u64() {
+                let bytes = of("bytes_copied") + of("stop_bytes");
+                assert_eq!(bytes, st.bytes_copied, "{what}");
+                assert_eq!(
+                    of("steps") + of("stop_steps"),
+                    u64::from(st.moves),
+                    "{what}"
+                );
+            }
+        }
+        st.moves.into()
+    }
+
+    // The time left to stop comes from these: with a file in pieces an estimate
+    // said 15 s for 24, and with the drive almost full, 115 for 14.
+    #[test]
+    fn what_is_left_of_the_file_is_what_it_takes() {
+        // out of the way and back, in a gap as big as the piece or smaller
+        for gap in [100, 60, 40] {
+            let mut v = vol_of(151 + gap, &[(2, 100), (103, 50)]);
+            check_told(&mut v, 1, 2, &format!("gap of {gap}"));
+        }
+        let mut steps = 0;
+        for seed in 0..500 {
+            let (mut v, _) = gen(seed, FS_FAT32, true);
+            let cs = u64::from(v.cs);
+            v.nodes
+                .iter_mut()
+                .for_each(|f| f.valid = u64::from(f.nclusters) * cs);
+            for ni in 1..v.nnodes() {
+                let f = &v.nodes[ni as usize];
+                if f.ext.len() <= 1 || f.flags & NF_MOVABLE == 0 {
+                    continue;
+                }
+                let mut p = Planner {
+                    seen: vec![0; v.nodes.len() + 1],
+                    relax: true,
+                    ..Planner::default()
+                };
+                if let Some(start) = best_window(&mut p, &v, ni) {
+                    steps += check_told(&mut v, ni, start, &format!("seed {seed}, file {ni}"));
+                }
+            }
+        }
+        assert!(steps > 1000, "{steps}");
+    }
+
+    // In thousands of steps, all at once would stop the copy for minutes.
+    #[test]
+    fn what_is_left_of_a_file_in_very_many_pieces_is_worked_out_bit_by_bit() {
+        let pieces: Vec<_> = (0..300).map(|i| (4 + 102 * i, 100)).collect();
+        let mut v = vol_of(300 * 102 + 2, &pieces);
+        v.stats = Some(DfStats::default());
+        let target = Target { ni: 1, start: 2 };
+        let (ends, whole) = rehearse(&v, Some(target), &Step::default());
+        assert!(!whole);
+        let (_, steps) = ends.unwrap_or_default();
+        let mut p = Planner::default();
+        assert_eq!(place(&mut p, &mut v, 1, 2, &mut move_range), MV_OK);
+        let real = f64::from(v.stats.unwrap_or_default().moves);
+        assert!(real > 2.0 * f64::from(REHEARSED), "{real}");
+        assert!((steps as f64 / real - 1.0).abs() < 0.4, "{steps} of {real}");
     }
 
     #[test]

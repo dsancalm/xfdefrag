@@ -55,6 +55,11 @@ impl Remaining {
         }
     }
 
+    /// The work ends sooner, with this much done. The pace stays known.
+    pub fn ends_at(&mut self, total: Work) {
+        self.total = total.each();
+    }
+
     /// The seconds left with `done` done at second `t`; None while they cannot
     /// be told.
     pub fn at(&mut self, t: f64, done: Work) -> Option<f64> {

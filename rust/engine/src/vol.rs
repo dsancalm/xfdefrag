@@ -5,7 +5,7 @@
 //! A `Vol` owns its `Disk` (`d`), its journal (`j`) and the defrag totals
 //! (`stats`).
 
-use crate::defrag::{verify_chunks, DfStats, VChunk, MV_ERR, MV_FATAL, MV_OK};
+use crate::defrag::{verify_chunks, DfStats, MvRun, VChunk, MV_ERR, MV_FATAL, MV_OK};
 use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
 use crate::exfat::{exfat_load, exfat_patch_first, exfat_set_dirty};
@@ -290,6 +290,8 @@ pub struct Vol {
     pub j: Option<Journal>,
     /// Defrag totals while defrag runs.
     pub stats: Option<DfStats>,
+    /// what `place` is moving into the free part of the window
+    pub round: Vec<MvRun>,
     /// data copy buffer (defrag)
     pub iobuf: AlignedBuf,
     /// read back moved data
@@ -1518,6 +1520,7 @@ mod u2_tests {
     use serde_json::Value;
     use std::fs::{File, OpenOptions};
     use std::io::Write;
+    use std::os::unix::fs::FileExt;
     use std::path::{Path, PathBuf};
 
     /// The events this thread's run emitted.
@@ -2414,6 +2417,66 @@ mod u2_tests {
         }
         assert!(unwritten > 3 && written > 0, "{unwritten} and {written}");
         let _ = std::fs::remove_dir_all(&jdir);
+    }
+
+    // Gathering the free space begins with the largest files: stopped at 4 %,
+    // hours of copying were undone, and the drive was as before. Whenever it is
+    // asked, a stop after the file under way throws nothing away.
+    #[test]
+    fn a_stop_after_the_file_under_way_loses_nothing_of_what_was_copied() {
+        for fs in ["exfat", "fat32"] {
+            let img = temp_img(&format!("stop-after-{fs}"), &fat32_image());
+            let f = OpenOptions::new().write(true).open(&img.0).expect("open");
+            f.set_len(72 << 20).expect("grow");
+            let p = img.0.to_str().unwrap_or("");
+            let jdir = std::env::temp_dir().join(format!("xfd-{fs}-{}", std::process::id()));
+            let j = jdir.to_str().unwrap_or("");
+            let ok = |args: &[&str]| {
+                let (rc, ev, _) = stopped_at(args, None, true);
+                assert_eq!(rc, 0, "{args:?}: {ev:?}");
+            };
+            ok(&["format", "-y", "--type", fs, "--unit", "1024", p]);
+            // each after a gap: none is in pieces, and they can be gathered
+            let src = temp_img("stop-after-src", &[7; 5 << 10]);
+            for (name, start) in [("A", "3000"), ("B", "4000"), ("C", "5000")] {
+                let to = format!("{p}:/{name}");
+                let from = src.0.to_str().unwrap_or("");
+                ok(&["copy", "--journal-dir", j, "--start", start, from, &to]);
+            }
+            // what is beyond is free
+            let raw = std::fs::read(&img.0).expect("read image")[..8 << 20].to_vec();
+            let places = || {
+                let mut v = Vol::new(disk_on(&img.0));
+                assert_eq!(vol_open(&mut v, false), 0);
+                paths(&v)
+            };
+            let before = places();
+            let mut kept = std::collections::BTreeSet::new();
+            for at in 0.. {
+                f.write_all_at(&raw, 0).expect("write image");
+                install(Run::default());
+                with_run(|r| (r.stop_at_read, r.stop_gently) = (Some(at), true));
+                let args = ["defrag", "-y", "--consolidate", "--journal-dir", j, p];
+                let rc = crate::commands::main_cmd(&args.map(String::from));
+                let ev = uninstall().unwrap_or_default().events();
+                assert!(!ev.iter().any(|e| is(e, "error")), "read {at}: {ev:?}");
+                let result = ev.iter().find(|e| is(e, "result")).expect("a result");
+                let stopped = result["stopped"] == true;
+                assert_eq!(rc, if stopped { 3 } else { 0 }, "read {at}");
+                let now = places();
+                let moved = before.iter().filter(|f| !now.contains(f)).count() as u64;
+                assert_eq!(result["steps"], moved, "{fs}, read {at}");
+                assert_eq!(result["bytes_copied"], moved * (5 << 10), "{fs}, read {at}");
+                assert!(now.iter().all(|f| f.1.len() <= 1), "read {at}: {now:?}");
+                kept.insert(moved);
+                if !stopped {
+                    break;
+                }
+            }
+            // before the first file, and after each of them
+            assert_eq!(kept, (0..=3).collect(), "{fs}");
+            let _ = std::fs::remove_dir_all(&jdir);
+        }
     }
 }
 

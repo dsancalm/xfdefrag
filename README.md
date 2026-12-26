@@ -87,8 +87,9 @@ shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 2. La app la analiza sin escribir nada y te enseña el mapa y los archivos en piezas.
 3. Pulsa **Desfragmentar…**, revisa el plan y pulsa **Desfragmentar ahora**. Si quieres juntar también los
    huecos, marca antes **Agrupar también el espacio libre**.
-4. Espera al resultado, que compara el antes y el después. Con **Detener** el trabajo para limpiamente y
-   puedes seguir cuando quieras.
+4. Espera al resultado, que compara el antes y el después. **Detener** termina antes el archivo que esté
+   moviendo, para no perder lo hecho, y te dice cuánto falta; **Detener ya** no espera y lo deja donde
+   estaba. Puedes seguir cuando quieras.
 
 Desde el análisis también puedes copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
 borrarla y dejarla vacía (**Formatear…**).
@@ -177,8 +178,10 @@ conectarla, porque la monta), el diario se aplica igual. El último paso solo se
 tal como lo dejó el trabajo. Si el sistema ya lo cambió, lo deja como está y comprueba la
 unidad entera. Mientras repara, la unidad vuelve a estar marcada como sucia, por si hay otro corte.
 
-Con **Detener**, el trabajo para limpiamente: abandona el movimiento en curso (el archivo se
-queda donde estaba; si ya estaba escribiendo el cambio, lo termina), así que nada queda a medias.
+Con **Detener**, el trabajo para limpiamente: termina de colocar el archivo que esté moviendo y
+no empieza otro. Con **Detener ya**, o al cerrar la app, abandona el movimiento en curso (el
+archivo se queda donde estaba; si ya estaba escribiendo el cambio, lo termina). En los dos casos,
+nada queda a medias.
 
 El diario se guarda en dos sitios, con el mismo formato que la v1.3:
 

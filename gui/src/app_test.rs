@@ -1308,6 +1308,7 @@ fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<
     b.engine(move |args, send| {
         let opts = xfdefrag_engine::RunOpts {
             stop: Default::default(),
+            stop_after_file: Default::default(),
             stop_reading: true,
             log: None,
         };
@@ -1889,6 +1890,102 @@ fn closing_agreed_to_twice_lets_the_drives_go_once() {
         Ok(3)
     });
     assert_eq!(b.sys().quits.get(), 1);
+}
+
+/// What the engine says while it moves a file of 1 GB, at 10 MB a second, once
+/// it has written `mb`.
+fn moving(mb: u64) -> Value {
+    json!({ "event": "progress", "phase": "consolidate", "path": "/peli.mkv",
+        "bytes_copied": mb * 1_000_000, "bytes_verified": 0, "elapsed": mb as f64 / 10.0,
+        "stopping": false, "cells": "1111100000" })
+}
+
+// Gathering 25 GB, he stopped it at 4 %: the first file was not over, and all
+// that was copied of it was undone.
+#[test]
+fn stop_waits_for_the_file_being_moved_and_says_how_long_second_by_second() {
+    let b = Bench::new();
+    let me = b.clone();
+    defragment(&b, 25_000_000_000, move |args, send| {
+        if args[0] != "defrag" {
+            return check(args, send);
+        }
+        let sys = me.sys();
+        send(moving(0));
+        send(moving(100));
+        says(&me.screen(), "Termina de mover este archivo");
+        me.win.global::<Act>().invoke_go();
+        assert_eq!((sys.gentle_stops.get(), sys.stops.get()), (1, 0));
+        let text = me.screen();
+        says(&text, "Espera para detener de forma segura");
+        says(&text, "No desconectes la unidad");
+        says(&text, "Calculando el tiempo que queda");
+        // 800 MB to write and 900 MB to read back, which takes half as long
+        let left = json!({ "stop_bytes": 800_000_000, "stop_steps": 0 });
+        send(with(moving(200), left));
+        says(&me.screen(), "Quedan unos 2 min 10 s");
+        // the drive takes in what was written, and the engine says nothing
+        me.advance(7.0);
+        says(&me.screen(), "Quedan unos 2 min 3 s");
+        me.advance(125.0);
+        says(&me.screen(), "Quedan unos segundos");
+        me.advance(60.0);
+        says(
+            &me.screen(),
+            "Esperando a que la unidad termine de escribir",
+        );
+        send(with(moving(1000), json!({ "phase": "done", "path": "" })));
+        let text = me.screen();
+        says(&text, "Solo falta comprobar la unidad");
+        never_says(&text, "Quedan unos");
+        never_says(&text, "Detener ya");
+        send(moved());
+        Ok(3)
+    });
+    says(&b.screen(), "Detenido antes de terminar");
+}
+
+#[test]
+fn who_does_not_want_to_wait_stops_at_once_and_clicks_in_a_row_are_not_that() {
+    let b = Bench::new();
+    let me = b.clone();
+    defragment(&b, 25_000_000_000, move |args, send| {
+        if args[0] != "defrag" {
+            return check(args, send);
+        }
+        let sys = me.sys();
+        let go = || me.win.global::<Act>().invoke_go();
+        send(moving(100));
+        for _ in 0..4 {
+            go();
+            me.advance(0.3);
+        }
+        assert_eq!((sys.gentle_stops.get(), sys.stops.get()), (1, 0));
+        me.advance(1.0);
+        says(&me.screen(), "Detener ya");
+        go();
+        assert_eq!((sys.gentle_stops.get(), sys.stops.get()), (1, 1));
+        let text = me.screen();
+        says(&text, "Deshaciendo el movimiento en curso");
+        never_says(&text, "Espera para detener");
+        Ok(3)
+    });
+}
+
+#[test]
+fn with_no_file_half_moved_there_is_nothing_to_wait_for() {
+    let b = Bench::new();
+    let me = b.clone();
+    defragment(&b, 1000, move |args, send| {
+        if args[0] != "defrag" {
+            return check(args, send);
+        }
+        let marking = json!({ "phase": "mark_contiguous", "item": 1, "items": 3 });
+        send(with(moving(100), marking));
+        me.win.global::<Act>().invoke_go();
+        assert_eq!((me.sys().gentle_stops.get(), me.sys().stops.get()), (0, 1));
+        Ok(3)
+    });
 }
 
 /// The button to stop comes in almost where the one that starts was.

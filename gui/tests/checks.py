@@ -131,6 +131,8 @@ def short(e):
     e.slow()
     s.click(tx("Detener", "Stop"))
     s.wait_text(tx("Deteniendo", "Stopping"))
+    s.wait_text(tx("Espera para detener de forma segura", "Wait to stop safely"), 5)
+    s.wait(lambda: s.find(tx("Detener ya", "Stop now")), 5)
     e.shot(s, "short-2-stopping", 0.2)
     e.slow(False)
     s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"))

@@ -75,10 +75,13 @@ se hace uniendo dos compilaciones con `lipo`; las órdenes están en
   pide el permiso con la ventana del sistema (Authorization Services, con el
   nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
   abre con ese permiso, sin preguntar nada más (`src/macos.rs`).
-- **Parar**: el botón Detener activa la parada del motor (`RunOpts::stop`),
-  que abandona el movimiento en curso (o lo termina, si ya escribía el
-  cambio) y acaba. Si cierras la ventana mientras trabaja, la app pregunta
-  antes y espera a que el motor acabe.
+- **Parar**: al desfragmentar, el botón Detener pide al motor que acabe
+  cuando el archivo que mueve esté en su sitio (`RunOpts::stop_after_file`) y
+  un aviso rojo dice cuánto falta (ADR-030). Pasa entonces a ser «Detener
+  ya», que activa la parada del motor (`RunOpts::stop`): abandona el
+  movimiento en curso (o lo termina, si ya escribía el cambio) y acaba. Si
+  cierras la ventana mientras trabaja, la app pregunta antes y espera a que el
+  motor acabe.
 - **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
   pantalla de copia propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás
   donde cabe van en verde en el mapa y se eligen con un clic o con los botones «anterior» y
