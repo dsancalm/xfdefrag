@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=license" alt="MIT License"></a>
 </p>
 
-<p align="center"><a href="https://dsancalm.github.io/xfdefrag/en/"><b>dsancalm.github.io/xfdefrag/en</b></a></p>
+<p align="center"><a href="https://xfdefrag.app/en/"><b>xfdefrag.app/en</b></a></p>
 
 ## Features
 
@@ -159,7 +159,7 @@ leave it empty (**Format…**).
 
 ## Help
 
-The [FAQ](https://dsancalm.github.io/xfdefrag/en/#preguntas) on the website answers the most common
+The [FAQ](https://xfdefrag.app/en/#preguntas) on the website answers the most common
 questions. For anything else, or to report a bug, open an
 [issue](https://github.com/dsancalm/xfdefrag/issues).
 
