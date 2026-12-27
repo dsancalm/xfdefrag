@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Checks of the app (gui/), only when it or the engine inside it
-# (rust/engine, a path dependency) changes.  The packages to try it
+# Checks of the app (gui/), on every pull request, and on main when it or the
+# engine inside it (rust/engine, a path dependency) changes.  The packages to try it
 # (AppImage, disk image) come from the Release workflow, which builds them
 # on every pull request that touches gui/ or rust/engine/.
 name: GUI
@@ -10,10 +10,9 @@ on:
     branches: [main]
     paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
   pull_request:
-    paths: ['gui/**', 'rust/engine/**', 'THIRD-PARTY-NOTICES.md', '.github/workflows/gui.yml']
+    # without paths: main requires these checks, and one that does not run
+    # would leave the pull request waiting for ever
   workflow_call:    # the Release workflow runs the tests before publishing
-    inputs:
-      ref: { type: string, required: true }    # the commit about to be published
 
 permissions:
   contents: read
@@ -30,7 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - run: |
           sudo apt-get update
@@ -57,7 +55,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Linux libraries
         if: runner.os == 'Linux'

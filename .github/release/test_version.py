@@ -13,7 +13,6 @@ import unittest.mock
 import version
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CHANGELOG = "# Cambios\n\nQué cambia.\n\n## 1.7.0\n\nLa ventana, en Slint.\n"
 
 
 def git(*args):
@@ -34,9 +33,6 @@ class Version(unittest.TestCase):
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / path, copy)
         os.chdir(self.dir)
-        for path, pattern in version.PLACES:    # whatever the real version is by now
-            version.write(path, version.re.sub(pattern, r"\g<1>1.7.0", version.read(path), count=1))
-        version.write("CHANGELOG.md", CHANGELOG)
         git("init", "-q", "-b", "main")
         git("add", ".")
         git("commit", "-qm", "base")
@@ -69,88 +65,101 @@ class Version(unittest.TestCase):
             self.titles[commit] = [self.number, title]
         git("branch", "-qD", "pr")
 
-    def section(self):
-        return version.read("CHANGELOG.md").split("Qué cambia.\n\n")[1].split("## 1.7.0")[0]
+    def next(self):
+        return version.next_version()[0]
 
-    def test_a_fix_is_a_patch_in_every_place(self):
+    def notes(self):
+        return version.next_version()[1]
+
+    def test_a_fix_is_a_patch_with_its_notes(self):
         self.merge("fix: el mapa se quedaba quieto")
-        self.assertEqual(version.bump(False), "1.7.1")
-        self.assertEqual(version.check(), "1.7.1")    # all the places, and its section
-        self.assertEqual(self.section(), "## 1.7.1\n\n### Arreglos\n\n- El mapa se quedaba quieto "
-                                         "([#71](https://github.com/dsancalm/xfdefrag/pull/71))\n\n")
-        self.assertTrue(version.read("CHANGELOG.md").endswith("\n## 1.7.0\n\nLa ventana, en Slint.\n"))
-
-    def test_only_the_version_of_our_packages_changes(self):
-        before = version.read("gui/Cargo.lock")
-        self.merge("fix: uno")
-        version.bump(False)
-        changed = [new for old, new in zip(before.split("\n"), version.read("gui/Cargo.lock").split("\n")) if old != new]
-        self.assertEqual(changed, ['version = "1.7.1"'] * 2)
+        self.assertEqual(version.next_version(), (
+            "1.7.1", "### Arreglos\n\n- El mapa se quedaba quieto "
+                     "([#71](https://github.com/dsancalm/xfdefrag/pull/71))\n"))
 
     def test_a_feature_wins_over_a_fix(self):
         self.merge("fix: uno")
         self.merge("feat: dos")
-        self.assertEqual(version.bump(False), "1.8.0")
-        self.assertLess(self.section().index("Dos"), self.section().index("Uno"))
+        self.assertEqual(self.next(), "1.8.0")
+        self.assertLess(self.notes().index("Dos"), self.notes().index("Uno"))
+
+    def test_a_breaking_change_wins_whatever_its_type(self):
+        self.merge("feat: dos")
+        self.merge("refactor!: el diario cambia de formato")
+        self.assertEqual(self.next(), "2.0.0")
+        # said first, and only once
+        self.assertTrue(self.notes().startswith("### Cambios importantes\n\n- El diario cambia de formato"))
+        self.merge("fix!: tres")
+        self.assertEqual(self.notes().count("Tres"), 1)
 
     def test_nothing_for_whoever_uses_the_app_is_no_version(self):
+        self.assertIsNone(version.next_version())
         self.merge("chore: bump zbus")
         self.merge("fix: la web", path="README.md")    # not in the app
-        self.assertIsNone(version.bump(False))
-        self.assertEqual(version.check(), "1.7.0")
+        self.assertIsNone(version.next_version())
 
-    def test_by_hand_it_publishes_what_there_is(self):
-        self.assertIsNone(version.bump(True))    # nothing at all
-        self.merge("chore: bump zbus")
-        self.assertEqual(version.bump(True), "1.7.1")
-        self.assertIn("### Otros cambios\n\n- Bump zbus", self.section())
-        git("commit", "-qam", "chore: v1.7.1")    # it failed and is run again
-        self.assertEqual(version.bump(True), "1.7.1")
-        git("diff", "--exit-code")
-
-    def test_a_version_that_was_not_published_is_written_again(self):
-        """The run of 1.7.1 failed after its commit; a feature came later."""
+    def test_what_a_failed_run_did_not_publish_goes_in_the_next_one(self):
         self.merge("fix: uno")
-        version.bump(False)
-        git("commit", "-qam", "chore: v1.7.1")
-        self.assertEqual(version.bump(False), "1.7.1")
-        git("diff", "--exit-code")    # the same run again changes nothing
+        self.assertEqual(self.next(), "1.7.1")    # and its run fails: no tag
+        self.merge("ci: arregla la publicación", path="README.md")
+        self.assertEqual(self.next(), "1.7.1")
         self.merge("feat: dos")
-        self.assertEqual(version.bump(False), "1.8.0")
-        self.assertNotIn("1.7.1", version.read("CHANGELOG.md"))
-        self.assertIn("Uno", self.section())
+        self.assertEqual(self.next(), "1.8.0")
+        self.assertIn("Uno", self.notes())
+
+    def test_an_old_run_does_not_publish_after_a_later_one(self):
+        self.merge("fix: uno")
+        old = version.git("rev-parse", "HEAD").strip()
+        self.merge("feat: dos")
+        git("tag", "v1.8.0")
+        git("checkout", "-q", old)
+        with self.assertRaisesRegex(SystemExit, "v1.8.0"):
+            version.next_version()
+
+    def test_a_release_candidate_or_an_older_line_is_not_the_last_version(self):
+        git("tag", "v1.7.1-rc.1")
+        git("tag", "v1.6.10")
+        self.merge("fix: uno")
+        self.assertEqual(self.next(), "1.7.1")
 
     def test_any_way_to_merge_counts_once_with_its_title(self):
         for how in "merge", "squash", "rebase":
             with self.subTest(how):
                 self.merge(f"fix: con {how}", how=how)
-                self.assertEqual(version.bump(False), "1.7.1")
-                self.assertEqual(self.section().count(f"- Con {how} ([#{self.number}]"), 1)
-        self.assertNotIn("ommit", self.section())
+                self.assertEqual(self.next(), "1.7.1")
+                self.assertEqual(self.notes().count(f"- Con {how} ([#{self.number}]"), 1)
+        self.assertNotIn("ommit", self.notes())
 
     def test_a_title_without_a_type_stops_until_it_is_changed(self):
         self.merge("Arregla el mapa")
         with self.assertRaisesRegex(SystemExit, "#71"):
-            version.bump(False)
-        self.assertEqual(version.check(), "1.7.0")    # nothing written
+            version.next_version()
         self.titles.update(dict.fromkeys(self.titles, [71, "fix: el mapa"]))
-        self.assertEqual(version.bump(False), "1.7.1")
+        self.assertEqual(self.next(), "1.7.1")
 
     def test_a_commit_without_a_pull_request(self):
         version.write("gui/app.rs", "x")
         git("add", ".")
         git("commit", "-qm", "fix: tres")
-        self.assertEqual(version.bump(False), "1.7.1")
-        self.assertIn("- Tres\n", self.section())
+        self.assertEqual(version.next_version(), ("1.7.1", "### Arreglos\n\n- Tres\n"))
 
-    def test_places_that_do_not_agree(self):
-        version.write("rust/engine/Cargo.toml", version.read("rust/engine/Cargo.toml").replace("1.7.0", "1.6.9"))
-        with self.assertRaisesRegex(SystemExit, "rust/engine/Cargo.toml has version 1.6.9"):
-            version.check()
+    def test_the_version_is_written_in_every_place_and_nowhere_else(self):
+        """cargo --locked fails if Cargo.toml and Cargo.lock do not agree."""
+        before = {path: version.read(path).split("\n") for path, _ in version.PLACES}
+        version.set_version("1.7.1")
+        changed = [new for path, old in before.items()
+                   for was, new in zip(old, version.read(path).split("\n"), strict=True) if was != new]
+        self.assertEqual(changed, ['version = "1.7.1"'] * len(version.PLACES))
+
+    def test_a_place_without_a_version_is_not_skipped(self):
+        version.write("rust/engine/Cargo.toml", "[package]\n")
+        with self.assertRaisesRegex(SystemExit, "rust/engine/Cargo.toml"):
+            version.set_version("1.7.1")
 
     def test_titles(self):
-        self.assertTrue(version.TITLE.fullmatch("fix: cadena final en FAT32"))
-        for title in "Bump zbus", "fix:sin espacio", "arreglo: otro tipo", "fix: ", "v1.7.1: uno":
+        for title in "fix: cadena final en FAT32", "feat!: otro diario":
+            self.assertTrue(version.TITLE.fullmatch(title), title)
+        for title in "Bump zbus", "fix:sin espacio", "arreglo: otro tipo", "fix: ", "v1.7.1: uno", "!fix: uno", "fix !: uno":
             self.assertIsNone(version.TITLE.fullmatch(title), title)
 
 

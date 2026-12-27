@@ -8,6 +8,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 20
     commit-message:
       prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
@@ -21,6 +22,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 20
     commit-message:
       prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:

@@ -436,3 +436,16 @@ mientras dura. El ensayo se detiene a los 2.000 pasos o al segundo, porque mient
 calcula en proporción y se repite de vez en cuando, como máximo una décima parte del tiempo. Es un campo de `RunOpts`, así
 que `xfdefrag-json` y `rust/eq` siguen igual que la v1.3.0 (ADR-004). Lo prueba
 `a_stop_after_the_file_under_way_loses_nothing…` (`vol.rs`), que para en cada una de las lecturas en exFAT y en FAT32.
+
+## ADR-031: La versión solo está en la etiqueta
+Status: accepted (2026-12-27)
+Context: Desde la v1.7.1, `release.yml` escribía la versión y `CHANGELOG.md` en un *commit* en `main`. Dioni pidió que la
+publicación no escriba en `main`, para poder protegerla, y que la versión esté solo en la etiqueta.
+Decision: En el repositorio, la versión de los tres crates es siempre `0.0.0`. `version.py next` calcula la siguiente con los
+títulos de los PR fusionados desde la última etiqueta, y cada trabajo la escribe en su copia con `version.py set` antes de
+compilar. Las notas de cada *release* son la lista de cambios, por lo que `CHANGELOG.md` se quita. Un `!` detrás del tipo
+aumenta la primera cifra. Ya no se publica a mano una versión sin `feat` ni `fix`. Una dependencia que se distribuye con la
+app se actualiza con un `fix`.
+Consequences: Una compilación local muestra `0.0.0`. Cada fusión en `main` comprueba si hay algo pendiente, de modo que lo
+que no se publicó por un fallo sale con la siguiente. Como las pruebas ya no reciben el *commit* por un parámetro, comprueban
+el mismo que ha lanzado la publicación.
