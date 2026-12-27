@@ -1,24 +1,26 @@
 # SPDX-License-Identifier: MIT
-# One pull request a month moves the workflows' actions to their latest
+# One pull request a week moves the workflows' actions to their latest
 # minor and patch releases; a new major version gets its own pull request.
 version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "weekly"
+      day: "monday"
     commit-message:
       prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
       actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]
-  # The app and the engine, one pull request a month each. One that changes
+  # The app and the engine, one pull request a week each. One that changes
   # gui/Cargo.lock needs THIRD-PARTY-NOTICES.md written again (its test says how).
   - package-ecosystem: "cargo"
     directories: ["/gui", "/rust"]
     schedule:
-      interval: "monthly"
+      interval: "weekly"
+      day: "monday"
     commit-message:
       prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
