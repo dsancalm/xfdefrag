@@ -222,7 +222,8 @@ de ello se hace a mano. El proceso es el siguiente:
    workflow calcula la versión con los títulos de los PR fusionados desde la última etiqueta. Si alguno lleva
    `!` detrás del tipo (`feat!: …`), aumenta la primera cifra (1.7.0 → 2.0.0). Si hay algún `feat`, aumenta la
    segunda (1.7.0 → 1.8.0) y, si solo hay `fix`, la tercera (1.7.0 → 1.7.1). Los demás tipos no publican nada, y
-   los cambios que no afectan a la aplicación tampoco.
+   los cambios que no afectan a la aplicación tampoco. Por este motivo, la actualización de una dependencia que se
+   incluye en la aplicación lleva el tipo `fix`.
 2. Las notas de la versión se forman con el título de esos PR. Por este motivo, el título lo tiene que entender
    quien usa la aplicación. Si alguno no tiene la forma `tipo: resumen`, el workflow se detiene hasta que se
    cambie en GitHub y se relance la ejecución.
