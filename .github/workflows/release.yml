@@ -11,7 +11,8 @@
 # Turning the pre-release into the final release is done by hand.
 #
 # Every push to main is looked at, whatever it changes, so that the next merge
-# publishes what a failed run left out.
+# publishes what a failed run left out.  Actions > Release > Run workflow does
+# the same without waiting for a merge.
 #
 # Pull requests that change the app, the engine or this file build the
 # packages too (Actions > the run > Artifacts), but publish nothing.
@@ -69,6 +70,11 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
+              exit 1
+            fi
+            # an old run, run again: its version would leave out the rest
+            if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+              echo "::error::main has moved on from $GITHUB_SHA: use the last run, or Run workflow on main"
               exit 1
             fi
             new=$(python3 .github/release/version.py next "$RUNNER_TEMP/notes.md")

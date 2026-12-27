@@ -11,7 +11,8 @@ on:
     branches: [main]
     paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
+    # docs/ and CONTRIBUTING.md too: the page links to their sections
+    paths: ['web/**', 'docs/**', '.github/CONTRIBUTING.md', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:

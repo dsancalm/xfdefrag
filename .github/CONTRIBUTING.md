@@ -226,7 +226,7 @@ de ello se hace a mano. El proceso es el siguiente:
    incluye en la aplicación lleva el tipo `fix`.
 2. Las notas de la versión se forman con el título de esos PR. Por este motivo, el título lo tiene que entender
    quien usa la aplicación. Si alguno no tiene la forma `tipo: resumen`, el workflow se detiene hasta que se
-   cambie en GitHub y se relance la ejecución.
+   cambie en GitHub y se relance la última ejecución.
 3. El workflow compila la aplicación (AppImage de x86_64 y arm64, `.dmg` universal), revisa el contenido de cada
    paquete, la abre y pasa las pruebas del motor y de la aplicación. Si algo falla, no se publica nada. Si todo
    es correcto, se crea la etiqueta y una *pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las
@@ -245,9 +245,11 @@ durante una publicación, el siguiente espera a que termine. Los PR que cambian 
 workflow también lo ejecutan, pero solo para compilar los paquetes y comprobar el título.
 
 Si una ejecución falla por un problema pasajero, como un trabajo que supera su tiempo, se usa *Re-run failed
-jobs* en esa misma ejecución. Si es necesario corregir algo, se corrige con otro PR. Cada fusión en `main`,
-aunque no cambie la aplicación, publica lo que haya quedado pendiente. Una ejecución antigua se detiene sin
-publicar si otra posterior ya creó su versión.
+jobs* en esa misma ejecución. Se debe relanzar siempre la última, porque una antigua dejaría fuera lo que se
+fusionó después. Si se relanza entera una antigua, se detiene sin publicar. Si es necesario corregir algo, se
+corrige con otro PR. Cada fusión en `main`, aunque no cambie la aplicación, publica lo que haya quedado
+pendiente. También se puede publicar sin esperar a otra fusión desde *Actions* → *Release* → *Run workflow*, con
+la rama `main`.
 
 ## Licencia
 
