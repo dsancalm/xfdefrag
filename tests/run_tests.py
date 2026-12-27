@@ -138,7 +138,16 @@ class Image:
         self.attach()
         try:
             if IS_MAC:
-                run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev])
+                # it has failed once on a volume that fsck and fsinspect.py had
+                # just passed, right after being attached: like the detach
+                # above, it is tried again, and says so
+                for left in reversed(range(5)):
+                    r = run(["diskutil", "mount"] + (["readOnly"] if readonly else []) + [self.dev],
+                            check=not left)
+                    if r.returncode == 0:
+                        break
+                    print("diskutil could not mount %s, trying again: %s" % (self.dev, r.stdout.strip()), flush=True)
+                    time.sleep(1)
                 out = run(["mount"]).stdout
                 m = re.search(re.escape(self.dev) + r" on (.*?) \(", out)
                 self.mnt = m.group(1)
