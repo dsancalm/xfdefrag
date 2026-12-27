@@ -539,13 +539,12 @@ fn usage(code: &'static str, text: &str) -> i32 {
     EXIT_USAGE
 }
 
-/// `format [-n
-/// -y] [--type exfat
-/// fat32] [--unit BYTES] [--label TEXT] [--partition N] DEVICE`. Once the
-/// volume is found, it sends one `format_sizes` event per file system with the
-/// cluster sizes that fit it. With --type, it sends the `format` event and then
-/// (-y) does the format itself, with `progress` events (phase "format"). A stop
-/// only works before anything is written.
+/// `format [-n | -y] [--type exfat|fat32] [--unit BYTES] [--label TEXT]
+/// [--partition N] DEVICE`. Once the volume is found, it sends one
+/// `format_sizes` event per file system with the cluster sizes that fit it.
+/// With --type, it sends the `format` event and then (-y) does the format
+/// itself, with `progress` events (phase "format"). A stop only works before
+/// anything is written.
 pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &FormatOpts) -> i32 {
     let kind = match f.kind.as_deref().map(Kind::parse) {
         Some(None) => return usage("usage", "--type must be exfat or fat32\n"),

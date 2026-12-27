@@ -262,10 +262,8 @@ impl<S: System> View<S> {
     }
 
     fn listen(self: &Rc<Self>, act: &Act) {
-        /// `act.on_name(
-        /// v, args
-        /// …)`, with access to the view. The window shows the result before the
-        /// next click.
+        /// `act.on_name(|v, args| …)`, with access to the view. The window
+        /// shows the result before the next click.
         macro_rules! on {
             ($name:ident, |$v:ident $(, $arg:ident)*| $do:expr) => {{
                 let $v = self.clone();
