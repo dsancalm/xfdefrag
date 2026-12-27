@@ -7,6 +7,8 @@ XFDefrag escribe directamente en discos de otras personas. Por ello, la priorida
 datos**. Cualquier cambio en el movimiento de los clústeres o en la escritura de la FAT o del diario
 tiene que incluir pruebas.
 
+Quien participa en el proyecto debe respetar el [código de conducta](CODE_OF_CONDUCT.md).
+
 ## Índice
 
 - [Informar de un error](#informar-de-un-error)
@@ -61,7 +63,7 @@ tests/
 web/                  la web (GitHub Pages)
 ```
 
-El motor que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la aplicación incluye
+El motor que lee y escribe la unidad es el crate [rust/engine](../rust/engine), que la aplicación incluye
 como dependencia.
 
 ## Preparar el entorno
@@ -70,7 +72,7 @@ La aplicación debe compilar y funcionar en **Linux y macOS**. Si solo se dispon
 sistemas, se debe indicar en el PR para que otra persona lo pruebe en el otro.
 
 Es necesario Rust (stable) y, en Linux, las cabeceras de fontconfig para compilar la aplicación
-([gui/README.md](gui/README.md)). Las pruebas de Linux necesitan además los siguientes paquetes:
+([gui/README.md](../gui/README.md)). Las pruebas de Linux necesitan además los siguientes paquetes:
 
 ```sh
 # Debian / Ubuntu
@@ -91,7 +93,7 @@ cd xfdefrag
 cargo build --release --manifest-path rust/Cargo.toml -p xfdefrag-json
 ```
 
-La aplicación se compila desde `gui/`, como se explica en [gui/README.md](gui/README.md).
+La aplicación se compila desde `gui/`, como se explica en [gui/README.md](../gui/README.md).
 
 **El código no debe producir avisos.** La integración continua ejecuta `cargo fmt --check` y
 `cargo clippy --all-targets -- -D warnings`, en Linux y para los dos destinos de macOS.
@@ -130,14 +132,15 @@ sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor c
 
 El banco `rust/eq` compara el motor con el C de la v1.3.0. Los eventos, el código de salida y la imagen
 byte a byte tienen que ser iguales en unos 300 escenarios (`eq.py`) y unos 4200 más (`eq_more.py`), como
-se explica en [rust/eq/README.md](rust/eq/README.md). Los cambios en el motor deben mantener ese
+se explica en [rust/eq/README.md](../rust/eq/README.md). Los cambios en el motor deben mantener ese
 resultado, salvo que su finalidad sea precisamente cambiar el comportamiento. FAT12 y FAT16 son la
 excepción. Desde la v1.5 el motor los rechaza (`old_fat`) y el banco comprueba que lo haga sin modificar
 la imagen.
 
-Antes de abrir un PR se debe pasar como mínimo `--quick` en el sistema disponible. En cada PR que
-modifica `rust/` o `tests/`, GitHub Actions ejecuta las pruebas del motor, el banco 1:1, `--quick` en
-Linux y `--short` en macOS (`.github/workflows/ci.yml`), por lo que también se comprueba el otro sistema.
+Antes de abrir un PR se debe pasar como mínimo `--quick` en el sistema disponible. En cada PR, GitHub Actions
+ejecuta las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en macOS
+(`.github/workflows/ci.yml`), además de las pruebas de la aplicación (`.github/workflows/gui.yml`), por lo que
+también se comprueba el otro sistema.
 En macOS se ejecuta `--short` también en `main` y al publicar, para no superar unos 30 minutos. Si se
 modifica el planificador, el diario, `fat.rs`, `exfat.rs` o `copy.rs`, se debe ejecutar la batería
 completa y `stress_full.py`.
@@ -154,7 +157,7 @@ completa y `stress_full.py`.
 
 ## Estilo de código
 
-Se debe seguir el estilo del código existente y las reglas de [rust/RULES.md](rust/RULES.md):
+Se debe seguir el estilo del código existente y las reglas de [rust/RULES.md](../rust/RULES.md):
 
 - El formato es el de `cargo fmt` y no se admiten avisos de `clippy`.
 - No se usa `unwrap`, `expect` ni `panic!` donde algo puede fallar de verdad, sino que se devuelve el
@@ -195,13 +198,14 @@ plan y en el que no se escribe nada.
    `Corrige el cálculo de clústeres libres en FAT32`). El detalle va en el cuerpo si hace falta.
 4. Se comprueba que el código compila sin avisos y que pasan las [pruebas](#ejecutar-las-pruebas).
 5. Si cambia el comportamiento visible, se actualizan los textos de la aplicación y el README en los dos
-   idiomas ([README.md](README.md) y [README.es.md](README.es.md)). Si cambian los eventos del motor, se
+   idiomas ([README.md](../README.md) y [README.es.md](../README.es.md)). Si cambian los eventos del motor, se
    actualizan su documentación (`rust/engine/src/lib.rs`) y `gui/src/engine.rs`.
 6. Si cambian las dependencias de la aplicación (`gui/Cargo.lock`), se vuelve a generar
-   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) desde `gui/` mediante
+   [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) desde `gui/` mediante
    `UPDATE_NOTICES=1 cargo test --test third_party`. Este archivo no se modifica a mano.
 7. El título del PR tiene la forma `tipo: resumen` (p. ej. `fix: cadena final en FAT32`). El tipo es
-   `feat`, `fix`, `docs`, `refactor`, `test`, `ci` o `chore`. En la descripción se explica:
+   `feat`, `fix`, `docs`, `refactor`, `test`, `ci` o `chore`, seguido de `!` si el cambio obliga a hacer algo a
+   quien ya usa la aplicación. En la descripción se explica:
    - qué problema se resuelve y cómo, con un enlace al *issue* si existe,
    - en qué sistemas se ha probado (Linux, macOS o ambos) y con qué sistemas de archivos,
    - qué pruebas se han ejecutado y cuál ha sido su resultado.
@@ -211,48 +215,41 @@ escribe en disco.
 
 ## Publicar una versión
 
-La versión, la lista de cambios, la etiqueta y la *release* las genera el workflow
-`.github/workflows/release.yml`. La versión y [CHANGELOG.md](CHANGELOG.md) no se cambian a mano. El
-proceso es el siguiente:
+La versión, la etiqueta, las notas y la *release* las genera el workflow `.github/workflows/release.yml`. Nada
+de ello se hace a mano. El proceso es el siguiente:
 
-1. Al fusionar en `main` un PR `feat` o `fix` que cambia la aplicación (`gui/`, `rust/engine/` o
-   `rust/Cargo.toml`), el workflow calcula la versión con los títulos de los PR fusionados desde la
-   última etiqueta. Si hay algún `feat` aumenta la segunda cifra (1.7.0 → 1.8.0) y, si solo hay `fix`,
-   la tercera (1.7.0 → 1.7.1). Los demás tipos no publican nada, y los cambios que solo afectan a la web
-   tampoco.
-2. El workflow escribe la versión en todos sus sitios y añade una sección a `CHANGELOG.md` con el título
-   de cada PR `feat` o `fix`. Por este motivo, el título lo tiene que entender quien usa la aplicación.
-   Si alguno no tiene la forma `tipo: resumen`, el workflow se detiene hasta que se cambie en GitHub y se
-   relance la ejecución. El resultado se guarda en un *commit* en `main`. Con ese *commit* se crea la
-   etiqueta y se publica una *pre-release*.
-3. Los paquetes de la *pre-release* se prueban desde *Releases*. Para convertirla en la versión final se
-   pulsa *Edit*, se desmarca *Set as a pre-release* y se marca *Set as the latest release*.
+1. Al fusionar en `main` un PR que cambia la aplicación (`gui/`, `rust/engine/` o `rust/Cargo.toml`), el
+   workflow calcula la versión con los títulos de los PR fusionados desde la última etiqueta. Si alguno lleva
+   `!` detrás del tipo (`feat!: …`), aumenta la primera cifra (1.7.0 → 2.0.0). Si hay algún `feat`, aumenta la
+   segunda (1.7.0 → 1.8.0) y, si solo hay `fix`, la tercera (1.7.0 → 1.7.1). Los demás tipos no publican nada, y
+   los cambios que no afectan a la aplicación tampoco.
+2. Las notas de la versión se forman con el título de esos PR. Por este motivo, el título lo tiene que entender
+   quien usa la aplicación. Si alguno no tiene la forma `tipo: resumen`, el workflow se detiene hasta que se
+   cambie en GitHub y se relance la ejecución.
+3. El workflow compila la aplicación (AppImage de x86_64 y arm64, `.dmg` universal), revisa el contenido de cada
+   paquete, la abre y pasa las pruebas del motor y de la aplicación. Si algo falla, no se publica nada. Si todo
+   es correcto, se crea la etiqueta y una *pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las
+   notas.
+4. Los paquetes de la *pre-release* se prueban desde *Releases*. Para convertirla en la versión final se pulsa
+   *Edit*, se desmarca *Set as a pre-release* y se marca *Set as the latest release*.
 
-También se puede publicar sin un `feat` o un `fix`, por ejemplo con dependencias nuevas. Para ello se usa
-la pestaña *Actions* → *Release* → *Run workflow*, con la rama `main`. En ese caso aumenta la tercera
-cifra. Si la aplicación no ha cambiado desde la última versión, la ejecución falla sin crear nada.
+La versión solo está en la etiqueta. En el repositorio es siempre `0.0.0`, que es también la que muestra la
+aplicación compilada en local, y el workflow la cambia antes de compilar sin guardar ningún *commit*. Para que
+una compilación local muestre otra, por ejemplo al hacer capturas para la web, se usa
+`python3 .github/release/version.py set 1.8.0`. Ese cambio no se debe incluir en el PR.
 
 El cálculo lo realiza `.github/release/version.py`, cuyas pruebas se ejecutan mediante
 `python3 .github/release/test_version.py`. Las publicaciones se hacen de una en una. Si se fusiona otro PR
-durante una publicación, el siguiente espera a que termine.
+durante una publicación, el siguiente espera a que termine. Los PR que cambian la aplicación o el propio
+workflow también lo ejecutan, pero solo para compilar los paquetes y comprobar el título.
 
-Antes de publicar, el workflow comprueba que la versión es la misma en todos sus sitios. Después compila
-la aplicación (AppImage de x86_64 y arm64, `.dmg` universal), revisa el contenido de cada paquete, la abre
-y pasa las pruebas del motor y de la aplicación. Si algo falla, no se publica nada. Si todo es correcto, se
-crea la *pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las notas, que son la sección de
-`CHANGELOG.md`. Los PR que cambian la aplicación o el propio workflow también lo ejecutan, pero solo para
-compilar los paquetes y comprobar el título.
-
-Si una ejecución falla por un problema pasajero, como un trabajo que supera su tiempo o una prueba que
-falla una vez, se usa *Re-run failed jobs* en esa misma ejecución. De este modo se mantiene el mismo
-*commit*, con los workflows y los límites de tiempo de ese *commit*. Se debe relanzar siempre la última
-ejecución, ya que si otra posterior ya escribió su versión en `main`, la antigua se detiene sin publicar.
-Si es necesario corregir algo, también en los workflows, se corrige en `main` y se lanza con *Run
-workflow*. Esta opción compila el contenido de `main` en ese momento y rehace la sección de la versión que
-no llegó a publicarse.
+Si una ejecución falla por un problema pasajero, como un trabajo que supera su tiempo, se usa *Re-run failed
+jobs* en esa misma ejecución. Si es necesario corregir algo, se corrige con otro PR. Cada fusión en `main`,
+aunque no cambie la aplicación, publica lo que haya quedado pendiente. Una ejecución antigua se detiene sin
+publicar si otra posterior ya creó su versión.
 
 ## Licencia
 
-El proyecto se distribuye con licencia MIT (ver [LICENSE](LICENSE)). Al contribuir se acepta que el código
+El proyecto se distribuye con licencia MIT (ver [LICENSE](../LICENSE)). Al contribuir se acepta que el código
 aportado se distribuya bajo esa licencia. Los archivos nuevos deben empezar con
 `SPDX-License-Identifier: MIT`.

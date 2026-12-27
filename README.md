@@ -147,87 +147,15 @@ was.
 From the analysis you can also copy files to the drive (**Copy files in one piece…**) or erase it and
 leave it empty (**Format…**).
 
-## How it works
-
-XFDefrag reads the file system directly from the device. The app unmounts the drive before writing and
-mounts it again when it is done with it, if it is healthy. The location of the data is only changed by an
-atomic operation, the *move*, which has the following steps:
-
-1. The intention is recorded in the journal, on the computer and on the volume.
-2. The data is copied to free clusters, the new FAT chain is written and those clusters are marked as in
-   use.
-3. The device cache is flushed (barrier) and, optionally, the copy is read back and compared.
-4. The *commit* is made: a single directory or FAT entry changes to point to the copy.
-5. The device cache is flushed again.
-6. The old clusters are freed.
-
-Until step 4, the file points to its original data, which is still intact. After that it points to the
-copy, which is already completely written. For this reason, an interruption at any moment leaves every
-file intact.
-
-The planner places each fragmented file in the cheapest gap that contains only free clusters or clusters
-of the file itself. If there is none, the clusters of other files are moved out of the cheapest area. The
-pieces of fragmented files are moved one by one, while contiguous files are always moved whole and are
-never fragmented. If gathering the free space was requested, the contiguous files are moved towards the
-start of the drive at the end, to gather it into larger gaps (consolidation).
-
-### Recovery after an interruption
-
-The drive is marked as *dirty* for the whole job. If the job is interrupted because the power goes out,
-the drive is unplugged or the app is force-closed, **Repair now** is offered when the drive is opened
-again. It does the following:
-
-1. It undoes the last *commit* if it was only partly written.
-2. It frees the clusters in the journal that no longer belong to any file.
-3. It synchronizes the copies of the FAT again and marks the drive as clean.
-
-The journal is applied even if the system marked the drive as clean after the interruption. This happens
-on macOS, which mounts the drive when it is plugged in again. In that case, the last step is only undone
-if it is still as the job left it. If the system has already changed it, it is left as it is and the whole
-drive is checked. During the repair the drive is marked as dirty again, in case there is another
-interruption.
-
-**Stop** finishes placing the file being moved and does not start another one. **Stop now**, or closing
-the app, abandons the move in progress and the file stays where it was, unless the change was already being
-written, in which case it is completed. Either way, nothing is left unfinished.
-
-The journal is kept in two places, in the same format as in v1.3:
-
-- **On the computer**: in `~/.xfdefrag`, on both Linux and macOS. Versions before 1.2 kept it in
-  `~/.local/state/xfdefrag` (or `$XDG_STATE_HOME/xfdefrag`) on Linux and in
-  `~/Library/Application Support/xfdefrag` on macOS. If one of those versions left a journal there after an
-  interruption, **Repair now** finds it too and deletes it when it finishes.
-- **On the drive**: in `XFDEFRAG.JNL`, a hidden system file in the root folder. It takes at least 256 KiB
-  and up to 4 MiB depending on the size of the volume, or one whole cluster, of 16 MiB at most, on volumes
-  with large clusters. It is created at the start, in the free gap closest to the end of the volume, which
-  is the area that defragmenting uses last, and deleted at the end.
-
-If the drive is unplugged during the job and connected to another computer, **Repair now** uses the copy on
-the drive. This copy is not created if there is not enough free space, or if the root folder already has a
-file of the user's with that name, which is not touched. In those cases there is only the journal on the
-computer.
-
-A job with this copy may be recovered on another computer and the drive interrupted again afterwards. The
-journal left on the first computer is then out of date. **Repair now** does not apply it and asks for the
-drive to be repaired, or recovered on the computer that ran the last job.
-
-### Tests
-
-The tests format images with the system's `mkfs` and fragment them by writing through the operating
-system's driver. After each run of the engine they check that `fsck` finds no errors, that the SHA-256 of
-every file matches and that an independent reader (`fsinspect.py`) finds no fragmentation. They also
-simulate power cuts in the middle of a write. The
-[contributing guide](CONTRIBUTING.md#ejecutar-las-pruebas) (in Spanish) explains how to run them.
-
 ## Documentation
 
-The following documents are in Spanish:
-
-- [gui/README.md](gui/README.md): how the app is built and how it works inside.
-- [CONTRIBUTING.md](CONTRIBUTING.md): development environment, project structure, tests and publishing
-  of versions.
-- [rust/DECISIONS.md](rust/DECISIONS.md): design decisions (ADRs).
-- [CHANGELOG.md](CHANGELOG.md): changes in each version.
+- [How it works](docs/en/how-it-works.md): how files are moved without losing data, and how this is
+  tested.
+- [Recovery after an interruption](docs/en/recovery.md): what **Repair now** does and where the journal is
+  kept.
+- [Releases](https://github.com/dsancalm/xfdefrag/releases): changes in each version (in Spanish).
+- [Documentation index](docs/README.md) (in Spanish): the other documents, for those who want to change
+  the code.
 
 ## Help
 
@@ -237,8 +165,9 @@ questions. For anything else, or to report a bug, open an
 
 ## Contributing
 
-Contributions from other people are welcome. Read the [contributing guide](CONTRIBUTING.md) (in Spanish)
-before opening an issue or a pull request.
+Contributions from other people are welcome. Read the [contributing guide](.github/CONTRIBUTING.md) (in
+Spanish) before opening an issue or a pull request. Everyone who takes part in the project must follow the
+[code of conduct](.github/CODE_OF_CONDUCT.md) (in Spanish).
 
 ## License
 
