@@ -11,7 +11,8 @@ on:
     branches: [main]
     paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['web/**', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
+    # docs/ and CONTRIBUTING.md too: the page links to their sections
+    paths: ['web/**', 'docs/**', '.github/CONTRIBUTING.md', 'gui/ui/theme/tokens.slint', 'gui/src/map.rs', '.github/pages/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -50,6 +51,8 @@ jobs:
       # releases/latest/download/* only exists once a release has the files;
       # the site's own absolute URLs only exist once it is deployed.
       # On main a link that is down for a while must not hold back the deploy.
+      # What the page links to in main is looked for in this copy, so that a
+      # pull request can move a document and its link together.
       - name: Check the links
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8    # v2.9.0
         continue-on-error: ${{ github.event_name != 'pull_request' }}
@@ -59,6 +62,8 @@ jobs:
             --no-progress
             --exclude 'releases/latest/download'
             --exclude '^https://dsancalm\.github\.io/xfdefrag'
+            --remap 'https://github.com/dsancalm/xfdefrag/blob/main/(.*) file://${{ github.workspace }}/$1'
+            --include-fragments
             web/index.html web/en/index.html
         env:
           GITHUB_TOKEN: ${{ github.token }}

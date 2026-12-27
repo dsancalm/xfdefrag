@@ -82,9 +82,9 @@ se obtiene uniendo dos compilaciones con `lipo`, con los comandos de `.github/wo
   `--start` (`src/queue.rs`, ADR-019). Estas reglas se prueban con `cargo test`.
 - **Suspensión del equipo**: durante cada ejecución del motor se pide al sistema que no se suspenda por
   inactividad (`src/awake.rs`). La petición se mantiene 3 segundos más, para que no haya una pausa entre dos
-  archivos de la cola. En macOS se usa `caffeinate -i`. En Linux se pide al escritorio por D-Bus
-  (`org.gnome.SessionManager` en GNOME, Cinnamon y MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si
-  ninguno responde, a logind. Si nada de esto funciona, el trabajo continúa igualmente. Si la aplicación se
+  archivos de la cola. En macOS se usa IOKit (`IOPMAssertionCreateWithName`). En Linux se pide al escritorio por
+  D-Bus (`org.gnome.SessionManager` en GNOME, Cinnamon y MATE; `org.freedesktop.PowerManagement` en KDE y Xfce)
+  y, si ninguno responde, a logind. Si nada de esto funciona, el trabajo continúa igualmente. Si la aplicación se
   cierra de forma inesperada, la petición se retira sola.
 - **Montaje**: solo se vuelven a montar las unidades que la aplicación desmontó, y se hace al soltarlas, es
   decir, al volver a la lista o al cerrar la ventana. La pantalla de resultado avisa de ello. No se montan si el

@@ -8,6 +8,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 20
     commit-message:
       prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
     groups:
@@ -21,8 +22,11 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    open-pull-requests-limit: 20
     commit-message:
-      prefix: "chore"    # titles as in CONTRIBUTING.md: "chore: bump ..."
+      # what goes inside the app must reach those who use it, and only feat
+      # and fix publish a version; one in rust/Cargo.lock alone publishes none
+      prefix: "fix"
     groups:
       crates:
         patterns: ["*"]

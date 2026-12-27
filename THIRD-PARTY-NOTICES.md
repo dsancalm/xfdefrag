@@ -417,6 +417,12 @@ descarga.
 | [Octicons](https://github.com/primer/octicons) | MIT | Copyright (c) 2026 GitHub Inc. | [4](#texto-4) |
 | [Insignia #MadeWithSlint](https://github.com/slint-ui/slint/tree/v1.19.1/logo), también en el README, sin cambios | CC-BY-ND-4.0 | Copyright © SixtyFPS GmbH &lt;info@slint.dev> | [En creativecommons.org](https://creativecommons.org/licenses/by-nd/4.0/legalcode) |
 
+## Solo en el repositorio
+
+| Componente | Licencia (SPDX) | Copyright | Texto |
+| --- | --- | --- | --- |
+| [Contributor Covenant 2.1](https://www.contributor-covenant.org/es/version/2/1/code_of_conduct/), en `.github/CODE_OF_CONDUCT.md`, con el modo de contacto añadido | CC-BY-4.0 | Autores de Contributor Covenant | [En creativecommons.org](https://creativecommons.org/licenses/by/4.0/legalcode) |
+
 ## Slint: qué licencia se usa
 
 Slint se ofrece con tres licencias a elegir. XFDefrag usa la **Slint Royalty-free Desktop, Mobile, and

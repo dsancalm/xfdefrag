@@ -153,87 +153,14 @@ antes el archivo que se esté moviendo, para no perder lo hecho, y se indica cu�
 Desde el análisis también se pueden copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
 borrarla y dejarla vacía (**Formatear…**).
 
-## Cómo funciona
-
-XFDefrag lee el sistema de archivos directamente del dispositivo. La aplicación desmonta la unidad
-antes de escribir y la vuelve a montar al soltarla, si está sana. La ubicación de los datos solo se
-cambia mediante una operación atómica, el *movimiento*, que consta de los siguientes pasos:
-
-1. Se registra la intención en el diario, en el ordenador y en el volumen.
-2. Se copian los datos a clústeres libres, se escribe la nueva cadena FAT y se marcan esos clústeres
-   como ocupados.
-3. Se vacía la caché del dispositivo (barrera) y, de forma opcional, se vuelve a leer la copia y se
-   compara.
-4. Se hace el *commit*: una sola entrada de directorio o de FAT pasa a apuntar a la copia.
-5. Se vacía de nuevo la caché del dispositivo.
-6. Se liberan los clústeres antiguos.
-
-Hasta el paso 4, el archivo apunta a sus datos originales, que siguen intactos. Después apunta a la
-copia, que ya está escrita entera. Por este motivo, un corte en cualquier momento deja enteros todos
-los archivos.
-
-El planificador coloca cada archivo fragmentado en el hueco menos costoso que contenga solo clústeres
-libres o del propio archivo. Si no existe ninguno, se sacan de la zona menos costosa los clústeres de
-otros archivos. Los trozos de archivos fragmentados se mueven uno a uno, mientras que los archivos
-contiguos se mueven siempre enteros y nunca se fragmentan. Si se ha pedido agrupar el espacio libre, al
-final se trasladan los archivos contiguos hacia el principio de la unidad para reunirlo en huecos más
-grandes (consolidación).
-
-### Recuperación tras una interrupción
-
-La unidad se marca como *sucia* durante todo el trabajo. Si este se interrumpe porque se va la luz, se
-desconecta la unidad o se cierra la aplicación a la fuerza, al volver a abrir la unidad se ofrece
-**Reparar ahora**, que realiza los siguientes pasos:
-
-1. Se deshace el último *commit* si quedó a medio escribir.
-2. Se liberan los clústeres del diario que ya no son de ningún archivo.
-3. Se vuelven a sincronizar las copias de la FAT y se marca la unidad como limpia.
-
-El diario se aplica aunque el sistema haya marcado la unidad como limpia después del corte. Esto ocurre
-en macOS, que la monta al volver a conectarla. En ese caso, el último paso solo se deshace si sigue tal
-como lo dejó el trabajo. Si el sistema ya lo ha cambiado, se deja como está y se comprueba la unidad
-entera. Durante la reparación la unidad vuelve a estar marcada como sucia, por si se produce otro corte.
-
-Al pulsar **Detener**, se termina de colocar el archivo que se esté moviendo y no se empieza otro. Al
-pulsar **Detener ya**, o al cerrar la aplicación, se abandona el movimiento en curso y el archivo se
-queda donde estaba, salvo que ya se estuviera escribiendo el cambio, que entonces se termina. En los
-dos casos nada queda a medias.
-
-El diario se guarda en dos sitios, con el mismo formato que en la v1.3:
-
-- **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Las versiones anteriores a la
-  1.2 lo guardaban en `~/.local/state/xfdefrag` (o `$XDG_STATE_HOME/xfdefrag`) en Linux y en
-  `~/Library/Application Support/xfdefrag` en macOS. Si una de esas versiones dejó allí un diario tras
-  un corte, **Reparar ahora** también lo encuentra y lo borra al terminar.
-- **En la unidad**: en `XFDEFRAG.JNL`, un archivo oculto de sistema en la carpeta raíz. Ocupa al menos
-  256 KiB y hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como máximo, en
-  volúmenes con clústeres grandes. Se crea al empezar, en el hueco libre más cercano al final del
-  volumen, que es la zona que la desfragmentación usa en último lugar, y se borra al terminar.
-
-Si la unidad se desconecta durante el trabajo y se conecta a otro ordenador, **Reparar ahora** usa la
-copia de la unidad. Esta copia no se crea si no hay espacio libre suficiente ni si en la raíz ya existe
-un archivo del usuario con ese nombre, que no se modifica. En esos casos solo queda el diario del
-ordenador.
-
-Puede ocurrir que un trabajo con esta copia se recupere en otro ordenador y que la unidad se interrumpa
-de nuevo después. Entonces, el diario que quedó en el primer ordenador es antiguo. **Reparar ahora** no
-lo aplica y pide reparar la unidad, o recuperarla en el ordenador del último trabajo.
-
-### Pruebas
-
-Las pruebas formatean imágenes con el `mkfs` del sistema y las fragmentan escribiendo a través del
-controlador del sistema operativo. Después de cada pasada del motor se comprueba que `fsck` termina sin
-errores, que coincide el SHA-256 de todos los archivos y que un lector independiente (`fsinspect.py`)
-no encuentra fragmentación. También se simulan cortes de corriente en mitad de una escritura. El modo
-de ejecutarlas se explica en la [guía de contribución](CONTRIBUTING.md#ejecutar-las-pruebas).
-
 ## Documentación
 
-- [gui/README.md](gui/README.md): compilación y funcionamiento interno de la aplicación.
-- [CONTRIBUTING.md](CONTRIBUTING.md): entorno de desarrollo, estructura del proyecto, pruebas y
-  publicación de versiones.
-- [rust/DECISIONS.md](rust/DECISIONS.md): decisiones de diseño (ADR).
-- [CHANGELOG.md](CHANGELOG.md): cambios de cada versión.
+- [Cómo funciona](docs/como-funciona.md): cómo se mueven los archivos sin perder datos y cómo se prueba.
+- [Recuperación tras una interrupción](docs/recuperacion.md): qué hace **Reparar ahora** y dónde se
+  guarda el diario.
+- [Releases](https://github.com/dsancalm/xfdefrag/releases): cambios de cada versión.
+- [Índice de la documentación](docs/README.md): los demás documentos, para quien quiera modificar el
+  código.
 
 ## Ayuda
 
@@ -245,7 +172,8 @@ duda, o para informar de un error, se puede abrir un
 ## Contribuir
 
 Se aceptan contribuciones de otras personas. Antes de abrir un *issue* o un *pull request* se debe leer
-la [guía de contribución](CONTRIBUTING.md).
+la [guía de contribución](.github/CONTRIBUTING.md). Quien participa en el proyecto debe respetar el
+[código de conducta](.github/CODE_OF_CONDUCT.md).
 
 ## Licencia
 

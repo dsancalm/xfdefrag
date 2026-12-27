@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The app's version and CHANGELOG.md, written from the titles of the pull
-requests merged since the last version's tag (release.yml).
+"""The app's version and its release notes, worked out from the titles of the
+pull requests merged since the last version's tag (release.yml).
 
-    version.py check          every place has the same version; prints it
-    version.py title TITLE    the title of a pull request has the right form
-    version.py bump [--force] writes the next version and its section in
-                              CHANGELOG.md and prints it; prints nothing if no
-                              feat or fix changed the app. --force: a patch
-                              version for whatever changed the app
+    version.py title TITLE  the title of a pull request has the right form
+    version.py next NOTES   prints the next version and writes its release notes
+                            in the file NOTES; prints nothing if there is
+                            nothing to publish
+    version.py set VERSION  writes the version where the packages take it from
 
-Titles are "type: summary" (CONTRIBUTING.md): feat raises the minor version,
-and fix the patch one. Run from the root of the repository, with its whole
-history; bump asks GitHub for the titles, with gh."""
+Titles are "type: summary" (CONTRIBUTING.md): "type!" raises the major version,
+feat the minor one and fix the patch one. The version is only in the tag: the
+repository always has 0.0.0, and nothing that set writes is committed. Run from
+the root of the repository, with its whole history; next asks GitHub for the
+titles, with gh."""
 import json
 import re
 import subprocess
 import sys
 
-TITLE = re.compile(r"(feat|fix|docs|refactor|test|ci|chore): (\S.*)")
+TITLE = re.compile(r"(feat|fix|docs|refactor|test|ci|chore)(!?): (\S.*)")
 APP = ["gui", "rust/engine", "rust/Cargo.toml"]    # what the packages are built from
 REPO = "dsancalm/xfdefrag"
 TOML = r'(?m)^(version = ")([^"]+)'    # the first one: [package]
@@ -43,18 +44,12 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def check():
-    versions = {(path, pattern): re.search(pattern, read(path))[2] for path, pattern in PLACES}
-    version = versions[PLACES[0]]
-    # also keeps the value safe to use in shell commands
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        sys.exit(f"gui/Cargo.toml: {version} is not a version")
-    for (path, _), other in versions.items():
-        if other != version:
-            sys.exit(f"{path} has version {other}, gui/Cargo.toml has {version}")
-    if f"\n## {version}\n" not in read("CHANGELOG.md"):
-        sys.exit(f"CHANGELOG.md has no section for {version}")
-    return version
+def set_version(version):
+    for path, pattern in PLACES:
+        text, found = re.subn(pattern, rf"\g<1>{version}", read(path), count=1)
+        if not found:
+            sys.exit(f"{path} has no version to change")
+        write(path, text)
 
 
 def pull_request(commit):
@@ -66,14 +61,13 @@ def pull_request(commit):
 
 
 def merged(last):
-    """(type, line for the changelog) of what changed the app since the tag
-    last, oldest first: one for each pull request, or commit without one."""
+    """(type, whether it breaks something, line for the notes) of what changed
+    the app since the tag last, oldest first: one for each pull request, or
+    commit without one."""
     log = git("log", "--reverse", "--first-parent", "--format=%H %s", f"{last}..HEAD", "--", *APP)
     seen = set()
     for line in log.splitlines():
         commit, subject = line.split(" ", 1)
-        if re.fullmatch(r"chore: v[\d.]+", subject):    # release.yml's own commit
-            continue
         number, title = pull_request(commit) or (None, subject)
         if number in seen:    # a rebase leaves its commits one by one
             continue
@@ -84,45 +78,45 @@ def merged(last):
         found = TITLE.fullmatch(title)
         if not found and number:    # it can still be changed: do not leave it out without a warning
             sys.exit(f"::error::Change the title of #{number} to «type: summary» and run this again: {title}")
-        kind, text = found.groups() if found else ("chore", title)
-        yield kind, text[:1].upper() + text[1:] + link
+        kind, breaks, text = found.groups() if found else ("chore", "", title)
+        yield kind, bool(breaks), text[:1].upper() + text[1:] + link
 
 
-def bump(force):
-    last = git("describe", "--tags", "--abbrev=0", "--first-parent",
-               "--match", "v[0-9]*", "--exclude", "*-*").strip()[1:]
-    changes = list(merged("v" + last))
-    kinds = {kind for kind, _ in changes}
-    major, minor, patch = map(int, last.split("."))
-    if "feat" in kinds:
+def next_version():
+    """(version, release notes), or None if there is nothing to publish."""
+    major, minor, patch = max(tuple(map(int, tag[1:].split("."))) for tag in git("tag").split()
+                              if re.fullmatch(r"v\d+\.\d+\.\d+", tag))
+    last = f"v{major}.{minor}.{patch}"
+    # an old run, run again after a later one published
+    if subprocess.run(["git", "merge-base", "--is-ancestor", last, "HEAD"], check=False).returncode:
+        sys.exit(f"::error::{last} is already published and does not come from this commit: use the last run")
+    changes = list(merged(last))
+    kinds = {kind for kind, _, _ in changes}
+    if any(breaks for _, breaks, _ in changes):
+        version = f"{major + 1}.0.0"
+    elif "feat" in kinds:
         version = f"{major}.{minor + 1}.0"
-    elif "fix" in kinds or force and changes:
+    elif "fix" in kinds:
         version = f"{major}.{minor}.{patch + 1}"
     else:
         return None
-    section = f"## {version}\n"
-    # what users of the app notice; the rest, only if there is nothing else
-    for name, types in (("Novedades", {"feat"}), ("Arreglos", {"fix"})) if kinds & {"feat", "fix"} \
-            else (("Otros cambios", kinds),):
-        if lines := [f"- {line}\n" for kind, line in changes if kind in types]:
-            section += f"\n### {name}\n\n" + "".join(lines)
-    # what is above the section of the last tag is of a run that did not publish
-    text = read("CHANGELOG.md")
-    intro, rest = text[:text.index("\n## ") + 1], text[text.index(f"\n## {last}\n") + 1:]
-    write("CHANGELOG.md", f"{intro}{section}\n{rest}")
-    for path, pattern in PLACES:
-        write(path, re.sub(pattern, rf"\g<1>{version}", read(path), count=1))
-    return version
+    sections = [("Cambios importantes", [line for _, breaks, line in changes if breaks]),
+                ("Novedades", [line for kind, breaks, line in changes if kind == "feat" and not breaks]),
+                ("Arreglos", [line for kind, breaks, line in changes if kind == "fix" and not breaks])]
+    return version, "\n".join(f"### {name}\n\n" + "".join(f"- {line}\n" for line in lines)
+                              for name, lines in sections if lines)
 
 
 if __name__ == "__main__":
     match sys.argv[1:]:
-        case ["check"]:
-            print(check())
         case ["title", title]:
             if not TITLE.fullmatch(title):
                 sys.exit(f"The title of the pull request is not «type: summary» (CONTRIBUTING.md): {title}")
-        case ["bump", *force] if force in ([], ["--force"]):
-            print(bump(bool(force)) or "")
+        case ["next", path]:
+            if found := next_version():
+                write(path, found[1])
+                print(found[0])
+        case ["set", version] if re.fullmatch(r"\d+\.\d+\.\d+", version):
+            set_version(version)
         case _:
             sys.exit(__doc__)

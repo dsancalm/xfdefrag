@@ -9,10 +9,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    paths: ['rust/**', '!rust/**/*.md', 'tests/**', '.github/workflows/ci.yml']
+    # without paths: main requires these checks, and one that does not run
+    # would leave the pull request waiting for ever
   workflow_call:    # the Release workflow runs the tests before publishing
-    inputs:
-      ref: { type: string, required: true }    # the commit about to be published
 
 permissions:
   contents: read
@@ -35,7 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
@@ -71,7 +69,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       # images, runs and diffs (eq.py --dir), and where ref.sh puts its binary
       - name: Work directory
@@ -125,7 +122,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Install filesystem tools
         run: |
@@ -147,12 +143,12 @@ jobs:
     runs-on: macos-latest
     # Kept to about 30 min: --short took 27 min of tests here (v1.4, Rust);
     # --quick took 40-60 min with the C CLI.  The rest of --quick runs on
-    # Linux, and the 1:1 benches compare every path with v1.3.0 there.
-    timeout-minutes: 40
+    # Linux, and the 1:1 benches compare every path with v1.3.0 there.  The
+    # limit leaves room for a slow machine, which has taken 40.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
