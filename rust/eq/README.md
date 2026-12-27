@@ -1,14 +1,15 @@
 # rust/eq: banco 1:1 C ↔ Rust
 
-Compara dos binarios en modo `--json` sobre las mismas imágenes y casos
-(ADR-004, ADR-005): código de salida de cada paso, eventos (sin `progress` ni
-`elapsed`; `version.version` se ignora) y SHA-256 de la imagen al final.
+Este banco compara dos binarios en modo `--json` sobre las mismas imágenes y casos (ADR-004, ADR-005). Se comparan el
+código de salida de cada paso, los eventos (sin `progress` ni `elapsed`; `version.version` se ignora) y el SHA-256 de
+la imagen al final.
 
-Necesita: `python3`, `faketime`, `dosfstools`, `mtools`, `exfatprogs`, `make`
-y un compilador de C (para la referencia), y `unshare -m` con permiso para
-montar (root): fija `/dev/urandom` para que el diario genere lo mismo. Sin
-`unshare`, las imágenes distintas se comparan por estructura y contenido
-(`tests/fsinspect.py`) y el caso sale `ok~`.
+Son necesarios `python3`, `faketime`, `dosfstools`, `mtools`, `exfatprogs`, `make` y un compilador de C (para la
+referencia). También se necesita `unshare -m` con permiso para montar (root), que fija `/dev/urandom` para que el
+diario genere siempre lo mismo. Sin `unshare`, las imágenes distintas se comparan por estructura y contenido
+(`tests/fsinspect.py`) y el resultado del caso es `ok~`.
+
+El banco se ejecuta mediante los siguientes comandos:
 
 ```sh
 REF=$(rust/eq/ref.sh)                      # C v1.3.0 (o 240a191) → $EQ_DIR/bin/
@@ -17,43 +18,41 @@ rust/eq/eq.py "$REF" "$REF" --quick        # el banco es determinista: todo ok
 rust/eq/eq.py "$REF" rust/target/debug/xfdefrag-json
 ```
 
-Opciones: `--quick` (5 de las 10 imágenes), `--only SUBCADENA` (casos cuyo
-nombre la contiene, p. ej. `exfat_8_1_10__crash17`), `--dir DIR` (o `EQ_DIR`;
-por defecto `$TMPDIR/xfdefrag-eq`, o `/tmp/xfdefrag-eq`), `--keep` (conserva `work/` de los
-casos que fallan). En `DIR`: `cache/` imágenes generadas (~280 MB con las 10;
-se pueden borrar), `work/` ejecuciones, `diffs/` un `.diff` legible por caso
-distinto. Sale 0 si todos los casos son iguales.
+Se admiten las siguientes opciones:
 
-Textos sin CLI: desde la v1.6.1 los mensajes que mandaban a una orden del CLI
-(`xfdefrag recover DEV`, `--force`, `--partition N`…) dicen qué hacer en la
-app. `NO_CLI_TEXTS` de `eq.py` (que también usa `eq_more.py`) cambia en los
-`message` de las dos salidas cada uno de esos trozos exactos de la v1.3 por el
-nuevo antes de comparar; `{}` es el dispositivo que el texto viejo nombraba.
-Desde la v1.6.7 el aviso de fallos anteriores de la unidad lleva el código
-`media_failure`; para comparar cuenta como el `warning` de antes.
+- `--quick`: usa 5 de las 10 imágenes.
+- `--only SUBCADENA`: ejecuta los casos cuyo nombre la contiene, p. ej. `exfat_8_1_10__crash17`.
+- `--dir DIR` (o `EQ_DIR`): carpeta de trabajo. Por defecto es `$TMPDIR/xfdefrag-eq`, o `/tmp/xfdefrag-eq`.
+- `--keep`: conserva `work/` de los casos que fallan.
 
-FAT12 y FAT16 (ADR-016): desde la v1.5 el binario B los rechaza. En esas
-imágenes cada paso cuenta como bueno (`old`) solo si B sale con 1, da el error
-`old_fat` y deja la imagen igual; los escenarios de una sola vez pasan a la
-primera imagen FAT32 o exFAT. `eq_more.py` hace lo mismo con cada paso en que
-la v1.3 vio un FAT12/16.
+En `DIR` se guardan `cache/` (imágenes generadas, ~280 MB con las 10, que se pueden borrar), `work/` (ejecuciones) y
+`diffs/` (un `.diff` legible por caso distinto). El código de salida es 0 si todos los casos son iguales.
 
-`mkimg.py` es copia exacta de `herramientas/equivalencia/mkimg.py` de los
-archivos del proyecto (banco de la v1.3): no la cambies, o las imágenes dejan de ser las mismas.
+**Textos sin CLI.** Desde la v1.6.1, los mensajes que remitían a una orden del CLI (`xfdefrag recover DEV`, `--force`,
+`--partition N`…) indican qué hacer en la app. Antes de comparar, `NO_CLI_TEXTS` de `eq.py` (que también usa
+`eq_more.py`) sustituye en los `message` de las dos salidas cada uno de esos trozos exactos de la v1.3 por el nuevo.
+`{}` es el dispositivo que nombraba el texto antiguo. Desde la v1.6.7, el aviso de fallos anteriores de la unidad lleva
+el código `media_failure`, que al comparar equivale al `warning` anterior.
+
+**FAT12 y FAT16 (ADR-016).** Desde la v1.5 el binario B los rechaza. En esas imágenes, un paso se da por bueno (`old`)
+solo si B sale con 1, da el error `old_fat` y deja la imagen igual. Los escenarios de una sola vez pasan a la primera
+imagen FAT32 o exFAT. `eq_more.py` hace lo mismo con cada paso en que la v1.3 vio un FAT12/16.
+
+El archivo `mkimg.py` es una copia exacta de `herramientas/equivalencia/mkimg.py` de los archivos del proyecto (banco de
+la v1.3). No se debe cambiar, ya que las imágenes dejarían de ser las mismas.
 
 ## eq_more.py: el resto de caminos (U7)
 
-`eq.py` solo usa imágenes casi llenas: la v1.3 no crea en ellas la copia del
-diario en la unidad (`XFDEFRAG.JNL`) y no toca particiones, ganchos, `--fd`…
-`eq_more.py` usa las mismas reglas (ADR-004; importa `eq.py`) y compara, en
-cada paso de cada caso, el código de salida, los eventos y el SHA-256 de la
-imagen tras ese paso.
+En `eq.py` solo se usan imágenes casi llenas. En ellas, la v1.3 no crea la copia del diario en la unidad
+(`XFDEFRAG.JNL`), y tampoco se prueban las particiones, los ganchos, `--fd`… En `eq_more.py` se aplican las mismas
+reglas (ADR-004; importa `eq.py`) y se comparan, en cada paso de cada caso, el código de salida, los eventos y el
+SHA-256 de la imagen tras ese paso.
 
 ```sh
 rust/eq/eq_more.py "$REF" rust/target/debug/xfdefrag-json [--family jnl,copy] [--quick]
 ```
 
-Familias (`--family`, separadas por comas; por defecto todas):
+Las familias se eligen con `--family`, separadas por comas. Por defecto se ejecutan todas.
 
 | Familia | Qué cubre |
 | --- | --- |
@@ -69,19 +68,21 @@ Familias (`--family`, separadas por comas; por defecto todas):
 | `list` | `list` con dispositivos loop puestos (los dos binarios ven los mismos) |
 | `rand` | `--random N` imágenes aleatorias (por defecto 1) por tipo de FAT y tamaño de clúster: defrag, `-c`, copy y cortes |
 
-Las imágenes se generan una vez en `DIR/cache` (unos 5 GB con todas; se
-pueden borrar), y el número de escrituras de la referencia (para elegir los
-puntos de corte) en `DIR/cache/writes.json`. `--jobs N` (por defecto, los
-núcleos), `--list` (solo los nombres), `--only`, `--keep` y `--dir` como en
-`eq.py`; los casos distintos dejan su `.diff` en `DIR/diffs-more/`. Necesita
-además `losetup` (root). Con 4 núcleos y las imágenes hechas: todo (4233
-casos) ~11,5 min; `--quick --random 0` (1287 casos) ~5 min. Los casos de
-`list` se ejecutan solos al final (ven los loop de los demás).
+Las imágenes se generan una vez en `DIR/cache` (unos 5 GB con todas, que se pueden borrar). El número de escrituras de
+la referencia, que sirve para elegir los puntos de corte, se guarda en `DIR/cache/writes.json`. Con `--jobs N` se
+indica cuántos casos se ejecutan en paralelo (por defecto, los núcleos) y con `--list` se muestran solo los nombres.
+`--only`, `--keep` y `--dir` funcionan como en `eq.py`. Los casos distintos dejan su `.diff` en `DIR/diffs-more/`.
+También es necesario `losetup` (root).
 
-Fuera, porque la propia v1.3 no da siempre lo mismo o el contenedor no lo
-permite: `defrag`/`copy` con la entrada cerrada desde el principio (el hilo
-que la lee compite con el comprobante de parar, también en C); «stop» a mitad
-de una desfragmentación (con el reloj parado solo hay eventos `progress` al
-principio y al final, así que la salida llena solo para la ejecución antes de
-escribir; la salida de error no sirve: Rust no escribe los textos de informe,
-ADR-003); un volumen montado (el núcleo del contenedor no tiene `vfat`).
+Con 4 núcleos y las imágenes generadas, todos los casos (4233) tardan ~11,5 min, y `--quick --random 0` (1287 casos),
+~5 min. Los casos de `list` se ejecutan solos al final, porque ven los loop de los demás.
+
+Los siguientes casos quedan fuera, porque la propia v1.3 no da siempre el mismo resultado o porque el contenedor no lo
+permite:
+
+- `defrag`/`copy` con la entrada cerrada desde el principio: el hilo que la lee compite con la comprobación de la
+  parada, también en C.
+- «stop» a mitad de una desfragmentación: con el reloj parado solo hay eventos `progress` al principio y al final, así
+  que la salida llena solo detiene la ejecución antes de escribir. La salida de error no sirve, porque Rust no escribe
+  los textos de informe (ADR-003).
+- Un volumen montado: el núcleo del contenedor no tiene `vfat`.

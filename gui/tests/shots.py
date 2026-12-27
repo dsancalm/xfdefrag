@@ -477,7 +477,7 @@ def cannot_be_undone(e, tx, args, suffix):
     s.wait(lambda: percent(s) >= 1, 120)
     close_window(e, s)
     said = dialog(tx("¿Detener y cerrar?", "Stop and close?"))
-    expect(tx("quedan enteros", "whole") in said, said)
+    expect(tx("quedan enteros", "intact") in said, said)
     shot(s, args.out, "09c-cerrar-trabajando" + suffix)
     # nothing is stopped or mounted until it is answered
     expect(e.awake() and not any(c.startswith("mount") for c in e.calls()), e.calls())
@@ -502,7 +502,7 @@ def cannot_be_undone(e, tx, args, suffix):
     format_it()
     close_window(e, s)
     said = dialog(tx("¿Cerrar al terminar?", "Close when it finishes?"))
-    expect(tx("no se puede deshacer", "can’t be undone") in said and tx("enteros", "whole") not in said, said)
+    expect(tx("no se puede deshacer", "can’t be undone") in said and tx("enteros", "intact") not in said, said)
     shot(s, args.out, "09-cerrar-formateando" + suffix)
     s.click(tx("Seguir", "Keep going"))
     os.remove(slower)

@@ -1,15 +1,15 @@
 # Avisos de terceros
 
-XFDefrag tiene licencia MIT ([LICENSE](LICENSE)). La app que se descarga lleva dentro el trabajo de otras
-personas, que está aquí con su licencia, sus avisos de copyright y su dirección. La app enseña estos
-mismos avisos, con el texto exacto de cada uno, en **Licencias**.
+XFDefrag tiene licencia MIT ([LICENSE](LICENSE)). La aplicación que se descarga incluye el trabajo de otras
+personas. En este documento se indican su licencia, sus avisos de copyright y su dirección. La aplicación muestra
+estos mismos avisos, con el texto exacto de cada uno, en **Licencias**.
 
-Este fichero lo escribe `gui/tests/third_party.rs` a partir de `gui/Cargo.lock`: no lo cambies a mano.
-Donde una licencia da a elegir (`OR`), XFDefrag usa una de las permisivas; la de Slint, la *Royalty-free
-2.0* ([abajo](#slint-qué-licencia-se-usa)). Los textos iguales salen una sola vez, sin las líneas de copyright,
-que están en las tablas.
+Este fichero se genera con `gui/tests/third_party.rs` a partir de `gui/Cargo.lock` y no se debe cambiar a mano.
+Cuando una licencia permite elegir (`OR`), XFDefrag usa una de las permisivas. De las de Slint se usa la
+*Royalty-free 2.0* ([más abajo](#slint-qué-licencia-se-usa)). Los textos iguales aparecen una sola vez, sin las
+líneas de copyright, que están en las tablas.
 
-## Dentro de la app
+## Dentro de la aplicación
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ que están en las tablas.
 | [Lucide 1.91.0](https://github.com/lucide-icons/lucide) | ISC AND MIT | Copyright (c) 2026 Lucide Icons and Contributors<br>Copyright (c) 2013-present Cole Bemis | [3](#texto-3) |
 | [Octicons 19.33.0 (mark-github)](https://github.com/primer/octicons) | MIT | Copyright (c) 2026 GitHub Inc. | [4](#texto-4) |
 | [shadcn-slint 3df2fed (ui/components)](https://github.com/dsancalm/shadcn-slint) | MIT-0 | Autores de shadcn-slint 3df2fed (ui/components) | [5](#texto-5) |
-| [Biblioteca estándar de Rust](https://github.com/rust-lang/rust) | MIT OR Apache-2.0 | The Rust Project Developers | La de la versión con la que se compila, con los avisos de lo que lleva dentro, está en la app y en `share/doc/rust/COPYRIGHT-library.html` de esa versión |
+| [Biblioteca estándar de Rust](https://github.com/rust-lang/rust) | MIT OR Apache-2.0 | The Rust Project Developers | La de la versión con la que se compila, con los avisos de lo que incluye, está en la aplicación y en `share/doc/rust/COPYRIGHT-library.html` de esa versión |
 
 ### Bibliotecas de Rust
 
@@ -355,9 +355,9 @@ que están en las tablas.
 | [zvariant 5.15.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Zeeshan Ali Khan &lt;zeeshanak@gnome.org><br>turbocooler &lt;turbocooler@cocaine.ninja> | [10](#texto-10) |
 
-## Solo en la app de macOS
+## Solo en la aplicación de macOS
 
-Skia dibuja la ventana.
+La ventana se dibuja con Skia.
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
@@ -371,7 +371,7 @@ Skia dibuja la ventana.
 
 ## Solo en la AppImage de Linux
 
-Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la dirección de su código fuente en la app.
+Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la dirección de su código fuente en la aplicación.
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
@@ -393,18 +393,19 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 
 ### libfuse, con licencia LGPL-2.1
 
-Es la única pieza con *copyleft*. No está enlazada con XFDefrag: va dentro de type2-runtime, el programa
-que abre la AppImage, que es un ejecutable aparte. Lo que pide la LGPL y dónde se cumple:
+Es el único componente con *copyleft*. No está enlazado con XFDefrag, sino que se incluye en type2-runtime, el
+programa que abre la AppImage, que es un ejecutable aparte. A continuación se indica qué exige la LGPL y dónde se
+cumple:
 
 - **Aviso y licencia**: el copyright está en la tabla y el texto completo, más abajo y en **Licencias**.
 - **Código fuente**: [libfuse 3.15.0](https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0) con
   [un parche](https://github.com/AppImage/type2-runtime/blob/fedfad5/patches/libfuse/mount.c.diff) de type2-runtime.
-- **Poder cambiarla**: type2-runtime es libre (MIT) y su código trae [los pasos para
+- **Posibilidad de cambiarla**: type2-runtime es libre (MIT) y su código incluye [los pasos para
   compilarlo](https://github.com/AppImage/type2-runtime/tree/fedfad5) con otra libfuse. La AppImage se abre
   con `--appimage-extract` y se vuelve a montar con `appimagetool --runtime-file`.
 
-`./xfdefrag-gui-linux-x86_64.AppImage --appimage-version` dice de qué versión de type2-runtime es la que
-tienes.
+Con `./xfdefrag-gui-linux-x86_64.AppImage --appimage-version` se muestra la versión de type2-runtime de una
+descarga.
 
 ## Solo en la web
 
@@ -422,14 +423,14 @@ Slint se ofrece con tres licencias a elegir. XFDefrag usa la **Slint Royalty-fre
 Web Applications License, versión 2.0** (`LicenseRef-Slint-Royalty-free-2.0`, con su texto más abajo), no la
 GPL-3.0 ni la comercial.
 
-- **Qué permite** (apartado 1): repartir Slint sin pagar como parte de una aplicación de escritorio.
-  XFDefrag lo es. La licencia no pide nada sobre la del resto de la aplicación, así que el código de
-  XFDefrag sigue siendo MIT; Slint, dentro de la descarga, no lo es.
-- **Atribución** (apartado 2, opción b): la insignia #MadeWithSlint en una página pública, junto a las
-  descargas. Está en la [web](https://dsancalm.github.io/xfdefrag/) y en el [README](README.md#instalación).
-- **Límites** (apartado 3): no se puede repartir Slint suelto, usarlo en sistemas embebidos ni repartir
-  una aplicación que exponga sus API, y hay que conservar sus avisos. Quien reutilice el código de
-  XFDefrag con Slint tiene que cumplirlos también.
+- **Permiso** (apartado 1): se puede distribuir Slint sin pagar como parte de una aplicación de escritorio, como
+  XFDefrag. La licencia no exige nada sobre la del resto de la aplicación, así que el código de XFDefrag
+  sigue siendo MIT. Slint, dentro de la descarga, no lo es.
+- **Atribución** (apartado 2, opción b): se debe mostrar la insignia #MadeWithSlint en una página pública, junto a las
+  descargas. Está en la [web](https://dsancalm.github.io/xfdefrag/) y en el [README](README.es.md#instalación).
+- **Límites** (apartado 3): no se puede distribuir Slint por separado, usarlo en sistemas embebidos ni distribuir
+  una aplicación que exponga sus API, y es necesario conservar sus avisos. Quien reutilice el código de
+  XFDefrag con Slint también debe cumplirlos.
 
 ## Textos
 

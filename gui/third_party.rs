@@ -251,7 +251,7 @@ fn license_files(dir: &Path) -> Vec<PathBuf> {
     let mut found = files(dir);
     found.retain(|p| LICENSE_FILE.iter().any(|l| name(p).starts_with(l)));
     // Slint's crates: all their licences but the two not chosen here
-    // (README.md, Licencia)
+    // (README.md, License)
     found.extend(files(&dir.join("LICENSES")).into_iter().filter(|p| {
         !name(p).starts_with("gpl-3.0") && !name(p).starts_with("licenseref-slint-software")
     }));
