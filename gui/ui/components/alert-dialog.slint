@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The question before what cannot be undone (shadcn Alert Dialog): it wants an answer, so a
-// click on the layer does not close it. Escape is Cancel. Put it last in the window, as large as it.
+// The question before an action that cannot be undone (shadcn Alert Dialog). It
+// requires an answer, so a click on the layer does not close it. Escape means
+// Cancel. It must be the last element of the window and have its size.
 // From registry/components/alert-dialog.slint of shadcn-slint.
 
 import { Modal } from "popup-helpers.slint";
@@ -12,14 +13,16 @@ export component AlertDialog inherits Rectangle {
     /// Only the app's state opens and closes it.
     in property <bool> open;
     in property <string> title;
-    /// What it is about (the drive), above the description, in the font of code.
+    /// The subject of the question (the drive), above the description, in the
+    /// code font.
     in property <string> subject;
     in property <string> description;
     in property <string> cancel-text: "Cancel";
     in property <string> action-text: "Continue";
-    /// Of the action's button; `destructive` for what erases.
+    /// Variant of the action's button. `destructive` is for actions that erase.
     in property <ButtonVariant> action-variant: ButtonVariant.default;
-    /// Answered, and it takes a while: both buttons off, and Escape does nothing.
+    /// The question was answered and the action takes a while, so both buttons
+    /// are disabled and Escape does nothing.
     in property <bool> busy;
     /// Cancel or Escape was pressed.
     callback cancelled();
@@ -28,7 +31,8 @@ export component AlertDialog inherits Rectangle {
 
     Modal {
         open: root.open;
-        // It wants an answer: the layer takes the clicks without closing it.
+        // It requires an answer, so the layer takes the clicks without closing
+        // it.
         dismissible: false;
         dismissed => {
             if !root.busy {
@@ -48,7 +52,7 @@ export component AlertDialog inherits Rectangle {
             action-text: root.action-text;
             action-variant: root.action-variant;
             busy: root.busy;
-            // nothing while it fades
+            // does nothing while it fades
             cancelled => {
                 if root.open {
                     root.cancelled();

@@ -29,7 +29,7 @@ component Choice inherits VerticalLayout {
 export component Format inherits Page {
     text: Fmt.t("format.badge");
     headline: State.headline;
-    // the button that formats goes off meanwhile
+    // the button that formats is disabled meanwhile
     property <bool> formatting: State.formatting;
     changed formatting => { self.focus-title(); }
 
@@ -51,7 +51,8 @@ component NameField inherits Input {
     accessible-description: State.label-help;
     property <string> asked: State.label;
     changed asked => { if self.text != asked { self.text = asked; } }
-    // 11 at most, as the web's field: what goes over is dropped as it is typed
+    // 11 at most, as in the web's field. What exceeds it is dropped while
+    // typing
     edited(text) => {
         Act.set-label(text);
         if self.text != State.label { self.text = State.label; }

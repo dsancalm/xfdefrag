@@ -5,7 +5,7 @@ eq.py runs the scenarios of the v1.3 bench on ten nearly full images. This
 script covers what those images cannot reach: the journal's copy on the
 drive (XFDEFRAG.JNL), recovery in every situation, dirty volumes, options,
 the test hooks of ADR-008, partition tables (also 4096-byte sectors and a
-loop device), --fd, stopping, copy in its corners, damaged volumes, list,
+loop device), --fd, stopping, copy in its corner cases, damaged volumes, list,
 and random images. Same rules as eq.py (ADR-004), but the SHA-256 of the
 image is compared after every step, not only at the end.
 
@@ -130,7 +130,7 @@ def refused_old(s, t):
 def same_after_refusal(s, t):
     """Equal, or equal but for the image: once B has refused a step that A
     carried out, the two images differ, and a later step that writes on
-    neither of them must only say the same."""
+    neither of them must only give the same output."""
     return s == t or (s["rc"] == t["rc"] and s["events"] == t["events"]
                       and s["before"] == s["image"] and t["before"] == t["image"])
 

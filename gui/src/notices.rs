@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! The licences of the system libraries inside the AppImage, for the
-//! licences window: usr/share/doc and usr/share/common-licenses of the
-//! AppImage (gui/appimage-licenses.sh). What is compiled into the app itself
-//! is in THIRD_PARTY (build.rs).
+//! The licences of the system libraries inside the AppImage, for the licences
+//! window. They are read from usr/share/doc and usr/share/common-licenses of
+//! the AppImage (gui/appimage-licenses.sh). What is compiled into the app
+//! itself is in THIRD_PARTY (build.rs).
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// What is compiled into the app: build.rs. Empty in debug builds.
+/// What is compiled into the app (build.rs). Empty in debug builds.
 pub static THIRD_PARTY: &[(&[&str], &str)] = include!(concat!(env!("OUT_DIR"), "/third_party.rs"));
 
 #[derive(Debug, PartialEq)]
@@ -17,17 +17,18 @@ pub struct Group {
     pub text: String,
 }
 
-/// usr/share of the AppImage this app runs from; None outside one. APPDIR
-/// alone does not tell: an app started from another AppImage inherits it.
+/// usr/share of the AppImage this app runs from, or None outside an AppImage.
+/// APPDIR is not enough to know it, because an app started from another
+/// AppImage inherits that variable.
 fn share(appdir: Option<OsString>) -> Option<PathBuf> {
     let dir = PathBuf::from(appdir?).canonicalize().ok()?;
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     exe.starts_with(&dir).then(|| dir.join("usr/share"))
 }
 
-/// One group per distinct text: the packages first, each with the name,
-/// version and address of its source code (doc/sources.txt), then the full
-/// texts of the licences they refer to.
+/// One group per distinct text. The packages go first, each with the name,
+/// version and address of its source code (doc/sources.txt), followed by the
+/// full texts of the licences they refer to.
 fn read(share: &Path) -> Vec<Group> {
     let doc = share.join("doc");
     let list = std::fs::read_to_string(doc.join("sources.txt")).unwrap_or_default();
@@ -39,7 +40,8 @@ fn read(share: &Path) -> Vec<Group> {
     packages
 }
 
-/// The texts in `dir`/<entry>/`file` (`file` empty: the entries themselves).
+/// The texts in `dir`/<entry>/`file`. If `file` is empty, the entries
+/// themselves are the texts.
 fn texts(dir: &Path, file: &str, name: impl Fn(&str) -> String) -> Vec<Group> {
     let mut by_text: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -81,8 +83,8 @@ pub fn system() -> Vec<Group> {
 mod tests {
     use super::*;
 
-    // LGPL and GPL ask for the notice, the full licence and the way to the
-    // source code: each package must keep the three.
+    // LGPL and GPL require the notice, the full licence and the way to get the
+    // source code, so each package must keep the three.
     #[test]
     fn every_package_keeps_its_notice_and_source() {
         let share = std::env::temp_dir().join(format!("xfdefrag-notices-{}", std::process::id()));
@@ -116,7 +118,8 @@ mod tests {
         assert_eq!(got, want.map(|(n, t)| (n.to_string(), t.to_string())));
     }
 
-    // An APPDIR inherited from another AppImage would show that one's.
+    // An APPDIR inherited from another AppImage would show the licences of that
+    // one.
     #[test]
     fn only_the_appimage_that_holds_this_program() {
         let exe = std::env::current_exe().unwrap().canonicalize().unwrap();

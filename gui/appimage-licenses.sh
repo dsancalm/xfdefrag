@@ -13,11 +13,12 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# What winit opens with dlopen on X11 and a system may lack (linuxdeploy does
-# not see them, and without the first two the window does not open), and then
-# what those need. Another one that linuxdeploy adds shows up in the check;
-# Cargo.toml (excluded-libraries) leaves out the ones that only libraries of the
-# system need (libfreetype, libxcb), which may ask for newer ones.
+# The libraries that winit opens with dlopen on X11 and that a system may lack
+# (linuxdeploy does not see them, and without the first two the window does not
+# open), followed by the ones they need. If linuxdeploy adds another one, the
+# check reports it. Cargo.toml (excluded-libraries) leaves out the ones that
+# only system libraries need (libfreetype, libxcb), because those may require
+# newer versions.
 LIBS=(libxkbcommon.so.0 libxkbcommon-x11.so.0 libXcursor.so.1 libXi.so.6
 	libxcb-xkb.so.1 libXext.so.6 libXfixes.so.3 libXrender.so.1)
 
@@ -37,13 +38,14 @@ collect() {
 	for p in "${packages[@]}"; do
 		install -Dm644 "/usr/share/doc/$p/copyright" "$out/share/doc/$p/copyright"
 	done
-	# where the source code of each package is: package, source, version (address)
+	# origin of the source code of each package: package, source, version (address)
 	{
 		cat licenses/appimage/sources
 		dpkg-query -W -f '${Package} ${source:Package} ${source:Version} (https://launchpad.net/ubuntu/+source/${source:Package}/${source:Version})\n' "${packages[@]}"
 	} >"$out/share/doc/sources.txt"
 	# cargo-packager 0.11.8 downloads AppRun with mode 0764, which appimagetool
-	# rejects (others could not run it); it uses the one it finds in its cache
+	# rejects (other users could not run it), but it uses the copy it finds in its
+	# cache
 	f=${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage/AppRun-$(uname -m)
 	mkdir -p "${f%/*}"
 	[ -e "$f" ] || curl -fsSL -o "$f" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/${f##*/}"
@@ -62,7 +64,8 @@ check() {
 	# "package: path" of every installed file with one of those names
 	sed 's|^|*/|' "$tmp/files" | xargs -d '\n' dpkg-query -S 2>/dev/null | grep -v '^diversion ' >"$tmp/owners" || true
 	(cd "$doc" && find . -name copyright -size +0 | cut -d/ -f2) >"$tmp/licensed"
-	# by source package: one licence covers all the packages of a source
+	# grouped by source package, because one licence covers all the packages of a
+	# source
 	awk '
 		FILENAME ~ /sources/  { source[$1] = $2; next }
 		FILENAME ~ /licensed/ { if ($1 in source) ok[source[$1]] = 1; next }

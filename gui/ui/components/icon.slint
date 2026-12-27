@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// A line icon on the 24 × 24 grid of IconPaths, one that draws itself and GitHub's mark.
-// From registry/components/icon.slint of shadcn-slint. Without its
-// `accessible-role: image`: the control that holds the icon carries the name.
+// A line icon on the 24 × 24 grid of IconPaths, another one that is drawn as an
+// animation, and GitHub's mark.
+// From registry/components/icon.slint of shadcn-slint. It omits its
+// `accessible-role: image` because the control that contains the icon has the
+// name.
 
 import { Theme, Motion } from "../theme/tokens.slint";
 import { IconPaths } from "icon-paths.slint";
@@ -13,13 +15,14 @@ export component Icon inherits Path {
     in property <string> source;
     in property <length> size: 16px;
     in property <color> color: Theme.foreground;
-    /// Of the line, on the 24 × 24 grid.
+    /// Width of the line, on the 24 × 24 grid.
     in property <float> weight: 2;
 
     commands: source;
     width: size;
     height: size;
-    // Path keeps the whole line inside: less room, less viewbox, same size
+    // Path keeps the whole line inside, so a smaller area with a smaller
+    // viewbox gives the same size
     viewbox-x: weight / 2;
     viewbox-y: weight / 2;
     viewbox-width: 24 - weight;
@@ -30,7 +33,7 @@ export component Icon inherits Path {
     stroke-line-join: round;
 }
 
-/// An icon that draws itself, each line at once.
+/// An animated icon that draws all its lines at the same time.
 export component DrawnIcon inherits Icon {
     in property <duration> wait: 80ms;
     in property <duration> takes: 620ms;
@@ -39,7 +42,7 @@ export component DrawnIcon inherits Icon {
     stroke-dash-array: [96px, 96px];
     stroke-dash-offset: left > 0 ? 96px - (1 - left) * root.size * 64 / 24 : 0px;
     animate left { delay: root.wait; duration: root.takes; easing: Motion.settle; enabled: Motion.on; }
-    // the round ends of a line not yet begun would be dots
+    // the round ends of a line that has not started would be visible as dots
     stroke: left < 1 ? self.color : transparent;
     init => { left = 0; }
 }

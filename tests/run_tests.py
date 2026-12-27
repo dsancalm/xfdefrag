@@ -682,8 +682,8 @@ def case_select(ctx, fs, size_mb, spc, seed):
 
 
 def case_args(ctx, fs, size_mb, spc, seed):
-    """Device plus a path inside the (unmounted) volume, typed every which
-    way, from a directory where that name does not exist."""
+    """Device plus a path inside the (unmounted) volume, typed in every
+    possible way, from a directory where that name does not exist."""
     label = "args-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
@@ -1301,7 +1301,7 @@ def case_copy_start(ctx, fs, size_mb, spc):
     # replacing a file: its new clusters go where asked too
     ctx.xfdefrag("copy", "--overwrite", "--start", str(e + 5), src, path + ":" + dst)
     assert where(dst) == list(range(e + 5, e + 9)), where(dst)
-    # an empty file takes no clusters: --start has nothing to say
+    # an empty file takes no clusters, so --start has no effect
     ctx.xfdefrag("copy", "--overwrite", "--start", str(a), empty, path + ":" + dst)
     assert where(dst) == [], where(dst)
     ok, out = img.fsck(fs)
@@ -1622,7 +1622,7 @@ def case_guards(ctx, fs, size_mb, spc, seed):
         # marked dirty and mounted: check and a dry run on the image file read
         # it live, as on a device, where "dirty" is normal (macOS is not
         # tried: what it does when mounting a dirty image is not checked here).
-        # Reading live is only said in the log, the texts for people.
+        # Reading live is only reported in the log, the texts for people.
         img.mount(readonly=True)
         try:
             rs = [ctx.xfdefrag("check", img.path, check=False),
@@ -1721,7 +1721,7 @@ def case_mbr4k(ctx):
         mbr[1 << 20:(1 << 20) + len(fat)] = fat
         with open(disk, "wb") as f:
             f.write(mbr)
-        # which entry was used is only said in the log (-v), the texts for people
+        # which entry was used is only reported in the log (-v), the texts for people
         r = ctx.xfdefrag("check", disk, "-v", check=False)
         assert picked_old(r, fatno, "FAT12", 1 << 20), r.out
         r = ctx.xfdefrag("check", disk, "--partition", str(3 - fatno), check=False)
@@ -3021,7 +3021,7 @@ def live_map_errors(ev, end):
 
 
 def case_live_map(ctx, fs, size_mb, spc, seed):
-    """The map of the window follows the work, event by event."""
+    """The window's map shows the work, event by event."""
     label = "live-%s-%dM-seed%d" % (fs, size_mb, seed)
     try:
         img, man = make_case(ctx, label, fs, size_mb, spc, seed)
@@ -3033,7 +3033,7 @@ def case_live_map(ctx, fs, size_mb, spc, seed):
     assert ev1(ck, "map")["per"] == 1
     bad = live_map_errors(ev, ev1(ck, "map")["cells"])
     assert not bad, "%d: %s" % (len(bad), bad[:5])
-    # every byte written is read back, and said: the time left depends on it
+    # every byte written is read back and reported, because the time left depends on it
     end = [e for e in ev if e["event"] == "progress"][-1]
     assert end["bytes_verified"] == end["bytes_copied"] > 0, end
     steps = ev1(ev, "result")["steps"]

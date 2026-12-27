@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! The cluster map, painted on images: one per row of cells, so that only the
-//! rows that change are drawn again. One digit per cell, from the engine's
-//! "map" and "progress" events: 0 free, 1 in use, 2 in pieces, 3 system,
-//! 4 reading, 5 writing. The warning and activity classes also have a shape
-//! of their own, so they do not depend on colour alone.
+//! The cluster map, painted on images, with one image per row of cells so that
+//! only the rows that change are drawn again. Each cell is one digit from the
+//! engine's "map" and "progress" events: 0 free, 1 in use, 2 in pieces, 3
+//! system, 4 reading, 5 writing. The warning and activity classes also have
+//! their own shape, so that they do not depend on colour alone.
 
 use crate::{AppWindow, Map, State, Theme, ThemeMode};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, Rgba8Pixel};
@@ -51,11 +51,11 @@ const EDGE: usize = 8;
 #[derive(Clone, Copy)]
 enum Shape {
     Full,
-    /// split in two
+    /// a cell split in two
     Halves,
     /// the hatching
     Hatch,
-    /// what makes it hollow
+    /// the part that makes it hollow
     Hole,
 }
 const SHAPES: usize = 4;
@@ -69,42 +69,47 @@ const CLASSES: [&[(Shape, usize)]; 6] = [
     &[(Shape::Full, READ), (Shape::Hole, WELL)],
     &[(Shape::Full, WRITE)],
 ];
-/// How much of the target colour covers the other gaps the file fits in.
-/// On a light page it takes more, to be told from the page (3:1).
+/// How much of the target colour covers the other gaps where the file fits. A
+/// light page needs more for them to stand out (3:1).
 const MARK_ALPHA: [f64; 2] = [0.7, 0.45];
-/// How much the reading sweep lights up a cell at its front.
+/// How much the front of the reading sweep lights up a cell.
 const SCAN_ALPHA: [f64; 2] = [0.45, 0.7];
-/// How much is left of what is not free while a gap is chosen: on a big drive
-/// the gaps are specks among thousands of cells, and must be what stands out.
-/// On a dark page it takes more, or it is not told from what is free.
+/// How much of the occupied cells is still visible while a gap is chosen. On a
+/// big drive the gaps are specks among thousands of cells, and they have to
+/// stand out. A dark page needs a higher value, or the occupied cells look like
+/// free ones.
 const ASIDE: [f64; 2] = [0.2, 0.35];
 
-/// What a cell takes to change, and what a change of the whole map takes to
-/// cross it (ms).
+/// How long a cell takes to change, and how long a change of the whole map
+/// takes to cross it (ms).
 const CHANGE: f64 = 260.;
 const SWEEP: f64 = 460.;
-/// One pass of the reading sweep and one beat of a cell at work (ms).
+/// Duration of one pass of the reading sweep and of one beat of a cell at work
+/// (ms).
 const SCAN: f64 = 1500.;
 const BEAT: f64 = 900.;
-/// The beats with which the place of the file calls when it changes.
+/// Number of beats that draw attention to the place of the file when it
+/// changes.
 const CALLS: f64 = 2.;
-/// A reading over sooner than this does not dim the map: it would only flash.
+/// A reading shorter than this does not dim the map, because it would only
+/// flash.
 const PATIENCE: f64 = 150.;
-/// What the reading sweep takes to go once the drive is read (ms).
+/// How long the reading sweep takes to disappear once the drive is read (ms).
 const LEAVE: f64 = 150.;
-/// Columns: fewer, and few cells make a map of giants; more, and they are dust.
+/// Limits for the columns. With fewer, a map of few cells would have huge ones,
+/// and with more, the cells would be too small.
 const COLS: [usize; 2] = [48, 128];
 
 fn ease_out(v: f64) -> f64 {
     1. - (1. - v).powi(3)
 }
 
-/// How far a fade that starts at `start` is: 0 to 1.
+/// Progress, from 0 to 1, of a fade that starts at `start`.
 fn since(start: f64, now: f64) -> f64 {
     ease_out(((now - start) / CHANGE).clamp(0., 1.))
 }
 
-/// How much of pixel (px, py) a box with softened corners covers.
+/// How much of pixel (px, py) is covered by a box with rounded corners.
 fn cover(px: usize, py: usize, [x, y, w, h]: [f64; 4], r: f64) -> f64 {
     let r = r.min(w / 2.).min(h / 2.);
     let dx = (px as f64 + 0.5 - x - w / 2.).abs() - w / 2. + r;
@@ -113,8 +118,9 @@ fn cover(px: usize, py: usize, [x, y, w, h]: [f64; 4], r: f64) -> f64 {
     (0.5 - far).clamp(0., 1.)
 }
 
-/// How much `shape` covers each pixel of a cell `side` pixels wide. The cell is
-/// drawn `inset` pixels in on each side; `dpr`: pixels per unit on the screen.
+/// How much of each pixel `shape` covers in a cell `side` pixels wide. The cell
+/// is drawn `inset` pixels in on each side. `dpr` is the number of pixels per
+/// unit on the screen.
 fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
     let s = side as f64 - 2. * inset;
     let u = s / 8.;
@@ -128,8 +134,9 @@ fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
         out.push(match shape {
             Shape::Full => boxed([inset, inset, s, s], r),
             Shape::Halves => {
-                // closer to each other than to the next cell, or they would not
-                // look like two of the same; on whole pixels, or like a blur
+                // closer to each other than to the next cell, so that they look
+                // like two halves of the same one, and on whole pixels, so that
+                // they are not blurred
                 let gap = (s * 0.11).round().max(1.);
                 let h = ((s - gap) / 2.).floor().max(1.);
                 let rest = s - h - gap;
@@ -139,8 +146,8 @@ fn mask(shape: Shape, side: usize, inset: f64, dpr: f64) -> Vec<u8> {
             Shape::Hatch => {
                 let wide = units(1.).max(u * 1.2);
                 let step = u * 3.2;
-                // from the nearest line, which go up to the right from the
-                // bottom left corner on
+                // distance to the nearest line. The lines go up to the right
+                // from the bottom left corner
                 let d = (x as f64 + y as f64 + 1. - 2. * inset - s).rem_euclid(step);
                 let far = d.min(step - d) / 2f64.sqrt();
                 (wide / 2. + 0.5 - far).clamp(0., 1.) * boxed([inset, inset, s, s], 0.)
@@ -160,9 +167,9 @@ fn over(px: &mut Rgb8Pixel, c: Rgb, alpha: u32) {
     *px = Rgb8Pixel::new(mix(px.r, c[0]), mix(px.g, c[1]), mix(px.b, c[2]));
 }
 
-/// The masks of the cells of one size. A cell that comes in grows by up to a
-/// quarter of its side; a quarter of a pixel at a time is as fine as the eye
-/// can tell, and few enough to keep.
+/// The masks of the cells of one size. A cell that appears grows by up to a
+/// quarter of its side. Steps of a quarter of a pixel are as fine as the eye
+/// can see, and few enough to keep them all.
 #[derive(Default)]
 struct Masks {
     side: usize,
@@ -188,22 +195,22 @@ type Pixels = SharedPixelBuffer<Rgb8Pixel>;
 struct Row {
     wide: usize,
     high: usize,
-    /// The window holds on to the image it shows, and to paint on that one it
-    /// would have to be copied in every frame: they take turns. The second is
-    /// not made until something moves.
+    /// The window keeps the image it shows, and painting on that one would copy
+    /// it in every frame, so two images take turns. The second is not created
+    /// until something moves.
     images: [Option<Pixels>; 2],
     shown: usize,
-    /// what joins the cells of a target into one block: x, y, width and height
-    /// and whether it was there before the last change
+    /// what joins the cells of a target into one block: x, y, width, height and
+    /// whether it was there before the last change
     joins: Vec<([usize; 4], bool)>,
 }
 
-/// How far the fades that cross the whole map are in a frame, 0 to 1.
+/// Progress, from 0 to 1, of the fades that cross the whole map in a frame.
 struct Levels {
     shown: f64,
-    /// the marks, or those that go
+    /// the marks, or the ones that are disappearing
     marks: f64,
-    /// what is left of the cells that are not free
+    /// how visible the cells that are not free still are
     rest: f64,
 }
 
@@ -212,53 +219,56 @@ pub struct Shown {
     pub cells: Vec<u8>,
     /// first and last cell of each stretch where a file goes (copy)
     pub targets: Vec<(usize, usize)>,
-    /// cells to mark: 1 (copy: the gaps the file fits in)
+    /// cells to mark: 1 (copy: the gaps where the file fits)
     pub marks: Option<Vec<u8>>,
-    /// the drive is being read: a sweep crosses the map, over the cells of before
+    /// the drive is being read, so a sweep crosses the map over the previous
+    /// cells
     pub scan: bool,
-    /// work under way: a cell changes when it does, never later in a sweep
+    /// work in progress: a cell changes when the drive does, never later in a
+    /// sweep
     pub live: bool,
 }
 
 /// A map. A cell that changes fades from the old class to the new one, and a
 /// change of many cells crosses the map from corner to corner. While a drive is
-/// worked on they change at once, and only the cells that move are painted:
-/// this runs next to the engine, for hours. Times are in ms.
+/// worked on, the cells change at once and only the moving ones are painted,
+/// because this runs next to the engine for hours. Times are in ms.
 struct MapView {
     cols: usize,
     shown: Shown,
     motion: bool,
     dark: bool,
-    /// the class each cell leaves, and when it starts to
+    /// the previous class of each cell, and when its change starts
     was: Vec<u8>,
     start: Vec<f64>,
-    /// what the last change takes to cross the map
+    /// how long the last change takes to cross the map
     spread: f64,
     /// in how many images of its row (0 to 2) the cell is not yet at rest
     moving: Vec<u8>,
     targets_start: f64,
-    /// those that were there already: they stay as they are
+    /// the ones that were already there, which stay as they are
     kept: Vec<(usize, usize)>,
-    /// the targets are not yet painted at rest
+    /// the targets have not been painted at rest yet
     targets_moving: bool,
-    /// a gap is being chosen, or the drive read again: the rest of the map
-    /// stands aside, since then
+    /// when the rest of the map started to dim because a gap is being chosen or
+    /// the drive is being read again
     aside: bool,
     aside_start: f64,
-    /// how far aside it stood then, 0 to 1
+    /// how dimmed it was at that moment, 0 to 1
     aside_from: f64,
     marks_start: f64,
-    /// the marks of before, while they go
+    /// the previous marks, while they disappear
     unmarked: Option<Vec<u8>>,
-    /// the map is not yet painted at rest after one of the two
+    /// the map has not been painted at rest yet after one of the two
     turning: bool,
     scan_start: f64,
     scan_end: f64,
     /// width on the screen, and pixels per unit of it
     width: f64,
     dpr: f64,
-    /// pixels from a cell to the next, and those left over on the left: all
-    /// whole, or some cells would be closer to each other than the rest
+    /// pixels from one cell to the next, and the pixels left over on the left.
+    /// They are all whole numbers, because otherwise some cells would be closer
+    /// to each other than the rest
     pitch: usize,
     left: usize,
     masks: Masks,
@@ -268,7 +278,7 @@ struct MapView {
 }
 
 impl Shown {
-    /// A gap is being chosen: only the gaps matter.
+    /// A gap is being chosen, so only the gaps matter.
     pub fn choosing(&self) -> bool {
         !self.live && (self.marks.is_some() || !self.targets.is_empty())
     }
@@ -312,7 +322,7 @@ impl MapView {
     fn set(&mut self, now: f64, mut new: Shown, motion: bool) {
         let n = new.cells.len();
         let mut old = std::mem::take(&mut self.shown);
-        // more than the cells changed: all is painted again
+        // more than the cells changed, so everything is painted again
         let mut all = self.rows.is_empty() || !motion;
         if old.cells.len() != n {
             old.cells = vec![0; n];
@@ -330,8 +340,8 @@ impl MapView {
             for i in (0..n).filter(changed) {
                 self.was[i] = old.cells[i];
                 self.start[i] = now + self.spread * self.along(i, n);
-                // until it is painted: a hidden window has no frames, and by
-                // the next one the change may be over
+                // until it is painted, because a hidden window has no frames
+                // and the change may be over by the next one
                 self.moving[i] = 2;
             }
         } else {
@@ -370,14 +380,14 @@ impl MapView {
         }
     }
 
-    /// How far aside the map stands: 0 to 1.
+    /// How dimmed the map is, from 0 to 1.
     fn stands_aside(&self, now: f64) -> f64 {
         let to = if self.aside { 1. } else { 0. };
         self.aside_from + (to - self.aside_from) * since(self.aside_start, now)
     }
 
-    /// The columns with which the cells are as big as `room` lets them, the
-    /// height there is for the map, and leave as little as can be at the sides.
+    /// The number of columns that gives the largest cells within `room`, the
+    /// height available for the map, and leaves the least space at the sides.
     fn columns(&self, width: f64, room: f64, dpr: f64) -> usize {
         let (wide, room) = ((width * dpr) as usize, (room * dpr) as usize);
         let n = self.shown.cells.len();
@@ -387,7 +397,8 @@ impl MapView {
         (wide / (wide / cols).max(1)).clamp(cols, many)
     }
 
-    /// Other columns: a change that is crossing the map goes on across the new ones.
+    /// Changes the number of columns. A change that is crossing the map
+    /// continues across the new ones.
     fn lay(&mut self, cols: usize) {
         let n = self.shown.cells.len();
         let old: Vec<_> = (0..n).map(|i| self.along(i, n)).collect();
@@ -399,13 +410,15 @@ impl MapView {
         }
     }
 
-    /// Fits the images to a width, a scale and a theme; all is painted again.
+    /// Fits the images to a width, a scale and a theme. Everything is painted
+    /// again.
     fn fit(&mut self, width: f64, dpr: f64, dark: bool) {
         (self.width, self.dpr, self.dark) = (width, dpr, dark);
         if width <= 0. {
             return;
         }
-        // a pixel for each column at least: a tiled window can be that narrow
+        // at least one pixel per column, because a tiled window can be that
+        // narrow
         let wide = ((width * dpr).round() as usize).max(self.cols);
         self.pitch = (wide / self.cols).max(1);
         let gap = (self.pitch as f64 * 0.18).max(1.5 * dpr).round() as usize;
@@ -426,7 +439,7 @@ impl MapView {
             .collect();
         let mut last = None;
         for (a, b) in self.shown.targets.clone() {
-            // two that share a cell are still two
+            // two targets that share a cell are still two
             let from = if last == Some(a) { a + 1 } else { a };
             self.join(from, b, self.kept.contains(&(a, b)));
             last = Some(b);
@@ -438,12 +451,12 @@ impl MapView {
         self.left + c * self.pitch
     }
 
-    /// How far cell i is along the diagonal: 0 to 1.
+    /// Position of cell i along the diagonal, from 0 to 1.
     fn along(&self, i: usize, n: usize) -> f64 {
         ((i % self.cols) as f64 / self.cols as f64 + i as f64 / n as f64) / 2.
     }
 
-    /// The reading sweep: a band that lights up and fades behind its front.
+    /// The reading sweep, a band that lights up and fades behind its front.
     fn lit(&self, i: usize, now: f64) -> f64 {
         let left = 1. - ((now - self.scan_end) / LEAVE).clamp(0., 1.);
         let left = if self.shown.scan { 1. } else { left };
@@ -463,7 +476,7 @@ impl MapView {
         self.motion && self.shown.cells[i] >= 4
     }
 
-    /// Something will go on moving: another frame is needed.
+    /// Something is still moving, so another frame is needed.
     fn moves(&self) -> bool {
         self.targets_moving
             || self.turning
@@ -472,7 +485,7 @@ impl MapView {
             || self.motion && self.shown.cells.iter().any(|c| *c >= 4)
     }
 
-    /// Paints what has to be painted; `each` gets the images that changed.
+    /// Paints what is pending. `each` receives the images that changed.
     fn frame(&mut self, now: f64, mut each: impl FnMut(usize, &Pixels)) {
         if self.width <= 0. {
             return;
@@ -482,7 +495,7 @@ impl MapView {
         let calls = beats < CALLS;
         let fading = std::mem::replace(&mut self.targets_moving, calls);
         let shown = if calls {
-            // never faint: the frame closes in on it meanwhile
+            // never faint, because the frame closes in on it meanwhile
             since(self.targets_start, now) * (0.85 + 0.15 * (beats * std::f64::consts::TAU).cos())
         } else {
             1.
@@ -503,7 +516,7 @@ impl MapView {
         for r in 0..self.rows.len() {
             let cells = r * self.cols..((r + 1) * self.cols).min(n);
             let any = cells.clone().any(|i| self.stirs(i, now));
-            // a target lies across cells: with it, all the row is painted
+            // a target spans several cells, so the whole row is painted with it
             let touches = |&(a, b): &(usize, usize)| a < cells.end && b >= cells.start;
             let joined = (any || fading) && self.shown.targets.iter().any(touches);
             let row = &mut self.rows[r];
@@ -533,7 +546,8 @@ impl MapView {
             let row = &mut self.rows[r];
             for &([x, y, w, h], kept) in row.joins.iter().filter(|_| whole) {
                 let shown = if kept { 1. } else { shown };
-                // what is under it is what is under the cells, or the middle would blink
+                // it is painted over the same background as the cells, because
+                // otherwise the middle would blink
                 let marked = self.shown.marks.is_some() || self.unmarked.is_some();
                 let under = if marked {
                     MARK_ALPHA[self.dark as usize] * levels.marks
@@ -552,7 +566,7 @@ impl MapView {
         }
     }
 
-    /// Whether cell i is to be painted in this frame.
+    /// Whether cell i has to be painted in this frame.
     fn stirs(&self, i: usize, now: f64) -> bool {
         self.moving[i] > 0 || now - self.start[i] < CHANGE || self.beats(i) || self.lit(i, now) > 0.
     }
@@ -565,14 +579,14 @@ impl MapView {
         let col = if self.dark { &DARK } else { &LIGHT };
         let t = ((now - self.start[i]) / CHANGE).clamp(0., 1.);
         let (beats, lit) = (self.beats(i), self.lit(i, now));
-        // at rest it is painted once more: on the other image
+        // at rest it is painted once more, on the other image
         let still = self.moving[i].saturating_sub(1);
         self.moving[i] = if t < 1. || lit > 0. || beats {
             2
         } else {
             still
         };
-        // these look alike, whatever else a cell holds
+        // these look the same whatever else a cell contains
         let holds = |&(a, b): &(usize, usize)| a <= i && i <= b;
         let target = self.shown.targets.iter().any(holds);
         let shown = if self.kept.iter().any(holds) {
@@ -604,7 +618,7 @@ impl MapView {
                 }
             }
         };
-        // free cells are quiet already
+        // free cells are already discreet
         let rest = |cls: u8| if cls == 0 { 1. } else { l.rest };
         if t < 1. {
             let k = ease_out(t);
@@ -634,15 +648,16 @@ impl MapView {
         }
     }
 
-    /// Joins the cells from a to b into one block, so that the files next to
-    /// each other can be told apart.
+    /// Joins the cells from a to b into one block, so that files next to each
+    /// other can be told apart.
     fn join(&mut self, a: usize, b: usize, kept: bool) {
         let (cols, side) = (self.cols, self.masks.side);
         for i in a..=b.min(self.shown.cells.len().saturating_sub(1)) {
             let (r, c) = (i / cols, i % cols);
             let (x, high) = (self.px(c), self.rows[r].high);
             let (right, below) = (i < b && c + 1 < cols, i + cols <= b);
-            // from the middle of one cell to that of the next: over their corners
+            // from the middle of one cell to the middle of the next, covering
+            // their corners
             let wide = if right { self.px(c + 1) - x } else { 0 };
             if right {
                 self.rows[r]
@@ -670,7 +685,8 @@ pub enum Swatch {
     Mark,
 }
 
-/// A legend swatch, 10 units wide; `aside`: as the cells are while a gap is chosen.
+/// A legend swatch, 10 units wide. With `aside`, it is drawn as the cells are
+/// while a gap is chosen.
 fn swatch(what: Swatch, aside: bool, dark: bool, dpr: f64) -> Image {
     let side = (10. * dpr).round() as usize;
     let col = if dark { &DARK } else { &LIGHT };
@@ -709,7 +725,8 @@ fn swatch(what: Swatch, aside: bool, dark: bool, dpr: f64) -> Image {
         paint(TARGET, 1., &cell(Shape::Full));
     }
     if what == Swatch::Class(0) {
-        // free: a rim, or on its own it hardly shows on the page
+        // free cells have a rim, because a swatch on its own hardly shows on
+        // the page
         paint(EDGE, 1., &|x, y| {
             let inner = [dpr, dpr, s - 2. * dpr, s - 2. * dpr];
             cover(x, y, [0., 0., s, s], 2. * dpr) - cover(x, y, inner, dpr)
@@ -731,8 +748,8 @@ pub fn parse_cells(s: &str) -> Vec<u8> {
     s.bytes().map(|b| b.wrapping_sub(b'0').min(5)).collect()
 }
 
-/// The two small maps of "what XFDefrag does": an illustration, the same on
-/// every computer (32 × 4 cells, fixed seed), not data of a drive.
+/// The two small maps of "what XFDefrag does". They are an illustration, the
+/// same on every computer (32 × 4 cells, fixed seed), and not data of a drive.
 fn illustration() -> (Vec<u8>, Vec<u8>) {
     let mut s = 11u64;
     let mut r = move || {
@@ -760,20 +777,21 @@ fn illustration() -> (Vec<u8>, Vec<u8>) {
 struct Panel {
     app: Weak<AppWindow>,
     t0: Instant,
-    /// Kept from screen to screen: the next one's map starts from what is
-    /// painted, so only what changed on the drive moves.
+    /// The map is kept from one screen to the next. The next one starts from
+    /// what is painted, so only what changed on the drive moves.
     map: RefCell<MapView>,
     device: RefCell<String>,
     rows: Rc<VecModel<Image>>,
     demo: RefCell<[MapView; 2]>,
     /// the drive list, with the two small maps, is on the screen
     home: Cell<bool>,
-    /// the small map has gathered its pieces already
+    /// the small map has already gathered its pieces
     gathered: Cell<bool>,
     /// the screen has no map
     away: Cell<bool>,
-    /// The window has not yet drawn what was last painted: until it does, a
-    /// frame more is work for nothing. None: it does not tell (tests).
+    /// Whether the window has not drawn yet what was last painted. Until it
+    /// does, another frame is wasted work. None if the window does not report
+    /// it (tests).
     undrawn: Cell<Option<bool>>,
     /// when it was painted
     painted: Cell<f64>,
@@ -832,8 +850,8 @@ impl MapPanel {
         panel
     }
 
-    /// What a click on a marked cell does. With the mouse only: the screen has
-    /// buttons that do the same.
+    /// What a click on a marked cell does. It is only for the mouse, because
+    /// the screen has buttons that do the same.
     pub fn on_pick(&self, f: impl Fn(usize) + 'static) {
         *self.0.pick.borrow_mut() = Box::new(f);
     }
@@ -843,18 +861,18 @@ impl MapPanel {
         *self.0.tell.borrow_mut() = Box::new(f);
     }
 
-    /// The window draws.
+    /// Called when the window draws.
     pub fn drawn(&self) {
         self.0.undrawn.set(Some(false));
     }
 
-    /// The last frame is still to be drawn. Not for ever: the map must not stop
-    /// half-way if the window draws and does not tell.
+    /// The last frame has not been drawn yet. This has a limit, because the map
+    /// must not stop halfway if the window draws without reporting it.
     fn waits(&self) -> bool {
         self.0.undrawn.get() == Some(true) && self.now() - self.0.painted.get() < 100.
     }
 
-    /// A screen without a map.
+    /// Shows a screen without a map.
     pub fn hide(&self) {
         self.0.home.set(false);
         self.0.away.set(true);
@@ -864,14 +882,16 @@ impl MapPanel {
         app.global::<Map>().set_spot(false);
     }
 
-    /// The map of `device`; None: the drive list, with its two small maps.
+    /// Shows the map of `device`, or the drive list with its two small maps for
+    /// None.
     pub fn show(&self, shown: Option<(&str, Shown)>) {
         let motion = self.motion();
         let back = self.0.away.replace(false);
         let Some((device, mut shown)) = shown else {
             if !self.0.home.replace(true) {
                 self.demo(motion);
-                // the first screen told its width before anyone listened
+                // the first screen reported its width before anything was
+                // listening
                 self.refresh();
             }
             return;
@@ -895,19 +915,20 @@ impl MapPanel {
         map.set(self.now(), shown, motion);
         drop(map);
         if other {
-            self.refresh(); // the columns depend on how many cells there are
+            self.refresh(); // the columns depend on the number of cells
         } else {
             self.frame_target(true);
         }
-        // the engine tells more often than the window draws
+        // the engine sends events more often than the window draws
         let coming = live && self.app().global::<Map>().get_moving();
         if !coming || !self.waits() {
             self.paint();
         }
     }
 
-    /// The second map starts in pieces and gathers them, a moment after the
-    /// screen comes in; only once: later it would say "after" over the pieces.
+    /// The second map starts in pieces and gathers them a moment after the
+    /// screen appears. This happens only once, because later it would say
+    /// "after" over the pieces.
     fn demo(&self, motion: bool) {
         let motion = !self.0.gathered.replace(true) && motion;
         let (before, after) = illustration();
@@ -938,7 +959,8 @@ impl MapPanel {
         }
     }
 
-    /// A new width, scale or theme, or the system asks for more or less motion.
+    /// The width, the scale or the theme changed, or the system asks for more
+    /// or less motion.
     pub fn refresh(&self) {
         let app = self.app();
         let g = app.global::<Map>();
@@ -971,8 +993,9 @@ impl MapPanel {
         self.paint();
     }
 
-    /// Frames the place of the file, if it is one; `goes`: from the one framed
-    /// before to this. What was under the pointer may no longer be there to choose.
+    /// Frames the place of the file, if there is one. With `goes`, the frame
+    /// moves from the previous place to this one. What was under the pointer
+    /// may no longer be available.
     fn frame_target(&self, goes: bool) {
         let app = self.app();
         let (g, map) = (app.global::<Map>(), self.0.map.borrow());
@@ -1055,7 +1078,7 @@ impl MapPanel {
     /// The marked cell at a point of the map.
     fn marked(&self, x: f32, y: f32) -> Option<usize> {
         let map = self.0.map.borrow();
-        // what is left over at the sides goes with the cells next to it
+        // the space left over at the sides belongs to the cells next to it
         let at = |v: f32, left: usize| {
             ((v as f64 * map.dpr - left as f64) / map.pitch as f64).max(0.) as usize
         };
@@ -1067,7 +1090,8 @@ impl MapPanel {
     }
 
     fn app(&self) -> AppWindow {
-        // INFALLIBLE: only the window's callbacks and timers, on its thread, come here
+        // INFALLIBLE: only the window's callbacks and timers, on its thread,
+        // get here
         self.0.app.unwrap()
     }
     fn now(&self) -> f64 {
@@ -1094,8 +1118,8 @@ fn whole(rows: &[Row]) -> Image {
     Image::from_rgb8(out)
 }
 
-/// The cells to frame of a file from `a` to `b`. Two rows it hardly enters are
-/// not framed whole: only the longer of its two parts.
+/// The cells to frame for a file from `a` to `b`. If it takes only a little of
+/// two rows, both are not framed whole, only the longer of its two parts.
 fn framed(cols: usize, a: usize, b: usize) -> (usize, usize) {
     let next = (a / cols + 1) * cols; // the first cell of the row below
     match b >= next && b - a < cols {
@@ -1110,7 +1134,7 @@ mod tests {
     use super::*;
 
     // A desktop that tiles its windows can leave the map with fewer pixels than
-    // columns: the app closed, in the middle of the work if there was any.
+    // columns. The app crashed, even in the middle of the work.
     #[test]
     fn a_map_narrower_than_its_columns_is_painted_all_the_same() {
         for width in [1., 23., 44., 63., 70., 130.] {
@@ -1128,8 +1152,8 @@ mod tests {
         }
     }
 
-    // A file of 5 KB from the end of a row to the start of the next was
-    // framed as two whole rows: 128 cells for 2.
+    // A file of 5 KB that went from the end of a row to the start of the next
+    // was framed as two whole rows, 128 cells instead of 2.
     #[test]
     fn a_small_file_across_two_rows_does_not_frame_them_whole() {
         assert_eq!(framed(64, 62, 64), (62, 63));
@@ -1138,7 +1162,7 @@ mod tests {
         assert_eq!(framed(64, 60, 200), (60, 200));
     }
 
-    /// A map 640 units wide whose frames the test asks for, 16 ms apart, only
+    /// A map 640 units wide. The test asks for its frames, 16 ms apart, only
     /// while something moves (as the window does).
     struct Bench {
         map: MapView,
@@ -1172,7 +1196,7 @@ mod tests {
             let rows = &mut self.rows;
             self.map.frame(self.now, |r, _| _ = rows.insert(r));
         }
-        /// Runs frames until none is needed, or for `ms`; how many.
+        /// Runs frames until none is needed, or for `ms`, and returns how many.
         fn run(&mut self, ms: f64) -> usize {
             let (before, end) = (self.frames, self.now + ms);
             while self.map.moves() && self.now < end {
@@ -1194,7 +1218,7 @@ mod tests {
             self.pixels(i / 64)[4 * 640 + i % 64 * 10 + 4]
         }
     }
-    /// How `cells` look at rest.
+    /// What `cells` look like at rest.
     fn rest(cells: Vec<u8>) -> Vec<Vec<[u8; 3]>> {
         let mut b = bench(vec![]);
         b.map.set(
@@ -1251,7 +1275,7 @@ mod tests {
         b.run(5000.);
         b.set(full_but(10, 0), |_| ());
         b.run(32.);
-        b.now += 1000.; // a late frame: the one before is far from the end
+        b.now += 1000.; // a late frame, when the previous one is far from the end
         b.run(5000.);
         let mut cells = full_but(10, 0);
         cells[20] = 5;
@@ -1262,10 +1286,10 @@ mod tests {
         }
     }
 
-    // Up to v1.6.9 the map was held to 16 frames a second, to leave the
+    // Up to v1.6.9 the map was limited to 16 frames a second, to leave the
     // processor to the engine. Now a cell at work moves as smoothly as the
-    // screen can show; what keeps it cheap is that a frame paints that cell and
-    // nothing else, and that there are no frames once it is done.
+    // screen allows. The cost stays low because each frame paints only that
+    // cell, and there are no frames once it is done.
     #[test]
     fn a_cell_at_work_beats_at_the_pace_of_the_screen_and_nothing_else_is_painted() {
         let mut b = bench(full());
@@ -1333,7 +1357,7 @@ mod tests {
 
     #[test]
     fn while_a_drive_is_worked_on_a_big_change_shows_at_once() {
-        // late, it would seem to happen where nothing is being done
+        // if it were late, it would seem to happen where nothing is being done
         let mut b = bench(vec![]);
         b.set(full(), |s| s.live = true);
         b.run(400.);
@@ -1356,7 +1380,8 @@ mod tests {
 
     #[test]
     fn a_drive_read_again_keeps_its_map_in_the_background_and_the_sweep_goes_over_it() {
-        // the map of before standing still looked like an app that hangs
+        // with the previous map standing still, the app still looked as if it
+        // had hung
         let mut b = bench(full());
         b.run(400.);
         b.set(full(), |s| s.scan = true);
@@ -1391,7 +1416,7 @@ mod tests {
         assert!(b.all() == rest(full_but(10, 0)));
     }
 
-    // A blurred edge is what gives away an image stretched to the screen.
+    // A blurred edge reveals an image that was stretched to the screen.
     #[test]
     fn cells_have_sharp_edges_at_every_scale() {
         for dpr in [1., 1.25, 1.5, 2.] {
@@ -1414,7 +1439,8 @@ mod tests {
                 assert!(across
                     .iter()
                     .all(|p| [LIGHT[USED], LIGHT[WELL]].contains(p)));
-                // and all the gaps are the same, or the map looks combed
+                // and all the gaps are the same size, because otherwise the map
+                // shows stripes
                 let runs = across.chunk_by(|a, b| a == b).map(|run| run.len());
                 let runs: Vec<_> = runs.collect();
                 let inner = &runs[1..runs.len() - 1];
@@ -1441,8 +1467,8 @@ mod tests {
         }
     }
 
-    // A change that starts before the window has its size: the map was cut in
-    // two, with the wave going a different way in each part.
+    // When a change started before the window had its size, the map was cut in
+    // two and the wave went in a different direction in each part.
     #[test]
     fn other_columns_in_the_middle_of_a_change_do_not_break_the_wave() {
         let mut b = bench(vec![]);
@@ -1454,8 +1480,8 @@ mod tests {
         }
     }
 
-    // On a drive with little free space each gap is less than a cell. Up to
-    // v1.7.0 the one chosen stayed as pale as in the first frame of its fade.
+    // On a drive with little free space, each gap is smaller than a cell. Up to
+    // v1.7.0 the chosen one stayed as pale as in the first frame of its fade.
     #[test]
     fn a_target_of_one_cell_is_seen() {
         let mut b = bench(full());
@@ -1480,7 +1506,8 @@ mod tests {
         assert_eq!(between(15), LIGHT[TARGET], "one file");
     }
 
-    // The end of a block that does not end its row: a notch hung from it.
+    // When a block does not end at the end of its row, a notch hung from its
+    // end.
     #[test]
     fn a_block_ends_where_its_last_cell_does() {
         let mut b = bench(full());
@@ -1490,7 +1517,7 @@ mod tests {
         assert!((0..10).all(|y| b.pixels(1)[y * 640 + below] == LIGHT[WELL]));
     }
 
-    // A card is read again in 30 ms: the map went pale once it was over.
+    // A card is read again in 30 ms, and the map went pale after it was over.
     #[test]
     fn a_reading_that_is_over_at_once_does_not_make_the_map_flash() {
         let mut b = bench(full());
@@ -1528,7 +1555,7 @@ mod tests {
         assert!(b.all() == rest(full()));
     }
 
-    // At a fifth, on a dark page, what is in use looked free.
+    // At a fifth, on a dark page, the cells in use looked free.
     #[test]
     fn while_a_gap_is_chosen_what_is_in_use_does_not_look_free() {
         for dark in [false, true] {
@@ -1542,8 +1569,8 @@ mod tests {
         }
     }
 
-    // The block runs over several images: painted in one of them only, it
-    // would be cut or left behind when it moves on.
+    // The block spans several images. If only one of them were painted, the
+    // block would be cut, or part of it would stay behind when it moves on.
     #[test]
     fn a_target_is_one_block_across_its_rows_and_leaves_nothing_behind() {
         let mut b = bench(full());
@@ -1560,8 +1587,8 @@ mod tests {
         assert!(b.all() == rest(full()));
     }
 
-    // With each file added to the queue all the places turned white and came
-    // back: it looked as if the earlier ones had been lost.
+    // With each file added to the queue, all the places turned white and came
+    // back, as if the earlier ones had been lost.
     #[test]
     fn another_target_leaves_the_ones_there_as_they_are() {
         let marks = |s: &mut Shown| s.marks = Some((0..2048).map(|i| (i == 200) as u8).collect());
@@ -1584,8 +1611,8 @@ mod tests {
         assert_eq!(b.colour(200), there);
     }
 
-    // What joins the cells was painted on nothing: the block came in with its
-    // middle white.
+    // What joins the cells was painted on an empty background, so the block
+    // appeared with a white middle.
     #[test]
     fn a_target_comes_in_all_of_one_colour() {
         let mut b = bench(full());
@@ -1603,7 +1630,7 @@ mod tests {
         }
     }
 
-    // On a 1 TB drive in pieces the gaps are specks among 2,000 loud cells.
+    // On a fragmented 1 TB drive the gaps are specks among 2,000 bright cells.
     #[test]
     fn while_a_gap_is_chosen_only_the_gaps_stand_out_and_then_all_is_as_it_was() {
         let cells = || [vec![2; 1024], vec![1; 1024]].concat();

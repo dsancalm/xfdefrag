@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A button with the chosen option and a list with a tick on it.
-// Keyboard: Return, Space or the arrows open; the arrows, Home, End and what is
-// typed go through; Return or Space choose; Escape or Tab close.
-// From registry/components/select.slint of shadcn-slint. The app's: the list
-// opens above when there is no room below, and comes and goes with a movement.
+// A button with the chosen option and a list where that option has a tick.
+// With the keyboard, Return, Space or the arrows open the list. The arrows,
+// Home, End and typed text move through it. Return or Space choose, and Escape
+// or Tab close it.
+// From registry/components/select.slint of shadcn-slint. In the app the list
+// opens above when there is no room below, and it is animated when it opens and
+// closes.
 
 import { Motion, Area } from "../theme/tokens.slint";
 import { Act, PickerOption } from "../state.slint";
@@ -12,11 +14,11 @@ import { PickerList, PickerMeasure } from "picker.slint";
 
 export component Select inherits Rectangle {
     in property <[PickerOption]> items;
-    /// The chosen one; only the app's state changes it.
+    /// The chosen option. Only the app's state changes it.
     in property <int> current-index: -1;
-    /// Before the value (one of IconPaths).
+    /// Icon before the value (one of IconPaths).
     in property <string> icon;
-    /// What it chooses, for screen readers.
+    /// What the list is for, for screen readers.
     in property <string> label;
     in property <bool> enabled: true;
     in property <length> max-list-height: 288px;
@@ -57,7 +59,7 @@ export component Select inherits Rectangle {
         close-list();
     }
 
-    // it goes once it has faded
+    // it is removed once it has faded
     close := Timer {
         interval: Motion.on ? 100ms : 1ms;
         running: false;
@@ -71,7 +73,8 @@ export component Select inherits Rectangle {
 
     forward-focus: trigger;
     accessible-role: combobox;
-    // the chosen one goes in the name: Linux screen readers get no value from a combo box
+    // the name includes the chosen option, because Linux screen readers get no
+    // value from a combo box
     accessible-label: label + ": " + trigger.text;
     accessible-value: trigger.text;
     accessible-enabled: enabled;
@@ -94,15 +97,17 @@ export component Select inherits Rectangle {
     }
 
     popup := PopupWindow {
-        // over the whole window: a click anywhere else closes the list
+        // it covers the whole window, so that a click anywhere else closes the
+        // list
         x: -root.absolute-position.x;
         y: -root.absolute-position.y;
         width: Area.width;
         height: Area.height;
         close-policy: PopupClosePolicy.no-auto-close;
 
-        // Gets the keys while the list is open. The keyboard stays here: screen
-        // readers are told that it is on the option lit up.
+        // Receives the keys while the list is open. The keyboard focus stays
+        // here, and screen readers are told that it is on the highlighted
+        // option.
         FocusScope {
             property <bool> open: root.open;
             property <float> shown;

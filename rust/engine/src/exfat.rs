@@ -51,7 +51,7 @@ fn range_valid(v: &Vol, fc: u32, cnt: u64) -> bool {
 
 /// `sys_object`: clusters of a system object (bitmap, up-case table,
 /// vendor data): the FAT chain if it is valid, otherwise contiguous.
-/// Returns 0 or -1 (said) and the new node.
+/// Returns 0 or -1 (reported) and the new node.
 fn sys_object(
     v: &mut Vol,
     parent: u32,
@@ -89,7 +89,7 @@ fn sys_object(
 }
 
 /// `parse_dir`: parse one directory's entries, creating child nodes;
-/// folders go to `queue`. 0, or -1 (said).
+/// folders go to `queue`. 0, or -1 (reported).
 fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     let mut data = Vec::new();
     if node_read_data(v, dni, &mut data) < 0 {
@@ -365,7 +365,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
 }
 
 /// `exfat_load`: load an exFAT volume from its boot sector `b` into `v`
-/// (tree, FAT, bitmap). 0, or -1 (said).
+/// (tree, FAT, bitmap). 0, or -1 (reported).
 pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
     v.fs = FS_EXFAT;
     v.fsname = "exFAT";
@@ -583,7 +583,7 @@ pub fn exfat_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
 }
 
 /// `exfat_load_upcase`: load and check the up-case table into `v.upcase`
-/// (open_fs calls it right after vol_open). 0, or -1 (said).
+/// (open_fs calls it right after vol_open). 0, or -1 (reported).
 pub fn exfat_load_upcase(v: &mut Vol) -> i32 {
     if v.upcase.is_some() {
         return 0;

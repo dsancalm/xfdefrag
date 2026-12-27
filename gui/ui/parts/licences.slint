@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The third-party notices: the licence texts of what the app carries inside
-// and, in the AppImage, of the system libraries next to it.
+// The third-party notices, with the licence texts of what the app includes and,
+// in the AppImage, of the system libraries next to it.
 import { Theme } from "../theme/tokens.slint";
 import { Act, Fmt, Licence, State } from "../state.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
@@ -18,7 +18,7 @@ component LicenceList inherits ListView {
     ring-offset: 3px;
     accessible-role: region;
     accessible-label: Fmt.t("licenses.title");
-    // one list for both: only the rows in view exist
+    // one list for both, so that only the visible rows exist
     for i in State.licences-loading ? 0 : root.own + State.system-licences.length: VerticalLayout {
         property <Licence> licence: i < root.own ? State.licences[i] : State.system-licences[i - root.own];
         width: root.width;

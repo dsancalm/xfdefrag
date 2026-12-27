@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! What the flow (flow.rs) asks of the system: the drives, the engine, the
-//! file dialog. The slow work goes on threads of its own and its answer comes
-//! back on the window's.
+//! The real implementation of what the flow (flow.rs) asks of the system: the
+//! drives, the engine and the file dialog. The slow work runs on its own
+//! threads and the answer comes back on the window's.
 
 use serde_json::Value;
 use slint::{ComponentHandle, Weak};
@@ -27,10 +27,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Lets go of the drives, which mounts them again; what a run left needing
-    /// repair stays unmounted (keep policy). The window has stopped the work by
-    /// now; if it could not (the system ends the app without asking), this
-    /// does, and waits for it.
+    /// Releases the drives, which mounts them again. A drive that a run left
+    /// needing repair stays unmounted (keep policy). The window has normally
+    /// stopped the work by now. If it could not (the system ends the app
+    /// without asking), this stops it and waits for it.
     pub fn let_go(&self) {
         self.quitting.store(true, Ordering::SeqCst);
         self.job.stop_and_wait();
@@ -52,7 +52,7 @@ const PORTAL: &str = "org.freedesktop.portal.Desktop";
 pub struct Desktop {
     pub st: Arc<AppState>,
     window: Weak<AppWindow>,
-    /// The latest run: a stop is for it only.
+    /// The latest run, the only one a stop applies to.
     run: Cell<u64>,
     t0: Instant,
 }
@@ -68,7 +68,7 @@ impl Desktop {
     }
 }
 
-/// Runs `f` on a thread of its own, so that the window does not freeze.
+/// Runs `f` on its own thread, so that the window does not freeze.
 async fn off<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -77,9 +77,10 @@ async fn off<T: Send + 'static>(
     rx.recv().await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
-/// Adds an event for the window. A progress that it had no time to look at
-/// gives way to the next one: they would pile up if they came faster than the
-/// window paints, and only the last says how things are.
+/// Adds an event for the window. A progress event that the window has not
+/// looked at yet is replaced by the next one. Otherwise they would pile up when
+/// they arrive faster than the window paints, and only the last one describes
+/// the current state.
 fn queue(events: &mut Vec<Value>, v: Value) {
     match events.last_mut() {
         Some(last) if last["event"] == "progress" && v["event"] == "progress" => *last = v,
@@ -89,7 +90,8 @@ fn queue(events: &mut Vec<Value>, v: Value) {
 
 impl System for Desktop {
     fn spawn(&self, f: impl Future<Output = ()> + 'static) {
-        // INFALLIBLE: the flow runs on the window's thread, with the backend chosen
+        // INFALLIBLE: the flow runs on the window's thread, with the backend
+        // already chosen
         slint::spawn_local(f).expect("on the window's thread");
     }
 
@@ -103,8 +105,9 @@ impl System for Desktop {
         let _ = rx.recv().await;
     }
 
-    /// On Linux from udisks2 (the engine's `list` would need root to read the
-    /// devices); on macOS from the engine's `list`.
+    /// On Linux the list comes from udisks2, because the engine's `list` would
+    /// need root to read the devices. On macOS it comes from the engine's
+    /// `list`.
     async fn list_drives(&self, all: bool) -> Result<Vec<Drive>, String> {
         let drives = off(move || drives::list(all)).await?;
         let shown = drives.into_iter().map(|d| Drive {
@@ -127,11 +130,11 @@ impl System for Desktop {
         off(move || {
             let _busy = st.job.begin()?;
             if st.quitting.load(Ordering::SeqCst) {
-                return Err("closing".into()); // quit is letting the drives go
+                return Err("closing".into()); // quit is releasing the drives
             }
             let fd = st.held.acquire(&device, &name)?;
-            // SAFETY: open for as long as it is held, and only this job, whose
-            // slot is taken, lets it go.
+            // SAFETY: it is open while it is held, and only this job, which has
+            // the slot, releases it.
             let fd = unsafe { BorrowedFd::borrow_raw(fd) };
             Ok(identity(
                 fd.try_clone_to_owned().map_err(|e| e.to_string())?.into(),
@@ -180,7 +183,7 @@ impl System for Desktop {
             let each = |v| {
                 // INFALLIBLE: nothing panics with the queue locked
                 queue(&mut q.lock().unwrap(), v);
-                let _ = wake.try_send(()); // full: it is already on its way
+                let _ = wake.try_send(()); // the channel is full, so the notice is already on its way
             };
             let end = engine::run(&st, id, args, Some(device), each);
             drop(wake);
@@ -242,23 +245,23 @@ impl System for Desktop {
         Ok(files.iter().flatten().map(path).collect())
     }
 
-    /// Not on the window's thread: mounting a drive can take a while, and the
-    /// window would freeze.
+    /// This does not run on the window's thread, because mounting a drive can
+    /// take a while and the window would freeze.
     fn quit(&self) {
         self.st.quitting.store(true, Ordering::SeqCst);
         let st = self.st.clone();
         std::thread::spawn(move || {
             st.let_go();
-            let _ = slint::quit_event_loop(); // an error: it has ended already
+            let _ = slint::quit_event_loop(); // an error means that it has already ended
         });
     }
 }
 
-/// Which drive or image this is. Of the first sector only what a run, a mount
-/// or fsck does not change: the serial number given when it was formatted, or
-/// all of it if it is not FAT or exFAT.
+/// Identifies this drive or image. It uses only the part of the first sector
+/// that a run, a mount or fsck does not change, which is the serial number
+/// given when it was formatted, or the whole sector if it is not FAT or exFAT.
 fn identity(f: File) -> Identity {
-    // raw devices on macOS read whole sectors, into an aligned buffer
+    // raw devices on macOS read whole sectors into an aligned buffer
     #[repr(C, align(4096))]
     struct Sector([u8; 4096]);
     let mut s = Sector([0; 4096]);
@@ -279,13 +282,14 @@ fn identity(f: File) -> Identity {
     }
 }
 
-/// The program that keeps a drive from being unmounted, in what diskutil says:
-/// "Volume X on disk2s1 failed to unmount: dissented by PID 257 (/…/mds_stores)"
-/// (diskutil unmount) or "Unmount was dissented by PID 257 (/…/mds_stores)"
-/// (unmountDisk). Its manual does not say so: these are the texts people report
-/// (github.com/elfmz/far2l/issues/956, github.com/ITzTravelInTime/TINU/issues/22),
-/// also without the name (github.com/hypriot/flash/issues/174). Some(""): in use,
-/// by nobody knows what.
+/// The program that prevents a drive from being unmounted, taken from
+/// diskutil's message: "Volume X on disk2s1 failed to unmount: dissented by PID
+/// 257 (/…/mds_stores)" (diskutil unmount) or "Unmount was dissented by PID 257
+/// (/…/mds_stores)" (unmountDisk). Its manual does not document them. These are
+/// the texts people report (github.com/elfmz/far2l/issues/956,
+/// github.com/ITzTravelInTime/TINU/issues/22), also without the name
+/// (github.com/hypriot/flash/issues/174). Some("") means that it is in use by
+/// an unknown program.
 #[cfg(any(test, target_os = "macos"))]
 fn dissenter(said: &str) -> Option<&str> {
     let (_, who) = said.split_once("dissented by PID ")?;
@@ -295,8 +299,9 @@ fn dissenter(said: &str) -> Option<&str> {
 }
 
 /// Unmounts with `unmount`, up to three times if the drive is in use, with
-/// `wait` in between: what looks at a drive just plugged in (Spotlight) lets go
-/// of it soon. Never by force: that could cut a write.
+/// `wait` in between. The program that reads a drive just plugged in
+/// (Spotlight) releases it soon. The unmount is never forced, because that
+/// could interrupt a write.
 #[cfg(any(test, target_os = "macos"))]
 pub fn unmount_patiently(
     mut unmount: impl FnMut() -> Result<(), String>,
@@ -314,13 +319,13 @@ pub fn unmount_patiently(
     }
 }
 
-/// Size of a file the user picked to copy onto the drive. Opened (not
-/// blocking on a FIFO), so a file that cannot be read is told apart now;
-/// only a regular file, as rust/engine/src/copy.rs requires. With `device`, a file on
-/// that volume, if it is still mounted somewhere, is refused now
-/// ("source_on_dest"): an early hint only. The engine does the full check
-/// (also a file on another partition of a whole disk). A path on the held,
-/// unmounted drive is "no_such_file".
+/// The size of a file the user picked to copy onto the drive. The file is
+/// opened (without blocking on a FIFO), so one that cannot be read is detected
+/// now. Only regular files are accepted, as rust/engine/src/copy.rs requires.
+/// With `device`, a file on that volume, if it is still mounted somewhere, is
+/// refused now ("source_on_dest"). This is only an early hint, because the
+/// engine does the full check (also for a file on another partition of a whole
+/// disk). A path on the held, unmounted drive is "no_such_file".
 fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
     let m = std::fs::OpenOptions::new()
@@ -350,12 +355,11 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     Ok(m.len())
 }
 
-/// Whether `path` is a file on a mounted FAT or exFAT volume, which the
-/// engine takes for that file on the drive, not for an image
-/// (on_mounted_volume in rust/engine/src/args.rs): the engine's own
-/// plat_volume_of decides it. A path that cannot be looked at is an error
-/// ("no_such_file" if it is not there), so that the window shows it with a
-/// Retry.
+/// Whether `path` is a file on a mounted FAT or exFAT volume. The engine takes
+/// it for that file on the drive and not for an image (on_mounted_volume in
+/// rust/engine/src/args.rs), so the engine's own plat_volume_of decides it. A
+/// path that cannot be examined is an error ("no_such_file" if it does not
+/// exist), so that the window shows it with a Retry.
 fn on_fat(path: &str) -> Result<bool, String> {
     std::fs::metadata(path).map_err(|e| match e.raw_os_error() {
         Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
@@ -364,8 +368,9 @@ fn on_fat(path: &str) -> Result<bool, String> {
     Ok(xfdefrag_engine::plat::plat_volume_of(path).is_some())
 }
 
-/// Whether there is anything to show a file dialog with: the desktop's portal,
-/// or else zenity. Without both rfd says the same as if the user closed it.
+/// Whether a file dialog can be shown, either with the desktop's portal or with
+/// zenity. Without both, rfd gives the same answer as if the user had closed
+/// the dialog.
 #[cfg(target_os = "linux")]
 fn file_dialog() -> bool {
     let portal = async {
@@ -380,7 +385,7 @@ fn file_dialog() -> bool {
         || zbus::block_on(portal).is_ok()
 }
 
-/// Opens the project's page in the browser. The address is fixed here: the
+/// Opens the project's page in the browser. The address is fixed here, so the
 /// window cannot ask for any other.
 pub fn open_repo() {
     let with: &[&[&str]] = if cfg!(target_os = "macos") {
@@ -400,26 +405,26 @@ pub fn open_repo() {
     });
 }
 
-/// Whether the system asks for less motion, each time that changes; the first
-/// one at once.
+/// Whether the system asks for less motion. It is reported each time it
+/// changes, and the first value at once.
 #[cfg(target_os = "linux")]
 pub fn watch_motion(tell: impl Fn(bool) + Send + 'static) {
     use futures_lite::StreamExt;
     use zbus::{connection::Builder, OwnedVariant, Proxy, Variant};
-    /// What it is called for all desktops, and in GNOME, whose portal may be
-    /// older than that; how each says less motion.
+    /// The name of the setting for all desktops and in GNOME, whose portal may
+    /// be older than the common one, and how each of them asks for less motion.
     const ALL: (&str, &str) = ("org.freedesktop.appearance", "reduced-motion");
     const GNOME: (&str, &str) = ("org.gnome.desktop.interface", "enable-animations");
     fn less(v: &Variant) -> Option<bool> {
         match v {
-            Variant::Variant(v) => less(v), // Read wraps it twice
+            Variant::Variant(v) => less(v), // Read wraps the value twice
             Variant::U32(v) => Some(*v == 1),
             Variant::Bool(animations) => Some(!animations),
             _ => None,
         }
     }
     let watch = async move {
-        // a portal that does not answer must not hold the window back
+        // a portal that does not answer must not delay the window
         let c = Builder::session()
             .method_timeout(Duration::from_secs(5))
             .build()
@@ -469,23 +474,24 @@ mod tests {
 
     #[test]
     fn images_off_fat_pass_and_missing_ones_are_errors() {
-        // A file on the build host's own disk is an image, not a file on a
-        // FAT drive that the engine would take for the drive.
+        // A file on the build host's own disk is an image. It is not a file on
+        // a FAT drive that the engine would take for the drive.
         let f = std::env::temp_dir().join(format!("xfdefrag-test-{}.img", std::process::id()));
         std::fs::write(&f, b"").unwrap();
         let image = on_fat(f.to_str().unwrap());
         std::fs::remove_file(&f).unwrap();
         assert_eq!(image, Ok(false));
-        // An image that is gone (renamed, its drive unplugged) is not said
-        // to be on a FAT drive: the window shows the usual error and Retry.
+        // An image that no longer exists (renamed, or its drive unplugged) is
+        // not reported as a file on a FAT drive. The window shows the usual
+        // error and Retry.
         assert_eq!(
             on_fat("/nonexistent/xfdefrag/x.img"),
             Err("no_such_file".to_string())
         );
     }
 
-    // Another drive may come under the name of the one unplugged; the same one
-    // comes back marked dirty, or with more in use.
+    // Another drive may appear with the name of the one unplugged. The same
+    // drive may come back marked dirty, or with more space in use.
     #[test]
     fn a_drive_is_the_same_one_whatever_was_done_to_it_and_another_is_not() {
         let path = std::env::temp_dir().join(format!("xfdefrag-id-{}.img", std::process::id()));
@@ -505,9 +511,9 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
-    // Spotlight reads a drive just plugged in and lets go of it in seconds:
-    // the user should not have to press Retry for that. If it goes on, they
-    // need to know which program to close.
+    // Spotlight reads a drive just plugged in and releases it within seconds,
+    // so the user should not have to press Retry for that. If it continues,
+    // they need to know which program to close.
     #[test]
     fn a_drive_in_use_is_tried_again_and_then_the_program_is_named() {
         let mds = "Unmount of disk2 failed: at least one volume could not be unmounted\n\
@@ -536,13 +542,13 @@ mod tests {
         assert_eq!(tries(mds, 2), (3, Ok(())));
         assert_eq!(tries(mds, 9), (3, Err("in_use: mds_stores: …".into())));
         assert_eq!(tries(far, 9), (3, Err("in_use: far2l: …".into())));
-        // nothing to name, or nothing to wait for
+        // there is no program to name, or nothing to wait for
         assert_eq!(tries(nameless, 9), (3, Err("unmount_failed: …".into())));
         assert_eq!(tries(gone, 9), (1, Err("unmount_failed: …".into())));
     }
 
-    // A window that is slow to paint (or hidden for hours) must not gather
-    // maps in memory, nor lose anything the flow decides with.
+    // A window that is slow to paint (or hidden for hours) must not accumulate
+    // maps in memory, nor lose any event the flow uses to decide.
     #[test]
     fn progress_does_not_pile_up_and_nothing_else_is_lost() {
         let mut q = vec![];
@@ -583,7 +589,7 @@ mod tests {
         }
     }
 
-    // The flow reads the events as soon as the run returns: one that came
+    // The flow reads the events as soon as the run returns, so one that arrived
     // later would be missed.
     #[test]
     fn a_run_returns_when_all_its_events_are_delivered() {
@@ -597,8 +603,8 @@ mod tests {
         assert!(got.iter().any(|e| e["event"] == "error"));
     }
 
-    // Stop pressed in a run that has to be started again (the drive was opened
-    // anew) stops it too; the next run is another one.
+    // If Stop is pressed in a run that has to be started again (the drive was
+    // opened anew), it stops the new one too. The next run is a different one.
     #[test]
     fn a_stop_is_for_the_latest_run_also_when_it_starts_again() {
         let sys = Desktop::new(Arc::default(), Weak::default());
@@ -613,8 +619,8 @@ mod tests {
         assert_eq!(run(false), 2);
     }
 
-    // Closing: once the app lets go of the drives, nothing may open one again
-    // or start work on it.
+    // When closing, once the app has released the drives, nothing may open one
+    // again or start work on it.
     #[test]
     fn nothing_starts_once_the_app_is_closing() {
         let sys = Desktop::new(Arc::default(), Weak::default());

@@ -45,7 +45,7 @@ pub const MV_NOSPACE: i32 = -2;
 /// A step may be half done: the volume needs recovery.
 pub const MV_FATAL: i32 = -9;
 /// Recovery after a failure found that 'recover' cannot do it either: the
-/// volume needs fsck (said already).
+/// volume needs fsck (already reported).
 pub const MV_UNRECOVERABLE: i32 = -10;
 
 /// Data is copied and read back in pieces of at most CHUNK bytes.
@@ -742,7 +742,7 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move<'_>) ->
         let mut mv = fillable_runs(v, f, s, Some(&heavy));
         if let (true, Some(h)) = (mv.is_empty(), first_heavy) {
             // 2. hop a sliding piece out of the window; it comes back in
-            //    one move on the next round
+            // one move on the next round
             let e = f.ext[h];
             let t = s.wrapping_add(e.lstart);
             let Some((dst, avail)) = pick_outside(v, s, n, e.len) else {
@@ -888,16 +888,17 @@ fn rehearse_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     MV_OK
 }
 
-/// Most that `rehearse` works out at once, in steps and in time: a file in
-/// thousands of pieces can take many more, and nothing is copied meanwhile.
+/// Limits of what `rehearse` calculates at once, in steps and in time. A file
+/// in thousands of pieces can need many more, and nothing is copied meanwhile.
 const REHEARSED: u32 = 2000;
 const REHEARSING: Duration = Duration::from_secs(1);
 
-/// The bytes copied and the steps there will be once `step`, if there is one
-/// under way, is over and the file of `target` is in its place; and whether
-/// that is all worked out. It does it in a copy of the model, so it is what
-/// `place` will do. Past REHEARSED or REHEARSING, the rest is taken to go like
-/// what was done; None if that put nothing in its place.
+/// The bytes that will be copied and the steps needed once `step`, if there is
+/// one in progress, is over and the file of `target` is in its place, and
+/// whether the whole calculation was completed. It works on a copy of the
+/// model, so the result is what `place` will do. Past REHEARSED or REHEARSING,
+/// the rest is estimated from what was done. None if that put nothing in its
+/// place.
 pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u64)>, bool) {
     let now = v.stats.unwrap_or_default();
     let (mut bytes, mut moves) = (now.bytes_copied, u64::from(now.moves));
@@ -943,7 +944,7 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
         }
     }
     let mut p = Planner {
-        relax: true, // the window is chosen already
+        relax: true, // the window has already been chosen
         ..Planner::default()
     };
     let whole = place(&mut p, &mut m, t.ni, t.start, &mut go) != MV_STOPPED;
@@ -1699,8 +1700,8 @@ mod tests {
 
     #[test]
     fn the_live_map_fills_in_where_each_step_wrote() {
-        // a file in three pieces, 10-13, 20-23 and 30-33: the first stays
-        // and the others go after it in two steps; the rest is taken
+        // a file in three pieces, 10-13, 20-23 and 30-33. The first stays and
+        // the others go after it in two steps. The rest is occupied
         out::install(Run::default());
         let (mut v, _) = gen(1, FS_FAT32, true);
         v.ncl = 40;
@@ -1744,8 +1745,8 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // each step turns to 1 what it wrote, there and then; nothing changes
-        // class where no one is working when the file is finished
+        // each step marks as 1 what it wrote, right there, and nothing changes
+        // class where no work is being done when the file is finished
         assert_eq!(
             f[1..],
             [
@@ -1786,7 +1787,8 @@ mod tests {
         v
     }
 
-    /// `move_range`, with a `progress` halfway that works out again what is left.
+    /// `move_range`, with a `progress` halfway that calculates again what is
+    /// left.
     fn watched_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         (dst..dst + n).for_each(|c| vol_alloc(v, c));
         ui_step(v, ni, lidx, n, dst);
@@ -1796,8 +1798,8 @@ mod tests {
         move_range(v, ni, lidx, n, dst)
     }
 
-    /// Puts file `ni` in one piece at `start`, asked to stop after it, and
-    /// checks what was said at each step to be left. Returns the steps.
+    /// Puts file `ni` in one piece at `start`, with a stop requested after it,
+    /// and checks what each step reported as left. Returns the steps.
     fn check_told(v: &mut Vol, ni: u32, start: u32, what: &str) -> u64 {
         v.stats = Some(DfStats::default());
         out::install(Run::default());
@@ -1830,8 +1832,9 @@ mod tests {
         st.moves.into()
     }
 
-    // The time left to stop comes from these: with a file in pieces an estimate
-    // said 15 s for 24, and with the drive almost full, 115 for 14.
+    // The time left to stop comes from these values. With a file in pieces, an
+    // estimate said 15 s when it took 24, and with the drive almost full, 115
+    // when it took 14.
     #[test]
     fn what_is_left_of_the_file_is_what_it_takes() {
         // out of the way and back, in a gap as big as the piece or smaller
@@ -1864,7 +1867,8 @@ mod tests {
         assert!(steps > 1000, "{steps}");
     }
 
-    // In thousands of steps, all at once would stop the copy for minutes.
+    // With thousands of steps, calculating all of them at once would stop the
+    // copy for minutes.
     #[test]
     fn what_is_left_of_a_file_in_very_many_pieces_is_worked_out_bit_by_bit() {
         let pieces: Vec<_> = (0..300).map(|i| (4 + 102 * i, 100)).collect();

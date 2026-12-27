@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""What shots.py does not go through: the keyboard alone, the smallest window,
-the scales of the screen, odd names, a drive that goes and comes back, closing
-the window at every moment, being killed half-way, and the desktop's settings
-changed while the app runs. Same needs as shots.py, plus mtools and
-dosfstools; it makes its own drives.
+"""Checks what shots.py does not cover: the keyboard alone, the smallest window,
+the scales of the screen, odd names, a drive that is unplugged and plugged in
+again, closing the window at every moment, being killed halfway, and changing
+the desktop's settings while the app runs. It has the same requirements as
+shots.py, plus mtools and dosfstools, and creates its own drives.
 
     checks.py APP OUT [CHECK...] [--lang es|en] [--theme light|dark]
 
-Without CHECK, all of them. `short` is the one for CI: a couple of minutes,
-the whole way from the list to a formatted drive.
+Without CHECK, it runs all of them. CI uses `short`, which takes a couple of
+minutes and goes all the way from the list to a formatted drive.
 """
 import argparse
 import hashlib
@@ -45,7 +45,7 @@ class Run(shots.Env):
 
     def drive(self, name, *made, **cfg):
         """A drive on an image made with mkimg.py (FS SIZE_MB SPC SEED FILL);
-        without that, one that is there already. Returns its udisks2 entry."""
+        without that, on an image that already exists. Returns its udisks2 entry."""
         img = os.path.join(self.args.images, name)
         if made and not os.path.exists(img):
             subprocess.run([sys.executable, MKIMG, img, *map(str, made)], check=True)
@@ -58,7 +58,7 @@ class Run(shots.Env):
     def shot(self, s, name, settle=1):
         shots.shot(s, self.args.out, name, settle)
 
-    # ---- the way through the screens
+    # ---- the path through the screens
     def choose(self, s, name="TESTVOL"):
         s.wait(lambda: s.find(name), 20, name)
         s.click(name)
@@ -107,7 +107,7 @@ def fsck(img):
 
 
 def whole(img, before):
-    """The drive is sound and every file is as it was."""
+    """Checks that the drive is sound and every file is unchanged."""
     fsck(img)
     now = contents(img)
     expect(now == before, "%s changed: %s" % (img, sorted(k for k in now.keys() | before.keys() if now.get(k) != before.get(k))))
@@ -170,7 +170,7 @@ def short(e):
 
 
 def fat32(e):
-    """FAT32, all the way, gathering the free space too."""
+    """The whole path with FAT32, also gathering the free space."""
     d = e.drive("fat32.img", "fat32", 64, 1, 5, 0.4)
     img = e.img("fat32.img")
     before = contents(img)
@@ -194,13 +194,13 @@ def keyboard(e):
     s.wait_text("TESTVOL")
 
     def tab(key="Tab"):
-        """The app may be busy drawing: a fixed wait would read the focus before the key gets there."""
+        """The app may be busy drawing, and a fixed wait would read the focus before the key arrives."""
         was = s.focused()
         s.key(key)
         s.wait(lambda: s.focused() and s.focused().path != (was and was.path), 5, "%s does not leave %r" % (key, was))
 
     def reach(name, key="Tab"):
-        """Tab until `name` has the keyboard; says what it went through."""
+        """Presses Tab until `name` has the focus. Returns the controls it went through."""
         seen = []
         for _ in range(40):
             f = s.focused()
@@ -210,7 +210,7 @@ def keyboard(e):
             tab(key)
         raise AssertionError("the keyboard does not reach %r: %s" % (name, seen))
 
-    # once around: every control that is on, and only those
+    # once around, going through every enabled control and nothing else
     names = [n.name for n in s.nodes() if n.role in ("button", "checkbox", "switch", "combobox", "entry") and n.has(a11y.ENABLED)]
     seen = []
     for _ in range(2 * len(names) + 4):
@@ -236,7 +236,7 @@ def keyboard(e):
     go = tx("Desfragmentar ahora", "Defragment now")
     s.wait(lambda: s.find(go))
     reach(go)
-    time.sleep(0.6)  # as copy_now: its first half second takes no key either
+    time.sleep(0.6)  # as in copy_now, its first half second takes no key either
     s.key("Return")
     s.wait(lambda: percent(s) >= 5)
     e.slow()
@@ -252,7 +252,8 @@ def keyboard(e):
     time.sleep(0.5)  # the same
     s.key("Return")
     e.analyzed(s)
-    # copy: the file, the folder with the arrows, the gap with its buttons
+    # copy: choose the file, the folder with the arrows and the gap with its
+    # buttons
     src = os.path.join(e.tmp, "k.bin")
     with open(src, "wb") as f:
         f.write(os.urandom(20_000))
@@ -270,7 +271,8 @@ def keyboard(e):
     reach(folder.name)
     s.key("Return")
     s.wait_text("/DEEP/a", 5)
-    # a screen reader is told each option lit up, by an arrow or by its letter
+    # a screen reader is told about each option highlighted with an arrow or
+    # with its letter
     lit = lambda name: s.wait(lambda: s.focused() and (s.focused().role, s.focused().name) == ("item", name), 5, "%s has the focus: %s" % (name, s.focused()))
     s.key("Down")
     lit("/DEEP")
@@ -289,7 +291,8 @@ def keyboard(e):
     s.key("Return")
     time.sleep(0.5)
     e.analyzed(s)
-    # format: the file system and the size with the arrows, Escape takes the question away
+    # format: choose the file system and the size with the arrows, and close the
+    # question with Escape
     reach(tx("Formatear…", "Format…"))
     s.key("Return")
     s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
@@ -316,7 +319,7 @@ def keyboard(e):
     s.key("Escape")
     s.wait(lambda: tx("¿Borrar todo", "Erase everything") not in s.text(), 5, "Escape closes the question")
     reach(tx("Formatear…", "Format…"))
-    time.sleep(0.5)  # sooner it is the second half of a double click (view.rs, double)
+    time.sleep(0.5)  # any sooner, it is the second half of a double click (view.rs, double)
     s.key("Return")
     s.wait_text(tx("¿Borrar todo lo que hay en", "Erase everything on"))
     time.sleep(0.3)
@@ -338,7 +341,7 @@ def keyboard(e):
 
 
 def tour(e, s, tag, size=None):
-    """Every screen with a drive, with a picture; the controls are all inside the window."""
+    """Takes a picture of every screen with a drive and checks that all the controls are inside the window."""
     tx = e.tx
 
     def look(name):
@@ -401,7 +404,7 @@ def tour(e, s, tag, size=None):
 
 
 def mouse(e):
-    """Every kind of control answers the first click of the mouse, on its mark and on its text."""
+    """Every kind of control responds to the first mouse click, on its mark and on its text."""
     tx = e.tx
     e.udisks([e.drive("big.img", "exfat", 128, 16, 7, 0.55)])
     s = e.app()
@@ -416,7 +419,7 @@ def mouse(e):
             was = on()
             s.press(name, role, dx)
             s.wait(lambda: on() != was, 3, "%s: the first click at %s does nothing" % (name, dx or "the middle"))
-            s.key("Tab")  # the next one finds it without the keyboard, like the first
+            s.key("Tab")  # the next one starts without the keyboard focus, like the first
             time.sleep(0.3)
 
     toggles(tx("discos no extraíbles", "non-removable disks"), "switch")
@@ -427,7 +430,7 @@ def mouse(e):
     s.press("TESTVOL", dx=10)
     e.analyzed(s)
     toggles(tx("Agrupar también", "Also gather"), "checkbox")
-    s.press(tx("Ver todos", "Show all"))  # the few of before all fit: nothing would scroll
+    s.press(tx("Ver todos", "Show all"))  # the few from before all fit, so nothing would scroll
     time.sleep(1)
     row = lambda: s.box(next(n for n in s.nodes() if n.name.startswith("/") and tx(" piezas, ", " pieces, ") in n.name))
     x, y, w, h = was = row()
@@ -465,11 +468,12 @@ def mouse(e):
 
 
 def smallest(e):
-    """The window as small as it gets, 880 x 600: all fits."""
+    """Everything fits in the smallest window, 880 x 600."""
     e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
     s = e.app()
     s.wait_text("TESTVOL")
-    # no window manager here to refuse a smaller one: what it is told
+    # there is no window manager here to refuse a smaller size, so this checks
+    # the minimum the window requests
     hints = subprocess.run(["xprop", "-id", s.id, "WM_NORMAL_HINTS"], env=e.env, capture_output=True, text=True).stdout
     expect("minimum size: 1760 by 1200" in hints, hints)
     s.xdotool("windowsize", s.id, "1760", "1200")
@@ -522,13 +526,13 @@ def odd_names(e):
     for n in names:
         with open(os.path.join(folder, n), "wb") as f:
             f.write(os.urandom(90_000))
-    with open(os.path.join(folder, "malo?.bin"), "wb") as f:  # not a name for exFAT
+    with open(os.path.join(folder, "malo?.bin"), "wb") as f:  # not a valid name in exFAT
         f.write(b"x" * 5000)
     e.pick(*(os.path.join(folder, n) for n in names + ["malo?.bin"]))
     s.click(tx("Elegir archivos", "Choose files"))
     s.wait_text(names[0])
     e.shot(s, "odd-6-queue")
-    # it is said before copying, and only that one has to go
+    # this is reported before copying, and only that file has to be removed
     expect(not s.find(tx("Copiar en una pieza", "Copy in one piece")), "it lets copy a name that is not valid")
     s.click("malo?.bin")
     copy_now(s, tx)
@@ -544,7 +548,7 @@ def odd_names(e):
 
 
 def unplugged(e):
-    """The drive goes while its analysis is on screen, and while it is being worked on; then it comes back."""
+    """The drive is unplugged while its analysis is on screen and while it is being worked on, and then it comes back."""
     tx = e.tx
     d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
     img = e.img("usb.img")
@@ -552,7 +556,8 @@ def unplugged(e):
     e.udisks([d])
     s = e.app()
     e.choose(s)
-    # gone: nothing answers any more (the image is empty under the loop device)
+    # the drive is gone and nothing answers any more (the image is empty under
+    # the loop device)
     kept = img + ".kept"
     os.rename(img, kept)
     shutil.copy(kept, img + ".whole")
@@ -565,7 +570,7 @@ def unplugged(e):
     s.click(tx("Unidades", "Drives"))
     s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 15)
     e.shot(s, "unplugged-2-list")
-    # back
+    # the drive is back
     with open(img + ".whole", "rb") as a, open(kept, "r+b") as b:
         shutil.copyfileobj(a, b)
     os.rename(kept, img)
@@ -573,7 +578,7 @@ def unplugged(e):
     subprocess.run(["blockdev", "--flushbufs", d["device"]])
     e.udisks([d])
     e.choose(s)
-    # half-way through the work every write fails
+    # halfway through the work, every write fails
     e.defragment(s)
     s.wait(lambda: percent(s) >= 20)
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
@@ -592,7 +597,7 @@ def unplugged(e):
 
 
 def without_udisks(e):
-    """The system does not mount the drive again; udisks2 is not there, and then it is."""
+    """The system does not mount the drive again. Then udisks2 is missing, and later it is available."""
     tx = e.tx
     d = e.drive("usb.img", "exfat", 32, 8, 3, 0.5)
     e.udisks([{**d, "stuck": True}])
@@ -617,7 +622,7 @@ def without_udisks(e):
 
 
 def closing(e):
-    """The window closed at every moment with work going, and with none."""
+    """Closes the window at every moment, with and without work in progress."""
     tx = e.tx
     d = e.drive("big.img", "exfat", 128, 16, 7, 0.55)
     img = e.img("big.img")
@@ -626,7 +631,7 @@ def closing(e):
     dev = d["device"]
     src = os.path.join(e.tmp, "c.bin")
     with open(src, "wb") as f:
-        f.write(os.urandom(110_000_000))  # some 4 MB a write: it takes its time
+        f.write(os.urandom(110_000_000))  # some 4 MB per write, so it takes a while
 
     def fresh():
         open(e.log, "w").close()
@@ -658,7 +663,8 @@ def closing(e):
         s.wait(lambda: percent(s) >= 10)
         e.slow()
 
-    # nothing going: the list, the analysis, the plan, a queue, the format
+    # with nothing in progress: the list, the analysis, the plan, a queue and
+    # the format
     for where in ("list", "analysis", "plan", "copy", "format"):
         s = fresh()
         if where != "list":
@@ -683,7 +689,7 @@ def closing(e):
         work(s)
         close_window(e, s)
         s.wait_text(stop[0], 10)
-        # Escape is «keep going»: the work goes on
+        # Escape means «keep going», so the work goes on
         s.key("Escape")
         s.wait(lambda: stop[0] not in s.text(), 5, "Escape closes the question")
         expect(e.awake() and percent(s) >= 10, "Escape stopped the work")
@@ -692,7 +698,7 @@ def closing(e):
         s.wait_text(stop[0], 10)
         s.click(stop[1])
         time.sleep(0.3)
-        close_window(e, s)  # again, while it stops: nothing worse happens
+        close_window(e, s)  # again, while it stops, and nothing worse happens
         time.sleep(0.3)
         e.slow(False)
         expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
@@ -703,8 +709,8 @@ def closing(e):
 
     stopped("defragmenting", working, before)
 
-    # ended by force (a signal is not caught, as in 1.6.9): the drive is left
-    # half-done, and the repair puts it right
+    # ended by force (a signal is not caught, as in 1.6.9), so the drive is left
+    # half done and the repair fixes it
     for sig in (signal.SIGTERM, signal.SIGKILL):
         s = fresh()
         e.choose(s)
@@ -722,10 +728,11 @@ def closing(e):
             e.stop_app(s)
             whole(img, before)
         print("   ended by", sig.name)
-    # closed at the repair screen: not mounted, it is not sound
+    # closed at the repair screen. The drive is not mounted, because it is not
+    # sound
     e.stop_app(s)
     expect(not any(c.startswith("mount") for c in e.calls()), "mounted with a move half-done: %s" % e.calls())
-    # closed while it repairs: it finishes first
+    # closed during the repair, which finishes first
     s = fresh()
     s.click("TESTVOL")
     s.wait_text(tx("Hay que repararla", "It needs repairing"), 60)
@@ -734,14 +741,14 @@ def closing(e):
     time.sleep(0.3)
     close_window(e, s)
     s.wait_text(finish[0], 5)
-    s.click(finish[1])  # at once: the question goes when the repair ends
+    s.click(finish[1])  # at once, because the question closes when the repair ends
     e.slow(False)
     expect(s.proc.wait(60) == 0, "ended with %s" % s.proc.returncode)
     e.procs.remove(s.proc)
     whole(img, before)
     print("   closed while repairing")
 
-    # formatting: it cannot be stopped, it finishes and closes
+    # while formatting, which cannot be stopped, it finishes and then closes
     e.udisks([d])  # mounted, as when it is plugged in
     s = fresh()
     e.choose(s)
@@ -767,7 +774,7 @@ def closing(e):
 
 
 def desktop(e):
-    """Dark, light and less motion, changed with the app open."""
+    """Changes to dark, light and less motion while the app is open."""
     e.udisks([e.drive("usb.img", "exfat", 32, 8, 3, 0.5)])
     s = e.app()
     s.wait_text("TESTVOL")
@@ -785,7 +792,7 @@ def desktop(e):
 
 
 def motion(e):
-    """The animations go at the pace of the screen, nothing is painted at rest, and with less motion nothing moves."""
+    """The animations run at the frame rate of the screen, nothing is painted at rest, and with less motion nothing moves."""
     tx = e.tx
     e.udisks([e.drive("moving.img", "exfat", 64, 8, 3, 0.5)])
 
@@ -796,7 +803,7 @@ def motion(e):
         return (len(gaps) * 1000 / (t[-1] - t[0]), max(gaps)) if gaps else (0, 0)
 
     def after(what, seconds):
-        """What is painted from just before `what` on."""
+        """Everything painted from just before `what`."""
         threading.Timer(0.1, what).start()
         return s.frames(seconds)
 
@@ -830,7 +837,7 @@ def motion(e):
         time.sleep(2)
         end = s.frames(2)
         say("result, at rest", end)
-        # ended by force, to look at the repair screen
+        # ended by force, to see the repair screen
         s.click(tx("Seguir desfragmentando", "Carry on defragmenting"))
         s.click(tx("Desfragmentar ahora", "Defragment now"))
         s.wait(lambda: percent(s) >= 5)
@@ -851,22 +858,22 @@ def motion(e):
             expect(len(idle) <= 4, "«Scanning…» turns with less motion: %d frames" % len(idle))
             expect(come[-1][0] - come[0][0] < 100, "the screen comes in moving with less motion: %s" % come)
         else:
-            # the icon takes 25 steps a second
+            # the icon is drawn at 25 steps per second
             for name, f, ms, least in (("Scanning", idle, None, 20), ("a screen", come, 400, 45), ("the map at work", work, None, 45)):
                 expect(rate(f, ms)[0] >= least, "%s: %.0f frames a second" % (name, rate(f, ms)[0]))
 
 
 def memory(e):
-    """As many progress events as in two hours of work, one after another: the memory does not grow."""
+    """Memory does not grow with as many progress events as in two hours of work, one after another."""
     tx = e.tx
-    e.env["XFDEFRAG_ALL_PROGRESS"] = "1"  # the engine's test hook: all of them, not four a second
+    e.env["XFDEFRAG_ALL_PROGRESS"] = "1"  # the engine's test hook, which sends all of them instead of four a second
     e.env["XFDEFRAG_SLOW_US"] = "3000"
     e.udisks([e.drive("long.img", "exfat", 512, 8, 9, 0.6)])
     s = e.app()
     e.choose(s)
 
     def used():
-        """What is only of the app, in MB."""
+        """The memory private to the app, in MB."""
         lines = open("/proc/%d/smaps_rollup" % s.proc.pid).read().splitlines()[1:]
         return sum(int(v.split()[1]) for v in lines if v.startswith("Private")) / 1024
     e.defragment(s, gather=True)
@@ -878,7 +885,7 @@ def memory(e):
         now = s.text()
         if end in now:
             break
-        shown += len(s.frames(10))  # more events come than frames: each one takes a new one in
+        shown += len(s.frames(10))  # more events arrive than frames, so each frame uses a new one
         seen.append(used())
         if len(seen) % 6 == 1:
             print("   %4.0f s, %6d updates, %5.1f MB, %2d %%" % (time.time() - took, shown, seen[-1], percent(s)), flush=True)

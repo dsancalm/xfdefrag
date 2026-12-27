@@ -1,9 +1,10 @@
-//! args.c: what the arguments of a command name: the DEVICE (or
-//! image), and the files or the copy destination on it, given in any of the
-//! ways the user may: a device node, an image, DEVICE:/PATH, or paths on a
-//! mounted drive as this computer shows them. The system is asked through
-//! plat_volume_of, plat_device_of, plat_partition_of and plat_fstype_of
-//! only, so the rules are tested against a fake platform (tests below).
+//! args.c: works out what the arguments of a command name. They give the DEVICE
+//! (or image), and the files or the copy destination on it, in any of the ways
+//! the user may write them: a device node, an image, DEVICE:/PATH, or paths on
+//! a mounted drive as this computer shows them. The system is only asked
+//! through plat_volume_of, plat_device_of, plat_partition_of and
+//! plat_fstype_of, so the rules are tested against a fake platform (tests
+//! below).
 
 use std::fs::File;
 use std::io::Read;
@@ -103,8 +104,8 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
             probe = rp;
         }
     }
-    // a path that is not UTF-8 cannot be asked about (and is on no mount
-    // a String can name)
+    // a path that is not UTF-8 cannot be looked up (and is not on any mount
+    // that a String can name)
     let probe = String::from_utf8(probe).ok()?;
     let (dev, mnt, root) = plat_volume_of(&probe)?;
     let dev = cut(dev.as_bytes(), DEV_SIZE);
@@ -127,8 +128,9 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
     Some((dev, cut(rel, PATH_MAX)))
 }
 
-/// A path that exists on this computer but not on a FAT/exFAT volume, and
-/// is not a disk image either: explain instead of failing obscurely later.
+/// A path that exists on this computer but not on a FAT/exFAT volume, and is
+/// not a disk image either. It is explained here instead of failing later with
+/// an unclear error.
 fn not_fat_hint(path: &str) -> bool {
     if path.starts_with("/dev/") {
         return false;
@@ -214,7 +216,7 @@ fn on_partition(path: &str, part: &str, disk: &str) -> i32 {
 }
 
 /// `resolve_targets`: resolve the arguments `args` of `cmd` ("copy": FILE
-/// DEST; the others: a DEVICE and paths) into `t`. 0, or EXIT_USAGE (said).
+/// DEST; the others: a DEVICE and paths) into `t`. 0, or EXIT_USAGE (reported).
 pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
     #[cfg(test)]
     if args.first().map(String::as_str) == Some(PANIC_FOR_TEST) {
@@ -602,7 +604,8 @@ mod tests {
         refused(&resolve("defrag", &[&a, "/dev/sdb"], &[]), "usage", &part);
         refused(&resolve("defrag", &["/dev/sdb"], &[&a]), "usage", &part);
 
-        // a folder on a drive that is not FAT: said why, not "not found" later
+        // a folder on a drive that is not FAT: the error gives the reason,
+        // instead of "not found" later
         refused(
             &resolve("check", &[&tr.p("home")], &[]),
             "not_fat",
@@ -679,7 +682,7 @@ mod tests {
             "source_on_dest",
             "is on the destination drive; defragment the drive to put it in one piece",
         );
-        // ... and so would one on another partition of the same disk
+        // ... and so would a source on another partition of the same disk
         refused(
             &resolve("copy", &[&tr.p("other/f.bin"), "/dev/sdb:/f.bin"], &[]),
             "source_on_dest",

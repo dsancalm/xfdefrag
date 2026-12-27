@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// A boxed notice: icon, title and description, in three variants.
-// What you put inside goes below the description.
-// From registry/components/alert.slint of shadcn-slint. The app's: `grab`, the
-// colours, and that a screen reader is interrupted only by what is not `default`.
+// A boxed notice with icon, title and description, in three variants. Any child
+// is placed below the description.
+// From registry/components/alert.slint of shadcn-slint. The app adds `grab`,
+// the colours, and that a screen reader is only interrupted by notices that are
+// not `default`.
 
 import { Theme } from "../theme/tokens.slint";
 import { Landing } from "focus-ring.slint";
@@ -12,12 +13,12 @@ import { Typography, TypographyVariant } from "text.slint";
 export enum AlertVariant { default, destructive, warning }
 
 export component Alert inherits Rectangle {
-    /// To the left (one of IconPaths). Empty: none.
+    /// Icon on the left (one of IconPaths). Empty for none.
     in property <string> icon;
     in property <string> title;
     in property <string> description;
     in property <AlertVariant> variant: AlertVariant.default;
-    /// It stands where the heading was: it takes the focus.
+    /// It takes the place of the heading, and also the focus.
     in property <bool> grab;
 
     property <bool> destructive: variant == AlertVariant.destructive;
@@ -25,7 +26,7 @@ export component Alert inherits Rectangle {
     property <color> fg: destructive ? Theme.destructive : warning ? Theme.warning-foreground : Theme.foreground;
 
     vertical-stretch: 0;
-    // 6 % of the red in the card's colour, as CSS mixes it in oklch
+    // 6 % of the red mixed into the card's colour, as CSS does in oklch
     background: destructive ? (Theme.is-dark ? #26211A : #F5F0E8) : warning ? Theme.warning : Theme.card;
     border-radius: Theme.radius-lg;
     border-width: 1px;

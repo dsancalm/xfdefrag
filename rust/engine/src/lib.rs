@@ -34,17 +34,17 @@
 //! goes in the smallest free run that holds it, the first of them if several
 //! are as small.
 //!
-//! Since v1.6.6 the `cells` of a `progress` event show the work under way
-//! (ADR-021): 4 and 5 are what was read and written since the event before,
+//! Since v1.6.6 the `cells` of a `progress` event show the work in progress
+//! (ADR-021): 4 and 5 are what was read and written since the previous event,
 //! what is already in its final place is 1 though its file still has pieces
-//! elsewhere, and the room a step has taken is 0 until it is written. Since
-//! v1.6.7 `copy` sends `cells` too, and phase "verify" while it reads back
-//! what it wrote (ADR-022). Also since v1.6.7, codes of their own for what
-//! was said with others: `journal_write` (the journal on this computer; until
-//! then `journal`, now only the one on the drive), `read_only` (until then
-//! `io`) and the warning `media_failure` (it had none). Since v1.6.8
-//! `progress` also says how much of `bytes_copied` was read back and is right
-//! (`bytes_verified`, all but `format`; ADR-025).
+//! elsewhere, and the space reserved by a step is 0 until it is written. Since
+//! v1.6.7 `copy` sends `cells` too, and phase "verify" while it reads back what
+//! it wrote (ADR-022). Also since v1.6.7, some errors have codes of their own:
+//! `journal_write` (the journal on this computer; until then `journal`, now
+//! only the one on the drive), `read_only` (until then `io`) and the warning
+//! `media_failure` (it had none). Since v1.6.8 `progress` also says how much of
+//! `bytes_copied` was read back and matches what was written (`bytes_verified`,
+//! all but `format`; ADR-025).
 //!
 //! Since v1.7.1, with `RunOpts::stop_reading`, a stop also cuts the first
 //! reading of the volume, while nothing has been written (ADR-028): the run
@@ -102,7 +102,7 @@ pub struct RunOpts {
     pub log: Option<LogFn>,
 }
 
-/// Stack of the engine's thread: the C ran on the main thread's 8 MiB.
+/// Stack of the engine's thread. The C ran on the main thread's 8 MiB.
 const ENGINE_STACK: usize = 16 << 20;
 
 /// Run one command, as `xfdefrag ARGS --json` did (ADR-002): `args` without
@@ -229,8 +229,8 @@ mod tests {
 
     #[test]
     fn a_sink_that_panics_does_not_hang_the_run() {
-        // the engine waits for each item to be acknowledged: if the caller
-        // dies handing one on, the engine must not wait for it forever
+        // the engine waits for each item to be acknowledged. If the caller dies
+        // while passing one on, the engine must not wait forever
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let r = std::panic::catch_unwind(|| {
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn a_panic_is_a_dead_cli_without_done() {
-        // resolve_targets panics on this argument in tests only: whatever
+        // resolve_targets panics on this argument in tests only. Whatever
         // panics inside the engine, the caller gets no `done` and code 1.
         let (rc, ev, _) = run_collect(&["check", args::PANIC_FOR_TEST]);
         assert!(ev.iter().all(|e| e.get("event") != Some(&json!("done"))));

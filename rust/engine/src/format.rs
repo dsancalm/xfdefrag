@@ -462,7 +462,7 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
 }
 
 /// Writes `p` on `d`: the zeros, then the rest, a barrier, the head, a
-/// barrier. 0, or -1 (said).
+/// barrier. 0, or -1 (reported).
 fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
     let total = p.zero.iter().map(|z| z.1).sum::<u64>()
         + p.data.iter().map(|x| x.1.len() as u64).sum::<u64>()
@@ -503,7 +503,7 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
     0
 }
 
-/// What `format` was asked for.
+/// The options of `format`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FormatOpts {
     /// --type
@@ -539,12 +539,13 @@ fn usage(code: &'static str, text: &str) -> i32 {
     EXIT_USAGE
 }
 
-/// `format [-n | -y] [--type exfat|fat32] [--unit BYTES] [--label TEXT]
-/// [--partition N] DEVICE`. Once the volume is found, says in one
-/// `format_sizes` event per file system which cluster sizes fit it. With
-/// --type: the `format` event, then (-y) the format itself with `progress`
-/// events (phase "format"). Asking to stop works only before anything is
-/// written.
+/// `format [-n
+/// -y] [--type exfat
+/// fat32] [--unit BYTES] [--label TEXT] [--partition N] DEVICE`. Once the
+/// volume is found, it sends one `format_sizes` event per file system with the
+/// cluster sizes that fit it. With --type, it sends the `format` event and then
+/// (-y) does the format itself, with `progress` events (phase "format"). A stop
+/// only works before anything is written.
 pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &FormatOpts) -> i32 {
     let kind = match f.kind.as_deref().map(Kind::parse) {
         Some(None) => return usage("usage", "--type must be exfat or fat32\n"),
@@ -737,7 +738,8 @@ mod tests {
 
     #[test]
     fn fat32_has_no_clusters_above_64_kib() {
-        // Dioni's range goes to 1 MiB; only exFAT has the larger ones.
+        // The range requested by Dioni goes up to 1 MiB. Only exFAT has the
+        // larger sizes.
         for unit in [128 << 10, 256 << 10, 512 << 10, 1 << 20] {
             assert_eq!(layout(Kind::Fat32, 64 * GIB, 512, unit), Err("unit"));
             assert!(layout(Kind::Exfat, 64 * GIB, 512, unit).is_ok());
@@ -992,7 +994,7 @@ mod tests {
 
     #[test]
     fn format_and_copy_progress_ends_with_every_byte_written() {
-        // The app draws its bar from these keys and the last event closes it
+        // The app draws its bar from these keys, and the last event closes it
         let p = start_image("progress", 96 << 20);
         let img = p.to_str().unwrap();
         let src = p.with_extension("src");
@@ -1050,9 +1052,9 @@ mod tests {
             .filter(|e| e["event"] == "progress")
             .map(|e| e["cells"].as_str().unwrap())
             .collect();
-        // free until it is written, then in use, being written (5) or read
-        // back (4), as the drive is left (the journal, elsewhere, comes and
-        // goes with the run)
+        // free until it is written, then in use, being written (5) or read back
+        // (4), and finally as the drive is left (the journal, elsewhere,
+        // appears and disappears with the run)
         let of_the_file: Vec<usize> = (0..before.len())
             .filter(|&i| before.as_bytes()[i] == b'0' && after.as_bytes()[i] == b'1')
             .collect();
@@ -1068,7 +1070,8 @@ mod tests {
 
     #[test]
     fn a_source_that_changes_while_it_is_copied_is_not_a_good_copy() {
-        // a download not finished yet: half a file would pass for a whole one
+        // a download that has not finished yet. Half a file would be taken for
+        // a whole one
         let p = start_image("copychange", 96 << 20);
         let img = p.to_str().unwrap();
         let src = p.with_extension("src");
@@ -1094,7 +1097,7 @@ mod tests {
 
     #[test]
     fn two_runs_do_not_work_on_one_image_at_once() {
-        // two windows of the app: each would undo the moves of the other
+        // with two windows of the app, each would undo the moves of the other
         let p = start_image("twice", 96 << 20);
         let img = p.to_str().unwrap();
         let src = p.with_extension("src");
@@ -1125,8 +1128,9 @@ mod tests {
         assert_eq!(engine(&["format", "-y", "--type", "exfat", img]).0, 0);
         let src = p.with_extension("src");
         std::fs::write(&src, b"x").unwrap();
-        // no journal here (a full disk, a folder that is a file): the drive is
-        // fine and needs no repair, unlike with the "journal" of the drive
+        // there is no journal here (a full disk, a folder that is a file). The
+        // drive is fine and needs no repair, unlike with the "journal" of the
+        // drive
         let dst = format!("{img}:/");
         let file = src.to_str().unwrap();
         let (rc, evs) = engine(&["copy", "-y", "--journal-dir", file, file, &dst]);
@@ -1137,7 +1141,8 @@ mod tests {
         let (rc, evs) = engine(&["check", img]);
         assert_eq!(rc, 0, "{evs:?}");
         assert!(!evs.iter().any(|e| e["event"] == "warning"));
-        // MediaFailure in VolumeFlags: worth a copy of the files first
+        // MediaFailure in VolumeFlags, so it is advisable to copy the files
+        // first
         let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
         std::os::unix::fs::FileExt::write_all_at(&f, &[4], 106).unwrap();
         drop(f);

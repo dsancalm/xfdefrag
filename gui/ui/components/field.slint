@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The pieces of a form: a control with its label and a line of help below.
+// The parts of a form: a control with its label and a line of help below.
 // From registry/components/field.slint of shadcn-slint.
 
 import { Theme } from "../theme/tokens.slint";
@@ -11,7 +11,8 @@ export component Field inherits VerticalLayout {
     horizontal-stretch: 1;
 }
 
-/// Silent (see SilentText), as the control below says it: where it does not, it takes a role.
+/// Screen readers skip it (see SilentText) because the control below says it.
+/// Where the control does not, this element needs a role.
 export component FieldLabel inherits SilentText {
     font-weight: Theme.font-medium;
 }

@@ -8,14 +8,14 @@ ObjectManager.GetManagedObjects, Filesystem.Unmount/Mount and
 Block.OpenDevice, for loop devices set up on real images. Mounting only
 changes the MountPoints property. Every call is appended to LOG, so a test
 can check the order (unmount, open, ... mount).
-It is also GNOME's session manager, which the app asks not to suspend
-(src/awake.rs): LOG.awake has a line while someone holds that.
-LOG.looks gets a line each time the drives are asked for.
+It also acts as GNOME's session manager, which the app asks not to suspend
+(src/awake.rs). LOG.awake has a line while that request is active, and
+LOG.looks gets a line each time the drives are requested.
 
     fake_udisks.py CONFIG.json LOG
 CONFIG: [{"device": "/dev/loop0", "removable": true, "mounted_at": "/media/usuario/X",
           "deny": false, "stuck": false}, ...]  (type, version, label and size are read with blkid;
-          deny: the password is not given; stuck: it cannot be mounted again)
+          deny: the user refuses the password; stuck: it cannot be mounted again)
 
 Needs python3-dbus and python3-gi (/usr/bin/python3.12 on Ubuntu 24.04).
 """
@@ -125,14 +125,14 @@ class Session(dbus.service.Object):
     def note(self):
         with open(self.log + ".new", "w") as f:
             f.writelines(sorted(self.held))
-        os.replace(f.name, self.log)  # never seen half-written
+        os.replace(f.name, self.log)  # never seen half written
 
     @dbus.service.method("org.gnome.SessionManager", in_signature="susu", out_signature="u", sender_keyword="sender")
     def Inhibit(self, app, window, reason, flags, sender):
         line = "%s %s flags=%d\n" % (sender, app, flags)
 
         def owner(name):
-            if not name:  # as GNOME: over when the one who asked leaves the bus
+            if not name:  # as in GNOME, it ends when the client that asked leaves the bus
                 self.held.discard(line)
                 self.note()
         self.held.add(line)

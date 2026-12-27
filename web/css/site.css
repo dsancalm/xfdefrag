@@ -12,9 +12,9 @@
  *    and device paths;
  *  - movement: only transform, opacity or filter animate (and the height of an
  *    answer), in 150, 250, 400 or 500 ms and with --ease-out; all of it is off
- *    under prefers-reduced-motion (the block before "print" kills it), and a
- *    scroll-linked movement is only where it explains a figure (the motion
- *    block before "reduced motion");
+ *    under prefers-reduced-motion (see the block before "print"), and a
+ *    scroll-linked movement is only used where it explains a figure (the
+ *    motion block before "reduced motion");
  *  - type in rem and the widths where the layout changes in em, so that a
  *    reader with bigger letters in the browser gets the roomier layout;
  *  - on a phone every control outside running text is 44 px tall, the header
@@ -26,7 +26,8 @@
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/atkinson-hyperlegible-next-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: Manrope; font-style: normal; font-weight: 200 800; font-display: swap; src: url("../fonts/manrope-latin-wght-normal.woff2") format("woff2"); }
 @font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/atkinson-hyperlegible-mono-latin-400-normal.woff2") format("woff2"); }
-/* Until those arrive: Arial as wide as they are, so that no line breaks anew. */
+/* Until those arrive, Arial is set as wide as they are, so that lines do not
+ * reflow. */
 @font-face { font-family: "Arial to size"; font-weight: 400 500; src: local("Arial"), local("ArialMT"), local("Liberation Sans"); size-adjust: 99%; }
 @font-face { font-family: "Arial to size"; font-weight: 600 800; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"); size-adjust: 97%; }
 
@@ -185,7 +186,7 @@ html:not(.js) .theme { display: none; }
   .nav { gap: 0; }
   .nav a { padding: 0 8px; }
 }
-/* The sections fold into a menu; without JavaScript the row goes without. */
+/* The sections fold into a menu. Without JavaScript the row does not show it. */
 @media (max-width: 57.5em) {
   .top .wrap { height: 66px; }
   .top nav {
@@ -253,7 +254,7 @@ html:not(.js) .theme { display: none; }
 .actions .btn { justify-content: center; gap: 10px; min-height: 56px; padding: 8px 21px; border-radius: 10px; white-space: nowrap; }
 .actions .btn-outline { border-color: color-mix(in srgb, var(--input) 45%, var(--border)); }
 .actions .btn-primary { box-shadow: 0 3px 5px rgb(0 0 0 / 0.07); }
-/* Its line is kept while it is empty: filling it must not move the cover. */
+/* Its line is kept while it is empty, so that filling it does not move the cover. */
 .pitch .get-note { max-width: none; min-height: 1.52em; margin-top: 10px; font-size: 0.9375rem; }
 .pitch > small { display: block; margin-top: 17px; text-wrap: balance; font-size: 0.9375rem; color: var(--muted-foreground); }
 .art { pointer-events: none; }
@@ -495,7 +496,7 @@ figcaption { min-height: 28px; margin-top: 12px; padding-right: 44px; font-size:
 .units { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; margin: 0; padding: 28px 0 0; border: 0; }
 .units-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .units-fs { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--secondary); }
-/* The chosen one is under a pill that slides from one to the other. */
+/* The chosen one has a pill behind it that slides from one to the other. */
 .units-fs::before {
   content: ""; position: absolute; inset: 3px 50% 3px 3px; border: 1px solid transparent; border-radius: 7px;
   background: var(--card) border-box; box-shadow: 0 1px 2px rgb(28 27 25 / 0.14); transition: transform 250ms var(--ease-out);
@@ -608,8 +609,8 @@ html:not(.js) .tile-map, html:not(.js) .closing-art { display: none; }
   background: var(--primary); color: var(--on);
 }
 .closing :focus-visible { outline-color: var(--on); }
-/* In the dark theme a field of bright green would glare: the section keeps
- * the green as a deep tint and the button goes back to the usual one. */
+/* In the dark theme a large area of bright green would glare, so the section
+ * uses a deep tint of it and the button goes back to the usual one. */
 .dark .closing {
   --on: var(--foreground);
   --on-soft: var(--muted-foreground);
@@ -817,8 +818,8 @@ html:not(.dark) .closing-art canvas {
 }
 
 /* ------------------------------------------------------------------- motion */
-/* The rules are at the top of this file; and nothing that the page says is
- * hidden while it waits. */
+/* The rules are at the top of this file. No text of the page is hidden while
+ * it waits for its animation. */
 
 /* The header keeps its place and shows how far the page goes: a hairline of
  * --primary, the colour the app uses for progress. */

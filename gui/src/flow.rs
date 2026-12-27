@@ -28,9 +28,9 @@ use crate::queue::{self, CopySource, Place};
 use crate::remaining::{Remaining, Work};
 use crate::Screen;
 
-/// What the app asks of the system. The real one is in system.rs; the tests
-/// have their own. Its errors are "code: what happened" or just "code"; any
-/// other text (an OS error) is shown as it is.
+/// What the app needs from the system. The real implementation is in system.rs,
+/// and the tests have their own. Its errors are "code: what happened" or just
+/// "code". Any other text (an OS error) is shown as it is.
 pub trait System: 'static {
     /// Runs `f` on the window's thread.
     fn spawn(&self, f: impl Future<Output = ()> + 'static);
@@ -39,24 +39,25 @@ pub trait System: 'static {
     async fn sleep(&self, secs: f64);
     /// FAT and exFAT volumes; with `all`, also those of internal disks.
     async fn list_drives(&self, all: bool) -> Result<Vec<Drive>, String>;
-    /// Opens a real device once, asking the system for permission: "cancelled"
-    /// if the user said no. `name` is what the user calls it, for the question
-    /// where the app writes it (macOS).
-    /// Which drive it is.
+    /// Opens a real device once, asking the system for permission, and returns
+    /// which drive it is. The error is "cancelled" if the user refused. `name`
+    /// is what the user calls the drive, for the question where the app writes
+    /// it (macOS).
     async fn open_drive(&self, device: &str, name: &str) -> Result<Identity, String>;
-    /// Whether the app has the drive open and it answers: opening it asks nothing.
+    /// Whether the app has the drive open and it answers. In that case, opening
+    /// it asks for nothing.
     async fn holds(&self, device: &str) -> bool;
     /// How going back to the list will leave the drive.
     fn drive_state(&self, device: &str) -> Released;
-    /// Lets go of a device and, with `remount`, mounts it again if the app
+    /// Releases a device and, with `remount`, mounts it again if the app
     /// unmounted it.
     async fn release_drive(&self, device: &str, remount: bool) -> Result<(), String>;
-    /// Runs the engine; `on_event` gets each JSON event as it comes, on the
-    /// window's thread, and all of them before this returns. An error (not_open,
-    /// busy_app…) if it could not even start. A stop is for the latest run
-    /// only, also if it comes before that run has started, and never stops a
-    /// later one: each call is a new run, but `again` starts the last one once
-    /// more, under the same id.
+    /// Runs the engine. `on_event` receives each JSON event as it arrives, on
+    /// the window's thread, and all of them before this returns. It fails
+    /// (not_open, busy_app…) if the run could not even start. A stop applies
+    /// only to the latest run, also if it comes before that run has started,
+    /// and never stops a later one. Each call is a new run, but `again` starts
+    /// the last one once more under the same id.
     async fn run_engine(
         &self,
         args: Vec<String>,
@@ -65,8 +66,8 @@ pub trait System: 'static {
         on_event: &mut dyn FnMut(Value),
     ) -> Result<RunEnd, String>;
     fn stop_engine(&self);
-    /// The latest run, a defragmentation, stops once the file it is moving is
-    /// in its place.
+    /// Stops the latest run, a defragmentation, once the file it is moving is
+    /// in its final place.
     fn stop_after_file(&self);
     /// With `device`, a file on that drive is refused ("source_on_dest").
     async fn file_size(&self, path: &str, device: Option<&str>) -> Result<u64, String>;
@@ -74,11 +75,11 @@ pub trait System: 'static {
     /// image file.
     async fn is_device(&self, path: &str) -> bool;
     async fn on_fat_volume(&self, path: &str) -> Result<bool, String>;
-    /// The system's file dialog; no file if the user closes it, and "no_dialog"
-    /// if there is nothing to show it with.
+    /// The system's file dialog. It returns no file if the user closes it, and
+    /// "no_dialog" if there is nothing to show it with.
     async fn pick_files(&self, multiple: bool) -> Result<Vec<String>, String>;
-    /// Closes the app: it lets go of the drives, which mounts them again,
-    /// unless they must stay unmounted (keep policy in engine.rs).
+    /// Closes the app. It releases the drives, which mounts them again unless
+    /// they must stay unmounted (keep policy in engine.rs).
     fn quit(&self);
 }
 
@@ -86,22 +87,23 @@ pub trait System: 'static {
 pub struct Drive {
     pub device: String,
     /// FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or
-    /// not known: the check gives it) or exFAT; empty for an image not yet read
+    /// when the exact type is not known until the check) or exFAT. Empty for an
+    /// image not read yet
     pub fs: String,
     pub label: String,
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
-    /// a card or a USB stick, not an external hard disk, which is `removable`
-    /// too; false for an image
+    /// a card or a USB stick, but not an external hard disk, although that one
+    /// is `removable` too. False for an image
     pub media_removable: bool,
     /// a disk image file opened by the user (not from udisks2/list)
     pub image: bool,
 }
 
-/// How going back to the list will leave the held drive: mounted again, kept
-/// unmounted after a run that found a problem, or nothing to mount (the app did
-/// not unmount it, or an image).
+/// How going back to the list will leave the held drive. It may be mounted
+/// again, kept unmounted after a run that found a problem, or have nothing to
+/// mount (the app did not unmount it, or it is an image).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Released {
     Later,
@@ -115,7 +117,7 @@ pub struct RunEnd {
     pub exit: i32,
     /// the engine's text for people, last lines (Details)
     pub log: String,
-    /// the engine sent "done": false if it died
+    /// the engine sent "done" (false if it crashed)
     pub done: bool,
 }
 
@@ -125,8 +127,8 @@ pub struct Problem {
     pub message: String,
 }
 
-/// The code in an error of the system ("open_failed: …" is open_failed); any
-/// other text is code "error" with that text.
+/// The code in an error of the system ("open_failed: …" is open_failed). Any
+/// other text gets the code "error" and keeps its text.
 impl From<String> for Problem {
     fn from(s: String) -> Self {
         let code = s.split(':').next().unwrap_or("").trim();
@@ -156,7 +158,8 @@ pub struct Info {
     pub folders: u64,
     pub free_pieces: u64,
     pub largest_free: u64,
-    /// "solid" only when sure the drive has no moving parts (engine event info)
+    /// "solid" only when the drive certainly has no moving parts (engine event
+    /// info)
     #[serde(default)]
     pub media: String,
 }
@@ -194,7 +197,7 @@ pub struct ResultEv {
     pub steps: u64,
     pub packed: u64,
     pub marked_contiguous: u64,
-    /// the dry run may have none
+    /// the dry run may not send any
     pub elapsed: Option<f64>,
 }
 /// Defrag progress has the fields marked "defrag"; copy progress (phase
@@ -211,7 +214,7 @@ pub struct ProgressEv {
     #[serde(default)]
     pub items: u64,
     pub bytes_copied: u64,
-    /// read back and found equal to what was written; all but format
+    /// read back and found equal to what was written (in all but format)
     #[serde(default)]
     pub bytes_verified: u64,
     /// copy
@@ -225,13 +228,13 @@ pub struct ProgressEv {
     pub steps: u64,
     pub elapsed: f64,
     pub stopping: bool,
-    /// defrag, once asked to stop after the file under way: the bytes and the
+    /// defrag, once asked to stop after the file in progress: the bytes and the
     /// steps left until then
     pub stop_bytes: Option<u64>,
     #[serde(default)]
     pub stop_steps: u64,
-    /// as in MapEv, plus 4 and 5: read and written since the last event; all
-    /// but format
+    /// as in MapEv, plus 4 and 5, read and written since the last event (in all
+    /// but format)
     #[serde(default)]
     pub cells: String,
 }
@@ -248,7 +251,8 @@ pub struct RecoverEv {
     pub rolled_back: bool,
     #[serde(default)]
     pub released_clusters: u64,
-    /// the volume was changed since the cut (marked clean): the step was left as it was
+    /// the volume was changed after the interruption (marked clean), so the
+    /// step was left as it was
     #[serde(default)]
     pub system_changed: bool,
 }
@@ -265,7 +269,7 @@ pub struct FormatSize {
 #[derive(Deserialize, Clone, Debug)]
 pub struct FormatSizesEv {
     pub volume_bytes: u64,
-    /// 64 KB, or the largest below it that fits; None: none fits
+    /// 64 KB, or the largest size below it that fits. None if none fits
     pub default: Option<u64>,
     pub sizes: Vec<FormatSize>,
 }
@@ -293,10 +297,10 @@ impl FormatFs {
     }
 }
 
-/// The rules the engine applies to a label (rust/engine/src/format.rs), so
-/// that the window can say what is wrong before asking: FAT32 up to 11
+/// The rules the engine applies to a label (rust/engine/src/format.rs), so that
+/// the window can point out the problem before asking. FAT32 allows up to 11
 /// characters of printable ASCII (made upper case) without
-/// `"*+,./:;<=>?[\]|`, not starting with a space; exFAT up to 11 UTF-16
+/// `"*+,./:;<=>?[\]|`, not starting with a space. exFAT allows up to 11 UTF-16
 /// characters without control characters or `"*/:<>?\|`.
 pub fn label_ok(fs: FormatFs, label: &str) -> bool {
     match fs {
@@ -323,7 +327,7 @@ pub struct Analysis {
     pub map: Option<MapEv>,
     /// the free runs
     pub gaps: Vec<Gap>,
-    /// the volume says that it could not read or write some sectors
+    /// the volume records that some sectors could not be read or written
     pub bad_sectors: bool,
 }
 
@@ -364,7 +368,7 @@ fn analysis_from(events: &[Value]) -> Option<Analysis> {
     })
 }
 
-/// What one engine run said.
+/// The result of one engine run.
 struct Collected {
     exit: i32,
     log: String,
@@ -375,8 +379,9 @@ struct Collected {
 }
 
 impl Collected {
-    /// The run's last error; without one, "crashed" if it died (no "done": a
-    /// panic, or the app was killed), else "error".
+    /// The run's last error. If there is none, "crashed" if it died (no "done",
+    /// because of a panic or because the app was killed), and "error"
+    /// otherwise.
     fn problem(&self) -> Problem {
         self.errors.last().cloned().unwrap_or_else(|| Problem {
             code: if self.done { "error" } else { "crashed" }.into(),
@@ -397,7 +402,7 @@ pub enum Kind {
     Copy,
 }
 
-/// Fsck: a repair only the system's repair can finish.
+/// Whether only the system's repair (fsck) can finish the repair.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum RecoverKind {
     Interrupted,
@@ -405,13 +410,13 @@ pub enum RecoverKind {
     Fsck,
 }
 
-/// What became of the queue of a copy.
+/// The result of the copy queue.
 #[derive(Default)]
 pub struct Copied {
-    /// the files copied, in order, and those of the queue that were not
+    /// the files copied, in order, and the files of the queue that were not
     pub copied: Vec<CopySource>,
     pub left: Vec<CopySource>,
-    /// stopped with a file half-way, which was undone
+    /// stopped with a file half copied, which was undone
     pub undone: bool,
     /// the folder they went to
     pub dest: String,
@@ -425,17 +430,18 @@ pub struct WorkResult {
     pub failed: u64,
     pub elapsed: f64,
     pub before: Option<Rc<Analysis>>,
-    /// the re-check after the work; None if it failed
+    /// the check after the work. None if it failed
     pub after: Option<Rc<Analysis>>,
     /// why, if it failed
     pub unread: Option<Problem>,
     pub released: Released,
-    /// the drive changed after the dry run: stopped as soon as that was seen
+    /// the drive changed after the dry run, so the work stopped as soon as that
+    /// was detected
     pub plan_changed: bool,
     pub files: Copied,
 }
 
-/// The line that says how going back to the list will leave the drive.
+/// The line that explains how going back to the list will leave the drive.
 pub fn released_note(r: Released) -> &'static str {
     match r {
         Released::Kept => t("result.kept"),
@@ -457,7 +463,7 @@ pub fn dir_of(p: &str) -> &str {
     }
 }
 
-/// The drive just let go of that could not be mounted again.
+/// The drive just released that could not be mounted again.
 #[derive(Clone)]
 pub struct NotMounted {
     pub name: String,
@@ -468,13 +474,14 @@ pub struct NotMounted {
 /// The cluster size a format starts with, if it fits.
 const DEFAULT_UNIT: u64 = 64 * 1024;
 
-/// All that the screens show (App::data).
+/// Everything the screens show (App::data).
 pub struct Data {
     pub screen: Screen,
 
     // 1 · drives
     pub drives: Vec<Drive>,
-    /// not read yet since the last drive was let go of; later reads go unseen
+    /// not read since the last drive was released. Later reads happen without
+    /// showing it
     pub drives_loading: bool,
     pub drives_problem: Option<Problem>,
     pub show_all: bool,
@@ -484,10 +491,10 @@ pub struct Data {
 
     // the drive being worked on
     pub drive: Option<Drive>,
-    /// Which one it is, once opened: if it is unplugged, another may come under
+    /// Which drive it is, once opened. If it is unplugged, another one may take
     /// its name.
     pub identity: Option<Identity>,
-    /// The drive the queue was for, until the one just chosen is opened.
+    /// The drive the queue belongs to, until the one just chosen is opened.
     pub queue_of: Option<Identity>,
     pub analysis: Option<Rc<Analysis>>,
     /// an engine run the screen waits for (analysis, plan, recover, format)
@@ -498,7 +505,8 @@ pub struct Data {
     /// While `busy`: when the reading for an analysis or a plan began
     /// (System::now).
     pub reading_since: Option<f64>,
-    /// While `busy`: cancel_reading was asked for, and what goes on is ending.
+    /// While `busy`: cancel_reading was requested and the current operation is
+    /// ending.
     pub cancelling: bool,
     pub problem: Option<Problem>,
     pub problem_during_work: bool,
@@ -516,22 +524,22 @@ pub struct Data {
     pub progress: Option<ProgressEv>,
     pub cells: String,
     pub stopping: bool,
-    /// asked to stop once the file under way is in its place; `stopping` too
-    /// if it was then told not to wait
+    /// asked to stop once the file in progress is in its final place.
+    /// `stopping` is also set if it was then told not to wait
     pub stopping_after_file: bool,
     pub finishing: bool,
-    /// bytes a second copied; in phase "verify", read back
+    /// bytes copied per second or, in phase "verify", read back
     pub speed: f64,
-    /// seconds that the work will still take; None while that is not known
+    /// seconds the work will still take. None while that is not known
     pub left: Option<f64>,
-    /// `stopping_after_file`: when it will have stopped (System::now), if known
+    /// `stopping_after_file`: when it will stop (System::now), if known
     pub stops_at: Option<f64>,
     /// when the work began and when it last copied something, or read back
     /// something of a copy (System::now)
     pub started_at: f64,
     pub copied_at: f64,
     remaining: Remaining,
-    /// time and bytes copied (phase "verify": read back), of the last seconds
+    /// time and bytes copied (in phase "verify", read back) in the last seconds
     samples: Vec<(f64, u64)>,
 
     // 5 · result
@@ -539,28 +547,30 @@ pub struct Data {
 
     // 6 · recover
     pub recover_kind: RecoverKind,
-    /// the interrupted run's volume was marked clean since (macOS does so
-    /// when the drive is plugged in again)
+    /// the interrupted run's volume has been marked clean since then (macOS
+    /// does so when the drive is plugged in again)
     pub recover_clean: bool,
     /// what the last repair did, shown on the analysis that follows it
     pub repaired: Option<RecoverEv>,
 
-    // 7 · copy: the files to copy, in the order they go; one run of the
-    // engine each, so that a cut or a stop never touches more than one
+    // 7 · copy: the files to copy, in the order they are copied. The engine
+    // runs once for each, so that an interruption or a stop never affects more
+    // than one
     pub copy_queue: Vec<CopySource>,
-    /// the one being copied (its place in this work, from 0) and how many
+    /// the position of the one being copied in this work, from 0, and the total
     pub copy_at: usize,
     pub copy_count: usize,
     pub copy_name: String,
-    /// a problem of the drive ended the last work with this many copied, of how
-    /// many: they left the queue, so the screens that follow say so
+    /// a problem of the drive ended the last work with this many files copied,
+    /// out of this total. The copied files left the queue, so the following
+    /// screens show it
     pub copy_cut: Option<(usize, usize)>,
     pub copy_dest: String,
     pub copy_overwrite: bool,
-    /// the question about the files that take the place of others is open
+    /// the question about replacing existing files is open
     pub replace_ask: bool,
     pub copy_problem: Option<Problem>,
-    /// the start of the gap the user chose; None: the smallest that fits
+    /// the start of the gap the user chose. None for the smallest that fits
     copy_pick: Option<u64>,
 
     // 8 · format: the sizes that fit (format -n), what is chosen, progress
@@ -568,7 +578,7 @@ pub struct Data {
     pub format_fat32: Option<FormatSizesEv>,
     pub format_fs: FormatFs,
     pub format_unit: u64,
-    /// the user chose it: it stays, if it fits, when the format changes
+    /// the user chose it, so it is kept when the format changes, if it fits
     pub format_unit_chosen: bool,
     pub format_label: String,
     /// the confirmation dialog
@@ -578,7 +588,7 @@ pub struct Data {
     pub format_done: u64,
     pub format_total: u64,
     pub format_problem: Option<Problem>,
-    /// it failed once it had begun to write
+    /// it failed after it had started to write
     pub format_half: bool,
     /// what the last format made, shown on the analysis that follows it
     pub formatted: Option<FormatEv>,
@@ -588,9 +598,10 @@ pub struct Data {
     pub closing: bool,
 }
 
-/// What tells a drive from another that is given the same device name once the
-/// first is unplugged: its size, and what its first sector says (`volume`,
-/// empty if that could not be read or a format has just changed it).
+/// What tells a drive apart from another one that gets the same device name
+/// once the first is unplugged. It is made of its size and what its first
+/// sector says (`volume`, empty if it could not be read or a format has just
+/// changed it).
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Identity {
     pub bytes: u64,
@@ -676,7 +687,8 @@ impl Default for Data {
 }
 
 impl Data {
-    /// A drive is being read, for an analysis or a plan, and it can be cancelled.
+    /// A drive is being read, for an analysis or a plan, and the reading can be
+    /// cancelled.
     pub fn reading(&self) -> bool {
         self.busy
             && !self.opening
@@ -684,8 +696,8 @@ impl Data {
             && matches!(self.screen, Screen::Analysis | Screen::Plan)
     }
 
-    /// A file is being moved, and what was copied of it is worth waiting for.
-    /// Marking files, or copying one to the drive, stops at once.
+    /// A file is being moved, and it is worth waiting for it to finish. Marking
+    /// files, or copying one to the drive, stops at once.
     pub fn can_stop_after_file(&self) -> bool {
         let moving =
             |p: &ProgressEv| matches!(&*p.phase, "defragment" | "make_room" | "consolidate");
@@ -694,7 +706,7 @@ impl Data {
             && self.progress.as_ref().is_some_and(moving)
     }
 
-    /// Something is running that closing the window would cut.
+    /// Something is running that closing the window would interrupt.
     pub fn working(&self) -> bool {
         self.busy || self.screen == Screen::Progress
     }
@@ -704,12 +716,13 @@ impl Data {
     }
 
     fn device(&self) -> String {
-        // INFALLIBLE: only the list has no drive, and it asks for none
+        // INFALLIBLE: only the list has no drive, and it never asks for one
         self.drive.as_ref().unwrap().device.clone()
     }
 
-    /// The drive's name as shown in the header and in messages: its label
-    /// (check decodes it when the list had none), else its device path.
+    /// The drive's name as shown in the header and in messages. It is its label
+    /// (check decodes it when the list had none) or, without one, its device
+    /// path.
     pub fn drive_name(&self) -> &str {
         let label = self.label();
         match &self.drive {
@@ -720,14 +733,15 @@ impl Data {
 
     pub fn label(&self) -> &str {
         match (&self.analysis, &self.drive) {
-            // once read, what the list said may be of another that was there
+            // once the drive is read, what the list said may refer to another
+            // drive that was there before
             (Some(a), _) if !a.info.label.is_empty() || self.is_device() => &a.info.label,
             (_, Some(d)) => &d.label,
             _ => "",
         }
     }
 
-    /// The drive's fs as precisely as known (check gives FAT32).
+    /// The drive's file system as precisely as known (check gives FAT32).
     pub fn fs(&self) -> &str {
         match (&self.analysis, &self.drive) {
             (Some(a), _) if !a.info.fs.is_empty() => &a.info.fs,
@@ -736,7 +750,8 @@ impl Data {
         }
     }
 
-    /// The problem in words: ours for its code, else the engine's.
+    /// The text of the problem. It is ours if there is one for its code, and
+    /// the engine's otherwise.
     pub fn problem_text(&self, p: &Problem) -> String {
         let key = format!("err.{}", p.code);
         // "in_use: PROGRAM: what the system said"
@@ -744,7 +759,8 @@ impl Data {
         let vars = [("a", self.drive_name().into()), ("b", program.into())];
         let key = match self.drive.as_ref().is_some_and(|d| d.image) {
             true if p.code == "permission" => "err.permission_image".into(),
-            // a path that is not there is no device for the engine: "usage"
+            // to the engine, a path that does not exist is not a device:
+            // "usage"
             true if p.code == "usage" || p.code == "not_found" => "err.image_gone".into(),
             _ => key,
         };
@@ -758,14 +774,14 @@ impl Data {
         }
     }
 
-    /// Where each file of the queue goes, or what stops it.
+    /// Where each file of the queue goes, or what prevents it.
     pub fn copy_places(&self) -> Vec<Place> {
         let Some(a) = &self.analysis else {
             return vec![];
         };
         let fat32 = self.fs() != "exFAT";
-        // one of `folders`, as it is; only the names in it are looked at closely:
-        // there may be tens of thousands on the drive
+        // one of `folders`, unchanged. Only its names are compared in detail,
+        // because the drive may have tens of thousands
         let dest = self.copy_dest.trim_end_matches('/');
         let inside = |f: &String| {
             let name = f.strip_prefix(dest)?.strip_prefix('/')?;
@@ -777,9 +793,10 @@ impl Data {
         queue::place_queue(&self.copy_queue, &a.gaps, cluster, fat32, taken)
     }
 
-    /// How many clusters the file to copy takes; 0 with several, which go
-    /// where the engine puts them: the gap is chosen only for one. 0 also for
-    /// one that cannot go (too large for FAT32): it has no gap to choose.
+    /// How many clusters the file to copy takes. It is 0 with several files,
+    /// which go where the engine puts them, because the gap can only be chosen
+    /// for one. It is also 0 for a file that cannot be copied (too large for
+    /// FAT32), which has no gap to choose.
     pub fn copy_clusters(&self) -> u64 {
         match &self.copy_places()[..] {
             [one] if one.obstacle.is_none() => one.len,
@@ -787,7 +804,7 @@ impl Data {
         }
     }
 
-    /// The gaps the chosen file fits in, in disk order.
+    /// The gaps where the chosen file fits, in disk order.
     pub fn copy_gaps(&self) -> Vec<Gap> {
         let gaps = self.analysis.as_ref().map_or(&[][..], |a| &a.gaps);
         gaps::gaps_for(gaps, self.copy_clusters(), 0..u64::MAX)
@@ -798,7 +815,7 @@ impl Data {
         gaps::smallest_gap(gaps, self.copy_clusters(), 0..u64::MAX)
     }
 
-    /// The one it goes to: the file starts where the gap starts.
+    /// The gap it goes to. The file starts where the gap starts.
     pub fn copy_gap(&self) -> Option<Gap> {
         let mine = |g: &Gap| Some(g.start) == self.copy_pick;
         self.copy_gaps()
@@ -824,15 +841,15 @@ impl Data {
         self.format_sizes(fs).is_some_and(|s| s.default.is_some())
     }
 
-    /// The files of the queue that are on the drive already, and can take the
-    /// place of those.
+    /// The files of the queue that are already on the drive and can replace the
+    /// existing ones.
     pub fn copy_replaces(&self) -> Vec<&CopySource> {
         let exists = |f: &&CopySource| f.problem.as_ref().is_some_and(|p| p.code == "exists");
         self.copy_queue.iter().filter(exists).collect()
     }
 
-    /// The size to start with for `fs`: the one chosen if it fits, else the
-    /// engine's default (64 KB, or the largest below it that fits).
+    /// The initial size for `fs`. It is the one chosen if it fits, or else the
+    /// engine's default (64 KB, or the largest size below it that fits).
     fn unit_for(&self, fs: FormatFs) -> u64 {
         let Some(s) = self.format_sizes(fs) else {
             return DEFAULT_UNIT;
@@ -858,23 +875,23 @@ impl Data {
         self.fail(c.problem(), &c.log, during_work);
     }
 
-    /// The files a copy did not take. A yes to replacing is for one copy,
-    /// however it ended: the next one asks again.
+    /// The files a copy left out. Permission to replace applies to a single
+    /// copy, however it ended, and the next one asks again.
     fn back_to_queue(&mut self, mut left: Vec<CopySource>) {
         for f in &mut left {
             if std::mem::take(&mut f.replace) && f.problem.is_none() {
-                f.problem = Some(problem_of("exists")); // it did not get to its turn
+                f.problem = Some(problem_of("exists")); // its turn did not come
             }
         }
         self.copy_queue = left;
     }
 
-    /// Something the last errors may have depended on is different now.
+    /// Something the last errors may have depended on has changed.
     fn forget_copy_problems(&mut self) {
         for f in &mut self.copy_queue {
             (f.problem, f.replace) = (None, false);
         }
-        self.replace_ask = false; // it was about them
+        self.replace_ask = false; // the question was about them
     }
 }
 
@@ -886,20 +903,20 @@ pub struct App<S: System> {
     changed: RefCell<Rc<dyn Fn()>>,
     /// Only the latest of overlapping reads sets the list.
     list_seq: Cell<u64>,
-    /// the look at the drives that goes on, of all that were started
+    /// the drive watch in progress, among all those started
     watch: Cell<u64>,
     picking: Cell<bool>,
-    /// The run under way, and the last drive being let go of (it may take a
-    /// while to mount): each closes when it is over.
+    /// The run in progress, and the last drive being released (mounting it may
+    /// take a while). Each channel closes when its work is over.
     current: RefCell<Option<Receiver<()>>>,
     leaving: RefCell<Option<Receiver<()>>>,
 }
 
-/// Waits for what `slot` says is under way.
+/// Waits for the work that `slot` refers to.
 async fn over(slot: &RefCell<Option<Receiver<()>>>) {
     let wait = slot.borrow().clone();
     if let Some(w) = wait {
-        let _ = w.recv().await; // nothing is sent: it closes
+        let _ = w.recv().await; // nothing is sent, the channel just closes
     }
 }
 
@@ -933,7 +950,7 @@ impl<S: System> App<S> {
         *self.changed.borrow_mut() = Rc::new(f);
     }
 
-    /// The state, to read it: not to be kept across an await.
+    /// The state, for reading. It must not be kept across an await.
     pub fn data(&self) -> Ref<'_, Data> {
         self.data.borrow()
     }
@@ -942,7 +959,7 @@ impl<S: System> App<S> {
         let r = {
             let mut d = self.data.borrow_mut();
             let r = f(&mut d);
-            // what the question was about ended while it was open
+            // the reason for the question disappeared while it was open
             if !d.working() && !d.closing {
                 d.close_asked = false;
             }
@@ -960,7 +977,7 @@ impl<S: System> App<S> {
         self.data().closing
     }
 
-    /// The user no longer waits for what is being read.
+    /// The user no longer waits for the current reading.
     fn leaving_it(&self) -> bool {
         let d = self.data();
         d.closing || d.cancelling
@@ -980,11 +997,12 @@ impl<S: System> App<S> {
         let r = self.set(|d| {
             d.opening = false;
             let id = r?;
-            // never let go of, it is the same: a format cut off has left it another number
+            // it was never released, so it is the same drive, although an
+            // interrupted format may have changed its serial number
             if asks && d.identity.as_ref().is_some_and(|was| !was.may_be(&id)) {
                 return Err("other_drive".to_string());
             }
-            // the files waiting were for another
+            // the files in the queue were for another drive
             if d.queue_of.take().is_some_and(|of| !of.may_be(&id)) {
                 d.copy_queue = vec![];
             }
@@ -992,7 +1010,7 @@ impl<S: System> App<S> {
             Ok(())
         });
         if r.as_ref().is_err_and(|e| e == "other_drive") {
-            let _ = self.sys.release_drive(dev, true).await; // what counts is said already
+            let _ = self.sys.release_drive(dev, true).await; // the important part has already been said
         }
         r
     }
@@ -1022,7 +1040,8 @@ impl<S: System> App<S> {
                 _ => {}
             }
             on_event(&e);
-            // not the progress: four maps a second, for hours
+            // progress events are not kept, because there are four maps a
+            // second for hours
             if e["event"] != "progress" {
                 events.push(e);
             }
@@ -1031,12 +1050,13 @@ impl<S: System> App<S> {
         let (_over, wait) = bounded(1);
         *self.current.borrow_mut() = Some(wait);
         // The drive was unplugged and plugged in again (the old descriptor no
-        // longer reads): open it again, which asks for the password again,
-        // and run it again as the same run, so that a Stop pressed meanwhile
-        // still stops it. Closing while the system asks: no new run, which
-        // stop_and_close could not stop (its stop went to the run that failed).
-        // Never for a format: another drive may have the name by now, and what
-        // the user agreed to erase is not that one.
+        // longer reads). It is opened again, which asks for the password again,
+        // and the same run is repeated, so that a Stop pressed meanwhile still
+        // stops it. If the window is closed while the system asks, there is no
+        // new run, because stop_and_close could not stop it (its stop went to
+        // the run that failed). This is never done for a format, since another
+        // drive may have the name by now and it is not the one the user agreed
+        // to erase.
         let wipes = args[0] == "format" && args.iter().any(|a| a == "-y");
         let mut end = self
             .sys
@@ -1078,9 +1098,8 @@ impl<S: System> App<S> {
         }
     }
 
-    /// Lets go of the drive; with `remount`, mounts it again if the app
-    /// unmounted it, unless it keeps it unmounted after a run that found a
-    /// problem.
+    /// Releases the drive. With `remount`, mounts it again if the app unmounted
+    /// it, unless it is kept unmounted after a run that found a problem.
     async fn release(&self, drive: &Drive, remount: bool) -> Option<Problem> {
         if drive.image {
             return None;
@@ -1089,8 +1108,8 @@ impl<S: System> App<S> {
         r.err().map(Problem::from)
     }
 
-    /// Opens the drive for the runs that follow, once (nothing to do if it
-    /// is open): the system asks for the password. If the user says no,
+    /// Opens the drive once for the runs that follow, and does nothing if it is
+    /// already open. The system asks for the password. If the user refuses,
     /// nothing was changed and the window goes back to the drive list.
     async fn open_drive(&self) -> bool {
         let dev = {
@@ -1122,7 +1141,7 @@ impl<S: System> App<S> {
     // ---- 1 · drives -----------------------------------------------------
 
     /// Reads the list now and every SCAN_EVERY after the last read ended, until
-    /// `unwatch_drives`: for as long as the list shows.
+    /// `unwatch_drives`, that is, while the list is visible.
     pub async fn watch_drives(&self) {
         let me = self.watch.get() + 1;
         self.watch.set(me);
@@ -1139,7 +1158,7 @@ impl<S: System> App<S> {
         self.watch.set(self.watch.get() + 1);
     }
 
-    /// Reads the list. What shows stays until there is an answer.
+    /// Reads the list. The current content stays until there is an answer.
     pub async fn refresh(&self) {
         let n = self.list_seq.get() + 1;
         self.list_seq.set(n);
@@ -1157,8 +1176,9 @@ impl<S: System> App<S> {
             d.drives = drives;
             d.drives_problem = problem;
             d.drives_loading = false;
-            // Mounted by now, or unplugged: nothing left to say. Off the list only
-            // because internal disks are not shown, it is still not mounted.
+            // The drive is already mounted or unplugged, so there is nothing
+            // left to say. If it is missing only because internal disks are not
+            // shown, it is still not mounted.
             let Some(left) = d.not_mounted.as_ref().map(|n| &n.drive) else {
                 return;
             };
@@ -1180,8 +1200,8 @@ impl<S: System> App<S> {
         self.refresh().await;
     }
 
-    /// The system's file dialog. It does not block the window, so only one is
-    /// open at a time, and once the user has gone to another screen what they
+    /// The system's file dialog. It does not block the window, so only one can
+    /// be open at a time. Once the user has gone to another screen, what they
     /// choose in it no longer counts.
     async fn pick(&self, multiple: bool) -> Result<Vec<String>, Problem> {
         if self.picking.replace(true) {
@@ -1210,7 +1230,7 @@ impl<S: System> App<S> {
         let Some(path) = paths.into_iter().next() else {
             return;
         };
-        // a file that cannot be read: the engine says what is wrong
+        // when a file cannot be read, the engine explains the problem
         let size = self.sys.file_size(&path, None).await.unwrap_or(0);
         let image = !self.sys.is_device(&path).await;
         if self.screen() != Screen::Drives {
@@ -1236,9 +1256,10 @@ impl<S: System> App<S> {
             d.analysis = None;
             d.plan = None;
             d.work = None;
-            d.copy_cut = None; // those are on the drive before
+            d.copy_cut = None; // those are on the previous drive
             d.consolidate = false;
-            // kept if it is the same drive, plugged in again: ask_for sees
+            // kept if it is the same drive plugged in again, which ask_for
+            // checks
             d.queue_of = d.identity.take().or(d.queue_of.take());
             if d.queue_of.is_none() || !d.is_device() {
                 d.queue_of = None;
@@ -1256,7 +1277,7 @@ impl<S: System> App<S> {
                 _ => return,
             }
         };
-        // The list comes at once and is read when the drive is mounted again.
+        // The list appears at once and is read when the drive is mounted again.
         let (_over, wait) = bounded(1);
         *self.leaving.borrow_mut() = Some(wait);
         self.set(|d| {
@@ -1264,7 +1285,7 @@ impl<S: System> App<S> {
             d.drives = vec![];
             d.drives_problem = None;
             d.drives_loading = true;
-            // what was said of another drive is still so
+            // what was said about another drive is still true
             let said = d.not_mounted.as_ref().map(|n| &n.drive.device);
             if said == Some(&drive.device) {
                 d.not_mounted = None;
@@ -1289,17 +1310,19 @@ impl<S: System> App<S> {
 
     // ---- 2 · analysis ---------------------------------------------------
 
-    /// Lets go of the drive, left unmounted, for the system's own repair.
+    /// Releases the drive, left unmounted, for the system's own repair.
     async fn release_for_repair(&self) {
-        // INFALLIBLE: after a run on it, while no one can go back to the list
+        // INFALLIBLE: it is called after a run on the drive, while no one can
+        // go back to the list
         let drive = self.data().drive.clone().unwrap();
         self.release(&drive, false).await;
     }
 
-    /// The volume is marked dirty: the repair screen, left unmounted for
-    /// fsck. On macOS a mounted volume shows it only to a run that unmounts
-    /// it (defrag -y, copy -y), so work ends here too; plan checks it in case
-    /// the unmounted volume became dirty after the check.
+    /// The volume is marked dirty, so the repair screen is shown and the drive
+    /// is left unmounted for fsck. On macOS a mounted volume shows the mark
+    /// only to a run that unmounts it (defrag -y, copy -y), so work ends here
+    /// too. The plan checks it in case the unmounted volume became dirty after
+    /// the check.
     async fn to_dirty(&self) {
         self.release_for_repair().await;
         self.set(|d| {
@@ -1308,8 +1331,8 @@ impl<S: System> App<S> {
         });
     }
 
-    /// check --map --gaps: the volume, what is in pieces, the folders, the
-    /// map, the free runs.
+    /// check --map --gaps gives the volume, what is in pieces, the folders, the
+    /// map and the free runs.
     async fn check(&self) -> Option<Collected> {
         let dev = self.data().device();
         let args = strings(&["check", "--map", "--gaps", &dev]);
@@ -1336,7 +1359,8 @@ impl<S: System> App<S> {
         });
         over(&self.leaving).await;
         self.read_drive().await;
-        // busy also while the drive is let go of: no Retry or Back meanwhile
+        // busy also while the drive is released, so that Retry and Back are not
+        // available meanwhile
         let cancelled = self.set(|d| {
             d.busy = d.closing;
             std::mem::take(&mut d.cancelling) && !d.closing
@@ -1356,24 +1380,26 @@ impl<S: System> App<S> {
     }
 
     async fn read_drive(&self) {
-        // INFALLIBLE: no screen but the list is without one, and since
-        // analyze() no one can go back to it (busy)
+        // INFALLIBLE: only the list has no drive, and since analyze() no one
+        // can go back to it (busy)
         let drive = self.data().drive.clone().unwrap();
         if drive.image {
             match self.sys.on_fat_volume(&drive.device).await {
                 Err(e) => {
                     let mut p = Problem::from(e);
                     if p.code == "no_such_file" {
-                        p.code = "not_found".into(); // that one is of the files to copy
+                        p.code = "not_found".into(); // that dialog is for the files to copy
                     }
                     return self.set(|d| d.fail(p, "", false));
                 }
-                // The engine would take it for a file on that drive and work on the drive.
+                // The engine would take it for a file on that drive and work on
+                // the drive.
                 Ok(true) => return self.set(|d| d.fail(problem_of("image_on_fat"), "", false)),
                 Ok(false) => {}
             }
         }
-        // closing the window while the system asked: quit lets the drive go
+        // the window was closed while the system asked, and quit releases the
+        // drive
         if !self.open_drive().await || self.leaving_it() {
             return;
         }
@@ -1383,7 +1409,7 @@ impl<S: System> App<S> {
             return;
         };
         if self.leaving_it() {
-            return; // cut short, it says nothing of the drive
+            return; // it was interrupted, so it says nothing about the drive
         }
         if c.warned("interrupted_run") || c.warned("interrupted_clean") {
             // Kept open (and unmounted) for the repair.
@@ -1393,8 +1419,8 @@ impl<S: System> App<S> {
                 d.screen = Screen::Recover;
             });
         }
-        // a run cut off on another computer: only that one can finish the
-        // repair, or the system
+        // a run interrupted on another computer. Only that computer, or the
+        // system, can finish the repair
         let elsewhere = |w: &&Problem| w.code == "journal" || w.code == "inconsistent";
         if let Some(w) = c.warnings.iter().find(elsewhere) {
             self.release_for_repair().await;
@@ -1409,7 +1435,7 @@ impl<S: System> App<S> {
             });
         }
         if c.failed_with("inconsistent") {
-            // let go of, or the system's repair says that it is in use
+            // released, or the system's repair says that it is in use
             self.release_for_repair().await;
         } else if c.warned("dirty") || c.failed_with("dirty") {
             return self.to_dirty().await;
@@ -1430,7 +1456,7 @@ impl<S: System> App<S> {
 
     // ---- 3 · plan -------------------------------------------------------
 
-    /// The arguments of defrag: `how` is -n (the plan) or -y.
+    /// The arguments of defrag. `how` is -n (the plan) or -y.
     fn defrag_args(&self, how: &str) -> Vec<String> {
         let d = self.data();
         let mut args = strings(&["defrag", how]);
@@ -1463,7 +1489,8 @@ impl<S: System> App<S> {
             });
         }
         if c.as_ref().is_ok_and(|c| c.failed_with("dirty")) {
-            // busy until it is let go of: no Back meanwhile
+            // busy until the drive is released, so that Back is not available
+            // meanwhile
             self.to_dirty().await;
             return self.set(|d| d.busy = false);
         }
@@ -1484,7 +1511,8 @@ impl<S: System> App<S> {
                 d.screen = Screen::Analysis;
                 return;
             }
-            // With nothing to do the dry run sends no map: keep the analysis one.
+            // With nothing to do, the dry run sends no map, so the one from the
+            // analysis is kept.
             if let Some(mut a) = analysis_from(&c.events) {
                 if let Some(old) = &d.analysis {
                     a.folders = old.folders.clone();
@@ -1545,8 +1573,8 @@ impl<S: System> App<S> {
                 d.cells.clone_from(&p.cells);
             }
             d.stopping |= p.stopping;
-            // a copy is read back at the end: from then on, the speed is that of
-            // the reading
+            // a copy is read back at the end, and from then on the speed is
+            // that of the reading
             let verify = p.phase == "verify";
             let t = p.elapsed;
             let b = if verify {
@@ -1559,7 +1587,8 @@ impl<S: System> App<S> {
                 d.samples.clear();
                 d.speed = 0.0;
             }
-            // speed over the last ~3 s; while a piece is read back nothing is copied
+            // speed over the last ~3 s. While a piece is read back, nothing is
+            // copied
             if d.samples.last().is_some_and(|s| s.1 == b) {
                 return;
             }
@@ -1594,8 +1623,9 @@ impl<S: System> App<S> {
         let c = self
             .collect(self.defrag_args("-y"), |e| match e["event"].as_str() {
                 Some("plan") => {
-                    // Compare the counts of files only (the real run reserves room
-                    // for the on-disk journal, so bytes and steps may differ).
+                    // Only the counts of files are compared (the real run
+                    // reserves room for the on-disk journal, so bytes and steps
+                    // may differ).
                     let files = |p: &PlanEv| (p.defragment, p.mark_contiguous);
                     let now = PlanEv::deserialize(e).ok();
                     if dry.is_some() && now.as_ref().map(files) != dry.as_ref().map(files) {
@@ -1605,7 +1635,8 @@ impl<S: System> App<S> {
                 }
                 Some("progress") => {
                     if let Ok(p) = ProgressEv::deserialize(e) {
-                        // marking a file is not one of the engine's `steps`, but takes as long
+                        // marking a file is not one of the engine's `steps`,
+                        // but it takes as long
                         let marked = match p.phase.as_str() {
                             "mark_contiguous" => p.item.saturating_sub(1),
                             _ => 0,
@@ -1629,8 +1660,8 @@ impl<S: System> App<S> {
         }
     }
 
-    /// The first time it waits for the file being moved, or what was copied of
-    /// it would be lost; the second it does not.
+    /// The first time, it waits for the file being moved, because otherwise
+    /// what was copied of it would be lost. The second time, it does not wait.
     pub fn stop(&self) {
         if self.data().stopping {
             return;
@@ -1643,8 +1674,9 @@ impl<S: System> App<S> {
         self.sys.stop_engine();
     }
 
-    /// After a run that may have written: read the volume again for the
-    /// "now" figures; the drive stays held (mounted again when going back).
+    /// After a run that may have written, the volume is read again for the
+    /// "now" figures. The drive stays held and is mounted again when going
+    /// back.
     async fn after_work(
         &self,
         kind: Kind,
@@ -1655,14 +1687,16 @@ impl<S: System> App<S> {
     ) {
         self.set(|d| d.finishing = true);
         let result: Option<ResultEv> = first(&c.events, "result");
-        // the last event of a copy comes before it is flushed and read back
+        // the last event of a copy arrives before the data is flushed and read
+        // back
         let elapsed = result
             .as_ref()
             .and_then(|r| r.elapsed)
             .unwrap_or_else(|| self.sys.now() - self.data().started_at);
 
         if c.exit == 4 {
-            // A write failed half-way: recover first, still held, unmounted.
+            // A write failed halfway. Recovery goes first, with the drive still
+            // held and unmounted.
             return self.set(|d| {
                 d.finishing = false;
                 d.recover_kind = RecoverKind::Interrupted;
@@ -1675,15 +1709,16 @@ impl<S: System> App<S> {
             return;
         }
         if c.failed_with("dirty") {
-            // Marked dirty: refused before defragmenting or copying (on macOS
-            // the first run to see it).
+            // Marked dirty, so it was refused before defragmenting or copying
+            // (on macOS this is the first run to see it).
             self.set(|d| d.finishing = false);
             return self.to_dirty().await;
         }
         if !c.done {
-            // The engine run died (a panic), also after a changed plan (a move
-            // may have been cut off): read the volume again, still held, which
-            // shows the repair screen if a move was left half-done.
+            // The engine run crashed (a panic), also after a changed plan (a
+            // move may have been interrupted). The volume is read again while
+            // still held, which shows the repair screen if a move was left half
+            // done.
             self.set(|d| d.finishing = false);
             self.analyze().await;
             if matches!(self.screen(), Screen::Analysis | Screen::Recover) {
@@ -1694,8 +1729,8 @@ impl<S: System> App<S> {
 
         let mut after = None;
         let mut unread = None;
-        // the file grew, or the gap is no longer free: what is shown is out of
-        // date (only with one file: in a queue it went elsewhere)
+        // the file grew or the gap is no longer free, so the screen is out of
+        // date (only with one file, because in a queue the file went elsewhere)
         let gap_taken = c.failed_with("gap_taken");
         if gap_taken {
             let (path, dev) = {
@@ -1724,7 +1759,8 @@ impl<S: System> App<S> {
                     };
                 }
                 d.problem = None;
-                // without it there is no map: the old one is not the drive's any more
+                // without it there is no map, because the old one no longer
+                // matches the drive
                 d.analysis = after.clone();
             });
         }
@@ -1735,8 +1771,9 @@ impl<S: System> App<S> {
             d.finishing = false;
 
             // The stop sent on a changed plan may arrive after some moves, or
-            // after a short run has finished: then show what was done. A run that
-            // ended with an error before stopping shows that error.
+            // after a short run has finished. In that case the screen shows
+            // what was done. A run that ended with an error before stopping
+            // shows that error.
             let wrote = result
                 .as_ref()
                 .is_some_and(|r| r.steps > 0 || r.marked_contiguous > 0);
@@ -1747,7 +1784,7 @@ impl<S: System> App<S> {
             }
             if c.exit != 0 && c.exit != 3 {
                 if kind == Kind::Copy && d.analysis.is_some() {
-                    // a problem of one file is said next to it, in the queue
+                    // a problem of one file is shown next to it, in the queue
                     d.copy_problem = (!queue::only_that_file(&c.errors)).then(|| c.problem());
                     d.screen = Screen::Copy;
                     return;
@@ -1758,7 +1795,7 @@ impl<S: System> App<S> {
             }
             let failed = |e: &&Value| e["event"] == "not_defragmented";
             if kind == Kind::Defrag && c.exit == 0 {
-                d.consolidate = false; // done: asked for again, it would find nothing
+                d.consolidate = false; // done, because repeating the request would find nothing
             }
             d.work = Some(Rc::new(WorkResult {
                 kind,
@@ -1803,20 +1840,21 @@ impl<S: System> App<S> {
             self.set(|d| d.fail_from(&c, false));
             let code = c.errors.last().map(|e| e.code.as_str());
             if c.exit == 1 && matches!(code, Some("inconsistent" | "journal")) {
-                // recover cannot do it (a retry fails the same way): let go of
-                // it for the system's repair, busy until then so that no Retry
-                // runs meanwhile.
+                // recover cannot fix it (a retry fails the same way). The drive
+                // is released for the system's repair, and the screen stays
+                // busy until then so that no Retry runs meanwhile.
                 self.release_for_repair().await;
                 self.set(|d| d.recover_kind = RecoverKind::Fsck);
             }
             return self.set(|d| d.busy = false);
         }
         if r.as_ref().is_some_and(|r| r.dirty) {
-            // Still dirty: left unmounted for fsck.
+            // Still dirty, so it is left unmounted for fsck.
             self.to_dirty().await;
             return self.set(|d| d.busy = false);
         }
-        // Kept open: analyze() reads it again without a mount in between.
+        // Kept open, so that analyze() reads it again without a mount in
+        // between.
         self.analyze().await;
         self.set(|d| {
             if d.screen == Screen::Analysis && d.analysis.is_some() {
@@ -1843,8 +1881,8 @@ impl<S: System> App<S> {
         });
     }
 
-    /// Adds the files the user picks to the queue. One that cannot be read
-    /// is said and left out; the others go in.
+    /// Adds the files the user picks to the queue. A file that cannot be read
+    /// is reported and left out, and the others are added.
     pub async fn pick_copy_sources(&self) {
         let paths = match self.pick(true).await {
             Ok(paths) => paths,
@@ -1883,7 +1921,7 @@ impl<S: System> App<S> {
         self.set(|d| {
             if d.screen == Screen::Copy {
                 d.copy_pick = None;
-                d.replace_ask = false; // it names files that may no longer wait
+                d.replace_ask = false; // it may name files that are no longer in the queue
                 d.copy_queue = queue::add_to_queue(std::mem::take(&mut d.copy_queue), picked);
             }
         });
@@ -1907,8 +1945,8 @@ impl<S: System> App<S> {
         self.set(|d| d.replace_ask = open);
     }
 
-    /// Copies the queue, and the files it was asked about, and only those, take
-    /// the place of the ones there.
+    /// Copies the queue. The files the user was asked about, and only those,
+    /// replace the existing ones.
     pub async fn copy_replacing(&self) {
         self.set(|d| {
             d.replace_ask = false;
@@ -1927,8 +1965,9 @@ impl<S: System> App<S> {
         });
     }
 
-    /// Chooses the gap at map cell `cell`. If the cell reaches several, the
-    /// smallest the file fits in, and the next one with each click more.
+    /// Chooses the gap at map cell `cell`. If the cell covers several, the
+    /// first click chooses the smallest where the file fits, and each further
+    /// click the next one.
     pub fn pick_gap_at(&self, cell: usize) {
         self.set(|d| {
             let Some(a) = &d.analysis else { return };
@@ -1946,7 +1985,7 @@ impl<S: System> App<S> {
         });
     }
 
-    /// Chooses the gap `by` places further on the drive (-1, 1).
+    /// Chooses the gap `by` places away on the drive (-1, 1).
     pub fn step_gap(&self, by: isize) {
         self.set(|d| {
             let (gaps, now) = (d.copy_gaps(), d.copy_gap());
@@ -1962,7 +2001,7 @@ impl<S: System> App<S> {
         self.set(|d| d.copy_pick = None);
     }
 
-    /// The arguments of one copy; `start` 0: where the engine puts it.
+    /// The arguments of one copy. With `start` 0, the engine decides the place.
     fn copy_args(&self, f: &CopySource, start: u64) -> Vec<String> {
         let d = self.data();
         let mut args = strings(&["copy", "-y"]);
@@ -1972,15 +2011,17 @@ impl<S: System> App<S> {
         if start > 0 {
             args.extend(["--start".into(), start.to_string()]);
         }
-        // the folder form (trailing '/'): the engine adds the file's name, and a
-        // folder of that name is an error ("exists"), not a folder to copy into
+        // the folder form (trailing '/'). The engine adds the file's name, and
+        // a folder with that name is an error ("exists"), not a folder to copy
+        // into
         let dest = d.copy_dest.trim_end_matches('/');
         args.extend([f.path.clone(), format!("{}:{dest}/", d.device())]);
         args
     }
 
-    /// Why `f` was not copied: "exists_kept" if what has its name cannot be
-    /// replaced, "no_folder" if it is not the file (`there`) that is missing.
+    /// Why `f` was not copied. It is "exists_kept" if what has its name cannot
+    /// be replaced, and "no_folder" if what is missing is not the file
+    /// (`there`).
     fn why_not_copied(&self, f: &CopySource, there: bool, mut p: Problem) -> Problem {
         if p.code == "exists" && (self.data().copy_overwrite || f.replace) {
             p.code = "exists_kept".into();
@@ -1991,15 +2032,16 @@ impl<S: System> App<S> {
         p
     }
 
-    /// Copies the queue, one file after another. A file that fails for a
-    /// reason of its own is skipped; a problem of the drive ends the work. The
-    /// files copied leave the queue; the others stay in it.
+    /// Copies the queue, one file after another. A file that fails for its own
+    /// reasons is skipped, and a problem of the drive ends the work. The files
+    /// copied leave the queue and the others stay in it.
     pub async fn copy(&self) {
         let (mut files, starts, before) = self.set(|d| {
             for f in &mut d.copy_queue {
                 f.problem = None;
             }
-            // where the map shows them; 0, an empty file, takes no clusters
+            // where the map shows them. 0 for an empty file, which takes no
+            // clusters
             let starts: Vec<u64> = match d.copy_gap() {
                 Some(g) => vec![g.start],
                 None => d.copy_places().iter().map(|p| p.start).collect(),
@@ -2022,7 +2064,7 @@ impl<S: System> App<S> {
             d.work = None;
             d.copy_cut = None;
             d.copy_count = files.len();
-            // said while they are measured, which may take a while
+            // shown while the files are measured, which may take a while
             (d.copy_at, d.copy_name) = (0, files[0].name.clone());
         });
         self.start_progress(Kind::Copy, work(&files));
@@ -2030,7 +2072,8 @@ impl<S: System> App<S> {
             let d = self.data();
             d.stopping || d.closing
         };
-        // one may have grown in the queue: known late, the percentage went back
+        // a file may have grown in the queue. When this was detected late, the
+        // percentage went back
         for f in &mut files {
             if stopped() {
                 break;
@@ -2067,9 +2110,9 @@ impl<S: System> App<S> {
             self.set(|d| {
                 d.copy_at = i;
                 d.copy_name = f.name.clone();
-                d.samples = vec![]; // one that failed half-way counts as a whole one
+                d.samples = vec![]; // a file that failed halfway counts as a whole one
                 if let Some(p) = &mut d.progress {
-                    p.phase = "copy".into(); // not that of the one before
+                    p.phase = "copy".into(); // not the percentage of the previous file
                 }
             });
             let waited = self.sys.now() - t0;
@@ -2092,8 +2135,9 @@ impl<S: System> App<S> {
             let mut c = self.collect(self.copy_args(f, starts[i]), hear).await;
             if let Ok(run) = &mut c {
                 if files.len() > 1 && run.failed_with("gap_taken") {
-                    // the folder grew into it with an earlier file, and nothing was
-                    // written: this one goes to the smallest gap there is now
+                    // an earlier file made the folder grow into the gap, and
+                    // nothing was written. This one goes to the smallest gap
+                    // there is now
                     if stopped() {
                         run.exit = 3;
                         run.errors = vec![];
@@ -2142,20 +2186,22 @@ impl<S: System> App<S> {
                 break;
             }
             if stopped() && i + 1 < files.len() {
-                // stopped just as this file ended: the next one does not start
+                // stopped just as this file ended, so the next one does not
+                // start
                 out.left.extend_from_slice(&files[i + 1..]);
                 c.exit = 3;
                 end = Some(c);
                 break;
             }
-            // one that was left out says how it ended only if none was copied
+            // a file that was left out decides how the work ended only if none
+            // was copied
             if c.exit == 0 || out.copied.is_empty() {
                 end = Some(c);
             }
         }
         self.set(|d| d.back_to_queue(out.left.clone()));
-        // INFALLIBLE: there is a file at least, and until one is copied each
-        // that ends sets it
+        // INFALLIBLE: there is at least one file, and until one is copied each
+        // file that ends sets it
         self.after_work(Kind::Copy, end.unwrap(), before, false, out)
             .await;
     }
@@ -2181,8 +2227,8 @@ impl<S: System> App<S> {
         self.set(|d| d.format_ask = open);
     }
 
-    /// The format screen: asks the engine which cluster sizes fit (format
-    /// -n, which writes nothing), on the drive already open, or opens it.
+    /// The format screen. It asks the engine which cluster sizes fit (format
+    /// -n, which writes nothing) on the drive already open, or opens it.
     pub async fn open_format(&self) {
         self.set(|d| {
             d.repaired = None;
@@ -2225,8 +2271,9 @@ impl<S: System> App<S> {
                     _ => d.format_exfat = sizes,
                 }
             }
-            // Keep the drive's file system if it is one of the two and fits; else
-            // exFAT (any size of drive), else FAT32.
+            // The drive's file system is kept if it is one of the two and fits.
+            // Otherwise exFAT is chosen (any size of drive) or, failing that,
+            // FAT32.
             let now = match d.fs() {
                 "FAT32" => FormatFs::Fat32,
                 _ => FormatFs::ExFat,
@@ -2245,7 +2292,7 @@ impl<S: System> App<S> {
         });
     }
 
-    /// Formats the drive as chosen, then reads it again (still held: it is
+    /// Formats the drive as chosen and then reads it again (still held, and
     /// mounted again when going back to the list).
     pub async fn format(&self) {
         let args = self.set(|d| {
@@ -2262,7 +2309,8 @@ impl<S: System> App<S> {
                 "format", "-y", "--type", fs, "--unit", &unit, "--label", label, &dev,
             ])
         });
-        // it may have been unplugged since: opened again, if it is the same one
+        // it may have been unplugged since then. It is opened again if it is
+        // the same one
         if !self.open_drive().await || self.closing() {
             return self.set(|d| {
                 d.busy = false;
@@ -2271,7 +2319,7 @@ impl<S: System> App<S> {
         }
         self.set(|d| {
             d.formatting = true;
-            d.close_asked = false; // it asked something else: whether to stop
+            d.close_asked = false; // the window was asking something else, whether to stop
             d.format_done = 0;
             d.format_total = 0;
         });
@@ -2301,7 +2349,8 @@ impl<S: System> App<S> {
             let released = self.held_state();
             return self.set(|d| {
                 d.format_problem = Some(c.problem());
-                // said just before writing: what was on the drive may be gone
+                // shown just before writing, because the previous content may
+                // be gone
                 d.format_half |= made.is_some();
                 if d.format_half {
                     d.analysis = None;
@@ -2311,13 +2360,14 @@ impl<S: System> App<S> {
         };
         self.set(|d| {
             d.format_half = false;
-            // the serial number is new, and was written last
+            // the serial number is new, and it was written last
             if let Some(id) = &mut d.identity {
                 id.volume.clear();
             }
             d.analysis = None;
             d.copy_cut = None;
-            // INFALLIBLE: the one just formatted; nothing has waited since busy
+            // INFALLIBLE: the drive just formatted, and nothing has waited
+            // since busy
             let drive = d.drive.as_mut().unwrap();
             drive.fs = made.fs.clone();
             drive.label = made.label.clone();
@@ -2330,9 +2380,9 @@ impl<S: System> App<S> {
         });
     }
 
-    // ---- what the screens change by themselves --------------------------
+    // ---- what the screens change on their own --------------------------
 
-    /// Back from the plan, the copy or the format to where they came from.
+    /// Goes back from the plan, the copy or the format to the previous screen.
     pub fn show(&self, screen: Screen) {
         self.set(|d| d.screen = screen);
     }
@@ -2343,7 +2393,7 @@ impl<S: System> App<S> {
 
     // ---- closing --------------------------------------------------------
 
-    /// The window is to be closed with work going: asks first.
+    /// The window is about to close with work in progress, so it asks first.
     pub async fn close_requested(&self) {
         let ask = {
             let d = self.data();
@@ -2355,7 +2405,7 @@ impl<S: System> App<S> {
         if ask {
             self.set(|d| d.close_asked = true);
         } else {
-            // it ended while the request was on its way
+            // the work ended while the request was on its way
             self.stop_and_close().await;
         }
     }
@@ -2371,7 +2421,7 @@ impl<S: System> App<S> {
         self.set(|d| d.closing = true);
         self.sys.stop_engine();
         over(&self.current).await;
-        // The system side lets go of the drive and mounts it again, unless it
+        // The system side releases the drive and mounts it again, unless it
         // must stay unmounted (keep policy in engine.rs).
         self.sys.quit();
     }

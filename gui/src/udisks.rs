@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! Linux: drives through udisks2 over D-Bus. The app runs as the user, so it
-//! cannot open /dev/sdX itself: udisks2 lists the volumes, unmounts them and
-//! opens the device (OpenDevice; polkit asks for the administrator password)
-//! and the descriptor goes to the engine with --fd. Only AppImage is published
-//! for Linux, so there is no pkexec helper to install.
+//! On Linux the drives are used through udisks2 over D-Bus. The app runs as the
+//! user, so it cannot open /dev/sdX itself. udisks2 lists the volumes, unmounts
+//! them and opens the device (OpenDevice, for which polkit asks for the
+//! administrator password), and the descriptor goes to the engine with --fd.
+//! Only the AppImage is published for Linux, so there is no pkexec helper to
+//! install.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -24,7 +25,7 @@ const ESP_GPT: &str = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
 type Props = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 
-/// A block device (udisks2 opens it); anything else is an image file.
+/// A block device (udisks2 opens it). Anything else is an image file.
 pub fn is_device(dev: &str) -> bool {
     use std::os::unix::fs::FileTypeExt;
     std::fs::metadata(dev).is_ok_and(|m| m.file_type().is_block_device())
@@ -103,16 +104,17 @@ fn device_of(block: &Props) -> String {
     }
 }
 
-/// FAT and exFAT volumes, not the EFI system partition nor those udisks
-/// hides (`HintIgnore`); internal disks only with `all`. Removable is udisks'
-/// own view (`HintSystem` off, which loop devices also are), or the drive's
-/// removable flags or USB bus. The fs is FAT12/FAT16/FAT32 when udisks
-/// knows it, where the engine's `list` says only "FAT".
+/// FAT and exFAT volumes, except the EFI system partition and those udisks
+/// hides (`HintIgnore`). Internal disks are included only with `all`. A drive
+/// is removable according to udisks (`HintSystem` off, which is also the case
+/// for loop devices), its removable flags or its USB bus. The fs is
+/// FAT12/FAT16/FAT32 when udisks knows it, while the engine's `list` says only
+/// "FAT".
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     Ok(drives_in(&objects(&connect()?)?, all))
 }
 
-/// `dev` with its numbers padded: in order, loop2 goes before loop10.
+/// `dev` with its numbers padded, so that loop2 is sorted before loop10.
 fn natural(dev: &str) -> String {
     dev.as_bytes()
         .chunk_by(|a, b| a.is_ascii_digit() == b.is_ascii_digit())
@@ -178,8 +180,8 @@ fn drives_in(objs: &Objects, all: bool) -> Vec<Drive> {
     out
 }
 
-/// udisks2 errors as the codes the window translates; anything else is
-/// `otherwise: <udisks2's message>` (shown under "Details").
+/// udisks2 errors as the codes the window translates. Any other is `otherwise:
+/// <udisks2's message>` (shown under "Details").
 fn code(e: zbus::Error, otherwise: &str) -> String {
     let (n, m) = match &e {
         zbus::Error::MethodError(name, msg, _) => (name.as_ref(), msg.as_deref()),
@@ -188,7 +190,7 @@ fn code(e: zbus::Error, otherwise: &str) -> String {
         _ => return format!("{otherwise}: {e}"),
     };
     let (n, m) = (n.as_str(), m.unwrap_or(""));
-    // the user said no; without "Dismissed" it is the system that does
+    // the user refused. Without "Dismissed", it is the system that refuses
     if n.ends_with(".NotAuthorizedDismissed") || n.ends_with(".Cancelled") {
         return "cancelled".into();
     }
@@ -207,10 +209,11 @@ struct Open {
 }
 
 /// Devices the app holds open (and unmounted) from choosing the drive until
-/// going back to the list, so the password is asked once; those it
-/// unmounted and has not mounted again yet (`ours`), and those it must not
-/// mount (`keep`).
-/// Each under the device's own name (`key`), not the link it was given as.
+/// going back to the list, so that the password is asked once. It also keeps
+/// those it unmounted and has not mounted again yet (`ours`), and those it must
+/// not mount (`keep`).
+/// Each one is stored under the device's own name (`key`), not under the link
+/// it was given as.
 #[derive(Default)]
 pub struct Held {
     open: Mutex<HashMap<String, Open>>,
@@ -219,10 +222,10 @@ pub struct Held {
 }
 
 impl Held {
-    /// Unmounts `dev` if mounted and opens it read-write with O_EXCL;
-    /// returns the raw descriptor (kept open here). Nothing to do if it is
-    /// open already and still reads. udisks2 writes the question itself, with
-    /// the drive's name.
+    /// Unmounts `dev` if it is mounted and opens it read-write with O_EXCL.
+    /// Returns the raw descriptor (kept open here). It does nothing if the
+    /// drive is already open and still reads. udisks2 writes the question
+    /// itself, with the drive's name.
     pub fn acquire(&self, dev: &str, _name: &str) -> Result<i32, String> {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
@@ -243,8 +246,8 @@ impl Held {
                 .map_err(|e| code(e, "unmount_failed"))?;
             unmounted = true;
             self.ours.lock().unwrap().insert(dev.to_string());
-            // the system took it for good: what was said of the last one
-            // with this name is not of this one
+            // the system opened it, so what was noted for the last drive with
+            // this name does not apply to this one
             self.keep.lock().unwrap().remove(dev);
         }
         let mut opts: HashMap<&str, Variant> = HashMap::new();
@@ -253,15 +256,16 @@ impl Held {
             block_on(c.call_method(Some(DEST), path, Some(BLOCK), "OpenDevice", &("rw", opts)))
                 .map_err(|e| {
                     let c2 = code(e, "open_failed");
-                    // Leave it as it was: mounted.
+                    // Leaves it as it was, mounted.
                     if unmounted && mount(&c, path).is_ok() {
                         self.ours.lock().unwrap().remove(dev);
                     }
                     c2
                 })?;
         let fd: zbus::OwnedFd = reply.body().deserialize().map_err(|e| e.to_string())?;
-        // try_clone's copy is close-on-exec: no program the app starts gets
-        // it; the engine, in this process, works on a copy of it (--fd).
+        // try_clone's copy is close-on-exec, so no program the app starts
+        // receives it. The engine, in this process, works on a copy of it
+        // (--fd).
         let fd = File::from(OwnedFd::from(fd).try_clone().map_err(|e| e.to_string())?);
         let raw = fd.as_raw_fd();
         held.insert(
@@ -274,8 +278,8 @@ impl Held {
         Ok(raw)
     }
 
-    /// The descriptor of `dev` for a run of the engine; "not_open" if the app
-    /// does not hold it or it no longer reads (the window opens it again).
+    /// The descriptor of `dev` for a run of the engine, or "not_open" if the
+    /// app does not hold it or it no longer reads (the window opens it again).
     pub fn fd(&self, dev: &str) -> Result<i32, String> {
         let dev = &key(dev);
         let mut held = self.open.lock().unwrap();
@@ -289,8 +293,8 @@ impl Held {
         }
     }
 
-    /// How letting go of `dev` would leave it: "later" (the app unmounted
-    /// it and will mount it again), "kept" (it stays unmounted) or "none".
+    /// How releasing `dev` would leave it: "later" (the app unmounted it and
+    /// will mount it again), "kept" (it stays unmounted) or "none".
     pub fn state(&self, dev: &str) -> &'static str {
         let dev = &key(dev);
         if !self.ours.lock().unwrap().contains(dev) {
@@ -302,9 +306,9 @@ impl Held {
         }
     }
 
-    /// After a run that needs `recover`, died, or found the volume dirty or
-    /// inconsistent: never mount it again (until a run ends cleanly), whatever
-    /// the window asks.
+    /// Used after a run that needs `recover`, crashed, or found the volume
+    /// dirty or inconsistent. The volume is not mounted again until a run ends
+    /// cleanly, whatever the window asks.
     pub fn keep_unmounted(&self, dev: &str, keep: bool) {
         let dev = &key(dev);
         let mut k = self.keep.lock().unwrap();
@@ -315,10 +319,10 @@ impl Held {
         }
     }
 
-    /// Closes the device; with `mount`, mounts it again (as udisks2 does for
-    /// the user, under /media or /run/media) if the app unmounted it, unless
-    /// it must stay unmounted. "ok" if mounted again, "none" if the app did
-    /// not unmount it, "kept" if it stays unmounted.
+    /// Closes the device. With `mount`, mounts it again (as udisks2 does for
+    /// the user, under /media or /run/media) if the app unmounted it, unless it
+    /// must stay unmounted. Returns "ok" if it was mounted again, "none" if the
+    /// app did not unmount it and "kept" if it stays unmounted.
     pub fn release(&self, dev: &str, mount_it: bool) -> Result<&'static str, String> {
         let dev = &key(dev);
         let held = self.open.lock().unwrap().remove(dev);
@@ -338,8 +342,8 @@ impl Held {
                     .0
             }
         };
-        // Closing a device opened read-write makes udev probe it again; a
-        // mount right then may fail, so try a few times.
+        // Closing a device that was open read-write makes udev probe it again.
+        // A mount at that moment may fail, so it is tried a few times.
         let mut tries = 0;
         loop {
             match mount(&c, &path) {
@@ -360,10 +364,11 @@ impl Held {
         Ok("ok")
     }
 
-    /// Closing the app: let go of everything and mount again what the app
-    /// unmounted, unless it must stay unmounted.
+    /// Used when closing the app. It releases everything and mounts again what
+    /// the app unmounted, unless it must stay unmounted.
     pub fn release_all(&self) {
-        // Each device once: a failed remount must not be tried again.
+        // Each device is handled once, because a failed remount must not be
+        // tried again.
         let mut devs: HashSet<String> = self.open.lock().unwrap().keys().cloned().collect();
         devs.extend(self.ours.lock().unwrap().iter().cloned());
         for d in devs {
@@ -372,21 +377,21 @@ impl Held {
     }
 }
 
-/// Whether the descriptor still reads: a drive unplugged and plugged in
+/// Whether the descriptor still reads. A drive that is unplugged and plugged in
 /// again keeps its name, but the old descriptor fails every read.
 fn reads(fd: &File) -> bool {
     let mut sector = [0u8; 512];
     fd.read_at(&mut sector, 0).is_ok_and(|n| n == sector.len())
 }
 
-/// The device a name stands for: a link such as /dev/disk/by-id/... names
-/// the device it points to.
+/// The device a name refers to. A link such as /dev/disk/by-id/... gives the
+/// device it points to.
 fn key(dev: &str) -> String {
     std::fs::canonicalize(dev)
         .map_or_else(|_| dev.to_string(), |p| p.to_string_lossy().into_owned())
 }
 
-/// The udisks2 object of `dev`, a name as key() gives it.
+/// The udisks2 object of `dev`, a name as returned by key().
 fn find(objs: &Objects, dev: &str) -> Option<(OwnedObjectPath, HashMap<String, Props>)> {
     objs.iter()
         .find(|(_, i)| {
@@ -407,7 +412,7 @@ mod tests {
     use super::*;
 
     fn held_file(h: &Held, dev: &str, bytes: usize) -> i32 {
-        // one file per test: they run in parallel
+        // one file per test, because they run in parallel
         let name = dev.rsplit('/').next().unwrap();
         let f = std::env::temp_dir().join(format!("xfdefrag-held-{}-{name}", std::process::id()));
         std::fs::write(&f, vec![0u8; bytes]).unwrap();
@@ -424,7 +429,8 @@ mod tests {
         raw
     }
 
-    /// What udisks2 says of `dev`, on a drive with these properties.
+    /// The properties udisks2 reports for `dev`, on a drive with these
+    /// properties.
     fn volume(objs: &mut Objects, dev: &str, media_removable: bool) {
         let path = |kind: &str| {
             let name = dev.rsplit('/').next().unwrap();
@@ -452,8 +458,8 @@ mod tests {
         objs.insert(path("drives"), [(DRIVE.to_string(), drive)].into());
     }
 
-    // An external disk is as removable as a stick for the list, but whoever
-    // sees a stick there takes it for another drive.
+    // For the list, an external disk is as removable as a stick, but if it were
+    // shown as a stick the user would take it for another drive.
     #[test]
     fn an_external_disk_is_listed_and_is_not_said_to_be_a_stick() {
         let mut objs = Objects::new();
@@ -477,9 +483,9 @@ mod tests {
         assert_eq!(order, ["loop1p1", "loop2", "loop10", "sda2", "sda10"]);
     }
 
-    // Whoever answers with an error of D-Bus' own says why as udisks2 does:
-    // a drive in use is still tried again, and the rest is shown without the
-    // error's name.
+    // A service that answers with an error of D-Bus' own gives the reason as
+    // udisks2 does. A drive in use is still tried again, and the rest is shown
+    // without the error's name.
     #[test]
     fn an_error_of_dbus_itself_is_read_as_one_of_udisks2() {
         let failed = |m: &str| zbus::fdo::Error::Failed(m.into()).into();
@@ -491,7 +497,7 @@ mod tests {
         assert_eq!(code(failed("no"), "open_failed"), "open_failed: no");
     }
 
-    // The password is asked for once: every run reuses the descriptor
+    // The password is asked for once, because every run reuses the descriptor
     // opened when the drive was chosen.
     #[test]
     fn a_held_drive_gives_the_same_descriptor_to_every_run() {
@@ -502,8 +508,8 @@ mod tests {
         assert_eq!(h.state("/dev/xfdtest1"), "later");
     }
 
-    // Unplugged and plugged in again: the old descriptor no longer reads,
-    // so the window must open the drive again (and ask again).
+    // After unplugging the drive and plugging it in again, the old descriptor
+    // no longer reads, so the window must open the drive again (and ask again).
     #[test]
     fn a_descriptor_that_no_longer_reads_is_not_open() {
         let h = Held::default();
@@ -512,7 +518,8 @@ mod tests {
         assert!(h.open.lock().unwrap().is_empty());
     }
 
-    // What needs repair stays unmounted: letting it go closes it, no mount.
+    // A drive that needs repair stays unmounted. Releasing it closes it without
+    // mounting it.
     #[test]
     fn a_kept_drive_is_closed_and_left_unmounted() {
         let h = Held::default();

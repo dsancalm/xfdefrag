@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
-// The lines of the icons, on a grid of 24 × 24: `Icon { source: IconPaths.check; }`.
-// As registry/components/icon-paths.slint of shadcn-slint, with its names, but
-// drawn by Lucide (ISC), as the app always has: some are not in shadcn-slint,
-// and the two hands do not go together.
+// The lines of the icons, on a grid of 24 × 24: `Icon { source:
+// IconPaths.check; }`.
+// It has the same names as registry/components/icon-paths.slint of
+// shadcn-slint, but the drawings are Lucide's (ISC), as in previous versions of
+// the app. Some icons are not in shadcn-slint, and the two styles do not match.
 
 import { Glyph } from "../state.slint";
 
 export global IconPaths {
     out property <string> usb: "M9 7a1 1 0 1 0 2 0a1 1 0 1 0-2 0M3 20a1 1 0 1 0 2 0a1 1 0 1 0-2 0M4.7 19.3 19 5m2-2-3 1 2 2ZM9.26 7.68 5 12l2 5m3-3 5 2 3.5-3.5m-.5-.5 1-1 1 1-1 1Z";
     out property <string> hard-drive: "M10 16h.01M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11zM21.946 12.013H2.054M6 16h.01";
-    /// The app's own, drawn like the rest.
+    /// The app's own icons, in the same style as the rest.
     out property <string> sd-card: "M8 2h7l4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5ZM9 6v3M12 6v3M15 6v3";
     out property <string> chevron-right: "m9 18 6-6-6-6";
     out property <string> chevron-left: "m15 18-6-6 6-6";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! Running the engine (`xfdefrag_engine`, linked into the app) and passing
-//! its JSON events to the window.
+//! Runs the engine (`xfdefrag_engine`, linked into the app) and passes its JSON
+//! events to the window.
 
 use serde_json::Value;
 use std::cell::RefCell;
@@ -20,8 +20,8 @@ pub struct Drive {
     pub mounted_at: String,
     pub size: u64,
     pub removable: bool,
-    /// The system says that its media comes out (a card, a USB stick): not so
-    /// for an external hard disk.
+    /// Whether the system reports removable media (a card, a USB stick). It is
+    /// false for an external hard disk.
     pub media_removable: bool,
 }
 
@@ -33,20 +33,20 @@ pub struct RunEnd {
     pub log: String,
     /// It sent an event after which the app must not mount the volume.
     unsafe_to_mount: bool,
-    /// It read the volume whole: it sent what it is ("info").
+    /// It read the whole volume and sent its description ("info").
     read: bool,
     /// It sent "done" (always its last event): false if it crashed.
     pub done: bool,
 }
 
-/// The one engine run (or opening of a drive) the window may have going.
-/// `busy` is taken while the drive is opened (the system may be asking for
-/// the password then), so closing the window always asks while a drive is
-/// being opened or a run is starting or running. `flag` is the stop of the
-/// run in progress, with the id of its run. Each run has an id from the
-/// window; `stop` holds the id of the run asked to stop, so a stop asked
-/// before the run has started is kept, and a late one for a finished run
-/// does not stop the next.
+/// The only engine run (or opening of a drive) that the window may have in
+/// progress. `busy` is taken while the drive is opened (the system may be
+/// asking for the password then), so closing the window always asks while a
+/// drive is being opened or a run is starting or running. `flag` is the stop of
+/// the run in progress, with the id of its run. Each run has an id from the
+/// window, and `stop` holds the id of the run asked to stop. This way, a stop
+/// requested before the run has started is kept, and a late one for a finished
+/// run does not stop the next.
 #[derive(Default)]
 pub struct JobSlot {
     busy: AtomicBool,
@@ -72,11 +72,11 @@ impl JobSlot {
     pub fn running(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
-    /// Quitting: stops the run in progress, whichever it is, and waits for
-    /// it to end.
+    /// Used when quitting. It stops the run in progress, whichever it is, and
+    /// waits for it to end.
     pub fn stop_and_wait(&self) {
         while self.running() {
-            // each time: a run may be just starting
+            // checked each time, because a run may be just starting
             if let Some((_, stops)) = self.flag.lock().unwrap().as_ref() {
                 stops.now.store(true, Ordering::SeqCst);
             }
@@ -91,7 +91,7 @@ impl JobSlot {
             }
         }
     }
-    /// Run `id` ends once the file it is moving is in its place.
+    /// Run `id` ends once the file it is moving is in its final place.
     pub fn stop_after_file(&self, id: u64) {
         if let Some((run, stops)) = self.flag.lock().unwrap().as_ref() {
             if *run == id {
@@ -121,7 +121,7 @@ pub fn run(
     // Only one at a time.
     let _busy = st.job.begin()?;
     if st.quitting.load(Ordering::SeqCst) {
-        return Err("closing".into()); // quit is letting the drives go
+        return Err("closing".into()); // quit is releasing the drives
     }
 
     let held = match device.as_deref() {
@@ -139,8 +139,8 @@ pub fn run(
     let stops = Stops::default();
     *st.job.flag.lock().unwrap() = Some((id, stops.clone()));
     if st.job.stop.load(Ordering::SeqCst) == id {
-        // Stopped before the engine was started: nothing was started.
-        // "done" as the engine would send it, so the window need not wait.
+        // Stopped before the engine was started, so nothing ran. "done" is sent
+        // as the engine would send it, so the window does not have to wait.
         on_event(serde_json::json!({ "v": 1, "event": "done", "exit": 3 }));
         return Ok(RunEnd {
             exit: 3,
@@ -151,12 +151,13 @@ pub fn run(
         });
     }
     let awake = crate::awake::stay_awake();
-    // A closed window: the run goes on (closing asks to stop first).
+    // The window is closed. The run goes on (closing asks to stop first).
     let end = run_engine(xfdefrag_engine::run, &args, stops, &mut |v| {
         on_event(v);
     });
-    // The next file of a copy queue follows at once with a hold of its own: no
-    // gap in between, in which a computer long idle would go to sleep.
+    // The next file of a copy queue starts right after with its own inhibition.
+    // Without this one there would be a gap in which a computer that has been
+    // idle for long would go to sleep.
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         drop(awake);
@@ -172,9 +173,9 @@ pub fn run(
 /// `xfdefrag_engine::run`, or a fake one in the tests.
 type Engine = fn(&[String], RunOpts, &mut dyn FnMut(Value)) -> i32;
 
-/// Runs `engine` with `args` on this thread (it does the work on one of its
-/// own) and hands each event to `send`. A panic in the engine is a run
-/// without "done", exit 1 (ADR-006 in rust/DECISIONS.md).
+/// Runs `engine` with `args` on this thread (the engine does the work on its
+/// own thread) and passes each event to `send`. A panic in the engine is a run
+/// without "done" and with exit code 1 (ADR-006 in rust/DECISIONS.md).
 fn run_engine(
     engine: Engine,
     args: &[String],
@@ -228,9 +229,9 @@ const KEEP_UNMOUNTED: &[&str] = &[
     "journal",
 ];
 
-/// An event after which the volume must not be mounted by the app. `recover`
-/// that leaves the volume dirty (no journal, or the volume was dirty before
-/// the run) exits 0 with no such code.
+/// An event after which the app must not mount the volume. When `recover`
+/// leaves the volume dirty (no journal, or the volume was dirty before the run)
+/// it exits 0 with no such code.
 fn unsafe_event(v: &Value) -> bool {
     (matches!(v["event"].as_str(), Some("warning" | "error"))
         && v["code"]
@@ -239,11 +240,11 @@ fn unsafe_event(v: &Value) -> bool {
         || (v["event"] == "recover" && v["dirty"] == true)
 }
 
-/// Whether the app must keep the volume unmounted after a run: `Some(true)`
-/// if the run crashed (no "done": it may have been cut off mid-run, whatever
-/// its exit code), needs `recover` or found the volume dirty or
-/// inconsistent, until a clean check or recover; `Some(false)` after a clean
-/// run (0 or 3); `None` leaves it as it was (an error that found nothing
+/// Whether the app must keep the volume unmounted after a run. `Some(true)` if
+/// the run crashed (no "done", so it may have been interrupted halfway,
+/// whatever its exit code), needs `recover` or found the volume dirty or
+/// inconsistent, until a clean check or recover. `Some(false)` after a clean
+/// run (0 or 3). `None` leaves it as it was (an error that found nothing
 /// wrong).
 fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> {
     if unsafe_to_mount || exit == 4 || !saw_done {
@@ -256,15 +257,15 @@ fn keep_after(unsafe_to_mount: bool, saw_done: bool, exit: i32) -> Option<bool> 
 }
 
 /// keep_after for this run. A clean exit clears nothing if the run did not get
-/// to know the volume: a format that wrote nothing, or a stop that came before
-/// it was read.
+/// to read the volume, as in a format that wrote nothing or a stop that came
+/// before the reading.
 fn keep_of(args: &[String], end: &RunEnd) -> Option<bool> {
     let keep = keep_after(end.unsafe_to_mount, end.done, end.exit);
     let knew = !format_wrote_nothing(args, end.exit) && (end.exit != 3 || end.read);
     keep.filter(|keep| *keep || knew)
 }
 
-/// A `format` that wrote nothing (`-n`, or stopped before writing): it read
+/// A `format` that wrote nothing (`-n`, or stopped before writing). It read
 /// only the boot sector, so a clean exit says nothing about a volume kept
 /// unmounted for repair. A finished `format -y` made a new, sound one. The
 /// label after --label is the user's text, not an option.
@@ -273,8 +274,8 @@ fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
     args.first().is_some_and(|c| c == "format") && (exit != 0 || !has("-y") || has("-n"))
 }
 
-/// macOS: the engine's `list` (no root needed there). Linux lists with
-/// udisks2.
+/// On macOS, the engine's `list` (it does not need root there). Linux lists the
+/// drives with udisks2.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let mut args = vec!["list".to_string()];
@@ -288,8 +289,9 @@ pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     drives_of(&end, &events)
 }
 
-/// The drives in the `volume` events of a `list` run; an error if it failed
-/// (a crash, or the code of its last "error"): not "no drives".
+/// The drives in the `volume` events of a `list` run, or an error if it failed
+/// (a crash, or the code of its last "error"). A failure is not the same as "no
+/// drives".
 #[cfg(any(test, not(target_os = "linux")))]
 fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
     if end.exit != 0 || !end.done {
@@ -352,7 +354,8 @@ mod tests {
 
     #[test]
     fn keeps_unmounted_what_may_need_repair() {
-        // Crashed (a panic: exit 1, no "done"): may be cut off mid-run.
+        // Crashed (a panic: exit 1, no "done"), so it may have been interrupted
+        // halfway.
         assert_eq!(keep_after(false, false, 1), Some(true));
         assert_eq!(keep_after(false, false, 0), Some(true));
         // A write failed half-way: needs `recover`.
@@ -366,20 +369,20 @@ mod tests {
     fn clean_runs_may_be_mounted_again() {
         assert_eq!(keep_after(false, true, 0), Some(false));
         assert_eq!(keep_after(false, true, 3), Some(false));
-        // An ordinary error (a usage error, no room) says nothing new.
+        // An ordinary error (a usage error, not enough space) adds nothing new.
         assert_eq!(keep_after(false, true, 1), None);
         assert_eq!(keep_after(false, true, 2), None);
     }
 
     #[test]
     fn only_a_finished_format_clears_the_repair_hold() {
-        // `format -n` (the sizes the drive allows) after `check` found it
-        // inconsistent: going back must not mount it.
+        // `format -n` (the sizes the drive allows) after `check` found the
+        // volume inconsistent. Going back must not mount it.
         assert!(format_wrote_nothing(
             &strings(&["format", "--fd", "3", "-n", "--json", "/dev/sdb1"]),
             0
         ));
-        // a dry run, whatever else it says
+        // a dry run, whatever other options it has
         assert!(format_wrote_nothing(
             &strings(&["format", "-y", "-n", "--type", "exfat", "/dev/sdb1"]),
             0
@@ -413,9 +416,9 @@ mod tests {
         ));
     }
 
-    /// Cancelled while the app reads again a drive it had found dirty: it must
-    /// not mount it on the way back to the list. One stopped after reading it
-    /// may be, as always.
+    /// Cancelled while the app reads again a drive it had found dirty. Going
+    /// back to the list must not mount it. A drive whose run was stopped after
+    /// reading it may be mounted, as always.
     #[test]
     fn a_reading_cut_short_does_not_clear_the_repair_hold() {
         fn cut(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
@@ -454,7 +457,7 @@ mod tests {
     }
 
     /// A stop for another run (a late one for a finished run) must not reach
-    /// the engine of this one; one for this run does.
+    /// the engine of this one. A stop for this run must.
     #[test]
     fn stop_reaches_only_its_run() {
         let slot = JobSlot::default();
@@ -477,8 +480,8 @@ mod tests {
         assert!(slot.flag.lock().unwrap().is_none());
     }
 
-    /// The stop the window sets is the one the engine reads: the run ends
-    /// with what the engine says then, whatever it is.
+    /// The stop set by the window is the one the engine reads, and the run ends
+    /// with whatever the engine answers then.
     #[test]
     fn the_stop_flag_reaches_the_engine() {
         fn fake(_: &[String], opts: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
@@ -504,7 +507,7 @@ mod tests {
         );
     }
 
-    /// Every event reaches the window as the engine sent it, in order; the
+    /// Every event reaches the window as the engine sent it and in order. The
     /// app only looks at them to decide about mounting.
     #[test]
     fn events_pass_through_and_decide_mounting() {
@@ -525,15 +528,15 @@ mod tests {
             ]
         );
         assert_eq!(end.log, "warning: the volume is dirty");
-        // A clean exit, but the volume needs repair: it stays unmounted.
+        // A clean exit, but the volume needs repair, so it stays unmounted.
         assert_eq!(
             keep_after(end.unsafe_to_mount, end.done, end.exit),
             Some(true)
         );
     }
 
-    /// A panic inside the engine ends the run with no "done", exit 1: the
-    /// drive is kept unmounted.
+    /// A panic inside the engine ends the run with no "done" and exit code 1,
+    /// and the drive is kept unmounted.
     #[test]
     fn a_crash_is_a_run_without_done() {
         fn fake(_: &[String], _: RunOpts, sink: &mut dyn FnMut(Value)) -> i32 {
@@ -566,14 +569,15 @@ mod tests {
     }
 
     /// The descriptor the app holds (open_drive) reaches the engine by its
-    /// number: the engine checks it in this same process, and the app's
-    /// own stays open for the next run.
+    /// number. The engine checks it in this same process, and the app's own
+    /// stays open for the next run.
     #[test]
     fn the_engine_adopts_the_held_descriptor() {
         let dir = std::env::temp_dir();
         let img = dir.join(format!("xfdefrag-fd-{}.img", std::process::id()));
         let other = dir.join(format!("xfdefrag-fd-other-{}.img", std::process::id()));
-        // An empty partition table: the engine takes the file for an image.
+        // An empty partition table, so that the engine takes the file for an
+        // image.
         let mut mbr = vec![0u8; 1 << 20];
         mbr[510..512].copy_from_slice(&[0x55, 0xAA]);
         std::fs::write(&img, mbr).unwrap();
@@ -592,12 +596,13 @@ mod tests {
         assert_eq!(ev[0]["code"], "fd_mismatch");
         assert_eq!(ev[0]["message"], format!("--fd {fd} is not {path}"));
 
-        // The right one is taken and read: the engine finds no volume on it.
+        // The right descriptor is accepted and read, and the engine finds no
+        // volume on it.
         let fd = rw.as_raw_fd().to_string();
         let (end, ev) = engine(&["check", "--fd", &fd, path]);
         assert_eq!((end.exit, end.done), (1, true), "{ev:?}");
         assert_eq!(ev[0]["code"], "not_fat");
-        // Still the app's: it reads.
+        // The app still owns it and can read from it.
         let mut b = [0u8; 16];
         assert_eq!(
             std::os::unix::fs::FileExt::read_at(&rw, &mut b, 0).unwrap(),
@@ -662,8 +667,8 @@ mod tests {
         assert_eq!(drives_of(&crashed, &[]).unwrap_err(), "crashed: exit 1");
     }
 
-    /// The engine's own list runs in the app (macOS uses it): it always
-    /// ends with exit 0, also with no drives (a build host has none).
+    /// The engine's own list runs in the app (macOS uses it). It always ends
+    /// with exit 0, also with no drives (a build host has none).
     #[test]
     fn the_engine_lists_in_this_process() {
         assert!(list(false).is_ok());

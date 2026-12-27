@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! macOS: the app opens the drive itself, once, as on Linux. It asks the
-//! system for the right to open the device (Authorization Services: the
-//! administrator window, with the app's name), unmounts it with diskutil and
-//! has authopen open it with that right (-extauth), so authopen asks nothing
-//! of its own. The descriptor goes to the engine with --fd, and the app mounts
-//! the drive again when it lets go of it. Same interface as udisks::Held.
+//! On macOS the app opens the drive itself, once, as on Linux. It asks the
+//! system for the right to open the device (Authorization Services, which shows
+//! the administrator window with the app's name), unmounts it with diskutil and
+//! makes authopen open it with that right (-extauth), so that authopen asks
+//! nothing on its own. The descriptor goes to the engine with --fd, and the app
+//! mounts the drive again when it releases it. The interface is the same as in
+//! udisks::Held.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -18,16 +19,16 @@ use std::sync::Mutex;
 
 pub use crate::engine::list;
 
-/// A block or character device, as rust/engine/src/disk.rs decides it;
-/// anything else is an image file.
+/// A block or character device, by the same criteria as
+/// rust/engine/src/disk.rs. Anything else is an image file.
 pub fn is_device(path: &str) -> bool {
     use std::os::unix::fs::FileTypeExt;
     std::fs::metadata(path)
         .is_ok_and(|m| m.file_type().is_block_device() || m.file_type().is_char_device())
 }
 
-/// "disk4s1", "/dev/disk4s1" and "/dev/rdisk4s1" -> "disk4s1", as
-/// bsd_name in rust/engine/src/plat/macos.rs reads them; None for anything else.
+/// "disk4s1", "/dev/disk4s1" and "/dev/rdisk4s1" -> "disk4s1", as bsd_name in
+/// rust/engine/src/plat/macos.rs reads them. None for anything else.
 pub fn bsd_name(dev: &str) -> Option<String> {
     let p = dev.strip_prefix("/dev/").unwrap_or(dev);
     let p = p
@@ -60,16 +61,17 @@ fn whole(bsd: &str) -> bool {
     !bsd[4..].contains('s')
 }
 
-/// The mounted volumes of `bsd`: itself, and for a whole disk its partitions.
+/// The mounted volumes of `bsd`. For a whole disk they include its partitions.
 fn mounted(bsd: &str) -> Vec<String> {
-    // getmntinfo reuses one static buffer (not thread-safe), and release_all
-    // on the main thread can meet a release_drive: one call at a time. The
-    // engine, in this process, uses getfsstat instead.
+    // getmntinfo reuses one static buffer (it is not thread-safe), and
+    // release_all on the main thread can coincide with a release_drive, so only
+    // one call is allowed at a time. The engine, in this process, uses
+    // getfsstat instead.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut fs: *mut libc::statfs = std::ptr::null_mut();
-    // SAFETY: getmntinfo points fs at its own array of n entries, valid
-    // until the next call, which ONE holds off.
+    // SAFETY: getmntinfo points fs at its own array of n entries, valid until
+    // the next call, which ONE prevents meanwhile.
     let n = unsafe { libc::getmntinfo(&mut fs, libc::MNT_NOWAIT) };
     let mut out = Vec::new();
     for i in 0..n.max(0) as usize {
@@ -95,7 +97,7 @@ fn diskutil(verb: &str, bsd: &str) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        // whichever of the two it says why on
+        // the reason may be in either of the two outputs
         let said = [out.stderr, out.stdout].concat();
         Err(String::from_utf8_lossy(&said).trim().to_string())
     }
@@ -161,7 +163,8 @@ extern "C" {
     fn AuthorizationFree(auth: *mut c_void, flags: u32) -> i32;
 }
 
-/// An authorization holding the right to open one device; freed on drop.
+/// An authorization that holds the right to open one device. It is freed on
+/// drop.
 struct Auth(*mut c_void);
 
 impl Drop for Auth {
@@ -171,14 +174,15 @@ impl Drop for Auth {
     }
 }
 
-/// The system's administrator window, once: the right authopen checks to
-/// open `raw` for reading and writing (sys.openfile.readwrite.<path>, as
-/// `man authopen` names it). The question calls the drive by `name`, and by its
-/// device too. "permission" if the user cancels or is refused.
+/// Shows the system's administrator window, once, to get the right that
+/// authopen checks to open `raw` for reading and writing
+/// (sys.openfile.readwrite.<path>, as named in `man authopen`). The question
+/// names the drive by `name` and also by its device. The error is "permission"
+/// if the user cancels or is refused.
 fn authorize(raw: &str, name: &str) -> Result<Auth, String> {
     let right = CString::new(format!("sys.openfile.readwrite.{raw}")).map_err(|e| e.to_string())?;
     let bsd = raw.trim_start_matches("/dev/r");
-    // a drive without a name goes by its device
+    // a drive without a name is named by its device
     let drive = match name.is_empty() || name.ends_with(bsd) {
         true => bsd.to_string(),
         false => format!("{name} ({bsd})"),
@@ -210,7 +214,8 @@ fn authorize(raw: &str, name: &str) -> Result<Auth, String> {
         items: &mut pitem,
     };
     let mut a: *mut c_void = std::ptr::null_mut();
-    // SAFETY: null rights and environment are allowed; a receives the handle.
+    // SAFETY: null rights and environment are allowed, and a receives the
+    // handle.
     let st =
         unsafe { AuthorizationCreate(std::ptr::null(), std::ptr::null(), FLAG_DEFAULTS, &mut a) };
     if st != ERR_SUCCESS {
@@ -219,7 +224,7 @@ fn authorize(raw: &str, name: &str) -> Result<Auth, String> {
     let auth = Auth(a);
     let flags = FLAG_INTERACTION_ALLOWED | FLAG_EXTEND_RIGHTS;
     // SAFETY: rights and env point at items whose strings (right, prompt)
-    // outlive the call; a null out asks for no copy of the rights.
+    // outlive the call, and a null out asks for no copy of the rights.
     let st = unsafe { AuthorizationCopyRights(auth.0, &rights, &env, flags, std::ptr::null_mut()) };
     match st {
         ERR_SUCCESS => Ok(auth),
@@ -229,8 +234,8 @@ fn authorize(raw: &str, name: &str) -> Result<Auth, String> {
     }
 }
 
-/// authopen opens `raw` with the right in `auth` (read from its stdin,
-/// -extauth) and sends the descriptor back over a socket (-stdoutpipe).
+/// Makes authopen open `raw` with the right in `auth` (read from its stdin,
+/// -extauth) and send the descriptor back over a socket (-stdoutpipe).
 fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     let mut ext = ExternalForm { bytes: [0; 32] };
     // SAFETY: auth is live and ext has the 32 bytes the external form takes.
@@ -259,7 +264,7 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     fd.ok_or_else(|| {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        // authopen refuses when the right was not granted after all
+        // authopen refuses when the right was not granted in the end
         if why.is_empty() {
             "permission".to_string()
         } else {
@@ -268,7 +273,7 @@ fn authopen(raw: &str, auth: &Auth) -> Result<OwnedFd, String> {
     })
 }
 
-/// One descriptor sent with SCM_RIGHTS (authopen -stdoutpipe).
+/// Receives one descriptor sent with SCM_RIGHTS (authopen -stdoutpipe).
 fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     let mut data = [0u8; 64];
     let mut iov = libc::iovec {
@@ -294,8 +299,8 @@ fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     if r <= 0 {
         return None;
     }
-    // SAFETY: m was filled by recvmsg; c is checked for null before use,
-    // and a SCM_RIGHTS header carries at least one int.
+    // SAFETY: m was filled by recvmsg, c is checked for null before use, and a
+    // SCM_RIGHTS header carries at least one int.
     let c = unsafe { libc::CMSG_FIRSTHDR(&m) };
     if c.is_null()
         || unsafe { (*c).cmsg_level != libc::SOL_SOCKET || (*c).cmsg_type != libc::SCM_RIGHTS }
@@ -311,10 +316,10 @@ fn recv_fd(sock: &UnixStream) -> Option<OwnedFd> {
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// Whether the descriptor still reads (a drive unplugged and plugged in
-/// again keeps its name, but the old descriptor fails every read). Raw
-/// devices read whole sectors, into an aligned buffer: 4096 bytes covers
-/// 512- and 4096-byte sectors.
+/// Whether the descriptor still reads. A drive that is unplugged and plugged in
+/// again keeps its name, but the old descriptor fails every read. Raw devices
+/// read whole sectors into an aligned buffer, and 4096 bytes cover both 512-
+/// and 4096-byte sectors.
 fn reads(fd: &File) -> bool {
     #[repr(C, align(4096))]
     struct Sectors([u8; 4096]);
@@ -323,9 +328,9 @@ fn reads(fd: &File) -> bool {
 }
 
 /// Devices the app holds open (and unmounted) from choosing the drive until
-/// going back to the list, so the password is asked once; the volumes the
-/// app unmounted for each (`ours`), and those it must not mount (`keep`).
-/// Each under the device's BSD name.
+/// going back to the list, so that the password is asked once. It also keeps
+/// the volumes the app unmounted for each device (`ours`) and those it must not
+/// mount (`keep`), under the device's BSD name.
 #[derive(Default)]
 pub struct Held {
     open: Mutex<HashMap<String, File>>,
@@ -334,10 +339,11 @@ pub struct Held {
 }
 
 impl Held {
-    /// Opens `dev` read-write, asking for the right first if the user
-    /// cannot open it (then unmounting it, so that a refusal changes
-    /// nothing); returns the raw descriptor (kept open here). Nothing to do
-    /// if it is open already and still reads. `name`: for the question.
+    /// Opens `dev` read-write and returns the raw descriptor (kept open here).
+    /// If the user cannot open it, the right is requested first and the drive
+    /// is unmounted afterwards, so that a refusal changes nothing. It does
+    /// nothing if the drive is already open and still reads. `name` is for the
+    /// question.
     pub fn acquire(&self, dev: &str, name: &str) -> Result<i32, String> {
         let bsd = bsd_name(dev).ok_or_else(|| "not_found".to_string())?;
         let mut held = self.open.lock().unwrap();
@@ -368,13 +374,14 @@ impl Held {
             };
             let wait = std::time::Duration::from_secs(2);
             if let Err(e) = crate::system::unmount_patiently(|| diskutil(verb, &bsd), wait) {
-                // unmountDisk can fail halfway: mount again what did go
+                // unmountDisk can fail halfway, so whatever was unmounted is
+                // mounted again
                 let _ = mount_again(&vols);
                 return Err(e);
             }
             self.ours.lock().unwrap().insert(bsd.clone(), vols.clone());
-            // the system took it for good: what was said of the last one
-            // with this name is not of this one
+            // the system opened it, so what was noted for the last drive with
+            // this name does not apply to this one
             self.keep.lock().unwrap().remove(&bsd);
         }
         let fd = match &auth {
@@ -394,15 +401,15 @@ impl Held {
         let fd = match fd {
             Ok(fd) => fd,
             Err(e) => {
-                // Leave it as it was: mounted.
+                // Leaves it as it was, mounted.
                 if !vols.is_empty() && mount_again(&vols).is_ok() {
                     self.ours.lock().unwrap().remove(&bsd);
                 }
                 return Err(e);
             }
         };
-        // try_clone's copy is close-on-exec (authopen's is not): no program
-        // the app starts gets it; the engine, in this process, works on a
+        // try_clone's copy is close-on-exec (authopen's is not), so no program
+        // the app starts receives it. The engine, in this process, works on a
         // copy of it (--fd).
         let fd = File::from(fd.try_clone().map_err(|e| e.to_string())?);
         let raw_fd = fd.as_raw_fd();
@@ -410,8 +417,8 @@ impl Held {
         Ok(raw_fd)
     }
 
-    /// The descriptor of `dev` for a run of the engine; "not_open" if the app
-    /// does not hold it or it no longer reads (the window opens it again).
+    /// The descriptor of `dev` for a run of the engine, or "not_open" if the
+    /// app does not hold it or it no longer reads (the window opens it again).
     pub fn fd(&self, dev: &str) -> Result<i32, String> {
         let bsd = bsd_name(dev).ok_or_else(|| "not_open".to_string())?;
         let mut held = self.open.lock().unwrap();
@@ -425,8 +432,9 @@ impl Held {
         }
     }
 
-    /// After a run that needs `recover`, died, or found the volume dirty or
-    /// inconsistent: never mount it again (until a run ends cleanly).
+    /// Used after a run that needs `recover`, crashed, or found the volume
+    /// dirty or inconsistent. The volume is not mounted again until a run ends
+    /// cleanly.
     pub fn keep_unmounted(&self, dev: &str, keep: bool) {
         let Some(bsd) = bsd_name(dev) else { return };
         let mut k = self.keep.lock().unwrap();
@@ -437,8 +445,8 @@ impl Held {
         }
     }
 
-    /// How letting go of `dev` would leave it: "later" (the app unmounted
-    /// it and will mount it again), "kept" (it stays unmounted) or "none".
+    /// How releasing `dev` would leave it: "later" (the app unmounted it and
+    /// will mount it again), "kept" (it stays unmounted) or "none".
     pub fn state(&self, dev: &str) -> &'static str {
         let Some(bsd) = bsd_name(dev) else {
             return "none";
@@ -452,8 +460,8 @@ impl Held {
         }
     }
 
-    /// Closes the device; with `mount_it`, mounts again what the app
-    /// unmounted, unless it must stay unmounted. "ok", "none" or "kept", as
+    /// Closes the device. With `mount_it`, mounts again what the app unmounted,
+    /// unless it must stay unmounted. Returns "ok", "none" or "kept", as
     /// udisks::Held::release.
     pub fn release(&self, dev: &str, mount_it: bool) -> Result<&'static str, String> {
         let Some(bsd) = bsd_name(dev) else {
@@ -472,8 +480,8 @@ impl Held {
         Ok("ok")
     }
 
-    /// Closing the app: let go of everything and mount again what the app
-    /// unmounted, unless it must stay unmounted.
+    /// Used when closing the app. It releases everything and mounts again what
+    /// the app unmounted, unless it must stay unmounted.
     pub fn release_all(&self) {
         let mut devs: HashSet<String> = self.open.lock().unwrap().keys().cloned().collect();
         devs.extend(self.ours.lock().unwrap().keys().cloned());
@@ -499,9 +507,9 @@ mod tests {
         assert!(!whole("disk4s1"));
     }
 
-    /// A device only root can open, with the right to open it allowed or
-    /// denied in the authorization database instead of the password window
-    /// (gui.yml sets that up on macOS): opened once and held, or refused.
+    /// A device only root can open, with the right to open it allowed or denied
+    /// in the authorization database instead of in the password window (gui.yml
+    /// sets that up on macOS). It is opened once and held, or refused.
     #[test]
     #[ignore]
     fn opens_a_root_only_device_once_with_the_right() {
@@ -513,7 +521,7 @@ mod tests {
             return;
         }
         let fd = h.acquire(&dev, "USB").unwrap();
-        assert_eq!(h.acquire(&dev, "USB"), Ok(fd)); // held: nothing asked again
+        assert_eq!(h.acquire(&dev, "USB"), Ok(fd)); // held, so nothing is asked again
         assert_eq!(h.fd(&dev), Ok(fd));
         assert_eq!(h.state(&dev), "none"); // it was not mounted
                                            // nor can anything else write to it meanwhile, a mount included

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! The copy queue: which files go, in what order, where each one fits and
-//! what stops it. Plain functions, without the window or the engine.
+//! The copy queue, which decides what files go, in what order, where each one
+//! fits and what prevents it. These are plain functions, without the window or
+//! the engine.
 
 use crate::flow::Problem;
 use crate::gaps::Gap;
@@ -15,25 +16,25 @@ pub struct CopySource {
     pub name: String,
     pub dir: String,
     pub size: u64,
-    /// why the last try did not copy it
+    /// why the last attempt did not copy it
     pub problem: Option<Problem>,
-    /// it takes the place of the one there: the user was asked about this one
+    /// it replaces the existing one, and the user was asked about this file
     pub replace: bool,
 }
 
-/// Why a file of the queue cannot be copied as things are.
+/// Why a file of the queue cannot be copied in the current state.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Obstacle {
     BadName,
-    /// a folder of the drive has its name
+    /// a folder of the drive has the same name
     Folder,
     SameName,
     TooLarge,
     NoSpace,
 }
 
-/// Where a file of the queue would go: `len` clusters from `start` (0 of
-/// them if it is empty), or what stops it.
+/// Where a file of the queue would go. It takes `len` clusters from `start`
+/// (none if it is empty), or it has a problem that prevents it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Place {
     pub start: u64,
@@ -41,8 +42,8 @@ pub struct Place {
     pub obstacle: Option<Obstacle>,
 }
 
-/// FAT and exFAT do not tell upper from lower case, one letter for one: ß is
-/// not SS.
+/// FAT and exFAT do not distinguish upper from lower case, and they convert one
+/// letter into one letter, so ß is not SS.
 pub fn key(name: &str) -> String {
     let upper = |c: char| {
         let mut to = c.to_uppercase();
@@ -55,9 +56,9 @@ pub fn key(name: &str) -> String {
     name.chars().map(upper).collect()
 }
 
-/// The queue with `picked` added, largest first: each file takes the
-/// smallest gap it fits in, and in that order the small ones do not use up
-/// the gaps the large ones need. A file already in it is not added twice.
+/// The queue with `picked` added, largest first. Each file takes the smallest
+/// gap where it fits, and in that order the small files do not use up the gaps
+/// the large ones need. A file already in the queue is not added twice.
 pub fn add_to_queue(mut queue: Vec<CopySource>, picked: Vec<CopySource>) -> Vec<CopySource> {
     for f in picked {
         match queue.iter_mut().find(|q| q.path == f.path) {
@@ -69,10 +70,10 @@ pub fn add_to_queue(mut queue: Vec<CopySource>, picked: Vec<CopySource>) -> Vec<
     queue
 }
 
-/// Where each file goes, copied in this order into the free `gaps`. A folder
-/// that grows may still take one of those clusters. All of them share a
-/// destination folder, so of several files of the same name only the first can
-/// go. `taken`: whether a folder there has that name.
+/// Where each file goes when they are copied in this order into the free
+/// `gaps`. A folder that grows may still take one of those clusters. All the
+/// files share a destination folder, so if several have the same name only the
+/// first can be copied. `taken` says whether a folder there has that name.
 pub fn place_queue(
     queue: &[CopySource],
     gaps: &[Gap],
@@ -119,8 +120,8 @@ pub fn place_queue(
         .collect()
 }
 
-/// The engine's errors that say something about that file alone: the drive
-/// is as it was and the rest of the queue can go on.
+/// The engine's errors that affect only that file. The drive is unchanged and
+/// the rest of the queue can continue.
 const OF_THE_FILE: [&str; 8] = [
     "exists",
     "invalid_name",
@@ -175,7 +176,7 @@ mod tests {
 
     #[test]
     fn largest_first_small_files_do_not_use_up_the_gaps_the_large_ones_need() {
-        // gaps of 10 and 8 clusters hold 8 + (5 + 5); in the order picked, the
+        // gaps of 10 and 8 clusters hold 8 + (5 + 5). In the order picked, the
         // first 5 would take the gap of 8 and the last file would not fit
         let g = gaps(&[(2, 10), (20, 8)]);
         let picked = vec![file("a", 5 * KB), file("b", 8 * KB), file("c", 5 * KB)];
@@ -206,10 +207,12 @@ mod tests {
         let g = gaps(&[(2, 10)]);
         let other = in_dir("DISCO.ISO", KB, "/home/ana/otra");
         assert_eq!(obstacles(&[file("Disco.iso", KB), other], &g), same);
-        // é in one piece (Linux) and as e + accent (macOS) are the same name
+        // é as one character (Linux) and as e + accent (macOS) are the same
+        // name
         let mac = in_dir("cafe\u{301}", KB, "/otra");
         assert_eq!(obstacles(&[file("caf\u{e9}", KB), mac], &g), same);
-        // and ß is not SS: the drives change one letter for one
+        // and ß is not SS, because the drives convert one letter into one
+        // letter
         let ss = in_dir("STRASSE", KB, "/otra");
         assert_eq!(obstacles(&[file("stra\u{df}e", KB), ss], &g), [None; 2]);
     }
@@ -243,9 +246,9 @@ mod tests {
     fn only_a_problem_of_the_file_itself_lets_the_queue_go_on() {
         assert!(only_that_file(&[problem("exists")]));
         assert!(!only_that_file(&[problem("io")]));
-        // the file failed and undoing it failed too: the drive needs repair
+        // the file failed and so did undoing it, so the drive needs repair
         assert!(!only_that_file(&[problem("source_io"), problem("io")]));
-        // it died without a word
+        // it crashed without any error
         assert!(!only_that_file(&[]));
     }
 }

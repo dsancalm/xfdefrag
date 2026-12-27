@@ -811,7 +811,8 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
     }
 }
 
-/// What the app asks for, answered at once as far as the look goes.
+/// The requests the app makes to the system, answered at once because only the
+/// look matters here.
 fn answer(app: &AppWindow) {
     fn with(app: &AppWindow) -> impl Fn() -> State<'static> + 'static {
         let weak = app.as_weak();
@@ -862,7 +863,7 @@ fn answer(app: &AppWindow) {
     });
 }
 
-/// Without a window: the clock moves only when it is told to.
+/// Without a window, the clock only moves when it is told to.
 struct Still {
     window: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<u64>>,
@@ -967,9 +968,10 @@ fn main() {
         for step in (0..steps).rev() {
             now.set(now.get() + 16);
             slint::platform::update_timers_and_animations();
-            // a frame now and then is enough to make what appears, and it is slow
+            // an occasional frame is enough to create what appears, and each
+            // one is slow
             if step % 12 > 1 {
-                std::thread::sleep(Duration::from_millis(16)); // the map's clock is the real one
+                std::thread::sleep(Duration::from_millis(16)); // the map uses the real clock
                 continue;
             }
             window.request_redraw();

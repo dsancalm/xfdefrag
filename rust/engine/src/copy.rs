@@ -486,7 +486,7 @@ fn patch_replace(v: &Vol, e: &mut [u8], r: &Repl) {
 // ------------------------------------------------------------------
 
 /// `count` free entries in a row in folder `dir`: Ok(Some(their offset)),
-/// Ok(None) = no room, Err (said).
+/// Ok(None) = no room, Err (reported).
 fn find_slots(v: &mut Vol, dir: u32, count: u32) -> Result<Option<u64>, ()> {
     let mut data = Vec::new();
     if node_read_data(v, dir, &mut data) < 0 {
@@ -1178,7 +1178,7 @@ fn hold(v: &mut Vol, c: u32, n: u32, held: bool) {
 
 /// Where a file of ncl clusters goes: at cluster `start` if given, else in
 /// the smallest free run that holds it. Its first cluster (0 when ncl is
-/// 0), or None (said).
+/// 0), or None (reported).
 fn pick_space(v: &Vol, ncl: u64, size: u64, start: Option<u32>) -> Option<u32> {
     if ncl == 0 {
         return Some(0);

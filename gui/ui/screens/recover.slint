@@ -11,7 +11,7 @@ import { FaultBox } from "../parts/notices.slint";
 import { SelectableLine, Side, SideActions, SideText } from "../parts/frame.slint";
 import { Rise } from "../parts/rise.slint";
 
-/// A page of text where the map goes on other screens.
+/// A page of text in the place where other screens have the map.
 export component Page inherits ScrollArea {
     in property <string> text; // of the badge
     in property <string> headline;
@@ -19,7 +19,7 @@ export component Page inherits ScrollArea {
     VerticalLayout {
         alignment: start;
         HorizontalLayout {
-            // 24 from the edge, as the map; in the middle when there is room
+            // 24 from the edge, like the map, and centred when there is room
             padding-left: root.width >= 860px ? (root.width - 668px) / 2 : 0px;
             alignment: start;
             VerticalLayout {
@@ -38,7 +38,7 @@ export component Page inherits ScrollArea {
 export component Recover inherits Page {
     text: State.badge;
     headline: State.headline;
-    // the button that repairs goes off meanwhile
+    // the button that repairs is disabled meanwhile
     property <bool> busy: State.busy;
     changed busy => { self.focus-title(); }
 

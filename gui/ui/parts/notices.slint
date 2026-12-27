@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// What the app has to say: notices and problems, in an Alert, and lines of small print.
+// The app's messages: notices and problems, in an Alert, and lines of small
+// print.
 import { Theme } from "../theme/tokens.slint";
 import { Act, Fault, Fmt, Note, Notice, Tone } from "../state.slint";
 import { Alert, AlertVariant } from "../components/alert.slint";
@@ -17,7 +18,7 @@ export component NoticeBox inherits Alert {
     variant: notice.warning ? AlertVariant.warning : notice.destructive ? AlertVariant.destructive : AlertVariant.default;
 }
 
-/// A problem, with the system's own words folded below.
+/// A problem, with the system's own message folded below.
 export component FaultBox inherits Alert {
     in property <Fault> fault;
     property <bool> unfolded;
@@ -36,13 +37,14 @@ export component FaultBox inherits Alert {
                 accessible-label: Fmt.t("error.details");
                 accessible-expandable: true;
                 accessible-expanded: root.unfolded;
-                // not every system passes on whether it is
+                // not every system reports whether it is expanded
                 accessible-description: Fmt.t(root.unfolded ? "error.unfolded" : "error.folded");
                 accessible-live-region: off;
                 accessible-action-default => { root.unfolded = !root.unfolded; Act.pressed-by-name(); }
                 min-height: 24px;
                 keys := Keys {
-                    // the area that scrolls to it leaves room for the ring
+                    // the scroll area that brings it into view leaves room for
+                    // the ring
                     x: -8px; y: -8px;
                     width: parent.width + 16px; height: parent.height + 16px;
                     activated => { root.unfolded = !root.unfolded; }
@@ -99,7 +101,7 @@ export component NoteLine inherits Rectangle {
     in property <Note> note;
     in property <int> strong-weight: 500;
 
-    // what comes after a line break starts its own line
+    // the text after a line break starts its own line
     property <bool> below: note.text.starts-with("\n");
 
     accessible-role: AccessibleRole.text;

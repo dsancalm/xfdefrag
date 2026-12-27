@@ -67,10 +67,10 @@ pub struct Disk {
     fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
     fail_write_at: i64,
-    /// A stop cuts the reads: set only while the volume is read for the first
-    /// time and nothing has been written (open_first in commands.rs).
+    /// A stop interrupts the reads. It is set only while the volume is read for
+    /// the first time and nothing has been written (open_first in commands.rs).
     pub stoppable: bool,
-    /// A stop cut a read, which failed without a word.
+    /// A stop interrupted a read, which failed without a message.
     pub cut: bool,
     bounce: AlignedBuf,
 }
@@ -137,16 +137,18 @@ fn errno_of(e: &std::io::Error) -> i32 {
     e.raw_os_error().unwrap_or(libc::EIO)
 }
 
-/// Two runs at once on one image would undo each other's moves: a run that
-/// writes keeps the others out (EBUSY). A device is opened exclusively
-/// instead (plat_open, or the app). A file system without locks: no lock.
+/// Two runs at once on one image would undo each other's moves, so a run that
+/// writes keeps the others out (EBUSY). A device is opened exclusively instead
+/// (plat_open, or the app). On a file system without locks, the image is not
+/// locked.
 fn lock_image(d: &Disk, f: File, mode: i32) -> std::io::Result<File> {
     let how = if mode == DISK_RW {
         libc::LOCK_EX
     } else {
         libc::LOCK_SH
     };
-    // SAFETY: flock on a descriptor we own; it goes when f is closed.
+    // SAFETY: flock on a descriptor we own. The lock is released when f is
+    // closed.
     if !d.is_dev && unsafe { libc::flock(f.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
         let e = std::io::Error::last_os_error();
         if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
@@ -216,7 +218,7 @@ fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
     Some(unsafe { File::from_raw_fd(fd) })
 }
 
-/// The testing hooks (ADR-008) that `env` (the environment) sets, said as
+/// The testing hooks (ADR-008) that `env` (the environment) sets, reported as
 /// warnings.
 fn test_hooks(d: &mut Disk, env: impl Fn(&str) -> Option<std::ffi::OsString>) {
     // set and not empty, as test_env
@@ -259,7 +261,7 @@ fn test_hooks(d: &mut Disk, env: impl Fn(&str) -> Option<std::ffi::OsString>) {
 }
 
 /// `disk_open`: open the device or image `spec` (DISK_RO/DISK_RW), with the
-/// testing hooks of the environment (ADR-008). 0, or -1 (said).
+/// testing hooks of the environment (ADR-008). 0, or -1 (reported).
 pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     *d = Disk::default();
     d.spec = spec.to_string();
@@ -440,8 +442,8 @@ fn abs_in_range(d: &Disk, off: u64, len: usize) -> Option<u64> {
     }
 }
 
-/// How much is read between two looks at the stop, while it counts: well under
-/// a second also on a USB 2.0 port.
+/// How much is read between two checks of the stop, while it applies. It takes
+/// well under a second, also on a USB 2.0 port.
 const READ_PART: usize = 1 << 20;
 
 /// disk_read without reporting anything: Ok, or Err((-1 = read error or
@@ -487,7 +489,7 @@ pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32
 }
 
 /// `disk_read`: read `buf.len()` bytes at filesystem offset `off`. 0, or -1
-/// (said, code "io"; not if a stop cut it).
+/// (reported, code "io"; not if a stop cut it).
 pub fn disk_read(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
     match read_quiet(d, off, buf) {
         Ok(()) => 0,
@@ -505,9 +507,9 @@ pub fn disk_read(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
     }
 }
 
-/// A write from this size on returns when it has left the system's cache: the
-/// bytes said to be written are, the speed is the drive's, and Stop does not
-/// wait for hundreds of MB to be flushed (ADR-024).
+/// A write of this size or larger returns when it has left the system's cache.
+/// This way the bytes reported as written really are, the speed is the drive's,
+/// and Stop does not wait for hundreds of MB to be flushed (ADR-024).
 const WRITE_OUT: u64 = 1 << 20;
 
 /// As read_quiet: -2 = beyond the end of the device, -3 = opened
@@ -574,7 +576,7 @@ pub fn disk_write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), i32> {
 }
 
 /// `disk_write`: write `buf` at filesystem offset `off` (nothing in a dry
-/// run). 0, or -1 (said, code "io").
+/// run). 0, or -1 (reported, code "io").
 pub fn disk_write(d: &mut Disk, off: u64, buf: &[u8]) -> i32 {
     match write_quiet(d, off, buf) {
         Ok(()) => 0,
@@ -596,7 +598,7 @@ pub fn disk_write(d: &mut Disk, off: u64, buf: &[u8]) -> i32 {
 }
 
 /// `disk_sync`: write barrier: everything written so far is on stable
-/// storage. 0, or -1 (said, code "io").
+/// storage. 0, or -1 (reported, code "io").
 pub fn disk_sync(d: &mut Disk) -> i32 {
     if d.dry_run || !d.writable {
         return 0;
@@ -885,7 +887,7 @@ fn fs_name(fs: i32) -> &'static str {
 
 /// `disk_select_partition`: find the FAT/exFAT filesystem (the whole
 /// device, or partition `partno` > 0, or the only FAT/exFAT partition) and
-/// set `base` (and `size` to the partition's end). 0, or -1 (said).
+/// set `base` (and `size` to the partition's end). 0, or -1 (reported).
 pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
     let mut ioerr = 0;

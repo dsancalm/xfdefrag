@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! The whole app without the system: the flow and the window through the seam
-//! they use, System. Each engine run is a list of events, and time moves when
-//! the test says so.
+//! The whole app without the system. It runs the flow and the window through
+//! the interface they use, System. Each engine run is a list of events, and
+//! time moves when the test says so.
 
 use i_slint_backend_testing::{init_no_event_loop, mock_elapsed_time, ElementQuery};
 use serde_json::{json, Value};
@@ -20,16 +20,16 @@ use crate::view::View;
 use crate::{AppWindow, State};
 
 pub type Later<T> = Pin<Box<dyn Future<Output = T>>>;
-/// The engine's part in a run: its events, and its exit code or why it could
-/// not start.
+/// The engine's part in a run, that is, its events and its exit code, or why it
+/// could not start.
 pub type Run = Rc<dyn Fn(&[String], &mut dyn FnMut(Value)) -> Result<i32, String>>;
 
-/// An answer that is there at once.
+/// An answer that is available at once.
 pub fn now<T: 'static>(v: T) -> Later<T> {
     Box::pin(async move { v })
 }
 
-/// An answer that the test gives when it wants.
+/// An answer that the test gives when it chooses.
 pub fn later<T: 'static>() -> (async_channel::Sender<T>, Later<T>) {
     let (tx, rx) = async_channel::bounded(1);
     (tx, Box::pin(async move { rx.recv().await.unwrap() }))
@@ -48,22 +48,22 @@ pub struct Fake {
     pub list: Part<bool, Result<Vec<Drive>, String>>,
     pub open: Part<(), Result<(), String>>,
     pub held: Cell<bool>,
-    /// the drive there is under the name of the one chosen
+    /// the drive that now has the name of the one chosen
     pub plugged: RefCell<Identity>,
     pub release: Part<(), Result<(), String>>,
     pub pick: Part<(), Result<Vec<String>, String>>,
     pub state: Cell<Released>,
     pub sizes: RefCell<HashMap<String, u64>>,
-    /// What it takes to know the size of a file.
+    /// Time needed to find out the size of a file.
     pub measure: Part<(), ()>,
-    /// The image is no longer there.
+    /// The image no longer exists.
     pub gone: Cell<bool>,
     pub quits: Cell<u32>,
-    /// how many times the engine was asked to stop
+    /// how many times the engine was asked to stop at once
     pub stops: Cell<u32>,
-    /// the same, after the file it was moving
+    /// how many times it was asked to stop after the file it was moving
     pub gentle_stops: Cell<u32>,
-    /// the name that went with the last question about a drive
+    /// the name included in the last question about a drive
     pub asked_for: RefCell<String>,
 }
 
@@ -113,7 +113,8 @@ impl System for Fake {
         on_event: &mut dyn FnMut(Value),
     ) -> Result<RunEnd, String> {
         let run = self.engine.borrow().clone();
-        // it is never there at once: it runs on another thread
+        // the answer is never immediate, because the real one runs on another
+        // thread
         let mut asked = false;
         poll_fn(|_| match std::mem::replace(&mut asked, true) {
             true => Poll::Ready(()),
@@ -157,7 +158,7 @@ impl System for Fake {
     }
 }
 
-/// A volume of 10 clusters of 1000 bytes: 5 in use, then 5 free.
+/// A volume of 10 clusters of 1000 bytes, with 5 in use followed by 5 free.
 pub fn check(_: &[String], send: &mut dyn FnMut(Value)) -> Result<i32, String> {
     send(
         json!({ "event": "info", "fs": "exFAT", "label": "USB", "cluster_size": 1000,
@@ -200,7 +201,7 @@ impl Bench {
         b
     }
 
-    /// The app as it opens, with the list of drives.
+    /// The app as it starts, with the list of drives.
     pub fn unopened() -> Rc<Self> {
         thread_local!(static READY: () = init_no_event_loop());
         READY.with(|_| {});
@@ -224,7 +225,8 @@ impl Bench {
             asked_for: RefCell::default(),
         });
         let win = AppWindow::new().unwrap();
-        // all of it in view: what is scrolled out of it is not said
+        // tall enough to show everything, because what is scrolled out of view
+        // is not reported
         win.window().set_size(LogicalSize::new(1400.0, 4000.0));
         win.show().unwrap();
         let map = MapPanel::new(&win);
@@ -245,7 +247,7 @@ impl Bench {
         *self.sys().engine.borrow_mut() = Rc::new(f);
     }
 
-    /// Lets everything under way go on until it waits for something else.
+    /// Lets everything in progress go on until it waits for something else.
     pub fn settle(&self) {
         let mut cx = Context::from_waker(Waker::noop());
         for _ in 0..30 {
@@ -262,7 +264,7 @@ impl Bench {
         self.settle();
     }
 
-    /// Starts an action, which goes on as far as it can.
+    /// Starts an action and lets it go on as far as it can.
     pub fn go<F: Future<Output = ()> + 'static>(&self, f: impl FnOnce(Rc<App<Fake>>) -> F) {
         self.sys().spawn(f(self.app.clone()));
         self.settle();
@@ -288,7 +290,8 @@ impl Bench {
     /// The text of the window, as a screen reader finds it.
     pub fn screen(&self) -> String {
         self.settle();
-        // as the event loop would: the dialogs open, or fade and then go
+        // does what the event loop would do: the dialogs open, or fade out and
+        // then disappear
         for _ in 0..2 {
             mock_elapsed_time(Duration::from_millis(500));
         }

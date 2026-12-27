@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// A box to tick, with its label; the tick draws itself.
-// From registry/components/checkbox.slint of shadcn-slint. The app's:
-// `description`, a line of small print below, and `checked`, which only the
-// app's state changes: `toggled` asks for it.
+// A checkbox with its label. The tick is drawn as an animation.
+// From registry/components/checkbox.slint of shadcn-slint. The app adds
+// `description`, a line of small print below, and `checked` is only changed by
+// the app's state (`toggled` requests it).
 
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
@@ -11,10 +11,10 @@ import { SilentText, TypographyVariant } from "text.slint";
 
 export component Checkbox inherits Rectangle {
     in property <bool> checked;
-    /// To the right of the box; a click on it counts too.
+    /// Label on the right of the box. A click on it counts too.
     in property <string> text;
     in property <string> description;
-    /// The user asks for another state: the new value of `checked`.
+    /// The user asks for another state, passed as the new value of `checked`.
     callback toggled(checked: bool);
 
     function toggle() {
@@ -32,7 +32,7 @@ export component Checkbox inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
-        // the area that scrolls to it leaves room for the ring
+        // the scroll area that brings it into view leaves room for the ring
         x: -8px; y: -8px;
         width: parent.width + 16px; height: parent.height + 16px;
         activated => { root.toggle(); }

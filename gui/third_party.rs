@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MIT
-//! What the app carries that others wrote, and its licences: for the app's
-//! licences window (build.rs) and for THIRD-PARTY-NOTICES.md
+//! What the app includes from other authors, and its licences. It is used by
+//! the app's licences window (build.rs) and by THIRD-PARTY-NOTICES.md
 //! (tests/third_party.rs). The crates come from `cargo tree` (normal
-//! dependencies); COMPONENTS is what it does not list. A crate that ships no
-//! licence file takes the one in licenses/<owner>-<repo>.txt (its
-//! repository's), and it fails if there is none.
+//! dependencies), and COMPONENTS lists what it does not show. A crate that
+//! ships no licence file uses the one in licenses/<owner>-<repo>.txt (from its
+//! repository), and the build fails if there is none.
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
-/// Inside the app, besides the crates and Rust's standard library: name with
-/// its version, licence, address and file with its text.
+/// Inside the app, in addition to the crates and Rust's standard library: name
+/// with its version, licence, address and the file with its text.
 pub const COMPONENTS: [[&str; 4]; 6] = [
     [
         "Atkinson Hyperlegible Next 2.001, with tabular figures",
@@ -53,7 +53,7 @@ pub const COMPONENTS: [[&str; 4]; 6] = [
 ];
 
 /// Inside the macOS app: Skia, which skia-bindings downloads already compiled,
-/// and what its libskia.a carries, at the revisions of its DEPS file.
+/// and what its libskia.a includes, at the revisions of its DEPS file.
 pub const SKIA: [[&str; 4]; 7] = [
     [
         "Skia m157",
@@ -102,7 +102,8 @@ pub const SKIA: [[&str; 4]; 7] = [
 /// Something inside the app: its name and its licence texts.
 type Package = (String, Vec<String>);
 
-/// One entry per distinct licence text in the app: who ships it, and the text.
+/// One entry per distinct licence text in the app, with the names of what uses
+/// it and the text.
 pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
     let targets = match os {
         "linux" => LINUX,
@@ -117,7 +118,7 @@ pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
         packages.push((name.to_string(), vec![read(file)]));
     }
 
-    // one entry per distinct text, with every package that ships it
+    // one entry per distinct text, with every package that uses it
     let mut groups: Vec<(Vec<String>, String)> = Vec::new();
     let mut index = HashMap::new();
     for (name, texts) in packages {
@@ -166,17 +167,19 @@ pub struct Crate {
     pub texts: Vec<String>,
 }
 
-/// The crates of other people that the app links. From `cargo tree`: the
-/// resolve of cargo metadata also lists optional dependencies that no enabled
-/// feature turns on.
+/// The crates of other authors that the app links. They come from `cargo tree`,
+/// because the resolve of cargo metadata also lists optional dependencies that
+/// no enabled feature turns on.
 pub fn crates(targets: &[&str]) -> Vec<Crate> {
-    // no colours even with CARGO_TERM_COLOR=always (CI): the output is parsed
+    // no colours even with CARGO_TERM_COLOR=always (CI), because the output is
+    // parsed
     let common = ["--locked", "--color", "never"];
-    // procedural macros run while compiling and stay out of the app; besides,
-    // their dependencies are those of the system that compiles
+    // procedural macros run while compiling and are not part of the app.
+    // Besides, their dependencies are those of the system that compiles
     let edges = "normal,no-proc-macro";
     let tree = ["tree", "-e", edges, "--prefix", "none", "-f", "{p}"];
-    // one at a time: together, each target gets the features of the others too
+    // one at a time, because together each target would also get the features
+    // of the others
     let trees = targets
         .iter()
         .map(|t| run("cargo", &[&tree[..], &common, &["--target", t]].concat()))
@@ -189,7 +192,7 @@ pub fn crates(targets: &[&str]) -> Vec<Crate> {
         let mut words = line.split(' ');
         let (name, version) = (words.next().unwrap(), words.next().unwrap());
         let version = version.strip_prefix('v').unwrap();
-        // "(*)" (listed before) and the folder of our own
+        // "(*)" (already listed) and the folder of our own crates
         let from = words.find(|w| *w != "(*)");
         match from {
             Some(w) if w.starts_with("(/") => continue,
@@ -250,7 +253,7 @@ fn license_files(dir: &Path) -> Vec<PathBuf> {
     ];
     let mut found = files(dir);
     found.retain(|p| LICENSE_FILE.iter().any(|l| name(p).starts_with(l)));
-    // Slint's crates: all their licences but the two not chosen here
+    // Slint's crates include all their licences except the two not chosen here
     // (README.md, License)
     found.extend(files(&dir.join("LICENSES")).into_iter().filter(|p| {
         !name(p).starts_with("gpl-3.0") && !name(p).starts_with("licenseref-slint-software")
@@ -266,9 +269,9 @@ fn vendored(url: &str) -> Option<PathBuf> {
     file.exists().then_some(file)
 }
 
-/// The notices of Rust's standard library, which every Rust program carries:
-/// the page its toolchain ships (who wrote what), the licence files of each
-/// crate in it, and the licences it names without the text.
+/// The notices of Rust's standard library, which every Rust program includes.
+/// They are the page its toolchain ships (with the authors), the licence files
+/// of each crate in it, and the licences it names without the text.
 fn rust_std() -> Vec<Package> {
     let doc = PathBuf::from(run("rustc", &["--print", "sysroot"]).trim()).join("share/doc/rust");
     let page = doc.join("COPYRIGHT-library.html");
@@ -315,7 +318,7 @@ fn rust_std() -> Vec<Package> {
     crates
 }
 
-/// The text of a page of plain markup (COPYRIGHT-library.html).
+/// The text of a page with simple markup (COPYRIGHT-library.html).
 fn html_text(html: &str) -> String {
     let mut text = String::new();
     for (i, part) in html.split('<').enumerate() {

@@ -5,14 +5,14 @@ reader does (a11y.py), checks what the engine and udisks2 were asked to do,
 and saves screenshots at 2x (2080 x 1360).
 
 The drives are loop devices on images made with rust/eq/mkimg.py, served
-by fake_udisks.py on a private D-Bus, where fake_portal.py is the desktop: the
-file chooser, dark or light, less motion. The engine is the real one, inside
-the app; slow_writes.so slows the app's writes down enough to catch the work
-in progress.
+by fake_udisks.py on a private D-Bus, where fake_portal.py acts as the desktop
+(file chooser, dark or light, less motion). The engine is the real one, inside
+the app, and slow_writes.so slows down the app's writes enough to capture the
+work in progress.
 
-Needs root (losetup), Xvfb, xdotool, ImageMagick (import), at-spi2-core,
+It needs root (losetup), Xvfb, xdotool, ImageMagick (import), at-spi2-core,
 exfatprogs, a C compiler, and the distribution's python3 with python3-dbus and
-python3-gi, which is the one to run this with.
+python3-gi, which has to run this script.
 
     shots.py APP IMAGES OUT [--lang es|en] [--theme light|dark]
 
@@ -81,7 +81,8 @@ class Env:
         self.preload = {"LD_PRELOAD": so}
         if os.path.isdir(os.path.join(self.args.images, "journal")):
             shutil.copytree(os.path.join(self.args.images, "journal"), self.env["XFDEFRAG_STATE_DIR"])
-        # the browser: an xdg-open that writes down the address it was given
+        # the browser, replaced by an xdg-open that writes down the address it
+        # receives
         bin_dir = os.path.join(self.tmp, "bin")
         os.makedirs(bin_dir)
         self.opened = os.path.join(self.tmp, "opened.log")
@@ -102,7 +103,7 @@ class Env:
                           "sss", (ns, key, json.dumps(value)))
 
     def pick(self, *paths):
-        """What the user chooses the next times in the file dialog; nothing: they cancel."""
+        """Files the user will choose in the file dialog from now on. With none, they cancel."""
         with open(self.picks, "w") as f:
             f.write("\n".join(paths))
 
@@ -135,7 +136,7 @@ class Env:
         return open(self.log).read().split("\n")[:-1]
 
     def looks(self):
-        """How many times the drives were asked for."""
+        """How many times the drives were requested."""
         return len(open(self.log + ".looks").readlines())
 
     def awake(self):
@@ -150,7 +151,7 @@ class Env:
         return s
 
     def stop_app(self, s, closed=False):
-        """Closes the window, with nothing going on: it does not ask."""
+        """Closes the window with no work in progress, so it does not ask."""
         if not closed:  # the window closed itself
             close_window(self, s)
         expect(s.proc.wait(20) == 0, "the app ended with %s" % s.proc.returncode)
@@ -201,7 +202,8 @@ def pick_gap(e, s, args, tx, suffix, dev):
     fits = [g for g in gaps if g[1] >= n]
     nth = fits.index(min(fits, key=lambda g: (g[1], g[0]))) + 1
     s.wait_text(tx("Hueco %d de los %d donde cabe", "Gap %d of the %d it fits in") % (nth, len(fits)))
-    # the last cell of the map that reaches one of those gaps: far from the one proposed
+    # the last cell of the map that covers one of those gaps, far from the one
+    # proposed
     per = -(-fs.ncl // 2048)
     clickable = [c for c in range(-(-fs.ncl // per)) if any(g[0] < 2 + (c + 1) * per and g[0] + g[1] > 2 + c * per for g in fits)]
     cell = clickable[-1]
@@ -214,7 +216,7 @@ def pick_gap(e, s, args, tx, suffix, dev):
     x += (w - cols * pitch) / 2
     at = lambda c: (x + (c % cols + .5) * pitch, y + (c // cols + .5) * pitch)
     other = next(c for c in range(cell, -1, -1) if c not in clickable)
-    def shape(c):  # it follows from the second movement on
+    def shape(c):  # the pointer is followed from the second movement on
         s.mouse(*at(c))
         time.sleep(0.2)
         s.mouse(*at(c + .1))
@@ -232,12 +234,13 @@ def pick_gap(e, s, args, tx, suffix, dev):
     want = min((g for g in fits if g[0] < hi and g[0] + g[1] > lo), key=lambda g: (g[1], g[0]))[0]
     expect(got == list(range(want, want + n)), "cell %d: copied to %s, not to %d" % (cell, got, want))
     s.click(tx("Analizar otra vez", "Analyze again"))
-    # the analysis screen, once the new check is over (the old one shows meanwhile)
+    # the analysis screen, once the new check is over (the old one is shown
+    # meanwhile)
     s.wait(lambda: s.find(tx("Desfragmentar…", "Defragment…")), 120)
 
 
 def shot(s, out, name, settle=1):
-    """`settle`: for the map and the transitions to end; less where the app works on."""
+    """`settle` lets the map and the transitions end. It is shorter where the app keeps working."""
     time.sleep(settle)
     path = os.path.join(out, name + ".png")
     s.screenshot(path)
@@ -245,7 +248,7 @@ def shot(s, out, name, settle=1):
 
 
 def focus(s):
-    """The name of what has the keyboard."""
+    """The name of the element that has the keyboard focus."""
     n = s.focused()
     return n and n.name
 
@@ -256,16 +259,16 @@ def expect(cond, what):
 
 
 def copy_queue(e, s, tx, args, suffix, copied):
-    """Several files at once, after `copied` (host path) was copied alone:
-    the queue says what cannot go, skips a file that fails for a reason of its
-    own, and stopping leaves the rest in it. Returns {path on the drive: host
-    file} and the paths that must not be there."""
+    """Several files at once, after `copied` (host path) was copied alone.
+    The queue shows what cannot be copied and skips a file that fails for a
+    reason of its own, and stopping keeps the rest in the queue. Returns {path
+    on the drive: host file} and the paths that must not be there."""
     took_away = tx("Quitar ", "Remove "), tx(" de la cola", " from the queue")
 
     def rows():
-        """The queue from the top to the end: where it is out of sight, it is not in the tree."""
+        """Reads the queue from the top to the end, because rows out of view are not in the tree."""
         seen = s.all("button", took_away[1])
-        return s.down(seen[len(seen) // 2]) if seen else ()  # the first one may be half out of the list
+        return s.down(seen[len(seen) // 2]) if seen else ()  # the first one may be partly out of the list
 
     def queue():
         names = {}
@@ -313,7 +316,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07d-cola-repetido" + suffix)
     remove(small.upper())
     s.wait(lambda: queue() == [big, iso, mid, small] and ready(), 15, "%s still in the queue" % small.upper())
-    # more than fits: one that fits alone, but not with the others
+    # more than fits: a file that fits alone, but not with the others
     with open(os.path.join(other, "z.img"), "wb") as f:
         f.truncate(80_000_000)
     pick(os.path.join(other, "z.img"), "z.img")
@@ -323,11 +326,11 @@ def copy_queue(e, s, tx, args, suffix, copied):
     top()
     shot(s, args.out, "07e-cola" + suffix)
 
-    # iso is on the drive already: skipped, and the ones after it are copied
+    # iso is already on the drive, so it is skipped and the next ones are copied
     copy_now(s, tx)
     s.wait_text(tx("1 de 4", "1 of 4"))
     shot(s, args.out, "07f-cola-progreso" + suffix, 0.25)
-    # nor does the computer get to sleep between one file and the next
+    # the computer does not go to sleep between one file and the next either
     done = tx("Copiados 3 de 4 archivos", "Copied 3 of 4 files")
     asleep, end = threading.Event(), threading.Event()
 
@@ -345,17 +348,18 @@ def copy_queue(e, s, tx, args, suffix, copied):
     shot(s, args.out, "07g-cola-hecha" + suffix)
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == [iso], 10, "only the one that failed is still in the queue")
-    with open(copied, "r+b") as f:  # other bytes: check_copies looks for them
+    with open(copied, "r+b") as f:  # different bytes, which check_copies looks for
         f.write(os.urandom(100_000))
     time.sleep(0.6)
     s.click(tx("Reemplazar y copiar", "Replace and copy"))
     s.wait_text(tx("No reemplazar", "Don’t replace"))
     shot(s, args.out, "07g2-reemplazar" + suffix)
-    s.key("Tab", "Return")  # the question starts on the button that keeps the file
+    s.key("Tab", "Return")  # the initial focus of the question is on the button that keeps the file
     s.wait_text(tx("Copiado en una pieza", "Copied in one piece"), 300)
     s.wait(lambda: not s.find(tx("No reemplazar", "Don’t replace")), 3, "the question is still over the window")
 
-    # stopped in the second of three: the first stays, the others wait
+    # stopped during the second of three. The first stays on the drive and the
+    # others wait in the queue
     parts = ["a.bin", "b.bin", "c.bin"]
     for i, n in enumerate(parts):
         with open(os.path.join(other, n), "wb") as f:
@@ -364,7 +368,7 @@ def copy_queue(e, s, tx, args, suffix, copied):
     for n in parts:
         pick(os.path.join(other, n), n)
     slower = e.env["XFDEFRAG_SLOW_FILE"]
-    open(slower, "w").close()  # from the start: at full speed the second is over before Stop is pressed
+    open(slower, "w").close()  # from the start, because at full speed the second is over before Stop is pressed
     copy_now(s, tx)
     s.wait_text(tx("2 de 3", "2 of 3"))
     s.click(tx("Detener", "Stop"))
@@ -376,15 +380,16 @@ def copy_queue(e, s, tx, args, suffix, copied):
     s.click(tx("Volver a la cola", "Back to the queue"))
     s.wait(lambda: queue() == parts[1:], 10, "the ones not copied are still in the queue")
 
-    # the drive fails in the second of three: the repair screen says that the
-    # first was copied, and after the repair the rest are still in the queue
+    # the drive fails during the second of three. The repair screen says that
+    # the first was copied, and after the repair the rest are still in the queue
     with open(os.path.join(other, "d.bin"), "wb") as f:
         f.write(os.urandom(9_000_000))
     pick(os.path.join(other, "d.bin"), "d.bin")
     open(slower, "w").close()
     copy_now(s, tx)
-    # 9, 8 and 7 MB: the second goes from 37 % to 70 %. Halfway its journal is
-    # open; before, there is nothing to repair, and after, it is on the drive
+    # with 9, 8 and 7 MB, the second goes from 37 % to 70 %. Halfway through,
+    # its journal is open. Before that there is nothing to repair, and after it
+    # the file is already on the drive
     s.wait(lambda: percent(s) >= 45)
     open(e.env["XFDEFRAG_FAIL_FILE"], "w").close()
     os.remove(slower)
@@ -405,25 +410,26 @@ def copy_queue(e, s, tx, args, suffix, copied):
 
 
 def copy_now(s, tx):
-    # its first half second takes no click: a double click on the button before ends on this one
+    # its first half second takes no click, because the double click on the
+    # previous button ends on this one
     time.sleep(0.6)
     s.click(tx("Copiar en una pieza", "Copy in one piece"))
 
 
 def percent(s):
-    """What the progress bar says to a screen reader; -1 if there is none."""
+    """The value a screen reader gets from the progress bar, or -1 if there is no bar."""
     bars = s.all("progress")
     try:
         return s.value(bars[0]) if bars else -1
     except dbus.DBusException:
-        return -1  # it has just gone
+        return -1  # it has just disappeared
 
 
 IGNORE = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda *_: 0)
 
 
 def close_window(e, s):
-    """As the window's close button does (WM_DELETE_WINDOW)."""
+    """Does the same as the window's close button (WM_DELETE_WINDOW)."""
     # what a window manager sends; there is none here, and xdotool cannot
     c, long = ctypes, ctypes.c_ulong
     x = c.CDLL("libX11.so.6")
@@ -447,8 +453,8 @@ def close_window(e, s):
 
 def cannot_be_undone(e, tx, args, suffix):
     """Closing in the middle of a run stops it before the drive is mounted
-    again, and what the window says when it is closed while formatting, or
-    when that fails half-way."""
+    again. It also checks what the window says when it is closed while
+    formatting, or when the format fails halfway."""
     slower, failing = e.env["XFDEFRAG_SLOW_FILE"], e.env["XFDEFRAG_FAIL_FILE"]
     sd = e.loop("sd.img")
     e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
@@ -456,7 +462,7 @@ def cannot_be_undone(e, tx, args, suffix):
     s.wait_text("SD_CAMARA")
 
     def dialog(title):
-        """All that the question on top says."""
+        """All the text of the question on top."""
         s.wait_text(title, 30)
         return "\n".join(n.name + "\n" + n.desc for n in s.under(next(n for n in s.nodes() if title in n.name)))
 
@@ -479,7 +485,7 @@ def cannot_be_undone(e, tx, args, suffix):
     said = dialog(tx("¿Detener y cerrar?", "Stop and close?"))
     expect(tx("quedan enteros", "intact") in said, said)
     shot(s, args.out, "09c-cerrar-trabajando" + suffix)
-    # nothing is stopped or mounted until it is answered
+    # nothing is stopped or mounted until the question is answered
     expect(e.awake() and not any(c.startswith("mount") for c in e.calls()), e.calls())
     s.click(tx("Detener y cerrar", "Stop and close"))
     os.remove(slower)
@@ -497,7 +503,8 @@ def cannot_be_undone(e, tx, args, suffix):
     s.wait_text("SD_CAMARA")
     s.click("SD_CAMARA")
     s.wait_text(tx("Copiar archivos en una pieza", "Copy files in one piece"), 60)
-    # closing in the middle of a format promises nothing about the files
+    # the question about closing in the middle of a format promises nothing
+    # about the files
     open(slower, "w").close()
     format_it()
     close_window(e, s)
@@ -508,7 +515,7 @@ def cannot_be_undone(e, tx, args, suffix):
     os.remove(slower)
     s.wait_text(tx("Unidad formateada", "Drive formatted"), 120)
 
-    # a format that fails: the files it erased are not shown again
+    # when a format fails, the files it erased are not shown again
     open(slower, "w").close()
     format_it()
     open(failing, "w").close()
@@ -525,7 +532,7 @@ def cannot_be_undone(e, tx, args, suffix):
 
 
 def check_copies(img, on_drive, absent):
-    """Each file is on the image, whole and in one piece (tests/fsinspect.py,
+    """Checks that each file is on the image, intact and in one piece (tests/fsinspect.py,
     not the engine), and the system's fsck finds nothing."""
     sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
     import fsinspect
@@ -577,7 +584,7 @@ def main():
         expect(os.path.exists(e.opened) and open(e.opened).read() == "https://github.com/dsancalm/xfdefrag\n",
                "the GitHub button did not open the repository")
 
-        # Cancelled password: straight back to the list, nothing changed
+        # Cancelled password: back to the list, with nothing changed
         s.click(tx("Sin nombre", "No name"))
         for _ in range(100):
             if e.calls():
@@ -616,22 +623,24 @@ def main():
         expect(set(e.awake()) == {"XFDefrag flags=4"}, e.awake())  # no sleep while it works
         s.wait(lambda: focus(s) == tx("Desfragmentando", "Defragmenting"), 5, "the focus on the heading")
         shot(s, args.out, "04-progreso" + suffix, 0.25)
-        # held until going back to the list: the password was asked once
+        # held until going back to the list, so the password was asked once
         s.wait_text(tx("La unidad se vuelve a montar cuando vuelvas", "The drive is mounted again when you go back"), 600)
         for _ in range(100):
             if not e.awake():
                 break
             time.sleep(0.1)
-        expect(e.awake() == [], e.awake())  # the drive is still held, but it may sleep
+        expect(e.awake() == [], e.awake())  # the drive is still held, but the computer may sleep
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
         expect(len([c for c in e.calls() if c.startswith("open")]) == 1, e.calls())
         shot(s, args.out, "05-resultado" + suffix)
         # analyzing again asks for nothing
         s.click(tx("Analizar otra vez", "Analyze again"))
-        # the analysis screen, once the new check is over (the old one shows meanwhile)
+        # the analysis screen, once the new check is over (the old one is shown
+        # meanwhile)
         s.wait(lambda: s.find(tx("Desfragmentar…", "Defragment…")), 120)
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())
-        # the free space cannot be gathered any more: no empty plan to start
+        # the free space cannot be gathered any more, so no empty plan is
+        # offered
         s.click(tx("Desfragmentar…", "Defragment…"))
         s.wait_text(tx("No hay nada que hacer", "Nothing to do"), 120)
         s.click(tx("Análisis", "Analysis"))
@@ -665,7 +674,7 @@ def main():
         expect(e.calls() == ["unmount " + pen, "open rw flags=128 " + pen], e.calls())  # still held
         s.click(tx("Análisis", "Analysis"))
 
-        # Stop half way on the other drive: 04b stopping, 05b stopped
+        # Stop halfway on the other drive: 04b stopping, 05b stopped
         s.click(tx("Unidades", "Drives"))
         s.wait_text("SD_CAMARA")
         expect(e.calls()[-1] == "mount " + pen, e.calls())  # mounted again on Back
@@ -689,7 +698,7 @@ def main():
         s.wait_text(tx("Detenido antes de terminar", "Stopped before finishing"), 120)
         expect(e.calls() == ["unmount " + sd, "open rw flags=128 " + sd], e.calls())
         shot(s, args.out, "05b-resultado-detenido" + suffix)
-        # "Carry on" opens a fresh plan for what is left
+        # "Carry on" opens a new plan for what is left
         s.click(tx("Seguir desfragmentando", "Carry on defragmenting"))
         s.wait_text(tx("Revisa el plan", "Review the plan"), 120)
         e.stop_app(s)
@@ -706,7 +715,8 @@ def main():
         s.wait_text(tx("Hay que repararla", "It needs repairing"))
         expect(e.calls() == ["unmount " + intr, "open rw flags=128 " + intr], e.calls())
         shot(s, args.out, "06-recuperar" + suffix)
-        # Going back to the list must not mount it while a move is half-done
+        # Going back to the list must not mount the drive while a move is half
+        # done
         s.click(tx("Unidades", "Drives"))
         s.wait_text("CAMARA2")
         expect(not any(c.startswith("mount") for c in e.calls()), e.calls())
@@ -743,7 +753,8 @@ def main():
         shot(s, args.out, "06d-reparada" + suffix)
         e.stop_app(s)
 
-        # ---- a drive without moving parts (the engine is told so: testing only)
+        # ---- a drive without moving parts (the engine is told so, only in
+        # tests)
         e.env["XFDEFRAG_MEDIA"] = "solid"
         e.udisks([{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}])
         s = e.app()
@@ -772,7 +783,7 @@ def main():
         expect(any("64 KB" in n.name + n.desc for n in s.under(s.all("combobox")[0])), "64 KB is not the size offered")
         s.fill(s.all("entry")[0], "Nueva")
         shot(s, args.out, "08-formatear" + suffix)
-        # the cluster sizes: FAT32 has none above 64 KB
+        # the cluster sizes. FAT32 has none above 64 KB
         s.act(s.all("combobox")[0])
         s.wait(lambda: any(n.name == "1 MB" for n in s.nodes()), 5)
         shot(s, args.out, "08b-formatear-clusteres" + suffix)
@@ -804,13 +815,13 @@ def main():
         s = e.app()
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
         shot(s, args.out, "01b-unidades-vacio" + suffix, 2)
-        # plugged in, then pulled out, with nobody touching the window (the
-        # stand-in is another process each time: udisks2 restarted, too)
+        # plugged in and then unplugged, with nobody touching the window (each
+        # time the stand-in is a new process, as if udisks2 had restarted)
         plugged = [{"device": sd, "removable": True, "mounted_at": "/media/usuario/SD_CAMARA"}]
         e.udisks(plugged)
         s.wait_text("SD_CAMARA", 10)
-        # a look finds nothing new: the row is the same, not drawn again (it
-        # would lose the keyboard)
+        # a new look finds no changes, so the row is the same and is not drawn
+        # again (it would lose the keyboard focus)
         for _ in range(20):
             if "SD_CAMARA" in (focus(s) or ""):
                 break
@@ -821,7 +832,8 @@ def main():
         expect("SD_CAMARA" in (focus(s) or ""), "the list is drawn again at every look: %s" % s.focused())
         e.udisks([])
         s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 10)
-        # Tab and screen readers carry on from the heading, not from nowhere
+        # Tab and screen readers continue from the heading instead of starting
+        # over
         s.wait(lambda: focus(s) == tx("Elige una unidad", "Choose a drive"), 5)
         e.stop_app(s)
         print("udisks calls ok; screenshots in", args.out)

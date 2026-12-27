@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The app's texts in Spanish (Spain and Latin America) and English, and how
-//! each language writes numbers, sizes and times. Two languages of our own, no
-//! library: Spanish for any es-*, English otherwise (`set_lang`).
+//! each language writes numbers, sizes and times. It uses its own tables
+//! instead of a library. The texts are in Spanish for any es-* and in English
+//! otherwise (`set_lang`).
 
 use std::cell::Cell;
 
@@ -12,7 +13,7 @@ pub enum Lang {
 }
 
 thread_local! {
-    /// Of the window's thread, the only one that shows anything.
+    /// It belongs to the window's thread, the only one that shows anything.
     static LANG: Cell<Lang> = const { Cell::new(Lang::Es) };
 }
 
@@ -20,7 +21,7 @@ pub fn set_lang(l: Lang) {
     LANG.set(l);
 }
 
-/// A text by its key; the key itself if there is none.
+/// A text by its key, or the key itself if there is no such text.
 pub fn t(key: &str) -> &str {
     match TEXTS.iter().find(|(k, ..)| *k == key) {
         Some((_, es, en)) => match LANG.get() {
@@ -49,8 +50,8 @@ pub fn tn(n: u64, one: &str, many: &str) -> String {
     tv(if n == 1 { one } else { many }, &[("n", num(n as f64))])
 }
 
-/// `n` with between `min` and `max` decimals, as Intl.NumberFormat wrote it:
-/// it rounds the shortest decimal that is `n`, halves away from zero.
+/// `n` with between `min` and `max` decimals, as Intl.NumberFormat wrote it. It
+/// rounds the shortest decimal equal to `n`, with halves away from zero.
 fn decimal(n: f64, min: usize, max: usize) -> String {
     let s = format!("{}", n.abs());
     let (whole, frac) = s.split_once('.').unwrap_or((&s, ""));
@@ -76,7 +77,7 @@ fn decimal(n: f64, min: usize, max: usize) -> String {
     while frac.len() > min && frac.ends_with('0') {
         frac = &frac[..frac.len() - 1];
     }
-    // Spanish leaves four figures together: 1234, but 12.345
+    // Spanish does not separate four figures: 1234, but 12.345
     let (group, point, together) = match LANG.get() {
         Lang::Es => ('.', ',', 4),
         Lang::En => (',', '.', 3),
@@ -117,8 +118,8 @@ pub fn bytes(b: f64) -> String {
     format!("{} {}", decimal(v, digits, digits), UNITS[u])
 }
 
-/// Cluster and cell sizes are powers of two: shown as people know them
-/// from formatting a drive (4 KB, 128 KB, 32 MB), in binary units.
+/// Cluster and cell sizes are powers of two. They are shown as in the format
+/// dialogs people know (4 KB, 128 KB, 32 MB), in binary units.
 pub fn block_size(b: f64) -> String {
     let mut u = 0;
     let mut v = b;
@@ -130,7 +131,7 @@ pub fn block_size(b: f64) -> String {
     format!("{} {}", decimal(v, digits, digits), UNITS[u])
 }
 
-/// Elapsed time: 3:08, or 1:02:03 past an hour.
+/// Elapsed time: 3:08, or 1:02:03 after one hour.
 pub fn duration(sec: f64) -> String {
     let s = sec.max(0.0) as u64;
     let (h, m, s) = (s / 3600, s % 3600 / 60, s % 60);
@@ -158,7 +159,7 @@ pub fn roughly(sec: f64) -> String {
     }
 }
 
-/// An estimate that is seen counting down: 45 s, 2 min 5 s or 1 h 20 min 5 s.
+/// An estimate shown as a countdown: 45 s, 2 min 5 s or 1 h 20 min 5 s.
 pub fn countdown(sec: f64) -> String {
     let s = sec.ceil().max(1.0) as u64;
     match (s / 3600, s % 3600 / 60, s % 60) {
@@ -168,20 +169,22 @@ pub fn countdown(sec: f64) -> String {
     }
 }
 
-/// A part of one: 12,5 % in Spanish (its space does not break), 12.5% in English.
+/// A fraction as a percentage: 12,5 % in Spanish (with a non-breaking space),
+/// 12.5% in English.
 pub fn percent(p: f64) -> String {
     percent_with(p, 0)
 }
 
-/// The one that runs: always with its decimal below 10 %, so that it does not
-/// jump between 1,9 % and 2 %.
+/// The percentage of the work in progress. It always has a decimal below 10 %,
+/// so that its width does not change between 1,9 % and 2 %.
 pub fn running_percent(p: f64) -> String {
     percent_with(p, (p > 0.0 && p < 0.1) as usize)
 }
 
 fn percent_with(p: f64, digits: usize) -> String {
-    // the point is moved, not multiplied: 0.07 * 100 is 7.000000000000001
-    // INFALLIBLE: a part of a total that is not 0, so a finite number
+    // the point is moved instead of multiplying, because 0.07 * 100 is
+    // 7.000000000000001
+    // INFALLIBLE: a fraction of a total that is not 0, so it is a finite number
     let hundred: f64 = format!("{p}e2").parse().unwrap();
     let space = match LANG.get() {
         Lang::Es => "\u{a0}",
@@ -546,7 +549,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("format.askBody", "Se formatea en {a} con clústeres de {b}. No se puede deshacer.", "It is formatted as {a} with {b} clusters. This can’t be undone."),
     ("format.askKeep", "Cancelar", "Cancel"),
     ("format.askGo", "Borrar y formatear", "Erase and format"),
-    // Closing with work going
+    // Closing with work in progress
     ("close.title", "¿Detener y cerrar?", "Stop and close?"),
     ("close.body", "XFDefrag deshace el movimiento en curso, deja la unidad en orden y se cierra. Los archivos quedan enteros.", "XFDefrag undoes the move in progress, leaves the drive in order and closes. Your files stay intact."),
     ("close.copying", "XFDefrag borra lo que lleva copiado de este archivo, deja la unidad en orden y se cierra. Los demás quedan enteros.", "XFDefrag deletes what it has copied of this file, leaves the drive in order and closes. The others stay intact."),
@@ -607,10 +610,10 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("err.plan_changed", "La unidad cambió desde que se calculó el plan, así que XFDefrag se detuvo antes de empezar. Vuelve a analizarla.", "The drive changed after the plan was worked out, so XFDefrag stopped before starting. Analyze it again."),
     ("err.crashed", "El trabajo se cortó de repente por un fallo de XFDefrag.", "The job stopped suddenly because of a bug in XFDefrag."),
     ("err.error", "Error inesperado.", "Unexpected error."),
-    // Only in this app: the file chooser is the system's
+    // Only in this app, because the file chooser belongs to the system
     ("drives.imageError", "No se pudo abrir la imagen", "Couldn’t open the image"),
     ("err.no_dialog", "El sistema no tiene con qué mostrar el selector de archivos. Instala xdg-desktop-portal o zenity y prueba otra vez.", "The system has nothing to show a file chooser with. Install xdg-desktop-portal or zenity and try again."),
-    // The menu of the right button, in the name of a drive
+    // The right-click menu in the drive name field
     ("edit.cut", "Cortar", "Cut"),
     ("edit.copy", "Copiar", "Copy"),
     ("edit.paste", "Pegar", "Paste"),
@@ -630,15 +633,17 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("menu.close", "Cerrar ventana", "Close Window"),
 ];
 
-/// Where what was typed takes to in a list: the next one after `at` that starts
-/// with it, or whose last part does (folders are whole paths). A letter again
-/// goes on to the one after; an empty text is never chosen. -1: none;
-/// -2: none, and the last key writes nothing.
+/// The position in a list that matches the typed text. It is the next item
+/// after `at` that starts with it, or whose last part does (folders are whole
+/// paths). Repeating a letter goes on to the next match, and an empty text is
+/// never chosen. It returns -1 if there is none, and -2 if there is none and
+/// the last key writes nothing.
 pub fn seek<S: AsRef<str>>(texts: &[S], typed: &str, at: i32) -> i32 {
-    // the keys that write nothing come as control characters or from the private area
+    // the keys that write nothing arrive as control characters or from the
+    // private area
     let nothing = |c: &char| c.is_control() || ('\u{e000}'..='\u{f8ff}').contains(c);
     if typed.chars().last().is_some_and(|c| nothing(&c)) {
-        return -2; // an arrow after some letters moves by itself
+        return -2; // an arrow after some letters moves on its own
     }
     let typed: Vec<char> = typed.chars().filter(|c| !nothing(c)).collect();
     let Some(first) = typed.first() else {
@@ -665,12 +670,12 @@ mod tests {
     #[test]
     fn typing_goes_to_the_next_one_that_starts_so() {
         let folders = ["/ (top folder)", "/Books", "/Books/Maps", "/Music", ""];
-        // once and again: each one in turn, round to the first
+        // repeating it selects each one in turn, back to the first
         assert_eq!([0, 2, 3].map(|at| seek(&folders, "m", at)), [2, 3, 2]);
         assert_eq!(seek(&folders, "mm", 2), 3);
-        // more letters stay on the one that still fits
+        // more letters stay on the current item while it still matches
         assert_eq!([seek(&folders, "mu", 3), seek(&folders, "/bo", 0)], [3, 1]);
-        // Shift, an arrow and a letter that starts none move nothing
+        // Shift, an arrow or a letter that starts no item changes nothing
         assert_eq!(
             ["\u{10}", "\u{f701}", "z", ""].map(|k| seek(&folders, k, 1)),
             [-2, -2, -1, -1]
@@ -680,7 +685,7 @@ mod tests {
         assert_eq!(seek::<&str>(&[], "a", 0), -1);
     }
 
-    /// What Intl.NumberFormat wrote in the app before this one, value by value.
+    /// What Intl.NumberFormat wrote in the previous app, value by value.
     #[test]
     fn numbers_are_written_as_each_language_does() {
         let same = |what: [String; 9], want: [&str; 9]| assert_eq!(what, want);
@@ -689,7 +694,7 @@ mod tests {
                 num(1234.0),
                 num(12345.0),
                 bytes(999.0),
-                bytes(1250.0), // the half goes up
+                bytes(1250.0), // halves round up
                 bytes(99_950_000.0),
                 bytes(64e9),
                 block_size(1536.0),
@@ -709,7 +714,7 @@ mod tests {
             "12,3\u{a0}%",
         ];
         same(all(), es);
-        // the figure that runs keeps its width from 1,9 % to 2 %
+        // the percentage keeps its width from 1,9 % to 2 %
         let run = [0.0, 0.02, 0.1].map(running_percent);
         assert_eq!(run, ["0\u{a0}%", "2,0\u{a0}%", "10\u{a0}%"]);
         set_lang(Lang::En);
@@ -741,7 +746,8 @@ mod tests {
         }
     }
 
-    /// A key that is not there would show as it is: no compiler sees it.
+    /// A missing key would be shown as it is, and the compiler does not detect
+    /// it.
     #[test]
     fn every_text_that_the_screens_and_the_code_ask_for_is_there() {
         fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -757,7 +763,7 @@ mod tests {
         let mut all = vec![];
         files(&here.join("src"), &mut all);
         files(&here.join("ui"), &mut all);
-        // what the first part of a key can be: "drives", "err"…
+        // the possible first parts of a key: "drives", "err"…
         let areas: Vec<_> = TEXTS.iter().map(|t| t.0.split('.').next()).collect();
         let is_key = |s: &str| {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_';
@@ -769,7 +775,7 @@ mod tests {
             let Ok(text) = std::fs::read_to_string(f) else {
                 continue;
             };
-            // what is asked for by name, even if no text is left of its first part
+            // keys used by name, even if no text is left with that first part
             for call in ["Fmt.t(", " t(", "(t("] {
                 let asked = text.split(call).skip(1).filter_map(|s| s.strip_prefix('"'));
                 for key in asked.filter_map(|s| s.split('"').next()) {

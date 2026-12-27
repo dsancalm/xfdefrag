@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! Keeps the computer from sleeping for lack of activity while the engine
-//! works. The screen may still turn off (Xfce keeps it on too) and closing
-//! the lid still sleeps; some Linux desktops also hold back or confirm the
-//! Suspend button. Best effort: without it the run goes on all the same.
+//! Keeps the computer from sleeping due to inactivity while the engine works.
+//! The screen may still turn off (Xfce keeps it on too) and closing the lid
+//! still suspends the computer. Some Linux desktops also delay the Suspend
+//! button or ask for confirmation. This is best effort. If it fails, the run
+//! goes on all the same.
 
-/// Held during a run; the system may sleep again once it is dropped (or the
-/// app dies, however it dies). Taken by this process, not by caffeinate: an
-/// app with an assertion of its own is not put in App Nap either, which
-/// would slow the engine down with the window hidden.
+/// Held during a run. The system may sleep again once it is dropped or the app
+/// dies, however it dies. This process takes it directly instead of using
+/// caffeinate because App Nap does not affect an app with an assertion of its
+/// own, and App Nap would slow the engine down while the window is hidden.
 #[cfg(target_os = "macos")]
 pub struct Awake(u32);
 
@@ -53,14 +54,14 @@ impl Drop for Awake {
 #[cfg(target_os = "linux")]
 use zbus::{block_on, connection::Builder, Connection};
 
-/// What holds the inhibition: the connection it was asked on (the desktop
-/// drops it when that closes) or logind's descriptor.
+/// What keeps the inhibition active: either the connection used to ask for it
+/// (the desktop removes it when the connection closes) or logind's descriptor.
 #[cfg(target_os = "linux")]
 pub type Awake = Box<dyn Send>;
 
 #[cfg(target_os = "linux")]
 pub fn stay_awake() -> Option<Awake> {
-    // a service that does not answer must not hold the run back
+    // a service that does not answer must not delay the run
     let connect = |b: Builder<'static>| {
         block_on(b.method_timeout(std::time::Duration::from_secs(5)).build()).ok()
     };
@@ -78,9 +79,9 @@ fn why() -> &'static str {
     }
 }
 
-/// The desktops suspend on their own when idle and do not all look at
-/// logind's idle locks, so they are asked first: GNOME, Cinnamon and MATE by
-/// the first name; KDE and Xfce by the second.
+/// Desktops suspend on their own when idle and not all of them check logind's
+/// idle locks, so they are asked first. GNOME, Cinnamon and MATE use the first
+/// name, and KDE and Xfce the second.
 #[cfg(target_os = "linux")]
 fn ask_desktop(c: Connection) -> Option<Awake> {
     const SUSPEND: u32 = 4; // not 8 (idle), which keeps the screen on too
@@ -106,8 +107,8 @@ fn ask_desktop(c: Connection) -> Option<Awake> {
     Some(Box::new(c))
 }
 
-/// Without such a desktop, only logind can suspend an idle computer
-/// (IdleAction), or a program that follows its locks.
+/// Without such a desktop, only logind (IdleAction) or a program that respects
+/// its locks can suspend an idle computer.
 #[cfg(target_os = "linux")]
 fn ask_logind(c: Connection) -> Option<Awake> {
     let reply = block_on(c.call_method(
@@ -126,7 +127,7 @@ fn ask_logind(c: Connection) -> Option<Awake> {
 mod tests {
     use super::*;
 
-    /// The system itself lists the assertion while it is held, and no longer
+    /// The system itself lists the assertion while it is held, and removes it
     /// once the run is over.
     #[test]
     fn the_mac_does_not_idle_sleep_while_held() {
@@ -158,7 +159,7 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::sync::mpsc::{channel, Sender};
 
-    /// A private bus, as the desktop's or the system's.
+    /// A private bus that stands in for the desktop's or the system's.
     struct Bus(Child, String);
 
     impl Bus {
@@ -216,8 +217,8 @@ mod tests {
         }
     }
 
-    /// Whether the connection that asked goes away: the desktop then drops
-    /// what it asked for.
+    /// Whether the connection that asked closes, which makes the desktop remove
+    /// the inhibition.
     fn gone(bus: &Bus, name: &str) -> bool {
         let c = block_on(bus.builder().build()).unwrap();
         let there = || {
@@ -271,7 +272,7 @@ mod tests {
         assert!(rx.try_recv().is_ok());
     }
 
-    /// With no desktop to ask, the lock is logind's: held while its
+    /// With no desktop to ask, the lock is logind's, and it is held while its
     /// descriptor is open.
     #[test]
     fn logind_holds_the_lock_when_no_desktop_answers() {

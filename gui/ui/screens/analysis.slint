@@ -13,7 +13,7 @@ import { Reading } from "../parts/reading.slint";
 import { Rise } from "../parts/rise.slint";
 
 export component Analysis inherits Side {
-    // each state comes in as a screen of its own, and takes the focus
+    // each state appears as its own screen, and takes the focus
     if State.fault.title != "": SideText {
         Rise { FaultBox { fault: State.fault; grab: true; } }
         for remark[i] in State.remarks: Rise { order: i + 1; Rectangle { height: 12px; } Typography { variant: TypographyVariant.muted; text: remark; } }
@@ -40,11 +40,13 @@ export component Analysis inherits Side {
             changed fit => { Act.fit-files(self.fit); }
             init => { Act.fit-files(self.fit); }
             Rectangle {
-                // «see fewer»: it folds first, and then the rows go
+                // with «see fewer», the list folds first and the rows are
+                // removed afterwards
                 property <bool> folding: State.folding;
                 property <float> fold: folding ? 1 : 0;
                 animate fold { duration: folding ? 280ms : 0ms; easing: Motion.slide; enabled: Motion.on; }
-                // from the last row in view: a list of thousands would only move at the very end
+                // from the last visible row, because a list of thousands would
+                // only move at the very end
                 property <length> seen: min(rows.preferred-height, 57px * (State.files-few + 2));
                 height: folding ? seen + (57px * State.files-few - 1px - seen) * fold : rows.preferred-height;
                 animate height { duration: 280ms; easing: Motion.slide; enabled: Motion.on && !folding; }

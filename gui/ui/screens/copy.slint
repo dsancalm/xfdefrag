@@ -21,23 +21,27 @@ component QueueRow inherits Rectangle {
     in property <CopyRow> file;
     in property <bool> first;
     in property <bool> last;
-    /// Takes the focus: the row beside it, that had it, is going.
+    /// Takes the focus, because the row beside it, which had it, is being
+    /// removed.
     in property <bool> grab;
-    /// The list is one stop of Tab: the arrows go from one file to another.
+    /// The list is a single stop of Tab, and the arrows move from one file to
+    /// another.
     in property <bool> stop;
     callback removed();
     callback moved(int);
     callback reached();
     changed grab => { if grab { keys.focus(); } }
 
-    // it slides to its new place when the rows above go; the focus is there
-    // at once, or the list would scroll to where the row passes by
+    // it slides to its new place when the rows above are removed. The focus
+    // moves there at once, because otherwise the list would scroll to where the
+    // row is passing
     property <length> at: self.y;
     animate at { duration: 280ms; easing: Motion.slide; enabled: Motion.on; }
     height: shown.preferred-height;
 
     keys := Keys {
-        // more than the button: the list that scrolls to it leaves room for the ring
+        // larger than the button, so that the list leaves room for the ring
+        // when it scrolls to it
         x: parent.width - 44px; y: -2px;
         width: 44px; height: max(40px, parent.height + 2px);
         focus-on-tab-navigation: root.stop || self.has-focus;
@@ -56,7 +60,7 @@ component QueueRow inherits Rectangle {
     shown := Rise {
         y: root.at - root.y;
         Rectangle {
-            background: Theme.background; // two names pass over each other
+            background: Theme.background; // the two names overlap while they change
             border-top-left-radius: root.first ? 8.6px : 0;
             border-top-right-radius: root.first ? 8.6px : 0;
             border-bottom-left-radius: root.last ? 8.6px : 0;
@@ -72,7 +76,7 @@ component QueueRow inherits Rectangle {
                         ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.place; height: min(self.preferred-height, 32px); overflow: elide; Tooltip { TooltipContent { text: root.file.place; } } }
                         if root.file.why != "": ItemDescription { accessible-role: AccessibleRole.text; accessible-label: self.text; text: root.file.why; color: Theme.destructive; }
                     }
-                    ItemActions { width: 20px; } // the room of the button to remove it
+                    ItemActions { width: 20px; } // the space of the button that removes it
                 }
             }
             Rectangle {
@@ -87,14 +91,14 @@ component QueueRow inherits Rectangle {
 }
 
 export component CopyFiles inherits Side {
-    /// The file whose row takes the focus of the one removed.
+    /// The file whose row takes the focus after another one is removed.
     property <string> next-focus;
-    property <int> stop; // where Tab gets into the queue
+    property <int> stop; // where Tab enters the queue
     property <bool> empty: State.queue.length == 0;
     property <bool> removing;
-    /// The queue takes what a tall window has to spare.
+    /// The queue takes the spare height of a tall window.
     property <length> most: max(192px, Area.height - 560px);
-    // what goes away keeps its words until it is gone
+    // what disappears keeps its text until it is gone
     property <string> gap: State.gap-text;
     property <string> gap-said: State.gap-text;
     property <string> nth: State.gap-nth;
@@ -119,7 +123,8 @@ export component CopyFiles inherits Side {
     property <Note> verdict-said: State.verdict;
     property <bool> judged: root.verdict.text != "" || root.verdict.strong != "";
     changed verdict => { if root.judged { root.verdict-said = root.verdict; } }
-    // the button that picked the files goes once there are some, and is back when there are none
+    // the button that picks the files disappears once there are some, and
+    // returns when there are none
     changed empty => {
         if !root.empty { title.take(); root.removing = false; }
     }
@@ -127,7 +132,7 @@ export component CopyFiles inherits Side {
     text := SideText {
         Rise { title := Heading { text: Fmt.t("copy.title"); grab: true; } }
         Rise { order: 1; Rectangle { height: 4px; } Typography { variant: TypographyVariant.muted; text: Fmt.t("copy.lead"); } }
-        // first: under the form it could be out of view
+        // at the top, because below the form it could be out of view
         if State.fault.title != "": Rise {
             order: 2;
             init => { text.content-y = 0; }
@@ -168,7 +173,8 @@ export component CopyFiles inherits Side {
                             ScrollArea {
                                 x: 1px; y: 1px;
                                 width: parent.width - 2px;
-                                // more than the box while it grows, or there would be a bar
+                                // larger than the box while it grows, because
+                                // otherwise a scrollbar would appear
                                 height: max(parent.height - 2px, min(root.most - 2px, rows.preferred-height)); // while it shrinks, the rows are still on their way
                                 border-radius: 8.6px;
                                 clip: true;
@@ -185,7 +191,8 @@ export component CopyFiles inherits Side {
                                             root.next-focus = State.queue[to].path;
                                         }
                                         removed => {
-                                            // the focus goes on to its neighbour, not to nowhere
+                                            // the focus moves to the next row
+                                            // instead of being lost
                                             root.removing = true;
                                             root.next-focus = State.queue.length > 1 ? State.queue[i + 1 < State.queue.length ? i + 1 : i - 1].path : "";
                                             Act.remove-file(file.path);
@@ -231,7 +238,7 @@ export component CopyFiles inherits Side {
                             if root.several: Button { variant: ButtonVariant.outline; size: ButtonSize.icon; icon: IconPaths.chevron-right; accessible-label: Fmt.t("copy.gapNext"); idle: State.gap-last; clicked => { Act.step-gap(1); } }
                         }
                         if root.several: Rectangle {
-                            height: max(24px, auto.preferred-height); // of the two: nothing below moves
+                            height: max(24px, auto.preferred-height); // the height of the taller of the two, so that nothing below moves
                             auto := Typography { variant: TypographyVariant.xs; x: 0; y: 0; width: parent.width; visible: root.auto; text: Fmt.t("copy.gapAuto"); }
                             if !root.auto: Button { x: 0; y: 0; width: self.preferred-width; variant: ButtonVariant.link; font-size: 13px; text: Fmt.t("copy.gapReset"); clicked => { title.take(); Act.reset-gap(); } }
                         }

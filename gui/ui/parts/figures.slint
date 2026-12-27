@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
-// A short table of figures: a label and its value, and the value before when
-// `compare` asks for two columns.
+// A short table of figures with a label and its value, and also the previous
+// value when `compare` asks for two columns.
 import { Theme, Motion } from "../theme/tokens.slint";
 import { Figure, FigureKind, Fmt } from "../state.slint";
 import { Separator } from "../components/separator.slint";
 import { SilentText, Typography, TypographyVariant } from "../components/text.slint";
 
-/// A figure that runs to its value. Screen readers get only the value.
+/// A figure that counts up or down to its value. Screen readers receive only
+/// the final value.
 component Count inherits Typography {
     in property <Figure> figure;
     property <float> to: figure.to;
@@ -23,7 +24,8 @@ component Count inherits Typography {
 export component Figures inherits VerticalLayout {
     in property <[Figure]> rows;
     in property <bool> compare;
-    // of the two columns of values: what is left over is shared out by width, as in an HTML table
+    // width of the two columns of values. The remaining space is shared out in
+    // proportion, as in an HTML table
     property <length> was-min: max(was-head.preferred-width, was-col.preferred-width) + 12px;
     property <length> now-min: max(now-head.preferred-width, now-col.preferred-width) + 12px;
     property <float> share: max(1, self.width / (labels.preferred-width + was-min + now-min));
@@ -51,7 +53,7 @@ export component Figures inherits VerticalLayout {
             Count { width: root.compare ? root.now : self.preferred-width; figure: row; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; wrap: no-wrap; }
         }
     }
-    // only to measure
+    // only for measuring
     Rectangle {
         height: 0;
         visible: false;

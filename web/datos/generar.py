@@ -6,8 +6,8 @@
 
 MKIMG is mkimg.py, the tool that builds a fragmented exFAT image without
 mounting anything (rust/eq/mkimg.py; it needs mkfs.exfat and
-tests/fsinspect.py); XFDEFRAG is the CLI, up to v1.3.0.  The image is fixed by its seed, so the same
-binaries give the same numbers.
+tests/fsinspect.py), and XFDEFRAG is the CLI, up to v1.3.0.  The image is
+fixed by its seed, so the same binaries give the same numbers.
 """
 import json
 import os
