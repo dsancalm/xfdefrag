@@ -61,7 +61,7 @@ jobs:
           args: >-
             --no-progress
             --exclude 'releases/latest/download'
-            --exclude '^https://dsancalm\.github\.io/xfdefrag'
+            --exclude '^https://xfdefrag\.app'
             --remap 'https://github.com/dsancalm/xfdefrag/blob/main/(.*) file://${{ github.workspace }}/$1'
             --include-fragments
             web/index.html web/en/index.html

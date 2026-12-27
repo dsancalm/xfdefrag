@@ -433,7 +433,7 @@ GPL-3.0 ni la comercial.
   XFDefrag. La licencia no exige nada sobre la del resto de la aplicación, así que el código de XFDefrag
   sigue siendo MIT. Slint, dentro de la descarga, no lo es.
 - **Atribución** (apartado 2, opción b): se debe mostrar la insignia #MadeWithSlint en una página pública, junto a las
-  descargas. Está en la [web](https://dsancalm.github.io/xfdefrag/) y en el [README](README.es.md#instalación).
+  descargas. Está en la [web](https://xfdefrag.app/) y en el [README](README.es.md#instalación).
 - **Límites** (apartado 3): no se puede distribuir Slint por separado, usarlo en sistemas embebidos ni distribuir
   una aplicación que exponga sus API, y es necesario conservar sus avisos. Quien reutilice el código de
   XFDefrag con Slint también debe cumplirlos.

@@ -3,8 +3,8 @@
 //
 //   node .github/pages/check.cjs [SHOTS_DIR]
 //
-// Serves web/ under /xfdefrag/ the way GitHub Pages does (404.html for any
-// missing path) and checks, in Chromium:
+// Serves web/ at the root the way GitHub Pages does (404.html for any missing
+// path) and checks, in Chromium:
 //   - no console errors, CSP violations or failed requests, also from file://;
 //   - axe-core finds no WCAG 2.2 A/AA violation, in the light and dark themes;
 //   - both download buttons, the cover's and the last section's, offer the
@@ -21,7 +21,7 @@
 //     tall and the command blocks wrap;
 //   - without JavaScript every download is listed and the hero links to them:
 //     the app from the latest release, the CLI (deprecated) from v1.3.0;
-//   - the 404 page loads its styles from /xfdefrag/.
+//   - the 404 page loads its styles from a missing path at any depth.
 // Then saves screenshots (desktop and phone, light, dark and reduced motion)
 // to SHOTS_DIR for a person to look at; they never fail the run.
 'use strict';
@@ -48,8 +48,7 @@ function ok(msg) { console.log('ok   ' + msg); }
 function serve() {
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (!p.startsWith('/xfdefrag/')) { res.writeHead(404); return res.end(); }
-    p = path.join(WEB, p.slice('/xfdefrag/'.length));
+    p = path.join(WEB, p);
     if (!p.startsWith(WEB)) { res.writeHead(403); return res.end(); }
     if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
     let status = 200;
@@ -286,7 +285,7 @@ async function fit(browser, base) {
 
 async function main() {
   const server = await serve();
-  const base = `http://127.0.0.1:${server.address().port}/xfdefrag/`;
+  const base = `http://127.0.0.1:${server.address().port}/`;
   const browser = await chromium.launch();
   const pages = [['es', base], ['en', base + 'en/']];
 
