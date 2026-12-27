@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""An exFAT image like those of rust/eq/mkimg.py with the names that a window
-draws badly: long ones, without spaces, accented, Chinese, Japanese, Korean,
-right to left, and emoji.
+"""An exFAT image like those of rust/eq/mkimg.py with names that are
+difficult to draw: long, without spaces, accented, Chinese, Japanese, Korean,
+right to left, and with emoji.
 
     odd_names.py IMG
 """
@@ -32,7 +32,7 @@ NAMES = [
 
 
 def entry_set(name, attr, first, length, nofat, ts):
-    """mkimg's, with names outside the 16-bit plane."""
+    """The same as in mkimg, with names outside the 16-bit plane."""
     raw = name.encode("utf-16-le")
     units = struct.unpack("<%dH" % (len(raw) // 2), raw)
     nn = -(-len(units) // 15)

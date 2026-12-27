@@ -17,10 +17,10 @@ export component AppWindow inherits Window {
     background: Theme.background;
     default-font-family: Theme.font-sans;
     default-font-size: 14px;
-    // Asked for only while something moves: at rest the window draws nothing.
+    // Requested only while something moves. At rest the window draws nothing.
     property <duration> tick: Map.moving ? animation-tick() : 0ms;
     changed tick => { Map.frame(); }
-    /// The theme, the scale of the screen or the motion asked for is another.
+    /// The theme, the scale of the screen or the motion setting has changed.
     callback look-changed();
     property <bool> dark: System.color-scheme == ColorScheme.dark;
     init => { Theme.mode = dark ? ThemeMode.dark : ThemeMode.light; }

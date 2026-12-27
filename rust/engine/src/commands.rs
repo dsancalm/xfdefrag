@@ -168,8 +168,8 @@ fn select_files(v: &mut Vol, o: &Opts, mut missing: Option<&mut String>) -> i32 
     rc
 }
 
-/// `report_selected`: the `selection` event and its `file` events, then
-/// the list as text.
+/// `report_selected`: the `selection` event and its `file` events, then the
+/// list as text.
 fn report_selected(v: &Vol) {
     let chosen = |i: u32| {
         let n = &v.nodes[i as usize];
@@ -221,9 +221,9 @@ fn report_selected(v: &Vol) {
     }
 }
 
-/// `journal_hint`: true when it warned that 'recover' is due. Asked of
-/// recover itself (journal_status), so that both always agree. One that
-/// recover refuses asks for a repair.
+/// `journal_hint`: true when it warned that 'recover' is due. It asks recover
+/// itself (journal_status), so that both always agree. If recover refuses the
+/// journal, it asks for a repair.
 fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
     let st = journal_status(&mut v.d, o.jdir.as_deref());
     match st.act {
@@ -273,9 +273,9 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
     true
 }
 
-/// `journal_hint_unreadable`: the volume could not be read (open_fs said
-/// why). A step torn by an interrupted run can do that, and recover rolls
-/// it back: then say so as journal_hint would.
+/// `journal_hint_unreadable`: the volume could not be read (open_fs reported
+/// why). A step torn by an interrupted run can cause that, and recover rolls it
+/// back, so in that case it warns as journal_hint would.
 fn journal_hint_unreadable(d: &mut Disk, o: &Opts) {
     let st = journal_status(d, o.jdir.as_deref());
     if st.act != JD_APPLY_HOST && st.act != JD_APPLY_DRIVE {
@@ -293,7 +293,7 @@ fn journal_hint_unreadable(d: &mut Disk, o: &Opts) {
 }
 
 /// `open_fs`: vol_open, and on exFAT the up-case table checked as well,
-/// before anything is written. 0 or -1 (said).
+/// before anything is written. 0 or -1 (reported).
 fn open_fs(v: &mut Vol, force: bool) -> i32 {
     if vol_open(v, force) < 0 {
         return -1;
@@ -305,9 +305,10 @@ fn open_fs(v: &mut Vol, force: bool) -> i32 {
     0
 }
 
-/// open_fs for the first reading of a run, which "Parar" cuts if the caller
-/// asked for that (RunOpts::stop_reading) and nothing was written yet, not
-/// even by a repair. Cut: -1 without a word, and `v.d.cut`.
+/// open_fs for the first reading of a run. "Parar" interrupts it if the caller
+/// asked for that (RunOpts::stop_reading) and nothing was written yet, not even
+/// by a repair. If it is interrupted, it returns -1 without a message, and
+/// `v.d.cut` is set.
 fn open_first(v: &mut Vol, force: bool) -> i32 {
     v.d.stoppable = out::stop_reading() && !out::changed();
     let r = open_fs(v, force);
@@ -317,7 +318,7 @@ fn open_first(v: &mut Vol, force: bool) -> i32 {
 
 /// `open_dry`: a dry run opens a dirty volume to tell first whether
 /// 'recover' is due, then refuses it unmounted without --force (mounted,
-/// "dirty" is normal). 0 or -1 (said, unless cut as in open_first).
+/// "dirty" is normal). 0 or -1 (reported, unless cut as in open_first).
 fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     if open_first(v, true) < 0 {
         if !v.d.cut {
@@ -1487,8 +1488,8 @@ mod tests {
         img
     }
 
-    /// v1.6: the way out for a FAT12/16 drive is to format it, which is
-    /// the one command that does not refuse it ("old_fat").
+    /// v1.6: the solution for a FAT12/16 drive is to format it, which is the
+    /// only command that does not refuse it ("old_fat").
     #[test]
     fn an_old_fat_volume_can_be_formatted() {
         let dir = std::env::temp_dir().join(format!("xfdefrag-fmtold-{}", std::process::id()));
@@ -1566,9 +1567,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A volume laid out as FAT32 but with too few clusters for it is FAT16
-    /// by Microsoft's rule, the one the engine goes by. It is not an old
-    /// FAT: v1.3's refusal stays, and the image is left as it was.
+    /// A volume laid out as FAT32 but with too few clusters for it is FAT16 by
+    /// Microsoft's rule, which is the one the engine follows. It is not an old
+    /// FAT, so v1.3's refusal is kept and the image is not changed.
     #[test]
     fn a_fat32_layout_with_too_few_clusters_is_unsupported_not_old() {
         let (tot, fatsz) = (20000u32, 160u32);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-//! What each screen says (State in ui/state.slint), worked out from the flow's
-//! state, and what the user asks for in it (Act).
+//! Works out what each screen says (State in ui/state.slint) from the flow's
+//! state, and handles what the user asks for in it (Act).
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -24,17 +24,19 @@ use crate::{
     FsOption, Glyph, Note, Notice, PickerOption, RecoverStep, Screen, State, Tone,
 };
 
-/// How often the clock of the progress screen moves (seconds).
+/// How often the clock of the progress screen is updated (seconds).
 const TICK: f64 = 0.5;
-/// The two clicks of a double click (seconds).
+/// Maximum time between the two clicks of a double click (seconds).
 const DOUBLE_CLICK: f64 = 0.5;
-/// How many of the files in pieces show at first, at least: more if they fit.
+/// Minimum number of files in pieces shown at first. There are more if they
+/// fit.
 const FEW: usize = 3;
-/// From this much on (bytes), a job on a hard disk takes hours.
+/// From this size on (bytes), a job on a hard disk takes hours.
 const LONG: u64 = 50_000_000_000;
 
-/// The lists of State. Each keeps its rows: only those that change are written,
-/// or their animations would start again and the keyboard would lose its place.
+/// The lists of State. Each one keeps its rows and only those that change are
+/// written. Otherwise their animations would start again and the keyboard would
+/// lose its position.
 #[derive(Default)]
 struct Lists {
     drives: Rc<VecModel<Drive>>,
@@ -52,8 +54,8 @@ struct Lists {
     units: Rc<VecModel<PickerOption>>,
 }
 
-/// Makes `list` hold `rows`. A row that `same` tells is another one is put in
-/// or taken out in its place; the others stay, with what changed in them.
+/// Makes `list` contain `rows`. When `same` says that a row is a different one,
+/// it is inserted or removed in its place. The others stay, with their changes.
 fn update<T: Clone + PartialEq + 'static>(
     list: &VecModel<T>,
     rows: Vec<T>,
@@ -80,7 +82,7 @@ fn update<T: Clone + PartialEq + 'static>(
                 continue;
             }
         }
-        // it was further on: it comes here
+        // the row was further on, so it moves here
         // INFALLIBLE: j is a row of the list
         if let Some(from) =
             (i + 1..list.row_count()).find(|j| same(&list.row_data(*j).unwrap(), row))
@@ -94,7 +96,7 @@ fn update<T: Clone + PartialEq + 'static>(
     }
 }
 
-/// For the lists whose rows are told apart by their place only.
+/// For the lists whose rows are only identified by their position.
 fn update_in_place<T: Clone + PartialEq + 'static>(list: &VecModel<T>, rows: Vec<T>) {
     for (i, row) in rows.iter().enumerate() {
         match list.row_data(i) {
@@ -108,7 +110,7 @@ fn update_in_place<T: Clone + PartialEq + 'static>(list: &VecModel<T>, rows: Vec
     }
 }
 
-/// What the parts common to the screens show on one of them.
+/// What the parts shared by several screens show on one of them.
 #[derive(Default)]
 struct Panel {
     back: &'static str,
@@ -131,7 +133,8 @@ struct Panel {
     other: &'static str,
 }
 
-/// The map of the screen: what it adds to that of the analysis.
+/// The map of the screen, with what this screen adds to the map of the
+/// analysis.
 #[derive(Default)]
 struct MapState {
     empty: &'static str,
@@ -146,32 +149,34 @@ pub struct View<S: System> {
     win: slint::Weak<AppWindow>,
     map: MapPanel,
     lists: Lists,
-    /// what is shown, and since when
+    /// the screen shown, and since when
     screen: Cell<Option<Screen>>,
     since: Cell<f64>,
     /// the last press of the main button
     pressed: Cell<f64>,
-    /// the last press, also if it was let go by
+    /// the last press, even if it was ignored
     tried: Cell<f64>,
-    /// when the screen came, if it was in a row of presses
+    /// when the screen appeared, if it was during a series of presses
     amid: Cell<f64>,
-    /// the clock of a reading runs
+    /// the clock of a reading is running
     ticking: Cell<bool>,
-    /// a refresh is on its way
+    /// a refresh is already scheduled
     pending: Cell<bool>,
-    /// all the files in pieces, not only the first ones
+    /// show all the files in pieces, not only the first ones
     see_all: Cell<bool>,
     /// how many fit in the panel
     fit: Cell<usize>,
-    /// the legend shown: while a gap is chosen or not, and its texts
+    /// the current legend, which depends on whether a gap is being chosen, and
+    /// its texts
     legend: RefCell<(bool, Vec<&'static str>)>,
-    /// the drives in the list, as a screen reader was told; None: not read yet
+    /// the drives in the list, as reported to a screen reader. None if not read
+    /// yet
     spoken: RefCell<Option<Vec<String>>>,
 }
 
 impl<S: System> View<S> {
-    /// Ties the window to the flow. From here on the window shows the state after
-    /// each change of it.
+    /// Connects the window to the flow. From here on, the window shows the
+    /// state after each change.
     pub fn new(app: Rc<App<S>>, win: &AppWindow, map: MapPanel) -> Rc<Self> {
         let view = Rc::new(Self {
             app,
@@ -234,9 +239,9 @@ impl<S: System> View<S> {
         s.set_units(l.units.clone().into());
     }
 
-    /// Runs `f`, an action that takes a while, on the window's thread. It gets
-    /// to its first wait before this returns: the next click, right behind,
-    /// finds the state already changed.
+    /// Runs `f`, an action that takes a while, on the window's thread. The
+    /// action reaches its first wait before this returns, so a click that comes
+    /// right after finds the state already changed.
     fn run<F: Future<Output = ()> + 'static>(&self, f: impl FnOnce(Rc<App<S>>) -> F) {
         let mut action = Box::pin(f(self.app.clone()));
         let mut cx = Context::from_waker(Waker::noop()); // spawn polls it again
@@ -245,20 +250,20 @@ impl<S: System> View<S> {
         }
     }
 
-    /// `screen` is what the user sees, and still what there is.
+    /// `screen` is the one the user sees, and it is still the current one.
     fn on(&self, screen: Screen) -> bool {
         self.screen.get() == Some(screen) && self.app.data().screen == screen
     }
 
-    /// A button that is on, on a screen that is still the one there is.
+    /// A button that is enabled, on a screen that is still the current one.
     fn offers(&self, is_on: impl Fn(&State) -> bool) -> bool {
         let win = self.win.upgrade();
         self.on(self.app.screen()) && win.is_some_and(|w| is_on(&w.global()))
     }
 
     fn listen(self: &Rc<Self>, act: &Act) {
-        /// `act.on_name(|v, args| …)`, with the view in it. The window shows
-        /// what came of it before the next click.
+        /// `act.on_name(|v, args| …)`, with access to the view. The window
+        /// shows the result before the next click.
         macro_rules! on {
             ($name:ident, |$v:ident $(, $arg:ident)*| $do:expr) => {{
                 let $v = self.clone();
@@ -296,7 +301,7 @@ impl<S: System> View<S> {
         on!(on_set_consolidate, |v, on| v.app.set_consolidate(on));
         on!(on_toggle_files, |v| {
             if v.see_all.replace(true) {
-                // the rows go once it has folded
+                // the rows are removed once it has folded
                 if let Some(win) = v.win.upgrade() {
                     win.global::<State>().set_folding(true);
                 }
@@ -310,7 +315,7 @@ impl<S: System> View<S> {
                 win.global::<State>().set_folding(false);
             }
         });
-        // not at once: it is said while the panel is laid out
+        // not at once, because this is reported while the panel is laid out
         on!(on_fit_files, |v, n| {
             let notices = !analysis_notices(&v.app.data()).is_empty();
             let few = if notices { FEW - 1 } else { FEW };
@@ -318,10 +323,11 @@ impl<S: System> View<S> {
                 v.changed();
             }
         });
-        // the second half of a double click falls on the button of the next screen
+        // the second half of a double click lands on the button of the next
+        // screen
         on!(on_open_copy, |v| {
             v.double();
-            // a screen reader can press it as the screen goes
+            // a screen reader can press it while the screen is closing
             if (v.on(Screen::Analysis) || v.on(Screen::Result)) && !v.app.data().busy {
                 v.app.open_copy();
             }
@@ -399,9 +405,9 @@ impl<S: System> View<S> {
         }
     }
 
-    /// Whether this is the second half of a double click: the first one may
-    /// have changed what the button says. A press let go by does not count: who
-    /// goes on pressing gets there.
+    /// Whether this is the second half of a double click, because the first one
+    /// may have changed what the button says. An ignored press does not count,
+    /// so a user who keeps pressing is attended to.
     fn double(&self) -> bool {
         let now = self.app.sys.now();
         self.tried.set(now);
@@ -412,7 +418,7 @@ impl<S: System> View<S> {
         false
     }
 
-    /// The main button: what it does is what it says (Panel::go).
+    /// The main button. It does what its text says (Panel::go).
     fn go(&self) {
         let now = self.app.sys.now();
         let amid = now - self.amid.get() < DOUBLE_CLICK;
@@ -441,7 +447,7 @@ impl<S: System> View<S> {
             Screen::Analysis => self.run(|a| async move { a.make_plan().await }),
             Screen::Plan if plan_is_empty(&self.app.data()) => self.app.open_copy(),
             Screen::Plan => self.run(|a| async move { a.defragment().await }),
-            // clicks in a row on «Detener» do not ask for «Detener ya», which
+            // repeated clicks on «Detener» do not trigger «Detener ya», which
             // undoes what was copied
             Screen::Progress if in_a_row && self.app.data().stopping_after_file => {}
             Screen::Progress => self.app.stop(),
@@ -472,8 +478,8 @@ impl<S: System> View<S> {
         }
     }
 
-    /// The state changed. One action changes it several times in a row: the
-    /// window is brought up to date once, when it has finished.
+    /// The state changed. An action may change it several times in a row, so
+    /// the window is updated once, when the action has finished.
     fn changed(self: &Rc<Self>) {
         if self.pending.replace(true) {
             return;
@@ -488,13 +494,13 @@ impl<S: System> View<S> {
         }
     }
 
-    /// The colours or the scale of the legend are others now.
+    /// The colours or the scale of the legend have changed.
     pub fn repaint_legend(self: &Rc<Self>) {
         self.legend.take();
         self.refresh();
     }
 
-    /// Brings the window up to date.
+    /// Updates the window.
     fn refresh(self: &Rc<Self>) {
         self.pending.set(false);
         let Some(win) = self.win.upgrade() else {
@@ -508,7 +514,8 @@ impl<S: System> View<S> {
             s.set_folding(false);
             let now = self.app.sys.now();
             self.since.set(now);
-            // pressing in a row: time to see that the button is another
+            // the user was pressing repeatedly, so they need time to see that
+            // the button is another one
             if now - self.tried.get() < DOUBLE_CLICK {
                 self.amid.set(now);
             }
@@ -527,7 +534,8 @@ impl<S: System> View<S> {
         self.show_map(&d, &s, panel.map.as_ref());
         self.show_panel(&s, panel);
         questions(&d, &s);
-        // last: what comes in with the screen finds it all there
+        // this goes last, so that whatever appears with the screen finds
+        // everything ready
         let screen = d.screen;
         s.set_screen(screen);
         self.screen.set(Some(screen));
@@ -540,7 +548,7 @@ impl<S: System> View<S> {
         if !new {
             return;
         }
-        // for as long as the list shows
+        // while the list is visible
         self.app.unwatch_drives();
         match screen {
             Screen::Drives => self.run(|a| async move { a.watch_drives().await }),
@@ -552,8 +560,8 @@ impl<S: System> View<S> {
         }
     }
 
-    /// The clock is the window's: while the drive takes in what was written the
-    /// engine says nothing, and the speed of before is no longer true.
+    /// The window keeps its own clock. While the drive writes what it received,
+    /// the engine sends nothing, and the previous speed is no longer true.
     async fn tick(self: Rc<Self>) {
         let since = self.since.get();
         loop {
@@ -565,7 +573,8 @@ impl<S: System> View<S> {
         }
     }
 
-    /// The same while a drive is read: the engine says nothing until the end.
+    /// The same applies while a drive is read, because the engine sends nothing
+    /// until the end.
     async fn tick_reading(self: Rc<Self>) {
         while self.app.data().reading_since.is_some() {
             self.app.sys.sleep(TICK).await;
@@ -613,7 +622,7 @@ impl<S: System> View<S> {
         s.set_cell_note(match map {
             Some(m) => {
                 let size = (m.per * m.cluster_size) as f64;
-                // of a few clusters, it is said as they are: 64 KB, not 65,5
+                // a few clusters are shown in binary units: 64 KB, not 65,5
                 let size = if size < 1048576.0 {
                     block_size(size)
                 } else {
@@ -636,7 +645,8 @@ impl<S: System> View<S> {
             let class = |c, key| (Swatch::Class(c), t(key));
             let compact = m.live || !m.targets.is_empty();
             legend.extend([class(1, "cls.1"), class(2, "cls.2"), class(0, "cls.0")]);
-            // while it works, from the start: the legend stays still
+            // during the work, both appear from the start so that the legend
+            // does not move
             if m.live || whole.contains('3') {
                 legend.push(class(3, if compact { "cls.3" } else { "cls.3long" }));
             }
@@ -681,7 +691,8 @@ impl<S: System> View<S> {
         update(&self.lists.drives, rows, |a, b| a.device == b.device);
         s.set_drives_loading(d.drives_loading);
         s.set_show_all(d.show_all);
-        // the notice above the list: first what the user has just asked for
+        // the notice above the list. What the user has just asked for goes
+        // first
         s.set_not_mounted(match (&d.image_problem, &d.not_mounted) {
             (Some(p), _) => fault(d, t("drives.imageError").into(), p, &p.message),
             (None, Some(n)) if !d.drives_loading => {
@@ -745,8 +756,8 @@ impl<S: System> View<S> {
                 false => "error.read",
             });
             p.fault = fault(d, title.into(), problem, &d.details);
-            // with a bad connection it is not the drive that has something wrong;
-            // of a damaged one, the problem says it
+            // with a bad connection, the drive itself has no problem. If it is
+            // damaged, the problem already says so
             let kept = match &*problem.code {
                 "not_open" | "inconsistent" => "",
                 "io" if d.released == Released::Kept => t("result.keptIo"),
@@ -754,7 +765,7 @@ impl<S: System> View<S> {
             };
             p.remarks = remarks([cut_note(d), kept.into()]);
             if old_fat(d) {
-                // to read it again says the same
+                // reading it again would give the same result
                 p.go = t("analysis.format").into();
                 p.go_enabled = true;
             } else if problem.code != "image_on_fat" {
@@ -765,9 +776,10 @@ impl<S: System> View<S> {
                 };
                 p.go = t(label).into();
                 p.go_enabled = true;
-                // only for what a format mends: a damaged or half-formatted volume, or a sector
-                // of its tables that cannot be read; one with no FAT or exFAT boot sector it
-                // cannot (the engine finds no volume there)
+                // only for what a format fixes, which is a damaged or
+                // half-formatted volume, or a sector of its tables that cannot
+                // be read. A drive with no FAT or exFAT boot sector cannot be
+                // formatted this way (the engine finds no volume there)
                 if ["unsupported", "inconsistent", "io"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
                 }
@@ -807,7 +819,7 @@ impl<S: System> View<S> {
                 p.go_enabled = true;
             }
             let folders = frag.map_or(0, |f| f.folders);
-            // nothing to gather: the free space is in one piece already
+            // nothing to gather, because the free space is already in one piece
             let in_one = a.info.free_pieces < 2 && n_files + folders == 0;
             s.set_can_gather(!in_one || d.consolidate);
             s.set_full(a.info.free_bytes == 0);
@@ -841,7 +853,8 @@ impl<S: System> View<S> {
             p.lead = asking("analysis.askingLead", "analysis.readingLead");
             reading(d, self.app.sys.now(), &mut p);
         }
-        // by place, not by path: a damaged volume can repeat one
+        // identified by position, not by path, because a damaged volume can
+        // repeat a path
         update_in_place(&self.lists.files, files);
         s.set_files_few(self.fit.get() as i32);
         s.set_more_label(more.into());
@@ -852,7 +865,7 @@ impl<S: System> View<S> {
     // ---- 6 · recover ----------------------------------------------------
 
     fn recover(&self, d: &Data, s: &State) -> Panel {
-        // dirty, or a repair only the system's repair can finish (fsck)
+        // dirty, or a repair that only the system can finish (fsck)
         let dirty = d.recover_kind != RecoverKind::Interrupted;
         let fsck = d.recover_kind == RecoverKind::Fsck;
         let cut = d.problem_during_work;
@@ -957,7 +970,8 @@ impl<S: System> View<S> {
         let gaps = d.copy_gaps();
         let gap = d.copy_gap();
         let several = gaps.len() > 1;
-        // where the files go: the gap chosen for one, the places foreseen for several
+        // where the files go, which is the gap chosen for one file or the
+        // places planned for several
         let targets = map.map_or(vec![], |m| {
             let go: Vec<_> = match gap {
                 Some(g) => vec![(g.start, d.copy_clusters())],
@@ -966,7 +980,7 @@ impl<S: System> View<S> {
             let cells = |(start, len)| (cell_of(start, m.per), cell_of(start + len - 1, m.per));
             go.into_iter().filter(|g| g.0 > 0).map(cells).collect()
         });
-        // the cells of the gaps to choose from
+        // the cells of the gaps that can be chosen
         let marks = map.filter(|_| several).map(|m| {
             let mut marks = vec![0; m.cells.len()];
             for g in &gaps {
@@ -976,7 +990,7 @@ impl<S: System> View<S> {
             marks
         });
 
-        // the first file that cannot go
+        // the first file that cannot be copied
         let stopped = places.iter().position(|p| p.obstacle.is_some());
         let ready = !queue.is_empty() && stopped.is_none();
         s.set_verdict(verdict(
@@ -1080,7 +1094,8 @@ impl<S: System> View<S> {
         } else if !queue.is_empty()
             && d.work.is_none()
             && queue.iter().all(|f| f.problem.is_some())
-            // of a single file, the question to replace it says so already
+            // with a single file, the question about replacing it already says
+            // so
             && (queue.len() > 1 || replaces.is_empty())
         {
             p.notices = vec![Notice {
@@ -1188,7 +1203,7 @@ impl<S: System> View<S> {
             } else if d.formatting {
                 "format.progressLead"
             } else if d.busy && ready {
-                "format.opening" // agreed to, and the drive is slow to answer
+                "format.opening" // accepted, and the drive is slow to answer
             } else if d.format_half {
                 "format.half"
             } else if ready || d.format_problem.is_some() {
@@ -1210,7 +1225,8 @@ impl<S: System> View<S> {
         };
         if let Some(problem) = &d.format_problem {
             p.fault = fault(d, t("format.error").into(), problem, &problem.message);
-            // after one that failed half-way, only formatting again helps
+            // after a format that failed halfway, the only solution is to
+            // format again
             if !d.format_half {
                 p.remarks = remarks([released_note(d.released).into()]);
             }
@@ -1221,15 +1237,16 @@ impl<S: System> View<S> {
 
 // ---- 3 · plan -----------------------------------------------------------
 
-/// The name as the web's field with maxlength leaves it: of what is typed or
-/// pasted, only what fits goes in; the letters that were there stay.
+/// Applies the same limit as the web's field with maxlength. Only the part of
+/// the typed or pasted text that fits is inserted, and the existing letters
+/// stay.
 fn fitting(old: &str, new: &str) -> String {
     let same = |(a, b): &(char, char)| a == b;
     let head = old.chars().zip(new.chars()).take_while(same).count();
     let mut left: Vec<char> = new.chars().collect();
     let tail = old.chars().rev().zip(new.chars().rev());
     let tail = tail.take_while(same).count().min(left.len() - head);
-    let mut end = left.len() - tail; // of what is new
+    let mut end = left.len() - tail; // of the new text
     let long = |l: &[char]| l.iter().map(|c| c.len_utf16()).sum::<usize>() > 11;
     while long(&left) {
         end = end.max(1) - 1;
@@ -1238,14 +1255,15 @@ fn fitting(old: &str, new: &str) -> String {
     left.into_iter().collect()
 }
 
-/// A plan without a single step: nothing to do, the free space cannot be
+/// A plan without any steps. There is nothing to do, the free space cannot be
 /// gathered more, or no file in pieces fits anywhere.
 fn plan_is_empty(d: &Data) -> bool {
     let still = |r: &crate::flow::ResultEv| r.steps == 0 && r.marked_contiguous == 0;
     d.plan.as_ref().is_some_and(|p| p.nothing_to_do) || d.plan_result.as_ref().is_some_and(still)
 }
 
-/// What the panel has while a drive is read: how long it takes, and the way out.
+/// What the panel shows while a drive is read: the elapsed time and the button
+/// to cancel.
 fn reading(d: &Data, now: f64, p: &mut Panel) {
     let took = d.reading_since.map_or(0.0, |t| now - t);
     if took >= 2.0 {
@@ -1358,12 +1376,12 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
     p
 }
 
-/// FAT12 and FAT16: the engine formats them, and nothing else.
+/// FAT12 and FAT16, which the engine can only format.
 fn old_fat(d: &Data) -> bool {
     d.problem.as_ref().is_some_and(|p| p.code == "old_fat")
 }
 
-/// As the progress screen says it.
+/// The text used on the progress screen.
 fn shown_percent(part: f64) -> String {
     let digits = if part < 0.1 { 1000.0 } else { 100.0 };
     running_percent((part * digits).floor() / digits)
@@ -1375,7 +1393,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let p = d.progress.as_ref();
     let dry = d.plan_result.as_ref();
     let copying = d.kind == Kind::Copy;
-    // agreeing to close stops it too
+    // accepting to close stops it too
     let stopping = d.stopping || d.closing;
     let last_file = d.stopping_after_file && !stopping;
     let phase = p.map_or("start", |p| &p.phase);
@@ -1389,7 +1407,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     let done = p.map_or(0, |p| p.bytes_copied);
     let marking = p.filter(|p| p.phase == "mark_contiguous" && p.items > 0);
     let marked = marking.map_or((0, 0), |p| (p.item.saturating_sub(1), p.items));
-    // the first ones with a decimal: on a big drive 1 % takes minutes
+    // the first percentages have a decimal, because on a big drive 1 % takes
+    // minutes
     let part = |(n, of): (u64, u64)| {
         let part = n as f64 / of as f64 * 100.0;
         if part < 10.0 {
@@ -1415,7 +1434,7 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
     s.set_percent_text(running_percent(pct / 100.0).into());
     s.set_of_below(copying);
     s.set_of_text(if total > 0 {
-        // the percentage is of both, and the figure alone would contradict it
+        // the percentage covers both, so this figure alone would contradict it
         let (key, done) = match p {
             Some(p) if copying && p.phase != "copy" && p.bytes_verified > 0 => {
                 ("progress.verified", p.bytes_verified)
@@ -1479,7 +1498,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         figures.push(of("progress.step", steps, dry.map_or(0, |r| r.steps)));
     }
     let speed = Some(d.speed).filter(|v| p.is_some() && now - d.copied_at < 3.0 && *v != 0.0);
-    // undoing the last move, or reading the drive again: nobody knows how long
+    // the last move is being undone, or the drive is being read again, and the
+    // duration is unknown
     let checking = d.finishing || phase == "done";
     let over = stopping || last_file || checking;
     let left = d.left.filter(|_| !over);
@@ -1503,11 +1523,12 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
         },
         false => Notice::default(),
     });
-    // by the clock, not by the engine, which may say nothing for a while
+    // measured with the clock and not with the engine, which may send nothing
+    // for a while
     s.set_stop_left(match d.stops_at.map(|at| at - now) {
         _ if checking => SharedString::default(),
         None => t("progress.safeUnknown").into(),
-        // the drive takes in what was written, and nobody knows how long that is
+        // the drive is writing what it received, and the duration is unknown
         Some(left) if left < -5.0 => t("progress.safeLate").into(),
         Some(left) if left < 1.0 => t("progress.safeSoon").into(),
         Some(left) => tv("progress.safeLeft", &[("a", countdown(left))]).into(),
@@ -1555,7 +1576,8 @@ fn progress(d: &Data, s: &State, now: f64) -> Panel {
 // ---- 5 · result ---------------------------------------------------------
 
 fn result(d: &Data, s: &State) -> Panel {
-    // INFALLIBLE: this screen comes after a job, and work goes when it does
+    // INFALLIBLE: this screen appears after a job, and work is removed when it
+    // closes
     let w = d.work.as_ref().unwrap();
     let files = &w.files;
     let stopped = w.exit == 3;
@@ -1695,7 +1717,7 @@ fn result(d: &Data, s: &State) -> Panel {
     };
     for f in failed {
         let why = f.problem.as_ref().map(|p| d.problem_text(p));
-        // below its name, on a line of its own
+        // below its name, on its own line
         warn(&f.name, format!("\n{}", why.unwrap_or_default()));
     }
     if w.failed > 0 {
@@ -1723,7 +1745,7 @@ fn result(d: &Data, s: &State) -> Panel {
 
 // ---- parts --------------------------------------------------------------
 
-/// The two file systems a drive can be formatted with, as the screen lists them.
+/// The two file systems available for formatting, as the screen lists them.
 const FS: [FormatFs; 2] = [FormatFs::ExFat, FormatFs::Fat32];
 
 fn device(d: &Data) -> &str {
@@ -1740,7 +1762,7 @@ fn header(d: &Data, s: &State, p: &Panel) {
     s.set_can_reanalyze(p.can_reanalyze);
     s.set_name(match d.label() {
         "" if d.drive.as_ref().is_some_and(|d| !d.image) => t("drives.noName").into(),
-        _ => d.drive_name().into(), // the device goes next to it
+        _ => d.drive_name().into(), // the device is shown next to it
     });
     s.set_fs(d.fs().into());
     s.set_device(device(d).into());
@@ -1750,12 +1772,14 @@ fn header(d: &Data, s: &State, p: &Panel) {
     });
 }
 
-/// The questions. Closing cuts a move, or waits for what cannot be left half-done.
+/// The questions. Closing interrupts a move, or waits for an operation that
+/// cannot be left half done.
 fn questions(d: &Data, s: &State) {
     let repairing = d.screen == Screen::Recover;
     let finishes = d.formatting || repairing;
     s.set_close_ask(d.close_asked);
-    // here, not with their screens: a yes goes on to another one
+    // they are here and not with their screens because accepting leads to
+    // another screen
     s.set_format_ask(d.format_ask);
     s.set_replace_ask(d.replace_ask);
     s.set_closing(d.closing);
@@ -1767,7 +1791,7 @@ fn questions(d: &Data, s: &State) {
         })
         .into(),
     );
-    // what was agreed to stays as it was read
+    // what the user accepted stays as it was when they read it
     if !d.closing {
         s.set_close_body(close_body(d).into());
     }
@@ -1783,7 +1807,7 @@ fn questions(d: &Data, s: &State) {
     );
 }
 
-/// What closing does to the work going on.
+/// What closing does to the work in progress.
 fn close_body(d: &Data) -> &'static str {
     t(if d.formatting {
         "close.formatting"
@@ -1809,7 +1833,7 @@ fn fault(d: &Data, title: String, p: &Problem, details: &str) -> Fault {
     }
 }
 
-/// The lines that say something.
+/// The lines that have text.
 fn remarks<const N: usize>(lines: [String; N]) -> Vec<String> {
     lines.into_iter().filter(|s| !s.is_empty()).collect()
 }
@@ -1839,7 +1863,7 @@ fn figure(label: &str, value: String) -> Figure {
     }
 }
 
-/// A figure that runs from what it was to what it is now.
+/// A figure that counts from its previous value to the current one.
 fn change(label: &str, kind: FigureKind, was: u64, now: u64) -> Figure {
     let say = |n: u64| match kind {
         FigureKind::Bytes => bytes(n as f64),
@@ -1854,7 +1878,7 @@ fn change(label: &str, kind: FigureKind, was: u64, now: u64) -> Figure {
     }
 }
 
-/// A number and its unit, that a line never parts.
+/// A number and its unit, which are never split between lines.
 fn whole(size: String) -> String {
     size.replace(' ', "\u{a0}")
 }
@@ -1907,8 +1931,8 @@ fn facts(d: &Data) -> Vec<Fact> {
     ]
 }
 
-/// What a screen reader says of the list of drives: all of it as it comes, and
-/// then what has changed.
+/// What a screen reader says about the list of drives. The whole list is read
+/// when it appears, and after that only the changes.
 fn spoken(before: Option<Vec<String>>, now: Option<Vec<String>>) -> String {
     let Some(now) = now else {
         return String::new();
@@ -1951,13 +1975,13 @@ fn drive_row(d: &FlowDrive) -> Drive {
     } else {
         DriveKind::Disk
     };
-    // the folder it is on is enough where there is no room for all of it
+    // the folder that contains it is enough where the whole path does not fit
     let short = match d.mounted_at.rsplit_once('/') {
         Some((up, last)) if !up.is_empty() => format!("…/{last}"),
         _ => d.mounted_at.clone(),
     };
-    // FAT12/16: the engine refuses them ("old_fat") but formats them. Only
-    // udisks2 (Linux) tells them apart before a check; on macOS the check says so.
+    // FAT12/16. The engine refuses them ("old_fat") but can format them. Only
+    // udisks2 (Linux) identifies them before a check. On macOS the check does.
     let (place, full) = if d.fs == "FAT12" || d.fs == "FAT16" {
         (t("drives.oldFat").into(), t("err.old_fat"))
     } else if d.mounted_at.is_empty() {
@@ -1971,7 +1995,8 @@ fn drive_row(d: &FlowDrive) -> Drive {
         name: shown_label(d).into(),
         fs: (&d.fs).into(),
         size: bytes(d.size as f64).into(),
-        // the folder; what is said instead of one stays whole
+        // the folder is shortened, and a text shown instead of a folder stays
+        // whole
         place_short: if !full.is_empty() && full == d.mounted_at {
             short.into()
         } else {
@@ -2023,7 +2048,7 @@ fn analysis_notices(d: &Data) -> Vec<Notice> {
     out
 }
 
-/// `path` as the shell takes it: an image may have spaces in its path.
+/// `path` quoted for the shell, because the path of an image may have spaces.
 fn for_shell(path: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_/.-".contains(c);
     if path.chars().all(plain) {
@@ -2033,8 +2058,8 @@ fn for_shell(path: &str) -> String {
     }
 }
 
-/// What the whole queue comes to: a heading and what to do about it. `stop`:
-/// the first file that cannot go, and why.
+/// Summary of the whole queue, with a heading and what to do about it. `stop`
+/// is the first file that cannot be copied, and why.
 fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     let queue = &d.copy_queue;
     let there = d.copy_replaces().len();
@@ -2051,7 +2076,7 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
         return note(Glyph::Warning, Tone::Plain, &strong, text);
     }
     if stop.is_none() && queue.iter().any(|f| f.problem.is_some()) {
-        return Note::default(); // to say that it fits would hide what it did not do
+        return Note::default(); // saying that it fits would hide what was not done
     }
     let Some((i, no)) = stop else {
         let (strong, text) = match queue.len() {
@@ -2073,7 +2098,7 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
         (1, Obstacle::NoSpace) => {
             let info = d.analysis.as_ref().map(|a| &a.info);
             let (free, largest) = info.map_or((0, 0), |i| (i.free_bytes, i.largest_free));
-            // to gather the free space is no use if all of it is not enough
+            // gathering the free space is useless if all of it is not enough
             let (of, key) = match free < queue[0].size {
                 true => (free, "copy.noFitFree"),
                 false => (largest, "copy.noFitRest"),
@@ -2094,7 +2119,8 @@ fn verdict(d: &Data, stop: Option<(usize, Obstacle)>) -> Note {
     note(Glyph::CircleX, Tone::Destructive, &strong, text)
 }
 
-/// The names of these files, a line each: the first ones, if they are many.
+/// The names of these files, one per line. If there are many, only the first
+/// ones.
 fn names(files: &[&CopySource]) -> String {
     let shown = if files.len() > 5 { 4 } else { files.len() };
     let mut lines: Vec<_> = files[..shown].iter().map(|f| in_a_line(&f.name)).collect();
@@ -2104,7 +2130,8 @@ fn names(files: &[&CopySource]) -> String {
     lines.join("\n")
 }
 
-/// A name as long as a line of the panel at most: its start and its end.
+/// A name with the length of a line of the panel at most, made of its start and
+/// its end.
 fn in_a_line(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     match chars.len() {
@@ -2117,8 +2144,8 @@ fn in_a_line(name: &str) -> String {
     }
 }
 
-/// The gaps that reach map cell `cell`, as the pointer over it tells them: of
-/// several, the one a click chooses.
+/// The gaps covered by map cell `cell`, as shown for the pointer. If there are
+/// several, the one a click would choose.
 fn gaps_at(d: &Data, cell: usize) -> String {
     let Some(a) = &d.analysis else {
         return String::new();
@@ -2134,8 +2161,8 @@ fn gaps_at(d: &Data, cell: usize) -> String {
     }
 }
 
-/// The folders to copy to, the root first. Once each: a damaged volume can hold
-/// two of the same name.
+/// The folders to copy to, with the root first. Each one appears once, because
+/// a damaged volume can hold two with the same name.
 fn folders(d: &Data) -> Vec<String> {
     let mut all = d.analysis.as_ref().map_or(vec![], |a| a.folders.clone());
     all.retain(|f| f != "/");
@@ -2146,8 +2173,8 @@ fn folders(d: &Data) -> Vec<String> {
     all
 }
 
-/// The order of a dictionary: signs, figures and letters; neither case nor
-/// accents count unless nothing else is different, but ñ goes after n.
+/// Dictionary order: signs, figures and letters. Case and accents count only
+/// when everything else is equal, but ñ goes after n.
 /// shortcut: the order of our two languages; icu_collator if others need theirs.
 fn sort_key(s: &str) -> (Vec<(bool, char)>, String) {
     let nfd = DecomposingNormalizerBorrowed::new_nfd();
@@ -2179,7 +2206,7 @@ mod tests {
 
     #[test]
     fn the_folders_are_in_the_order_of_a_dictionary_not_of_their_codes() {
-        // as localeCompare had them in Spanish
+        // in the same order as localeCompare in Spanish
         let want = [
             "/20",
             "/3",

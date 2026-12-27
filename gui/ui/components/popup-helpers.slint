@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What the overlays share: the dark layer, the keyboard scope and the set-up of
+// The parts the overlays share: the dark layer, the keyboard scope, the base of
 // the dialogs, the button that opens a list and the floating surface.
 // From registry/components/popup-helpers.slint of shadcn-slint.
 
@@ -11,7 +11,7 @@ import { SilentText } from "text.slint";
 
 // The dark layer over the whole window, under a dialog. It takes the clicks.
 export component Overlay inherits Rectangle {
-    /// The layer was clicked, that is, out of the panel.
+    /// The layer was clicked, that is, outside the panel.
     callback clicked();
 
     background: Theme.overlay;
@@ -22,8 +22,9 @@ export component Overlay inherits Rectangle {
     }
 }
 
-// The keyboard of a dialog: Escape is `dismissed` and no other key goes past
-// it. As the dialog lives in a PopupWindow, Tab does not leave it.
+// The keyboard of a dialog. Escape triggers `dismissed`, and other keys do not
+// go past the dialog. As the dialog lives in a PopupWindow, Tab does not leave
+// it.
 export component ModalScope inherits FocusScope {
     /// Escape was pressed with the focus in the dialog.
     callback dismissed();
@@ -42,12 +43,12 @@ export component ModalScope inherits FocusScope {
     }
 }
 
-// What Dialog and AlertDialog are built on: a PopupWindow over the whole window
-// with the dark layer and the scope of Escape. What it holds (the panel) goes
-// over the layer, comes in from below and takes the focus in its `init`; when
+// The base of Dialog and AlertDialog. It is a PopupWindow over the whole window
+// with the dark layer and the scope of Escape. Its content (the panel) goes
+// over the layer, moves in from below and takes the focus in its `init`. When
 // the dialog closes, the focus goes back to where it was.
 export component Modal inherits Rectangle {
-    /// Only whoever uses it changes it: `dismissed` asks for it.
+    /// Only the element that uses it changes it. `dismissed` requests it.
     in property <bool> open;
     /// A click on the layer closes the dialog.
     in property <bool> dismissible: true;
@@ -79,7 +80,7 @@ export component Modal inherits Rectangle {
         }
     }
 
-    // it goes once it has faded
+    // it is removed once it has faded
     close := Timer {
         interval: Motion.on ? 150ms : 1ms;
         running: false;
@@ -100,7 +101,7 @@ export component Modal inherits Rectangle {
         ModalScope {
             property <bool> open: root.open;
             property <float> shown;
-            property <float> rise: 1; // only on the way in
+            property <float> rise: 1; // only when opening
             animate shown { duration: root.open ? 250ms : 150ms; easing: Motion.settle; enabled: Motion.on; }
             animate rise { duration: 250ms; easing: Motion.settle; enabled: Motion.on; }
             init => { shown = 1; rise = 0; }
@@ -126,13 +127,13 @@ export component Modal inherits Rectangle {
     }
 }
 
-// The button of Select: an icon, the text and an arrow that turns over with the
-// list open. A click, Return, Space or the arrows ask for the list.
+// The button of Select, with an icon, the text and an arrow that turns over
+// while the list is open. A click, Return, Space or the arrows open the list.
 export component PickerTrigger inherits Rectangle {
     in property <bool> enabled: true;
-    /// What is chosen.
+    /// The chosen option.
     in property <string> text;
-    /// Before the text (one of IconPaths); empty, none.
+    /// Icon before the text (one of IconPaths). Empty for none.
     in property <string> icon;
     /// The list is open.
     in property <bool> open;
@@ -146,7 +147,7 @@ export component PickerTrigger inherits Rectangle {
     opacity: enabled ? 1 : 0.5;
 
     focus := Keys {
-        // the area that scrolls to it leaves room for the ring
+        // the scroll area that brings it into view leaves room for the ring
         x: -8px; y: -8px;
         width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
@@ -189,7 +190,8 @@ export component PickerTrigger inherits Rectangle {
             wrap: no-wrap;
             overflow: elide;
         }
-        // Lucide's chevron-down, that turns over: the software renderer has no rotation
+        // Lucide's chevron-down, which turns over. Its points are calculated
+        // because the software renderer has no rotation
         Icon {
             property <float> up: root.open ? 1 : 0;
             animate up { duration: root.open ? 200ms : 100ms; easing: Motion.settle; enabled: Motion.on; }

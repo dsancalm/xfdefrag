@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Compiles the window (ui/) and writes the third-party notices that the app
-//! shows (src/notices.rs): `$OUT_DIR/third_party.rs`, one `(names, text)` per
-//! distinct licence text. Only in release builds: in the others the list is
-//! empty.
+//! shows (src/notices.rs) to `$OUT_DIR/third_party.rs`, one `(names, text)` per
+//! distinct licence text. The list is only filled in release builds. In the
+//! others it is empty.
 use std::path::Path;
 use std::{env, fs};
 
@@ -12,14 +12,15 @@ mod third_party;
 
 fn main() {
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    // Two windows with the same inside: only macOS has a menu bar, and Slint's
-    // MenuBar cannot go in an `if` (on Linux it would draw one).
+    // There are two windows with the same content because only macOS has a menu
+    // bar, and Slint's MenuBar cannot go in an `if` (on Linux it would draw
+    // one).
     let ui = if os == "macos" {
         "ui/app-macos.slint"
     } else {
         "ui/app.slint"
     };
-    // the tests read what the window says through it
+    // the tests use it to read the text of the window
     let debug = env::var("PROFILE").unwrap() == "debug";
     let config = slint_build::CompilerConfiguration::new().with_debug_info(debug);
     slint_build::compile_with_config(ui, config).unwrap();

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
-// What the window shows and what it asks for: the only thing the screens and
-// the Rust side share. src/view.rs writes State from the flow's state; the
-// screens only read it and call Act. Texts come ready to show.
+// What the window shows and what it asks for. It is the only thing the screens
+// and the Rust side share. src/view.rs writes State from the flow's state, and
+// the screens only read it and call Act. The texts arrive ready to show.
 
 export enum Screen { drives, analysis, plan, progress, result, recover, copy, format }
 export enum Tone { plain, primary, destructive, muted }
 export enum Glyph { none, info, warning, check, circle-check, circle-x, hand, disk }
 
-/// A problem. `title` empty: there is none. `details` empty, or the same as `text`: nothing to unfold.
+/// A problem. There is none if `title` is empty. If `details` is empty or equal
+/// to `text`, there is nothing to unfold.
 export struct Fault { title: string, text: string, details: string }
-/// A boxed notice (Alert). `warning`: the yellow one; `destructive`: the red one.
+/// A boxed notice (Alert). `warning` is the yellow one and `destructive` the
+/// red one.
 export struct Notice { icon: Glyph, warning: bool, destructive: bool, title: string, text: string }
-/// A line of small print with its icon; `strong` goes first, in bold.
+/// A line of small print with its icon. `strong` goes first, in bold.
 export struct Note { icon: Glyph, tone: Tone, strong: string, text: string }
 export enum DriveKind { usb, sd, disk }
 export struct Drive { device: string, name: string, fs: string, size: string, place: string, place-short: string, place-full: string, kind: DriveKind }
@@ -24,7 +26,8 @@ export struct Swatch { image: image, label: string }
 export struct RecoverStep { title: string, text: string, command: string, tail: string }
 export struct CopyRow { path: string, name: string, place: string, why: string, remove-label: string }
 export struct FsOption { name: string, note: string, enabled: bool }
-/// `description`: small, below; the reason of one that cannot be chosen.
+/// `description` is shown below in small print, and gives the reason when the
+/// option cannot be chosen.
 export struct PickerOption { label: string, description: string, disabled: bool }
 export struct Licence { names: string, text: string }
 
@@ -35,38 +38,44 @@ export global Fmt {
     pure callback num(float) -> string;
     pure callback bytes(float) -> string;
     pure callback percent(float) -> string;
-    /// The text cut at its spaces: for a paragraph with two weights.
+    /// The text split at its spaces, for a paragraph with two weights.
     pure callback words(string) -> [string];
-    /// The next option that what was typed takes to, from `at`; -1: none;
-    /// -2: none, and the last key writes nothing.
+    /// The next option that matches the typed text, starting from `at`. It
+    /// returns -1 if there is none, and -2 if there is none and the last key
+    /// writes nothing.
     pure callback seek([PickerOption], string, int) -> int;
 }
 
-/// The map: src/map.rs paints it.
+/// The map, painted by src/map.rs.
 export global Map {
-    /// One image per row of cells, top to bottom: only the rows that change are drawn again.
+    /// One image per row of cells, top to bottom, so that only the rows that
+    /// change are drawn again.
     in property <[image]> rows;
-    /// From a cell to the next: the height of the map is pitch * rows.length.
+    /// Distance from one cell to the next. The height of the map is pitch *
+    /// rows.length.
     in property <length> pitch;
-    /// The width of the map on the screen; the window writes it, map.rs fits the images to it.
+    /// The width of the map on the screen. The window writes it and map.rs fits
+    /// the images to it.
     in-out property <length> width;
-    /// The height there is for it, whatever the screen has below; the window writes it.
+    /// The height available for the map, whatever the screen has below. The
+    /// window writes it.
     in-out property <length> room;
     /// The pointer is over a cell that can be chosen.
     in property <bool> pointer;
-    /// Something moves: the window calls `frame` each time the screen draws.
+    /// Something moves, so the window calls `frame` each time the screen draws.
     in property <bool> moving;
     callback frame();
     callback resized();
     callback moved(length, length);
     callback clicked(length, length);
-    /// The place of the file, framed: one cell among thousands is hard to find.
+    /// The place of the file, with a frame because one cell among thousands is
+    /// hard to find.
     in property <bool> spot;
     in property <length> spot-x;
     in property <length> spot-y;
     in property <length> spot-width;
     in property <length> spot-height;
-    /// it was framed somewhere else, and goes from there
+    /// it was framed somewhere else, and moves from there
     in property <bool> spot-goes;
     /// what is under the pointer, when it can be chosen
     in property <string> hint;
@@ -79,7 +88,8 @@ export global Map {
 export global State {
     in property <Screen> screen;
     in property <string> version;
-    /// The system asks for less motion: everything at once, nothing turns.
+    /// The system asks for less motion, so changes are immediate and nothing
+    /// turns.
     in property <bool> reduced-motion;
 
     // ---- drives
@@ -87,7 +97,8 @@ export global State {
     in property <bool> drives-loading: true;
     in property <Fault> not-mounted;
     in property <Fault> drives-fault;
-    /// udisks2 is not there: an explanation of its own, not drives-fault
+    /// udisks2 is not available, which has its own explanation instead of
+    /// drives-fault
     in property <bool> no-udisks;
     in property <bool> show-all;
     /// what screen readers hear when the list changes
@@ -112,16 +123,17 @@ export global State {
     in property <string> title;
     in property <string> lead;
     in property <Fault> fault;
-    /// short lines below the fault: how the drive is left, what was copied
+    /// short lines below the fault about how the drive is left and what was
+    /// copied
     in property <[string]> remarks;
     in property <[Figure]> figures;
     in property <bool> figures-compare; // two columns: before and now
     in property <[Note]> notes;
-    /// the main button; empty: there is none
+    /// the main button. Empty for none
     in property <string> go-label;
     in property <bool> go-enabled;
     in property <bool> go-outline;
-    /// a second button (outline); empty: there is none
+    /// a second button (outline). Empty for none
     in property <string> other-label;
 
     // ---- analysis
@@ -152,7 +164,8 @@ export global State {
     in property <string> file-full;
     in property <string> file-dir;
     in property <bool> stopping;
-    /// waiting for the file being moved to stop; `title` empty: it is not
+    /// waiting for the file being moved to stop. `title` is empty if it is not
+    /// waiting
     in property <Notice> stop-notice;
     in property <string> stop-left; // how long, second by second; empty: nothing to say
 
@@ -219,7 +232,7 @@ export global State {
 }
 
 export global Act {
-    callback choose(string); // by device: the list may change under the click
+    callback choose(string); // by device, because the list may change under the click
     callback open-image();
     callback set-show-all(bool);
     callback open-repo();
@@ -227,14 +240,15 @@ export global Act {
 
     callback back();
     callback reanalyze();
-    /// the main button (go-label) and the second one (other-label), whatever they say
+    /// the main button (go-label) and the second one (other-label), whatever
+    /// their text
     callback go();
     callback other();
 
     callback set-consolidate(bool);
     callback toggle-files();
     callback folded();
-    /// how many of them fit in the panel
+    /// number of rows that fit in the panel
     callback fit-files(int);
     callback open-copy();
     callback open-format();
@@ -244,7 +258,8 @@ export global Act {
     callback set-dest(int);
     callback step-gap(int);
     callback reset-gap();
-    /// A screen reader pressed something: unlike a click, that alone does not wake the window up.
+    /// A screen reader pressed something. Unlike a click, that alone does not
+    /// wake the window up.
     callback pressed-by-name();
     callback set-overwrite(bool);
     callback answer-replace(bool);

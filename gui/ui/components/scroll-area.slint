@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
-// An area that scrolls: with the wheel, with its own thin bar (it can be
+// An area that scrolls with the wheel, with its own thin bar (which can be
 // dragged) and, when `focusable`, with the keyboard.
-// From registry/components/scroll-area.slint of shadcn-slint, only up and down.
-// The app's: ListView, for long lists, and the bar, thinner until the pointer
-// is over it.
+// From registry/components/scroll-area.slint of shadcn-slint, only for vertical
+// scrolling. The app adds ListView, for long lists, and a bar that is thinner
+// until the pointer is over it.
 
 import { Theme } from "../theme/tokens.slint";
 import { FocusRing, Keys } from "focus-ring.slint";
 
 // The bar: a track of 10 px with a round thumb that can be dragged.
 component ScrollBar inherits Rectangle {
-    /// How much is seen and how much there is.
+    /// The visible height and the total height.
     in property <length> visible-size;
     in property <length> content-size;
-    /// 0 or negative, as Flickable.content-y.
+    /// 0 or negative, like Flickable.content-y.
     in property <length> offset;
     callback scrolled(offset: length);
 
@@ -40,7 +40,7 @@ component ScrollBar inherits Rectangle {
     touch := TouchArea {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
-                // Out of the thumb, it jumps to the pointer.
+                // Outside the thumb, it jumps to the pointer.
                 let at = self.mouse-y;
                 if (at >= root.thumb-pos) && (at <= root.thumb-pos + root.thumb) {
                     root.grab = at - root.thumb-pos;
@@ -59,10 +59,10 @@ component ScrollBar inherits Rectangle {
 }
 
 component ScrollBase inherits Rectangle {
-    /// The keyboard gets to it, when there is something to scroll.
+    /// The keyboard can reach it when there is something to scroll.
     in property <bool> focusable;
     in property <length> ring-offset: -2px;
-    /// 0 or negative, to read it or to move it from outside.
+    /// 0 or negative, to read the position or to change it from outside.
     in-out property <length> content-y <=> flick.content-y;
     in-out property <length> content-width <=> flick.content-width;
     in-out property <length> content-height <=> flick.content-height;
@@ -73,7 +73,7 @@ component ScrollBase inherits Rectangle {
     property <length> range: flick.content-height - flick.height;
     property <length> line: 40px;
 
-    // the length of a long list is a guess until its last rows are made
+    // the length of a long list is an estimate until its last rows are created
     property <bool> to-end;
     changed range => { if to-end { flick.content-y = -max(0px, root.range); } }
 
@@ -120,7 +120,7 @@ component ScrollBase inherits Rectangle {
     }
 }
 
-/// What it holds is a column, at least as tall as the area.
+/// Its content is a column, at least as tall as the area.
 export component ScrollArea inherits ScrollBase {
     accessible-role: region;
 
@@ -134,6 +134,7 @@ export component ScrollArea inherits ScrollBase {
     }
 }
 
-/// Slint makes only the rows in view when a component of this name holds one `for`.
-/// Silent: whoever uses it says what it is.
+/// Slint creates only the visible rows when a component with this name contains
+/// a single `for`. Screen readers skip it, so the element that uses it has to
+/// describe it.
 export component ListView inherits ScrollBase { @children }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The window of every screen after the drive list: the top bar and the map on
-// the left, the task panel on the right.
+// The layout of every screen after the drive list, with the top bar and the map
+// on the left and the task panel on the right.
 import { Area, Theme, Motion } from "../theme/tokens.slint";
 import { Act, Fact, Fmt, Glyph, Map, Screen, State } from "../state.slint";
 import { Button, ButtonSize, ButtonVariant } from "../components/button.slint";
@@ -13,7 +13,8 @@ import { ScrollArea } from "../components/scroll-area.slint";
 import { NoticeBox } from "notices.slint";
 import { Rise } from "rise.slint";
 
-/// One line that a user may want to copy, cut with an ellipsis if it is too long.
+/// A single line that the user may want to copy, cut with an ellipsis if it is
+/// too long.
 export component SelectableLine inherits Rectangle {
     in property <string> text;
     in property <color> ink: Theme.muted-foreground;
@@ -49,7 +50,7 @@ export component SelectableLine inherits Rectangle {
 }
 
 export component TopBar inherits Rectangle {
-    in property <bool> narrow; // the device gives way first: the drive list has it too
+    in property <bool> narrow; // the device is shortened first, because the drive list has it too
     height: 60px;
     accessible-role: banner;
     HorizontalLayout {
@@ -68,7 +69,7 @@ export component TopBar inherits Rectangle {
             clicked => { Act.back(); }
         }
         Separator { orientation: SeparatorOrientation.vertical; height: 20px; }
-        // the last one takes what is left
+        // the last one takes the remaining space
         Typography { variant: TypographyVariant.large; text: State.name; wrap: no-wrap; overflow: elide; min-width: min(self.preferred-width, root.narrow ? 84px : 200px); horizontal-stretch: root.narrow && State.fs == "" && State.size == "" ? 1 : 0; Tooltip { TooltipContent { text: State.name; } } }
         if State.fs != "": Typography { variant: TypographyVariant.small; text: State.fs; wrap: no-wrap; horizontal-stretch: root.narrow && State.size == "" ? 1 : 0; }
         if State.size != "": Typography { variant: TypographyVariant.small; text: State.size; wrap: no-wrap; horizontal-stretch: root.narrow ? 1 : 0; }
@@ -126,7 +127,8 @@ export component MapPanel inherits ScrollArea {
             accessible-label: State.map-empty == "" ? State.map-label : State.map-empty;
 
             property <length> inner: self.width - 24px;
-            // the bar, the title, the legend and the figures; the legend in two lines if narrow
+            // height of the bar, the title, the legend and the figures. The
+            // legend takes two lines if the window is narrow
             property <length> room: Area.height - (Area.width < 960px ? 315px : 290px);
             changed inner => { Map.width = self.inner; Map.resized(); }
             changed room => { Map.room = self.room; Map.resized(); }
@@ -150,7 +152,8 @@ export component MapPanel inherits ScrollArea {
                     accessible-role: none;
                 }
                 Rectangle {
-                    // it closes in on its place, and goes from one to the next
+                    // the frame closes in on its place, and moves from one
+                    // place to the next
                     property <float> far: Map.spot ? 0 : 1;
                     animate far { duration: 240ms; easing: Motion.settle; enabled: Motion.on; }
                     property <length> out: 5px + 14px * far;
@@ -169,10 +172,11 @@ export component MapPanel inherits ScrollArea {
                     border-color: Theme.foreground;
                     opacity: 1 - far;
                 }
-                // with the mouse only: the screen that lets choose has buttons that do the same
+                // only for the mouse, because the screen with that choice has
+                // buttons that do the same
                 touch := TouchArea {
                     mouse-cursor: Map.pointer ? pointer : default;
-                    // `moved` comes only with the button down
+                    // `moved` is only triggered with the button down
                     pointer-event(e) => { if e.kind == PointerEventKind.move { Map.moved(self.mouse-x, self.mouse-y); } }
                     changed has-hover => { Map.moved(self.mouse-x, self.mouse-y); }
                     clicked => { Map.clicked(self.mouse-x, self.mouse-y); }
@@ -198,7 +202,8 @@ export component MapPanel inherits ScrollArea {
         }
         if State.legend.length > 0: Rise {
             order: 2;
-            // in a narrow window copying takes a second line: kept in every screen, or the map would jump
+            // in a narrow window the copy needs a second line. Its space is
+            // kept on every screen, because otherwise the map would jump
             VerticalLayout { alignment: start; min-height: Area.width < 960px ? 47px : 0; FlexboxLayout {
                 padding-top: 9px;
                 spacing-horizontal: 20px;
@@ -219,8 +224,8 @@ export component MapPanel inherits ScrollArea {
     }
 }
 
-/// The task panel, floating over the window. What it says (SideText)
-/// scrolls; its actions (SideActions) stay at the bottom, always in view.
+/// The task panel, floating over the window. Its text (SideText) scrolls and
+/// its actions (SideActions) stay at the bottom, always visible.
 export component Side inherits Rectangle {
     accessible-role: complementary;
     Card {

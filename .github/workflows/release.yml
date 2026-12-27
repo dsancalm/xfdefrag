@@ -160,7 +160,7 @@ jobs:
           grep -qx 'Exec=xfdefrag-gui' xfdefrag-gui.desktop
           test -s "$(readlink -f .DirIcon)"
           "$GITHUB_WORKSPACE/gui/appimage-licenses.sh" check .    # its system libraries
-      # Without libraries that it must carry.
+      # Without the libraries that it must include.
       - name: Start the AppImage
         if: runner.os == 'Linux'
         run: |
@@ -179,7 +179,7 @@ jobs:
             vtool -arch $arch -show-build "$app/Contents/MacOS/xfdefrag-gui" | grep -Eq '(minos|version) 11\.0'
           done
           test ! -e "$app/Contents/MacOS/xfdefrag"    # no CLI next to the app any more
-          # it starts, on both processors: its window comes up
+          # it starts on both processors and its window opens
           for arch in arm64 x86_64; do
             if ! arch -$arch /usr/bin/true; then    # x86_64 needs Rosetta
               echo "::warning::The $arch app was not started: this Mac cannot run it"

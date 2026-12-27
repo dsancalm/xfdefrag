@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-//! The window's state and screens, through the seam the app uses (testing.rs);
-//! with XFD_IMAGE (a rust/eq/mkimg.py image), also with the real engine.
+//! Tests of the window's state and screens, through the same interface the app
+//! uses (testing.rs). With XFD_IMAGE (a rust/eq/mkimg.py image) they also use
+//! the real engine.
 
 use i_slint_backend_testing::{mock_elapsed_time, ElementHandle};
 use serde_json::{json, Value};
@@ -27,7 +28,7 @@ fn progress(bytes_copied: u64, elapsed: f64) -> Value {
     json!({ "event": "progress", "phase": "copy", "bytes_copied": bytes_copied,
         "bytes_total": 0, "elapsed": elapsed, "stopping": false, "cells": "1111100000" })
 }
-/// `e` with the fields of `more`.
+/// `e` plus the fields of `more`.
 fn with(mut e: Value, more: Value) -> Value {
     let more = more.as_object().unwrap().clone();
     e.as_object_mut().unwrap().extend(more);
@@ -98,7 +99,7 @@ fn refresh(b: &Bench) {
 fn toggle_all(b: &Bench, v: bool) {
     b.go(move |a| async move { a.toggle_all(v).await });
 }
-/// The system finds these from now on.
+/// From now on the system finds these drives.
 fn lists(b: &Bench, drives: Vec<Drive>) {
     *b.sys().list.borrow_mut() = Rc::new(move |_| now(Ok(drives.clone())));
 }
@@ -195,8 +196,9 @@ fn a_format_that_fails_half_way_does_not_go_back_to_the_files_it_erased() {
     never_says(&said, "Vuelve a analizarla");
 }
 
-// Plugged in again, it said that the drive did not answer for as long as one
-// kept trying; and that nothing was written, with half of it erased.
+// After plugging the drive in again, every retry said that it did not answer.
+// It also said that nothing had been written when half of it was already
+// erased.
 #[test]
 fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
     let b = Bench::new();
@@ -217,7 +219,7 @@ fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
     b.go(|a| async move { a.open_format().await });
     b.go(|a| async move { a.format().await });
     went.set(true);
-    b.sys().held.set(false); // its descriptor is dead
+    b.sys().held.set(false); // its descriptor no longer works
     let asked = Rc::new(Cell::new(0));
     let n = asked.clone();
     *b.sys().open.borrow_mut() = Rc::new(move |_| {
@@ -227,7 +229,7 @@ fn a_format_cut_off_can_be_done_again_on_the_same_drive() {
     b.go(|a| async move { a.format().await });
     assert_eq!(asked.get(), 1, "it asks the system for it");
     says(&b.screen(), "puede haberse perdido");
-    // and it is this one: now it can
+    // it is the same drive, so now it can
     *b.sys().open.borrow_mut() = Rc::new(|_| now(Ok(())));
     b.engine(|args, send| {
         if args[0] == "format" {
@@ -266,7 +268,7 @@ fn a_file_dialog_left_open_does_not_take_the_user_out_of_the_work_begun_meanwhil
 #[test]
 fn going_back_shows_the_list_at_once_and_reads_it_when_the_drive_is_mounted_again() {
     let b = Bench::new();
-    refresh(&b); // read once already, as in use
+    refresh(&b); // already read once, as in real use
     b.choose(usb());
     let did = Rc::new(RefCell::new(vec![]));
     let (mounted, release) = later();
@@ -301,7 +303,7 @@ fn a_drive_plugged_in_shows_up_by_itself_and_one_pulled_out_goes() {
         n.set(n.get() + 1);
         now(Ok(now_in.borrow().clone()))
     });
-    back(&b); // the screen looks for as long as it shows
+    back(&b); // the screen keeps looking while it is visible
     assert_eq!(labels(&b), ["USB"]);
     let spoken = || b.win.global::<State>().get_drives_spoken().to_string();
     assert!(spoken().starts_with("USB, "), "{}", spoken());
@@ -310,13 +312,13 @@ fn a_drive_plugged_in_shows_up_by_itself_and_one_pulled_out_goes() {
     assert_eq!(asked.get(), 1);
     b.advance(0.001);
     assert_eq!(labels(&b), ["USB", "FOTOS"]);
-    // a screen reader hears what has changed, not the list again
+    // a screen reader hears what has changed, not the whole list again
     assert!(spoken().starts_with("Conectada: FOTOS"), "{}", spoken());
     plugged.borrow_mut().clear();
     b.advance(3.0);
     assert!(spoken().starts_with("Desconectada: USB"), "{}", spoken());
     says(&b.screen(), "No hay ninguna unidad");
-    // off the list, a drive is being worked on: nothing looks for others
+    // outside the list a drive is being worked on, so nothing looks for others
     b.choose(usb());
     b.advance(30.0);
     assert_eq!(asked.get(), 3);
@@ -342,7 +344,8 @@ fn a_search_that_takes_long_is_waited_for_not_piled_up() {
     b.advance(30.0);
     assert_eq!(asked.get(), 1);
     answer(vec![usb()]);
-    // left while a search was under way: that one is the last
+    // the user left while a search was under way, and that search is the last
+    // one
     b.advance(3.0);
     assert_eq!(asked.get(), 2);
     b.choose(usb());
@@ -388,7 +391,7 @@ fn a_drive_that_the_system_does_not_mount_again_is_said_not_left_to_be_found_out
     let said = format!("No se pudo volver a montar {}", b.app.data().drive_name());
     back(&b);
     says(&b.screen(), &said);
-    // it is there until it is no longer so, not until the next look
+    // the notice stays until it is no longer true, not just until the next look
     refresh(&b);
     says(&b.screen(), &said);
     list_fails(&b);
@@ -401,7 +404,7 @@ fn a_drive_that_the_system_does_not_mount_again_is_said_not_left_to_be_found_out
     lists(&b, vec![mounted]);
     refresh(&b);
     never_says(&b.screen(), &said);
-    // and unplugged, there is nothing to mount
+    // once unplugged, there is nothing to mount
     lists(&b, vec![]);
     b.choose(usb());
     back(&b);
@@ -433,7 +436,8 @@ fn a_drive_left_unmounted_is_still_said_after_hiding_internal_disks_or_using_ano
     let release = RefCell::new(Some(release));
     *b.sys().release.borrow_mut() = Rc::new(move |_| release.take().unwrap());
     back(&b);
-    // not above a list still to be read: it may be mounted by now
+    // not above a list that has not been read yet, because it may be mounted by
+    // now
     never_says(&b.screen(), &said);
     mounted.try_send(Ok(())).unwrap();
     says(&b.screen(), &said);
@@ -473,11 +477,11 @@ fn a_password_not_given_goes_back_to_the_list_a_system_that_refuses_says_why() {
     b.choose(usb());
     let said = b.screen();
     says(&said, "El sistema no da permiso");
-    // erasing everything mends nothing here
+    // erasing everything fixes nothing here
     never_says(&said, "Formatear");
 }
 
-/// The engine reads until it is asked to stop, `during` its reading.
+/// The engine reads until it is asked to stop. `during` runs while it reads.
 fn reads_until_stopped(b: &Rc<Bench>, during: impl Fn(&Bench) + 'static) {
     let me = b.clone();
     b.engine(move |_, _| {
@@ -488,9 +492,9 @@ fn reads_until_stopped(b: &Rc<Bench>, during: impl Fn(&Bench) + 'static) {
     });
 }
 
-// A large drive takes minutes to read: going back is the way out, not closing
-// the app. It was unmounted to read it, so it has to be mounted again, and the
-// reading cut short is not a problem of the drive.
+// A large drive takes minutes to read. The user must be able to go back without
+// closing the app. The drive was unmounted to read it, so it has to be mounted
+// again, and an interrupted reading is not a problem of the drive.
 #[test]
 fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
     let b = Bench::unopened();
@@ -501,7 +505,7 @@ fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
         n.set(n.get() + 1);
         now(Ok(()))
     });
-    // the first reading, then «Analizar otra vez»
+    // the first reading, and then «Analizar otra vez»
     for (again, times) in [(false, 1), (true, 2)] {
         if again {
             b.engine(check);
@@ -530,8 +534,8 @@ fn a_reading_cancelled_goes_back_to_the_list_and_the_drive_is_mounted_again() {
     }
 }
 
-// The drive before it was still being mounted: the password was asked for
-// after the Cancel, and the drive unmounted.
+// While the previous drive was still being mounted, the app asked for the
+// password after Cancel and unmounted the drive.
 #[test]
 fn a_reading_cancelled_before_the_drive_is_opened_does_not_open_it() {
     let b = Bench::unopened();
@@ -557,7 +561,8 @@ fn a_reading_cancelled_before_the_drive_is_opened_does_not_open_it() {
     assert!(d.drive.is_none() && d.problem.is_none());
 }
 
-// Unplugged and plugged in again as it was cancelled: it asked for the password.
+// If the drive was unplugged and plugged in again during the cancellation, the
+// app asked for the password.
 #[test]
 fn a_reading_cancelled_as_the_drive_goes_does_not_open_it_again() {
     let b = Bench::new();
@@ -578,7 +583,7 @@ fn a_reading_cancelled_as_the_drive_goes_does_not_open_it_again() {
     assert!(b.app.data().problem.is_none());
 }
 
-// The way out of a long reading has to be seen, next to how long it has taken.
+// The way out of a long reading must be visible, next to the elapsed time.
 #[test]
 fn a_drive_being_read_can_be_cancelled_from_the_window() {
     let b = Bench::new();
@@ -599,7 +604,7 @@ fn a_drive_being_read_can_be_cancelled_from_the_window() {
     assert_eq!(b.app.data().screen, Screen::Analysis);
 }
 
-// In a narrow window the row said nothing of where it is.
+// In a narrow window the row did not say where the file is.
 #[test]
 fn a_drive_not_mounted_says_so_also_where_there_is_little_room() {
     let b = Bench::unopened();
@@ -644,8 +649,8 @@ fn a_plan_cancelled_goes_back_to_the_analysis_as_it_was() {
     assert_eq!(b.sys().stops.get(), 1);
 }
 
-// «Leyendo la unidad» while the password window waits is not true, and the
-// minutes the user takes to answer are not the drive's.
+// «Leyendo la unidad» is not true while the password window waits, and the
+// minutes the user takes to answer do not count as reading time.
 #[test]
 fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
     let b = Bench::unopened();
@@ -658,7 +663,7 @@ fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
         assert_eq!((d.busy, d.opening, d.reading_since), (true, true, None));
     }
     says(&b.screen(), "Abriendo la unidad");
-    // the window of the password has its own Cancel
+    // the password window has its own Cancel
     assert!(!b.win.global::<State>().get_go_enabled());
     assert_eq!(*b.sys().asked_for.borrow(), "USB");
     b.advance(60.0);
@@ -671,7 +676,7 @@ fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
     answer.try_send(Ok(())).unwrap();
     b.settle();
     assert_eq!(seen.get(), (false, Some(160.0)));
-    // open already, reading it again asks nothing
+    // the drive is already open, so reading it again asks for nothing
     let (answer, open) = later();
     let open = RefCell::new(Some(open));
     *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap());
@@ -681,8 +686,8 @@ fn while_the_system_asks_for_permission_nothing_is_said_to_be_read() {
     b.settle();
 }
 
-// The run cut short by closing says nothing of the drive: an error would flash
-// by while the window goes.
+// A run interrupted by closing says nothing about the drive, and an error would
+// flash by while the window closes.
 #[test]
 fn closing_while_it_reads_shows_no_error() {
     let b = Bench::new();
@@ -692,7 +697,7 @@ fn closing_while_it_reads_shows_no_error() {
     assert!(b.app.data().problem.is_none() && b.app.data().busy);
     assert_eq!(b.sys().quits.get(), 1);
 
-    // as the result of a job is read
+    // as when the result of a job is read
     let b = Bench::new();
     let me = b.clone();
     defragment(&b, 1000, move |args, send| {
@@ -721,8 +726,8 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     says(&said, "queda sin montar");
 }
 
-// The map and the figures of the reading before stayed next to the error; and
-// after a crash of the app, nothing said that it was left unmounted.
+// The map and the figures of the previous reading stayed next to the error.
+// After a crash of the app, nothing said that the drive was left unmounted.
 #[test]
 fn a_drive_found_damaged_on_reading_it_again_shows_nothing_of_the_reading_before() {
     for crashed in [false, true] {
@@ -737,18 +742,19 @@ fn a_drive_found_damaged_on_reading_it_again_shows_nothing_of_the_reading_before
         b.go(|a| async move { a.analyze().await });
         assert!(b.app.data().analysis.is_none());
         if crashed {
-            // what after_work puts over it
+            // what after_work shows on top of it
             let (code, message) = ("crashed".into(), String::new());
             b.app.set(|d| d.problem = Some(Problem { code, message }));
             says(&b.screen(), "dejó la unidad sin montar");
         } else {
-            never_says(&b.screen(), "dejó la unidad sin montar"); // said by the error
+            never_says(&b.screen(), "dejó la unidad sin montar"); // the error already says it
             says(&b.screen(), "queda sin montar");
         }
     }
 }
 
-// To read it again says the same: "try again" as the main button led nowhere.
+// Reading it again gives the same result, so "try again" as the main button led
+// nowhere.
 #[test]
 fn the_one_way_out_for_an_old_fat_drive_is_to_format_it() {
     let b = Bench::new();
@@ -765,8 +771,9 @@ fn the_one_way_out_for_an_old_fat_drive_is_to_format_it() {
     assert_eq!(b.app.data().screen, Screen::Format);
 }
 
-// It may be only the cable, and that comes first; but with a bad sector in its
-// tables nothing else in the app mends it. It was left unmounted without a word.
+// The cause may be just the cable, so that advice comes first. But if there is
+// a bad sector in its tables, nothing else in the app fixes it. The drive was
+// also left unmounted without saying so.
 #[test]
 fn a_drive_that_cannot_be_read_can_be_tried_again_or_formatted_and_is_said_to_be_unmounted() {
     let b = Bench::new();
@@ -798,12 +805,13 @@ fn an_empty_drive_is_said_to_be_so_and_has_nothing_to_defragment() {
     let said = b.screen();
     says(&said, "La unidad está vacía");
     says(&said, "Copiar archivos en una pieza…");
-    // neither off nor on: there is nothing they could do
+    // neither off nor on, because they would have no effect
     never_says(&said, "Desfragmentar…");
     never_says(&said, "Agrupar");
 }
 
-// With no room for a row under the notice, all of them came, and no button.
+// With no room for a row under the notice, all the rows were shown and the
+// button was not.
 #[test]
 fn a_low_window_keeps_the_list_of_files_short() {
     let b = Bench::new();
@@ -833,8 +841,8 @@ fn a_low_window_keeps_the_list_of_files_short() {
     assert_eq!(s.get_more_label(), "Ver todos");
 }
 
-// It was said to be empty, with no way to defragment nor gather the free space
-// that a copy then asked to gather.
+// The drive was reported as empty, with no way to defragment it or to gather
+// the free space that a copy then asked to gather.
 #[test]
 fn a_drive_with_folders_and_no_files_can_be_defragmented() {
     let b = Bench::new();
@@ -861,7 +869,8 @@ fn a_drive_with_folders_and_no_files_can_be_defragmented() {
     says(&said, "Agrupar");
 }
 
-// «Ver menos» took the rows away first, and the list then folded over a blank.
+// «Ver menos» removed the rows first, and then the list folded over an empty
+// space.
 #[test]
 fn seeing_fewer_files_keeps_the_rows_until_the_list_has_folded() {
     let b = Bench::new();
@@ -917,7 +926,8 @@ fn a_drive_that_fails_half_way_the_repair_screen_says_what_happened() {
     says(&said, "Error de lectura o escritura");
     says(&said, "mira si el archivo que copiabas ya está");
     says(&said, "Reparar ahora");
-    // another drive, cut off some other day: that advice is not for it
+    // this is another drive, interrupted on another day, so that advice does
+    // not apply
     b.engine(|args, send| {
         send(warning("interrupted_run"));
         check(args, send)
@@ -1092,7 +1102,7 @@ fn the_time_left_counts_the_small_moves_and_the_marks_they_take_longer_than_thei
             s.borrow_mut().push(me.figure("Tiempo restante"));
         };
         at(json!({ "phase": "defragment", "steps": 1 }), 9.6);
-        // every byte is written by now, and it is not over
+        // every byte is written by now, but the work is not over
         let marking = json!({ "phase": "mark_contiguous", "item": 3, "items": 3, "steps": 1 });
         at(marking, 28.0);
         at(json!({ "phase": "done", "item": 0, "steps": 1 }), 40.0);
@@ -1110,7 +1120,7 @@ fn the_time_left_of_a_copy_counts_reading_it_back_and_nobody_knows_it_while_stop
     copy(&b, &[("/a", 2_000_000_000)], move |send| {
         let say = || s.borrow_mut().push(me.figure("Tiempo restante"));
         send(progress(0, 0.0));
-        send(progress(2_000_000_000, 98.0)); // 49 s to read it back, at the guess
+        send(progress(2_000_000_000, 98.0)); // 49 s to read it back, by the initial estimate
         say();
         let half = json!({ "phase": "verify", "bytes_verified": 1_000_000_000 });
         send(with(progress(2_000_000_000, 116.0), half));
@@ -1124,7 +1134,7 @@ fn the_time_left_of_a_copy_counts_reading_it_back_and_nobody_knows_it_while_stop
 
 #[test]
 fn a_copy_is_half_done_when_it_is_written_and_goes_on_while_it_is_read_back() {
-    // at 99 % for as long as it is checked, it looked like it hung
+    // it stayed at 99 % during the whole check, as if it had hung
     let b = Bench::new();
     let said = Rc::new(RefCell::new(vec![]));
     let (s, me) = (said.clone(), b.clone());
@@ -1154,7 +1164,7 @@ fn a_file_left_out_half_way_is_not_taken_for_speed() {
     copy(&b, &files, move |send| {
         send(progress(0, 0.0));
         if n.replace(n.get() + 1) == 0 {
-            // 1 MB a second, and 999 MB that are never copied
+            // 1 MB per second, and 999 MB that are never copied
             send(progress(1_000_000, 1.0));
             send(error("source_io"));
             return Ok(1);
@@ -1167,8 +1177,8 @@ fn a_file_left_out_half_way_is_not_taken_for_speed() {
     assert!(left.get().unwrap() > 1700.0, "{:?} s", left.get());
 }
 
-// Reading a copy back can take as long as writing it: with the speed of the
-// writing, or none, it looks as if it had stopped at 99 %.
+// Reading a copy back can take as long as writing it. With the writing speed,
+// or with none, it looked as if it had stopped at 99 %.
 #[test]
 fn while_a_copy_is_read_back_the_speed_is_that_of_the_reading() {
     let b = Bench::new();
@@ -1177,7 +1187,7 @@ fn while_a_copy_is_read_back_the_speed_is_that_of_the_reading() {
     copy(&b, &[("/a", 100_000_000)], move |send| {
         for (copied, verified, elapsed) in [
             (0, 0, 0.0),
-            (100_000_000, 0, 10.0), // written at 10 MB a second
+            (100_000_000, 0, 10.0), // written at 10 MB per second
             (100_000_000, 1_000_000, 10.1),
             (100_000_000, 41_000_000, 11.1), // and read at 40
         ] {
@@ -1194,7 +1204,8 @@ fn while_a_copy_is_read_back_the_speed_is_that_of_the_reading() {
     assert_eq!(*seen.borrow(), want);
 }
 
-/// `check` of a drive with these gaps, a map cell for every `per` clusters.
+/// `check` of a drive with these gaps, with a map cell for every `per`
+/// clusters.
 fn gaps(b: &Bench, fs: &'static str, cluster: u64, per: u64, runs: &'static [u64]) {
     b.engine(move |_, send| {
         send(
@@ -1215,8 +1226,8 @@ fn queue(b: &Bench, size: u64) {
     b.go(|a| async move { a.pick_copy_sources().await });
 }
 
-// «Demasiado grande para FAT» and, next to it, «El único hueco donde cabe» with
-// the file drawn on the map: one of the two is a lie.
+// «Demasiado grande para FAT» was shown next to «El único hueco donde cabe»,
+// with the file drawn on the map. Both cannot be true.
 #[test]
 fn a_file_too_large_for_fat32_has_no_gap_nor_place_however_much_room_there_is() {
     let b = Bench::unopened();
@@ -1232,8 +1243,8 @@ fn a_file_too_large_for_fat32_has_no_gap_nor_place_however_much_room_there_is() 
     }
 }
 
-// On an almost full drive it was told to gather the free space: hours of work
-// for a file that does not fit however it is gathered.
+// On an almost full drive, the user was told to gather the free space. That is
+// hours of work for a file that would not fit anyway.
 #[test]
 fn a_file_larger_than_all_the_free_space_is_not_sent_to_defragment() {
     let b = Bench::unopened();
@@ -1255,8 +1266,8 @@ fn a_file_larger_than_all_the_free_space_is_not_sent_to_defragment() {
     }
 }
 
-// With hundreds of gaps a cell reaches several, and only the smallest could be
-// chosen on the map.
+// With hundreds of gaps, one cell covers several, and only the smallest could
+// be chosen on the map.
 #[test]
 fn clicking_a_cell_again_goes_through_the_gaps_it_reaches() {
     let b = Bench::unopened();
@@ -1267,14 +1278,16 @@ fn clicking_a_cell_again_goes_through_the_gaps_it_reaches() {
         b.app.pick_gap_at(cell);
         b.app.data().copy_gap().unwrap().start
     };
-    // from the smallest, in the order of the drive, without the one too small
+    // starting with the smallest, in the order of the drive and without the one
+    // that is too small
     assert_eq!([(); 5].map(|_| click(0)), [10, 14, 2, 10, 14]);
     assert_eq!([click(1), click(1)], [30, 30]);
-    // coming back it starts again; where nothing fits it stays
+    // coming back starts again, and where nothing fits the choice stays the
+    // same
     assert_eq!([click(0), click(5)], [10, 10]);
 }
 
-// The user has to know which program to close; "a program" is no help.
+// The user has to know which program to close. "A program" is not enough.
 #[test]
 fn a_drive_in_use_says_by_which_program() {
     let b = Bench::unopened();
@@ -1284,15 +1297,15 @@ fn a_drive_in_use_says_by_which_program() {
     says(&b.screen(), "la está usando «far2l»");
 }
 
-/// Runs `work` on a copy of the image with the real engine; gives back the maps
-/// shown, one after each progress event. Without XFD_IMAGE there is nothing to do.
+/// Runs `work` on a copy of the image with the real engine and returns the maps
+/// shown, one after each progress event. Without XFD_IMAGE it does nothing.
 fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<String>> {
     let Ok(image) = std::env::var("XFD_IMAGE") else {
         eprintln!("skipped: no XFD_IMAGE");
         return None;
     };
-    // one at a time: the engine finds its journal through the environment, and
-    // both copies are the same volume for it
+    // one at a time, because the engine finds its journal through the
+    // environment and both copies are the same volume for it
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("xfd-app-{}", std::process::id()));
@@ -1314,7 +1327,7 @@ fn on_real_drive(work: impl FnOnce(&Rc<Bench>, &std::path::Path)) -> Option<Vec<
         };
         let exit = xfdefrag_engine::run(args, opts, &mut |e| {
             let progress = e["event"] == "progress";
-            // the seam sends it (testing.rs)
+            // the test interface sends it (testing.rs)
             if e["event"] != "done" {
                 send(e);
             }
@@ -1380,7 +1393,7 @@ fn copying_with_the_real_engine_the_map_fills_in_where_the_file_goes() {
         };
         assert_eq!(cell(middle).0, b'0');
         b.go(|a| async move { a.copy().await });
-        // in use, or its last piece just read back
+        // in use, or its last piece has just been read back
         assert!(b"145".contains(&cell(middle).1.unwrap()));
         assert_eq!(cell(middle).0, b'1');
     });
@@ -1459,8 +1472,8 @@ fn the_question_about_closing_goes_when_the_work_ends_and_closing_waits_for_the_
     assert_eq!(b.sys().quits.get(), 1);
 }
 
-// It jumped to 100 % with half the work done, and what had just been agreed to
-// changed to a sentence about reading the drive.
+// It jumped to 100 % with half the work done, and the question the user had
+// just accepted changed to a sentence about reading the drive.
 #[test]
 fn closing_half_way_neither_says_it_is_all_done_nor_changes_what_was_agreed_to() {
     let b = Bench::new();
@@ -1470,7 +1483,7 @@ fn closing_half_way_neither_says_it_is_all_done_nor_changes_what_was_agreed_to()
         send(progress(400, 1.0));
         me.go(|a| async move { a.close_requested().await });
         says(&me.screen(), "deshace el movimiento en curso");
-        // one that fails says «done» too, just before the error
+        // a run that fails also says «done», just before the error
         send(with(progress(400, 2.0), json!({ "phase": "done" })));
         never_says(&me.screen(), "100 %");
         me.go(|a| async move { a.stop_and_close().await });
@@ -1487,8 +1500,8 @@ fn closing_half_way_neither_says_it_is_all_done_nor_changes_what_was_agreed_to()
     assert_eq!(b.sys().quits.get(), 1);
 }
 
-// From the second file on the figure stood still: it went on telling what had
-// been checked of the ones before.
+// From the second file on, the figure did not move, because it still counted
+// what had been checked of the previous files.
 #[test]
 fn copying_the_second_file_the_figure_is_of_what_is_copied() {
     let b = Bench::new();
@@ -1509,7 +1522,8 @@ fn copying_the_second_file_the_figure_is_of_what_is_copied() {
     assert!(!b.app.data().finishing);
 }
 
-// One still being downloaded grew after it was chosen: «Copied 33 MB of 20 MB».
+// A file that was still being downloaded grew after it was chosen: «Copied 33
+// MB of 20 MB».
 #[test]
 fn a_file_that_grew_counts_whole_and_never_passes_the_total() {
     let b = Bench::new();
@@ -1528,8 +1542,8 @@ fn a_file_that_grew_counts_whole_and_never_passes_the_total() {
     says(&b.screen(), "Copiados, cada uno en una pieza");
 }
 
-// It said that the app had a fault, or to choose it again from a list where an
-// image never is.
+// It said that the app had failed, or asked to choose the image again from a
+// list where images never appear.
 #[test]
 fn an_image_whose_disk_was_unplugged_is_said_to_be_gone() {
     for said in ["usage", "not_found"] {
@@ -1545,7 +1559,7 @@ fn an_image_whose_disk_was_unplugged_is_said_to_be_gone() {
         never_says(&screen, "fallo de la app");
     }
     let b = Bench::new();
-    b.sys().gone.set(true); // seen before the engine is asked
+    b.sys().gone.set(true); // detected before asking the engine
     b.go(|a| async move { a.analyze().await });
     says(
         &b.screen(),
@@ -1553,7 +1567,7 @@ fn an_image_whose_disk_was_unplugged_is_said_to_be_gone() {
     );
 }
 
-// «Connect it and try again», with nothing to try again with.
+// «Connect it and try again», but there was no button to try again.
 #[test]
 fn a_format_that_could_not_read_the_drive_can_be_tried_again() {
     let b = Bench::new();
@@ -1572,7 +1586,8 @@ fn a_format_that_could_not_read_the_drive_can_be_tried_again() {
     says(&b.screen(), "Formatear…");
 }
 
-// It went from 66 % back to 16 % on reaching the one that had grown.
+// The percentage went from 66 % back to 16 % on reaching the file that had
+// grown.
 #[test]
 fn a_file_that_grew_in_the_queue_counts_from_the_start() {
     let b = Bench::new();
@@ -1589,8 +1604,9 @@ fn a_file_that_grew_in_the_queue_counts_from_the_start() {
     b.go(|a| async move { a.copy().await });
 }
 
-// From a disk that was asleep, or over the network: the file was copied whole,
-// and with «Replace» in the place of the one there was, after having said Stop.
+// With the file on a sleeping disk or on the network, it was copied whole after
+// the user had said Stop. With «Replace», it also took the place of the
+// existing one.
 #[test]
 fn stop_before_the_first_file_answers_copies_nothing() {
     let b = Bench::new();
@@ -1614,7 +1630,8 @@ fn stop_before_the_first_file_answers_copies_nothing() {
     assert_eq!(b.app.data().copy_queue.len(), 1);
 }
 
-// Fifty files on a slow share: Stop waited for all of them to be opened.
+// With fifty files on a slow share, Stop waited until all of them had been
+// opened.
 #[test]
 fn stop_does_not_wait_for_the_files_not_measured_yet() {
     let b = Bench::new();
@@ -1636,7 +1653,7 @@ fn stop_does_not_wait_for_the_files_not_measured_yet() {
     assert_eq!(b.app.data().copy_queue.len(), 3);
 }
 
-// It said «Archivo 3 de 2», with the last file of the copy before this one.
+// It said «Archivo 3 de 2», with the last file of the previous copy.
 #[test]
 fn a_second_copy_starts_by_its_first_file() {
     let b = Bench::new();
@@ -1680,8 +1697,8 @@ fn a_repair_under_way_says_not_to_unplug_the_drive() {
     b.go(|a| async move { a.recover().await });
 }
 
-/// Their width never changes: the screen says it once, as the window is made,
-/// before there is anyone to hear it.
+/// Their width never changes. The screen reports it only once, when the window
+/// is created, before anything is listening.
 #[test]
 fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
     let b = Bench::unopened();
@@ -1697,8 +1714,8 @@ fn the_two_small_maps_are_there_when_the_app_opens_and_on_the_way_back() {
     assert_eq!(painted(), [288, 288]);
 }
 
-/// On macOS 14 the window draws without telling it the way it does elsewhere:
-/// the map stayed at its first frame, with nothing on it, and never moved.
+/// On macOS 14 the window draws without the usual notification. The map stayed
+/// at its first frame, which is empty, and never moved.
 #[test]
 fn the_map_gets_to_its_end_even_if_the_window_does_not_tell_that_it_draws() {
     let b = Bench::unopened();
@@ -1714,8 +1731,8 @@ fn the_map_gets_to_its_end_even_if_the_window_does_not_tell_that_it_draws() {
     }
 }
 
-/// Does it twice with nothing in between, as a double click may, and lets it
-/// go on: what the engine was asked for.
+/// Does it twice in a row, as a double click may, lets it go on and returns
+/// what the engine was asked for.
 fn twice(b: &Bench, act: impl Fn(&Act)) -> Vec<String> {
     let asked = Rc::new(RefCell::new(vec![]));
     let (engine, log) = (b.sys().engine.borrow().clone(), asked.clone());
@@ -1729,7 +1746,8 @@ fn twice(b: &Bench, act: impl Fn(&Act)) -> Vec<String> {
     let asked = asked.borrow().clone();
     asked
 }
-/// The engine's part for a drive with something to move and to format.
+/// The engine's part for a drive that has something to move and can be
+/// formatted.
 fn anything(args: &[String], send: Send) -> Result<i32, String> {
     check(args, send)?;
     send(
@@ -1778,7 +1796,7 @@ fn going_back_twice_lets_the_drive_go_once() {
     twice(&b, |act| act.invoke_back());
     assert_eq!(left.get(), 1);
     assert_eq!(b.app.data().screen, Screen::Drives);
-    // and with no drive there is nothing to let go of, whoever asks
+    // and with no drive there is nothing to release, whoever asks
     back(&b);
     assert_eq!(left.get(), 1);
 }
@@ -1791,7 +1809,8 @@ fn the_main_button_pressed_twice_does_its_work_once_on_each_screen() {
     assert_eq!(asked, ["defrag -n"]);
     assert_eq!(b.app.data().screen, Screen::Plan);
 
-    // a second run would be refused, and that would take the place of the first
+    // a second run would be refused, and its error would take the place of the
+    // first run
     b.advance(1.0);
     let asked = twice(&b, |act| act.invoke_go());
     assert_eq!(asked, ["defrag -y", "check --map"]);
@@ -1833,8 +1852,9 @@ fn a_format_asked_for_or_agreed_to_twice_is_one_format() {
     assert!(b.app.data().formatted.is_some());
 }
 
-/// The question erases a drive: Return has to do what the last Tab chose, also
-/// while the dialog comes in and while the state behind it is written again.
+/// The question is about erasing a drive. Return must do what the last Tab
+/// selected, also while the dialog appears and while the state behind it is
+/// written again.
 #[test]
 fn every_tab_in_the_question_about_formatting_counts_from_the_first_moment() {
     use slint::platform::Key;
@@ -1892,16 +1912,16 @@ fn closing_agreed_to_twice_lets_the_drives_go_once() {
     assert_eq!(b.sys().quits.get(), 1);
 }
 
-/// What the engine says while it moves a file of 1 GB, at 10 MB a second, once
-/// it has written `mb`.
+/// The events the engine sends while it moves a file of 1 GB at 10 MB per
+/// second, once it has written `mb`.
 fn moving(mb: u64) -> Value {
     json!({ "event": "progress", "phase": "consolidate", "path": "/peli.mkv",
         "bytes_copied": mb * 1_000_000, "bytes_verified": 0, "elapsed": mb as f64 / 10.0,
         "stopping": false, "cells": "1111100000" })
 }
 
-// Gathering 25 GB, he stopped it at 4 %: the first file was not over, and all
-// that was copied of it was undone.
+// While gathering 25 GB, a user stopped the work at 4 %. The first file was not
+// finished, and everything copied of it was undone.
 #[test]
 fn stop_waits_for_the_file_being_moved_and_says_how_long_second_by_second() {
     let b = Bench::new();
@@ -1924,7 +1944,7 @@ fn stop_waits_for_the_file_being_moved_and_says_how_long_second_by_second() {
         let left = json!({ "stop_bytes": 800_000_000, "stop_steps": 0 });
         send(with(moving(200), left));
         says(&me.screen(), "Quedan unos 2 min 10 s");
-        // the drive takes in what was written, and the engine says nothing
+        // the drive is writing what it received, and the engine says nothing
         me.advance(7.0);
         says(&me.screen(), "Quedan unos 2 min 3 s");
         me.advance(125.0);
@@ -1988,7 +2008,7 @@ fn with_no_file_half_moved_there_is_nothing_to_wait_for() {
     });
 }
 
-/// The button to stop comes in almost where the one that starts was.
+/// The button to stop appears almost where the button to start was.
 #[test]
 fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
     let b = Bench::new();
@@ -2014,7 +2034,8 @@ fn a_double_click_on_defragment_now_starts_it_and_does_not_stop_it() {
     assert!(!b.app.data().stopping);
 }
 
-// Each press let go by put off the next one: who went on pressing got nowhere.
+// Each ignored press delayed the next one, so a user who kept pressing got
+// nowhere.
 #[test]
 fn whoever_goes_on_pressing_gets_there() {
     let b = Bench::new();
@@ -2031,8 +2052,8 @@ fn whoever_goes_on_pressing_gets_there() {
     assert_eq!(press(), Screen::Result);
 }
 
-// Three clicks on «Desfragmentar…», and the plan came between them: it began
-// with the plan unread.
+// After three clicks on «Desfragmentar…», the plan appeared between them and
+// the work began before the user had read it.
 #[test]
 fn a_screen_that_comes_among_presses_has_its_own_half_second() {
     let b = Bench::new();
@@ -2052,8 +2073,8 @@ fn a_screen_that_comes_among_presses_has_its_own_half_second() {
     assert_eq!(press(), Screen::Plan);
 }
 
-// The reading ends when it likes: a click meant for «Cancelar» could start the
-// defragmentation, or open the screen that formats.
+// The reading can end at any moment. A click meant for «Cancelar» could start
+// the defragmentation or open the format screen.
 #[test]
 fn the_button_that_cancels_a_reading_is_not_where_the_ones_that_come_after_are() {
     fn place(b: &Bench, label: &str) -> (f32, f32) {
@@ -2093,14 +2114,15 @@ fn the_button_that_cancels_a_reading_is_not_where_the_ones_that_come_after_are()
     }
 }
 
-// Its width was taken from it: the words, white, were outside the question,
-// over what was behind. And once pressed, both buttons moved.
+// The question lost width to the buttons. Its white text was drawn outside the
+// box, over the content behind it, and both buttons moved once pressed.
 #[test]
 fn the_button_that_goes_on_is_whole_inside_the_question_and_stays_where_it_is() {
     let b = Bench::new();
     let place = |b: &Bench, label: &str| {
         b.screen();
-        // the question is over the screen, which may have one that says the same
+        // the question is on top of the screen, which may have a button with
+        // the same text
         let one = ElementHandle::find_by_accessible_label(&b.win, label).last();
         let one = one.unwrap_or_else(|| panic!("no «{label}»"));
         (one.absolute_position().x, one.size().width)
@@ -2128,7 +2150,8 @@ fn the_button_that_goes_on_is_whole_inside_the_question_and_stays_where_it_is() 
     });
 }
 
-/// What gets the keys is over the box: it kept the first click for itself.
+/// The element that receives the keys is on top of the box and took the first
+/// click.
 #[test]
 fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
     let click = |b: &Bench, label: &str| {
@@ -2163,8 +2186,9 @@ fn the_first_click_on_the_box_of_a_checkbox_or_a_switch_counts() {
     assert!(b.app.data().copy_overwrite);
 }
 
-// From the copy the second click fell on "Drives": it let the drive go, and
-// the password and the whole reading had to be gone through again.
+// From the copy screen, the second click landed on "Drives". That released the
+// drive, and the user had to enter the password and wait for the whole reading
+// again.
 #[test]
 fn a_double_click_on_back_goes_back_one_screen() {
     let b = Bench::new();
@@ -2183,8 +2207,8 @@ fn a_double_click_on_back_goes_back_one_screen() {
     assert_eq!(b.app.data().screen, Screen::Drives);
 }
 
-// A small file is copied between the two clicks: the second one took the user
-// to an empty queue, without a word about the file.
+// A small file is copied between the two clicks. The second click took the user
+// to an empty queue that said nothing about the file.
 #[test]
 fn a_double_click_on_copy_ends_on_what_was_copied() {
     let b = Bench::new();
@@ -2200,7 +2224,8 @@ fn a_double_click_on_copy_ends_on_what_was_copied() {
     assert_eq!(b.app.data().screen, Screen::Result);
 }
 
-// It asked for a box that was out of sight, under "It fits in one piece".
+// The text referred to a box that was out of sight, under "It fits in one
+// piece".
 #[test]
 fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
     let b = Bench::new();
@@ -2226,12 +2251,12 @@ fn a_file_that_is_there_already_is_replaced_with_the_same_button() {
     b.win.global::<Act>().invoke_answer_replace(true);
     b.settle();
     assert!(asked.borrow().iter().any(|a| a == "--overwrite"));
-    // it stayed over the work and its result, and nothing could be pressed
+    // it stayed on top of the work and its result, and nothing could be pressed
     assert!(!b.win.global::<State>().get_replace_ask());
 }
 
-// Who stopped it had second thoughts: the next press erased the old file
-// without a word.
+// After the user stopped the copy, perhaps on second thoughts, the next press
+// erased the old file without warning.
 #[test]
 fn a_replacement_that_was_stopped_is_asked_about_again() {
     let b = Bench::new();
@@ -2247,11 +2272,11 @@ fn a_replacement_that_was_stopped_is_asked_about_again() {
     assert_eq!(b.app.data().screen, Screen::Result);
     b.app.open_copy();
     assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
-    says(&b.screen(), "Reemplazar y copiar"); // and it is known to be there
+    says(&b.screen(), "Reemplazar y copiar"); // and the app knows that it is there
 }
 
-// The yes stayed in the queue: pressing the button again after a failure wrote
-// over the file, with the screen saying nothing about it.
+// The confirmation stayed in the queue. After a failure, pressing the button
+// again wrote over the file with no warning on the screen.
 #[test]
 fn a_replacement_that_failed_is_asked_about_again() {
     for code in ["gap_taken", "source_io", "io", "no_space", "not_open"] {
@@ -2271,7 +2296,7 @@ fn a_replacement_that_failed_is_asked_about_again() {
             _ => check(args, send),
         });
         b.go(|a| async move { a.copy_replacing().await });
-        b.go(|a| async move { a.copy().await }); // whatever screen it left
+        b.go(|a| async move { a.copy().await }); // whatever screen it was left on
         let runs = runs.borrow();
         let over = |r: &Vec<String>| r.contains(&"--overwrite".into());
         assert!(over(&runs[0]), "{code}");
@@ -2281,7 +2306,7 @@ fn a_replacement_that_failed_is_asked_about_again() {
     }
 }
 
-// It blamed the file of the computer, which was where it always was.
+// It blamed the file on the computer, which was still in its place.
 #[test]
 fn a_destination_that_is_gone_is_not_a_missing_file() {
     let b = Bench::new();
@@ -2293,7 +2318,7 @@ fn a_destination_that_is_gone_is_not_a_missing_file() {
     says(&b.screen(), "La carpeta de destino ya no está");
 }
 
-// The second half of a double click on «Formatear…» opened its question too,
+// The second half of a double click on «Formatear…» also opened its question,
 // with a format nobody had chosen.
 #[test]
 fn a_double_click_on_format_does_not_reach_the_question() {
@@ -2306,8 +2331,8 @@ fn a_double_click_on_format_does_not_reach_the_question() {
     assert!(!b.app.data().format_ask);
 }
 
-// With the system's dialog open the question could be asked; the files that
-// came from it left it asking about none.
+// The question could be asked with the system's dialog open, and the files that
+// came from that dialog left it asking about none.
 #[test]
 fn choosing_more_files_closes_the_question_about_the_ones_there_were() {
     let b = Bench::new();
@@ -2320,8 +2345,8 @@ fn choosing_more_files_closes_the_question_about_the_ones_there_were() {
     assert!(!b.app.data().replace_ask);
 }
 
-// The user is told of one file; another added after that, also on the drive
-// already, was erased without a word.
+// The user is asked about one file. Another one added later, which was also on
+// the drive already, was erased without warning.
 #[test]
 fn only_the_files_it_asked_about_are_replaced() {
     let b = Bench::new();
@@ -2348,14 +2373,14 @@ fn only_the_files_it_asked_about_are_replaced() {
     b.go(|a| async move { a.copy_replacing().await });
     let asked: Vec<_> = runs.borrow().clone();
     assert_eq!(asked, [("/a".into(), true), ("/b".into(), false)]);
-    // and in another folder it is another file
+    // and in another folder it is a different file
     b.app.open_copy();
     b.app.set_copy_dest("/x");
     assert!(b.app.data().copy_queue.iter().all(|f| !f.replace));
 }
 
-// It said that all fitted and, once pressed, that it could not be; then it
-// offered to replace the folder.
+// It said that all the files fitted and, once pressed, that they could not be
+// copied. Then it offered to replace the folder.
 #[test]
 fn a_name_that_cannot_be_is_said_before_copying() {
     let b = Bench::unopened();
@@ -2384,11 +2409,11 @@ fn plug(b: &Bench, serial: u8) {
         bytes: 1000,
         volume: vec![serial],
     };
-    b.sys().held.set(false); // the one that was is gone
+    b.sys().held.set(false); // the previous one is gone
 }
 
-// Agreed to, and with the system asking for the drive, the fields still took
-// changes: what was formatted was not what the question had said.
+// After accepting, and while the system asked for the drive, the fields could
+// still be changed. What was formatted was not what the question had said.
 #[test]
 fn what_is_formatted_is_what_was_agreed_to() {
     let b = Bench::unopened();
@@ -2411,7 +2436,7 @@ fn what_is_formatted_is_what_was_agreed_to() {
     *b.sys().open.borrow_mut() = Rc::new(move |_| open.take().unwrap_or_else(|| now(Ok(()))));
     b.go(|a| async move { a.format().await });
     says(&b.screen(), "te pide permiso");
-    assert!(b.win.global::<State>().get_busy()); // the fields are off
+    assert!(b.win.global::<State>().get_busy()); // the fields are disabled
     b.app.set_format_label("OTRO".into());
     // «Stop and close» would turn into «Finish and close» under the pointer
     b.go(|a| async move { a.close_requested().await });
@@ -2422,8 +2447,8 @@ fn what_is_formatted_is_what_was_agreed_to() {
     assert!(sent.borrow().contains(&"ALFA".to_string()), "{sent:?}");
 }
 
-// The number is written before the last thing that can fail: every retry said
-// that the drive was another.
+// The serial number is written before the last step that can fail, so every
+// retry said that it was another drive.
 #[test]
 fn a_format_that_failed_with_the_new_number_written_can_be_tried_again() {
     let b = Bench::unopened();
@@ -2447,8 +2472,9 @@ fn a_format_that_failed_with_the_new_number_written_can_be_tried_again() {
     assert!(b.app.data().formatted.is_some());
 }
 
-// Changed for one without a name before the list was read again, it was called
-// as the first one, also in the question about erasing it.
+// If the drive was swapped for one without a name before the list was read
+// again, it was shown with the name of the first one, also in the question
+// about erasing it.
 #[test]
 fn a_drive_with_no_name_does_not_take_that_of_the_one_before() {
     let b = Bench::unopened();
@@ -2464,8 +2490,8 @@ fn a_drive_with_no_name_does_not_take_that_of_the_one_before() {
     assert_eq!(b.app.data().drive_name(), "/dev/sdb1");
 }
 
-// Pressed as the screen went, it opened with no drive, and picking a file
-// brought the app down.
+// If it was pressed while the screen was closing, the dialog opened with no
+// drive, and choosing a file crashed the app.
 #[test]
 fn copying_does_not_open_without_a_drive() {
     let b = Bench::new();
@@ -2475,8 +2501,8 @@ fn copying_does_not_open_without_a_drive() {
     assert_eq!(b.app.data().screen, Screen::Drives);
 }
 
-// Unplugged, another drive plugged in and given the same name: the question
-// named the first, and the second was erased.
+// The drive was unplugged and another one took the same device name. The
+// question named the first one, and the second was erased.
 #[test]
 fn another_drive_under_the_same_name_is_not_touched() {
     let b = Bench::unopened();
@@ -2503,15 +2529,15 @@ fn another_drive_under_the_same_name_is_not_touched() {
     b.go(|a| async move { a.analyze().await });
     says(&b.screen(), "Esta no es la unidad que elegiste");
     assert!(runs.borrow().is_empty());
-    // the first one again: it goes on
+    // the first drive is back, so it continues
     plug(&b, 1);
     b.go(|a| async move { a.analyze().await });
     assert!(b.app.data().analysis.is_some());
 }
 
-// Cut off when the new serial number was written, it cannot be told from
-// another drive of its size: it has to be chosen from the list, where it says
-// which one it is.
+// If it is interrupted while the new serial number is written, the drive cannot
+// be told from another one of the same size. It has to be chosen from the list,
+// which says which one it is.
 #[test]
 fn after_a_format_cut_off_a_drive_with_another_number_is_not_formatted() {
     let b = Bench::unopened();
@@ -2539,7 +2565,8 @@ fn after_a_format_cut_off_a_drive_with_another_number_is_not_formatted() {
     assert!(b.app.data().analysis.is_some());
 }
 
-// A format gives the drive another serial number: it is still the one chosen.
+// Formatting gives the drive another serial number, but it is still the one
+// chosen.
 #[test]
 fn a_drive_just_formatted_is_still_the_one_chosen() {
     let b = Bench::unopened();
@@ -2561,8 +2588,8 @@ fn a_drive_just_formatted_is_still_the_one_chosen() {
     assert_eq!(code(&b.app.data().problem), "other_drive");
 }
 
-// "The rest are still in the queue", and going back to plug the drive in
-// emptied it.
+// It said "The rest are still in the queue", but going back to plug the drive
+// in emptied the queue.
 #[test]
 fn the_queue_waits_for_its_drive_and_is_not_for_another() {
     let b = Bench::unopened();
@@ -2578,8 +2605,8 @@ fn the_queue_waits_for_its_drive_and_is_not_for_another() {
     assert!(b.app.data().copy_queue.is_empty());
 }
 
-// The files copied before the failure were on the first one, and the second was
-// said to have them.
+// The files copied before the failure were on the first drive, and the app said
+// that the second one had them.
 #[test]
 fn what_was_copied_to_a_drive_is_not_said_of_the_next_one() {
     let b = Bench::unopened();
@@ -2606,8 +2633,8 @@ fn what_was_copied_to_a_drive_is_not_said_of_the_next_one() {
     never_says(&b.screen(), "Copiados antes del fallo");
 }
 
-// It said to repair it with the system and kept it open: "Device or resource
-// busy".
+// It asked the user to repair the drive with the system but kept it open:
+// "Device or resource busy".
 #[test]
 fn a_damaged_drive_is_let_go_of_for_the_repair_it_asks_for() {
     let b = Bench::unopened();
@@ -2626,7 +2653,8 @@ fn a_damaged_drive_is_let_go_of_for_the_repair_it_asks_for() {
     says(&b.screen(), "fsck");
 }
 
-// "/Carpeta 0777": the space chose the first folder that starts so.
+// With "/Carpeta 0777", the space selected the first folder that starts like
+// that.
 #[test]
 fn a_space_in_the_name_typed_does_not_choose_the_folder() {
     let b = Bench::unopened();
@@ -2660,7 +2688,7 @@ fn a_space_in_the_name_typed_does_not_choose_the_folder() {
     assert_eq!(b.app.data().copy_dest, "/Disco uno");
 }
 
-// The arrow counted as something typed, and the space as part of the name.
+// The arrow counted as a typed character, and the space as part of the name.
 #[test]
 fn a_space_right_after_an_arrow_chooses_the_option() {
     let b = Bench::unopened();
@@ -2712,14 +2740,14 @@ fn a_letter_too_many_in_the_middle_of_the_name_does_not_push_out_the_last() {
     };
     assert_eq!(typed("ABCDEFGHIJK", "ABCXDEFGHIJK"), "ABCDEFGHIJK");
     assert_eq!(typed("ABCDEFGHIJK", "ABCDEFGHIJKX"), "ABCDEFGHIJK");
-    // what is pasted goes in as far as it fits
+    // pasted text is inserted up to the limit
     assert_eq!(typed("ABCDEFGHI", "ABxyzCDEFGHI"), "ABxyCDEFGHI");
-    // and what takes two places does not go in by halves
+    // and a character that takes two units is not split
     assert_eq!(typed("ABCDEFGHIJ", "A😀BCDEFGHIJ"), "ABCDEFGHIJ");
     assert_eq!(typed("AB", "AXB"), "AXB");
 }
 
-/// The map moved on for ever behind the repair screen, with nothing painted.
+/// The map kept animating behind the repair screen, which paints nothing.
 #[test]
 fn a_screen_without_a_map_asks_for_no_frames_an_open_window_must_not_use_the_processor() {
     let b = Bench::new();

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """A stand-in for xdg-desktop-portal on a private D-Bus: the file chooser,
-which answers with the paths written in PICK (one per line; empty or missing:
-cancelled), and the desktop's settings (dark or light, less motion), which can
-be changed while the app runs with Set. Each time the chooser is asked for,
-LOG gets a line: title|multiple|names of the filters.
+which answers with the paths written in PICK (one per line; cancelled if it is
+empty or missing), and the desktop's settings (dark or light, less motion),
+which can be changed with Set while the app runs. Each request to the chooser
+adds a line to LOG: title|multiple|names of the filters.
 
     fake_portal.py PICK LOG [NAMESPACE KEY JSON-VALUE]...
 """

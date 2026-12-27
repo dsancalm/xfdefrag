@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Drives the app the way a screen reader does: over AT-SPI (what Slint
-publishes through AccessKit), with nothing of the app's own. A control that is
-not there, has no name or no action, or is off, cannot be pressed.
+"""Drives the app the way a screen reader does, over AT-SPI (what Slint
+publishes through AccessKit) and without any code of the app. A control that is
+missing, has no name or no action, or is disabled, cannot be pressed.
 
-Speaks plain D-Bus: AccessKit serves the whole window in one call
-(org.a11y.atspi.Cache), so every look is of one moment."""
+It uses plain D-Bus. AccessKit serves the whole window in one call
+(org.a11y.atspi.Cache), so everything read belongs to the same moment."""
 import ctypes
 import subprocess
 import time
@@ -49,7 +49,8 @@ class Window:
         self.proc = subprocess.Popen(cmd, env=env, **kw)
         self.name = self.wait(self._on_bus, 30)
         self.id = self.wait(lambda: self.xdotool("search", "--onlyvisible", "--pid", str(self.proc.pid), "--name", title), 30)[-1]
-        # no window manager under Xvfb: nobody else gives it the keyboard
+        # there is no window manager under Xvfb, so nothing else gives it the
+        # keyboard
         self.xdotool("windowfocus", "--sync", self.id)
 
     def _on_bus(self):
@@ -79,11 +80,11 @@ class Window:
         return [Node(i) for i in items]
 
     def text(self):
-        """All that can be read in the window, a line for each thing."""
+        """All the text that can be read in the window, one line per element."""
         return "\n".join(t for n in self.nodes() for t in (n.name, n.desc) if t)
 
     def under(self, node):
-        """`node` and what hangs from it."""
+        """`node` and its descendants."""
         out, paths = [], {node.path}
         for n in self.nodes():
             if n.path in paths or n.parent in paths:
@@ -95,7 +96,7 @@ class Window:
         return [n for n in self.nodes() if n.role == role and name in n.name]
 
     def find(self, name, role="button"):
-        """The first one that is on with `name` in its name, or None."""
+        """The first enabled control with `name` in its name, or None."""
         return next((n for n in self.all(role, name) if n.has(ENABLED)), None)
 
     def wait(self, cond, timeout=60, what=None):
@@ -111,10 +112,10 @@ class Window:
         return self.wait(lambda: text in self.text(), timeout, text)
 
     def click(self, name, role="button"):
-        """The action of the first one that is on, as a screen reader asks for it."""
+        """Triggers the action of the first enabled one, as a screen reader does."""
         def still():
-            """Where it stays: while a screen changes, what is going can be found
-            too, and each part that goes gives all the nodes other names."""
+            """Its final position. While a screen changes, the old elements can be found
+            too, and each part that disappears changes the names of all the nodes."""
             n = self.find(name, role)
             for _ in range(6 if n else 0):
                 time.sleep(0.15)
@@ -145,7 +146,8 @@ class Window:
         """x, y, width, height in the window, in real pixels."""
         return tuple(int(v) for v in self.call(node.path, "org.a11y.atspi.Component", "GetExtents", dbus.UInt32(1)))
 
-    # ---- the keyboard, the mouse and the screen, for what is not a control
+    # ---- the keyboard, the mouse and the screen, for things that are not
+    # controls
     def xdotool(self, *args):
         return subprocess.run(["xdotool", *args], env=self.env, capture_output=True, text=True).stdout.split()
 
@@ -156,7 +158,7 @@ class Window:
         self.xdotool("mousemove", "--window", self.id, str(round(x)), str(round(y)), *then)
 
     def press(self, name, role="button", dx=None):
-        """Like click(), with the mouse, `dx` pixels into the control, or in the middle."""
+        """Like click(), but with the mouse, `dx` pixels into the control or in its middle."""
         n = self.wait(lambda: self.find(name, role), 10, "no %s with %r" % (role, name))
         x, y, w, h = self.box(n)
         self.mouse(x + (w / 2 if dx is None else dx), y + h / 2)
@@ -170,13 +172,13 @@ class Window:
         self.mouse(x + w / 2, y + h / 2, "click", "--repeat", "40", "--delay", "5", "4")
         time.sleep(0.25)
         def quiet():
-            """What is seen, once it no longer moves."""
+            """The visible content, once it no longer moves."""
             last = None
             while True:
                 try:
                     now = [(n.path, self.box(n)) for n in self.nodes() if n.role in ("button", "text")]
                 except dbus.DBusException:
-                    now = None  # one of them has just gone
+                    now = None  # one of them has just disappeared
                 if now and now == last:
                     return now
                 last = now

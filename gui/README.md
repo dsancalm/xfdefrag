@@ -1,38 +1,39 @@
-# XFDefrag, la app gráfica
+# XFDefrag, la aplicación gráfica
 
-Ventana para usar XFDefrag sin terminal, en Linux y macOS. Está hecha en Rust con
-[Slint](https://slint.dev), con los componentes de
+Este directorio contiene la aplicación de escritorio de XFDefrag para Linux y macOS. Está hecha en Rust
+con [Slint](https://slint.dev), con los componentes de
 [shadcn-slint](https://github.com/dsancalm/shadcn-slint) y un tema propio (ADR-027 en
 [rust/DECISIONS.md](../rust/DECISIONS.md)).
 
-El trabajo lo hace el motor en Rust ([rust/engine](../rust/engine),
-`xfdefrag-engine`), que la app lleva enlazado y ejecuta en su mismo proceso:
-recibe los mismos argumentos que el antiguo programa de terminal con
-`--json` y devuelve los mismos eventos, que la app pasa a la ventana tal
-cual (el contrato está en la documentación del crate,
-`rust/engine/src/lib.rs`). Así el código que mueve datos es uno solo y se
-prueba en un solo sitio.
+El trabajo sobre las unidades lo realiza el motor en Rust ([rust/engine](../rust/engine),
+`xfdefrag-engine`), que se enlaza con la aplicación y se ejecuta en su mismo proceso. El motor recibe los
+mismos argumentos que el antiguo programa de terminal con `--json` y devuelve los mismos eventos, que la
+aplicación pasa a la ventana sin modificarlos. El contrato está en la documentación del crate
+(`rust/engine/src/lib.rs`). De este modo, el código que mueve los datos es uno solo y se prueba en un solo
+sitio.
 
 ## Compilar
 
-Hace falta Rust (stable, instalado con [rustup](https://rustup.rs), que trae los avisos de licencia
-que la app enseña). En Linux, además, las cabeceras de fontconfig (`libfontconfig1-dev` en Debian y
-Ubuntu, `fontconfig-devel` en Fedora); en macOS, las herramientas de Xcode, y red la
-primera vez: el crate `skia-bindings` se descarga Skia ya compilada.
+Es necesario Rust (stable) instalado con [rustup](https://rustup.rs), que incluye los avisos de licencia que
+muestra la aplicación. En Linux se necesitan además las cabeceras de fontconfig (`libfontconfig1-dev` en
+Debian y Ubuntu, `fontconfig-devel` en Fedora). En macOS se necesitan las herramientas de Xcode y, la primera
+vez, conexión de red, porque el crate `skia-bindings` descarga Skia ya compilada.
+
+La aplicación se compila y se prueba mediante los siguientes comandos:
 
 ```sh
 cd gui
-cargo run                                          # la app, en compilación de depuración
+cargo run                                          # la aplicación, en compilación de depuración
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test                                         # mapa, cola, textos y estado de la ventana
 ```
 
-El motor se compila con la app, como una dependencia más. Con `XFD_IMAGE` (la ruta de
-una imagen de `rust/eq/mkimg.py`), `cargo test` desfragmenta y copia además con el motor de verdad.
+El motor se compila con la aplicación, como una dependencia más. Si se indica en `XFD_IMAGE` la ruta de una
+imagen de `rust/eq/mkimg.py`, `cargo test` desfragmenta y copia además con el motor real.
 
-Los paquetes los hace [cargo-packager](https://github.com/crabnebula-dev/cargo-packager), con lo que
-dice `Cargo.toml` (`[package.metadata.packager]`), y salen en `target/package/`:
+Los paquetes se generan con [cargo-packager](https://github.com/crabnebula-dev/cargo-packager), según la
+configuración de `Cargo.toml` (`[package.metadata.packager]`), y se guardan en `target/package/`:
 
 ```sh
 cargo install cargo-packager --version 0.11.8 --locked
@@ -41,82 +42,69 @@ cargo packager --release --formats appimage        # en Linux
 cargo packager --release --formats app,dmg         # en macOS
 ```
 
-La AppImage hay que hacerla en Debian o Ubuntu, y solo arranca donde la glibc sea al menos la de ese
-sistema: las publicadas se compilan en Ubuntu 22.04. Lleva dentro las bibliotecas que winit abre al
-arrancar en X11 y sus licencias (`appimage-licenses.sh`). La app universal de macOS (arm64 y x86_64)
-se hace uniendo dos compilaciones con `lipo`; las órdenes están en
-`.github/workflows/release.yml`.
+La AppImage se debe generar en Debian o Ubuntu y solo arranca en sistemas con una glibc igual o posterior a
+la de ese equipo. Las que se publican se compilan en Ubuntu 22.04. Incluye las bibliotecas que winit abre al
+arrancar en X11 y sus licencias (`appimage-licenses.sh`). La aplicación universal de macOS (arm64 y x86_64)
+se obtiene uniendo dos compilaciones con `lipo`, con los comandos de `.github/workflows/release.yml`.
 
 ## Cómo funciona
 
-- **Idioma**: castellano si el idioma del sistema es cualquier variante de
-  español (`es`, `es-ES`, `es-MX`…), si no, inglés. Textos en
-  `src/i18n.rs`.
-- **Tema**: claro u oscuro según el sistema. Los colores están en
-  `ui/theme/tokens.slint` y son los de la web (`web/css/tokens.css`). Si cambias uno, cambia el
-  otro: el CI comprueba que no difieren (`.github/pages/tokens.py`). Las letras son Atkinson
-  Hyperlegible Next y Mono (licencia OFL); la primera, modificada: sus cifras son las tabulares, todas
-  del mismo ancho.
-- **Permiso, una vez**: al elegir una unidad, la app la abre una sola vez
-  (`open_drive`) y la guarda abierta hasta volver a la lista o cerrar la
-  ventana. Cada ejecución del motor la recibe con `--fd` y trabaja con una
-  copia del descriptor. Así la app nunca se ejecuta como root y la contraseña se pide una vez por
-  unidad. Si el usuario cancela, no se toca nada y la ventana vuelve a la
-  lista. La app solo la suelta antes (sin montarla) cuando el volumen está sucio y
-  hay que repararlo con las herramientas del sistema. Al volver a
-  analizarlo, pide permiso otra vez.
-- **La lista se refresca sola**: mientras está en pantalla se lee cada 3 segundos, contados desde
-  que acaba la lectura anterior (`watch_drives` en `src/flow.rs`, ADR-026). No hay botón
-  de actualizar.
-- **Linux**: la lista de unidades sale de udisks2 por D-Bus. Al abrirla, la
-  app la desmonta y pide a udisks2 que la abra (`OpenDevice`, que pregunta
-  la contraseña con polkit).
-- **macOS**: la lista sale de la orden `list` del motor. Al abrirla, la app
-  pide el permiso con la ventana del sistema (Authorization Services, con el
-  nombre de XFDefrag), la desmonta con `diskutil` y `authopen -extauth` la
-  abre con ese permiso, sin preguntar nada más (`src/macos.rs`).
-- **Parar**: al desfragmentar, el botón Detener pide al motor que acabe
-  cuando el archivo que mueve esté en su sitio (`RunOpts::stop_after_file`) y
-  un aviso rojo dice cuánto falta (ADR-030). Pasa entonces a ser «Detener
-  ya», que activa la parada del motor (`RunOpts::stop`): abandona el
-  movimiento en curso (o lo termina, si ya escribía el cambio) y acaba. Si
-  cierras la ventana mientras trabaja, la app pregunta antes y espera a que el
-  motor acabe.
-- **Copiar en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la
-  pantalla de copia propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás
-  donde cabe van en verde en el mapa y se eligen con un clic o con los botones «anterior» y
-  «siguiente». La copia lleva siempre `--start`: el archivo va justo donde lo enseña el mapa.
-- **Cola de copia**: con varios archivos, la app lanza una copia por archivo, de mayor a menor, cada una
-  con su `--start` (`src/queue.rs`, ADR-019). `cargo test` prueba esas reglas.
-- **Sin suspensión**: durante cada ejecución del motor, y 3 segundos más para
-  que no haya un hueco entre dos archivos de la cola, la app pide al sistema
-  que no se suspenda por inactividad
-  (`src/awake.rs`). En macOS con `caffeinate -i`. En Linux lo pide
-  al escritorio por D-Bus (`org.gnome.SessionManager` en GNOME, Cinnamon y
-  MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si no responde
-  ninguno, a logind. Si nada de eso funciona, el trabajo sigue igual, y si la
-  app muere el permiso se suelta solo.
-- **Volver a montar**: solo las unidades que la app desmontó, cuando las
-  suelta: al volver a la lista o al cerrar la ventana. La pantalla de
-  resultado lo avisa. No se montan mientras el volumen esté sucio o
-  incoherente, tenga un trabajo interrumpido que reparar, haya dado un
-  error de lectura/escritura (`io`) o del diario (`journal`), o el motor
-  haya fallado a medias (un pánico: acaba sin el evento `done`). Eso lo
-  decide `src/engine.rs`, así que ningún botón de la ventana puede
-  saltárselo. Es igual en Linux y en macOS.
+- **Idioma**: se usa el castellano si el idioma del sistema es cualquier variante de español (`es`, `es-ES`,
+  `es-MX`…) y el inglés en los demás casos. Los textos están en `src/i18n.rs`.
+- **Tema**: es claro u oscuro según el sistema. Los colores están en `ui/theme/tokens.slint` y son los mismos
+  que los de la web (`web/css/tokens.css`). Al cambiar uno se debe cambiar el otro, ya que la integración
+  continua comprueba que no difieren (`.github/pages/tokens.py`). Las fuentes son Atkinson Hyperlegible Next y
+  Mono, con licencia OFL. La primera está modificada para que todas las cifras tengan el mismo ancho
+  (tabulares).
+- **Permiso único**: al elegir una unidad, la aplicación la abre una sola vez (`open_drive`) y la mantiene
+  abierta hasta volver a la lista o cerrar la ventana. Cada ejecución del motor la recibe con `--fd` y trabaja
+  con una copia del descriptor. Así, la aplicación nunca se ejecuta como root y la contraseña se pide una vez
+  por unidad. Si el usuario cancela, no se modifica nada y se vuelve a la lista. La unidad solo se suelta antes,
+  sin montarla, cuando el volumen está sucio y se tiene que reparar con las herramientas del sistema. Al volver
+  a analizarla se pide permiso de nuevo.
+- **Actualización de la lista**: mientras está en pantalla, la lista se lee cada 3 segundos, contados desde que
+  acaba la lectura anterior (`watch_drives` en `src/flow.rs`, ADR-026). No hay botón de actualizar.
+- **Linux**: la lista de unidades se obtiene de udisks2 por D-Bus. Al elegir una unidad, la aplicación la
+  desmonta y pide a udisks2 que la abra (`OpenDevice`, que pide la contraseña con polkit).
+- **macOS**: la lista se obtiene de la orden `list` del motor. Al elegir una unidad, la aplicación pide el
+  permiso con la ventana del sistema (Authorization Services, con el nombre de XFDefrag) y la desmonta con
+  `diskutil`. Después, `authopen -extauth` la abre con ese permiso, sin volver a preguntar (`src/macos.rs`).
+- **Parada**: al desfragmentar, el botón «Detener» pide al motor que acabe cuando el archivo que mueve esté en
+  su sitio (`RunOpts::stop_after_file`), y un aviso rojo indica cuánto falta (ADR-030). El botón pasa entonces a
+  ser «Detener ya», que activa la parada del motor (`RunOpts::stop`). Con ella se abandona el movimiento en
+  curso, o se termina si ya se estaba escribiendo el cambio. Si se cierra la ventana durante el trabajo, la
+  aplicación pregunta antes y espera a que el motor acabe.
+- **Copia en una pieza**: el análisis pide al motor los huecos libres (`check --gaps`) y la pantalla de copia
+  propone el más pequeño donde cabe el archivo (`src/gaps.rs`). Los demás huecos donde cabe se muestran en verde
+  en el mapa y se eligen con un clic o con los botones «Hueco anterior» y «Hueco siguiente». La copia lleva
+  siempre `--start`, por lo que el archivo se coloca exactamente donde indica el mapa.
+- **Cola de copia**: con varios archivos se hace una copia por archivo, de mayor a menor, cada una con su
+  `--start` (`src/queue.rs`, ADR-019). Estas reglas se prueban con `cargo test`.
+- **Suspensión del equipo**: durante cada ejecución del motor se pide al sistema que no se suspenda por
+  inactividad (`src/awake.rs`). La petición se mantiene 3 segundos más, para que no haya una pausa entre dos
+  archivos de la cola. En macOS se usa `caffeinate -i`. En Linux se pide al escritorio por D-Bus
+  (`org.gnome.SessionManager` en GNOME, Cinnamon y MATE; `org.freedesktop.PowerManagement` en KDE y Xfce) y, si
+  ninguno responde, a logind. Si nada de esto funciona, el trabajo continúa igualmente. Si la aplicación se
+  cierra de forma inesperada, la petición se retira sola.
+- **Montaje**: solo se vuelven a montar las unidades que la aplicación desmontó, y se hace al soltarlas, es
+  decir, al volver a la lista o al cerrar la ventana. La pantalla de resultado avisa de ello. No se montan si el
+  volumen está sucio o incoherente, si tiene un trabajo interrumpido que reparar, si ha dado un error de lectura
+  o escritura (`io`) o del diario (`journal`), ni si el motor ha fallado durante el trabajo (un pánico, que acaba
+  sin el evento `done`). Esta decisión la toma `src/engine.rs`, de modo que ningún botón de la ventana puede
+  omitirla. El comportamiento es el mismo en Linux y en macOS.
 
 ## Pruebas de extremo a extremo
 
-Las dos pruebas abren la app de verdad bajo Xvfb y la manejan por AT-SPI, la interfaz de los lectores de
-pantalla, así que también comprueban lo que oiría quien usa uno. Las unidades son dispositivos loop
-sobre imágenes creadas con `rust/eq/mkimg.py`, y udisks2 es una imitación (`tests/fake_udisks.py`) en
-un bus D-Bus privado. Necesitan root (losetup) y los paquetes que instala
-`.github/workflows/gui.yml`.
+Las dos pruebas abren la aplicación real bajo Xvfb y la manejan por AT-SPI, la interfaz de los lectores de
+pantalla. Así se comprueba también lo que oiría quien usa uno. Las unidades son dispositivos loop sobre imágenes
+creadas con `rust/eq/mkimg.py`, y udisks2 se sustituye por una imitación (`tests/fake_udisks.py`) en un bus D-Bus
+privado. Es necesario ser root (`losetup`) y tener los paquetes que instala `.github/workflows/gui.yml`.
 
-`tests/checks.py` recorre la app (analizar, desfragmentar, detener, copiar, formatear) y comprueba el
-resultado en la unidad; con `short` es la que pasa el CI. `tests/shots.py` pasa por todas las
-pantallas, comprueba qué se pidió a udisks2 y guarda capturas al doble de resolución. IMÁGENES es la
-carpeta con las imágenes de prueba; qué archivos lleva está al principio de `shots.py`.
+- `tests/checks.py`: recorre la aplicación (analizar, desfragmentar, detener, copiar, formatear) y comprueba el
+  resultado en la unidad. Con `short` es la prueba que pasa la integración continua.
+- `tests/shots.py`: pasa por todas las pantallas, comprueba qué se pidió a udisks2 y guarda capturas al doble de
+  resolución. IMÁGENES es la carpeta con las imágenes de prueba, cuyos archivos se indican al principio de
+  `shots.py`.
 
 ```sh
 cargo build
@@ -124,5 +112,5 @@ sudo /usr/bin/python3 tests/checks.py target/debug/xfdefrag-gui SALIDA short
 sudo /usr/bin/python3 tests/shots.py target/debug/xfdefrag-gui IMÁGENES SALIDA --lang es --theme light
 ```
 
-`tests/slow_writes.c` frena las escrituras de la app (las del motor) para
-que dé tiempo a ver el progreso y a detenerlo.
+El archivo `tests/slow_writes.c` ralentiza las escrituras de la aplicación, que son las del motor, para que dé
+tiempo a ver el progreso y a detenerlo.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// A row (Item): media, title, description and actions.
-// From registry/components/item.slint of shadcn-slint. The app's: an `outline`
-// one is a raised surface that shrinks when it is pressed.
+// A row (Item) with media, title, description and actions.
+// From registry/components/item.slint of shadcn-slint. In the app, the
+// `outline` variant is a raised surface that shrinks when it is pressed.
 
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
@@ -18,8 +18,9 @@ export enum ItemMediaVariant { default, icon }
 export component Item inherits Rectangle {
     in property <ItemVariant> variant: ItemVariant.default;
     in property <ItemSize> size: ItemSize.default;
-    /// It can be pressed: focus, cursor and `clicked`.
-    /// Slint wants a constant accessible role: then set `accessible-role: button` too.
+    /// The row can be pressed, so it has focus, cursor and `clicked`. Slint
+    /// requires a constant accessible role, so `accessible-role: button` has to
+    /// be set too.
     in property <bool> clickable;
     out property <bool> hovered: touch.has-hover && clickable;
     out property <bool> has-focus: focus.has-focus;
@@ -37,7 +38,7 @@ export component Item inherits Rectangle {
 
     forward-focus: focus;
     focus := Keys {
-        // the area that scrolls to it leaves room for the ring
+        // the scroll area that brings it into view leaves room for the ring
         x: -8px; y: -8px;
         width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.clickable;
@@ -53,7 +54,7 @@ export component Item inherits Rectangle {
         }
     }
 
-    // What shrinks when it is pressed.
+    // The part that shrinks when it is pressed.
     Rectangle {
         width: parent.width * root.scale;
         height: parent.height * root.scale;
@@ -82,9 +83,10 @@ export component Item inherits Rectangle {
 // The icon at the start of the item.
 export component ItemMedia inherits Rectangle {
     in property <ItemMediaVariant> variant: ItemMediaVariant.default;
-    /// One of IconPaths: 16 px by the first line in `default`, 24 px in a box in `icon`.
+    /// One of IconPaths. It is 16 px next to the first line in `default`, and
+    /// 24 px in a box in `icon`.
     in property <string> icon;
-    /// The box lights up: the pointer is over the item.
+    /// The box is highlighted because the pointer is over the item.
     in property <bool> active;
 
     property <bool> boxed: variant == ItemMediaVariant.icon;
@@ -109,7 +111,8 @@ export component ItemMedia inherits Rectangle {
     }
 }
 
-// The column of the title and the description; it takes the room left (`horizontal-stretch: 0` in a second one).
+// The column of the title and the description. It takes the remaining space
+// (`horizontal-stretch: 0` in a second one).
 export component ItemContent inherits VerticalLayout {
     spacing: 2px;
     alignment: center;
@@ -118,7 +121,8 @@ export component ItemContent inherits VerticalLayout {
     @children
 }
 
-// Silent (see SilentText): the item, or its button, says it in its own name.
+// Screen readers skip it (see SilentText), because the item, or its button,
+// includes it in its own name.
 export component ItemTitle inherits SilentText {
     min-width: 0;
     font-weight: Theme.font-medium;

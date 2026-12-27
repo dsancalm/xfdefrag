@@ -105,7 +105,7 @@
       <div class="controls">
         <h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="m2 15 3-10q.3-1 2-1h10q1.7 0 2 1l3 10M6 17h.1m3 0h.1"/></svg>Drive map</h2>
         <ul><li>In use</li><li>In pieces</li><li>Free</li><li>Reading</li><li>Writing</li></ul>
-        <button type="button" id="simulate" data-pause="Pause" data-resume="Resume" data-again="Play it again" data-running="Simulating the defragmentation." data-done="Simulation complete. No files in pieces."><span aria-hidden="true"></span><span>Simulate defragmentation</span><span aria-hidden="true"></span></button>
+        <button type="button" id="simulate" data-pause="Pause" data-resume="Resume" data-again="Repeat the simulation" data-running="Simulating the defragmentation." data-done="Simulation complete. No files in pieces."><span aria-hidden="true"></span><span>Simulate defragmentation</span><span aria-hidden="true"></span></button>
       </div>
       <canvas data-scene="cover" aria-hidden="true"></canvas>
       <p role="status" class="visually-hidden" id="demo-status"></p>
@@ -117,7 +117,7 @@
   <div class="wrap work">
     <div class="work-head">
       <h2 id="como-titulo">How it works</h2>
-      <p>With use, files end up scattered in pieces across the drive. XFDefrag moves each one to a gap where it fits whole, with an operation that can’t stop halfway. The app speaks English or Spanish, following the system.</p>
+      <p>Over time, files end up scattered in pieces across the drive. XFDefrag moves each one to a gap where it fits in one piece, with an operation that can’t be left half-done. The app is in English and Spanish, following the system language.</p>
       <ol class="work-index">
         <li><a href="#paso-unidad">Pick the drive</a></li>
         <li><a href="#paso-plan">Check the plan and start</a></li>
@@ -127,18 +127,18 @@
     <ol class="work-steps">
       <li id="paso-unidad">
         <h3>Pick the drive</h3>
-        <p>Plug in the USB drive, card or disk: it shows up in the list within a few seconds, with nothing to press. When you pick it, the system asks you once for permission to use it. Internal disks show up with “Also show non-removable disks”, and you can also open a disk image.</p>
+        <p>Plug in the USB drive, card or disk and it shows up in the list within a few seconds. When you pick it, the system asks you once for permission to use it. To see internal disks, turn on “Also show non-removable disks”. You can also open a disk image.</p>
         <figure><a class="zoom" href="../img/app-unidades-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-unidades-claro-en.avif 1040w, ../img/app-unidades-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-unidades-claro-en.webp 1040w, ../img/app-unidades-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-unidades-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="List of connected drives, with the name, type and size of each one; above it, the word Scanning."></picture></span></a><figcaption>Only removable drives show up. The list refreshes itself every 3 seconds.</figcaption></figure>
       </li>
       <li id="paso-plan">
         <h3>Check the plan and start</h3>
-        <p>It analyzes the drive without changing anything and shows you the map and the most fragmented files. Then it works out the plan, also without writing. While it works, you see how long it has taken and how long it has left. The drive stays unmounted, so you won’t see it in your file manager or in the Finder. You can stop it whenever you like: the files stay whole.</p>
+        <p>XFDefrag analyzes the drive without changing anything and shows you the map and the most fragmented files. Then it works out the plan, also without writing. While it works, you see how long it has taken and how long is left. The drive stays unmounted, so you won’t see it in your file manager or in the Finder. You can stop it whenever you like, and your files stay intact.</p>
         <figure><a class="zoom" href="../img/app-analisis-claro-en.png"><span class="window"><picture data-themed><source media="(prefers-color-scheme: dark)" type="image/avif" srcset="../img/app-analisis-oscuro-en.avif 1040w, ../img/app-analisis-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source media="(prefers-color-scheme: dark)" type="image/webp" srcset="../img/app-analisis-oscuro-en.webp 1040w, ../img/app-analisis-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/avif" srcset="../img/app-analisis-claro-en.avif 1040w, ../img/app-analisis-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-analisis-claro-en.webp 1040w, ../img/app-analisis-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-analisis-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="The XFDefrag app after analyzing a 268 MB exFAT USB drive: on the left, the drive map with the areas in pieces in red; on the right, the total of 115 files in pieces, the most fragmented ones and the Defragment button."></picture></span></a><figcaption>Analysis of an exFAT drive with 115 fragmented files.</figcaption></figure>
-        <figure><a class="zoom" href="../img/app-progreso-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro-en.avif 1040w, ../img/app-progreso-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-progreso-oscuro-en.webp 1040w, ../img/app-progreso-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-progreso-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progress at 54%: the drive map while it gathers the free space; on the right, files, steps, speed, time elapsed and time left, and the Stop button."></picture></span></a><figcaption>At 54%, gathering the free space. 10 seconds left.</figcaption></figure>
+        <figure><a class="zoom" href="../img/app-progreso-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-progreso-oscuro-en.avif 1040w, ../img/app-progreso-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-progreso-oscuro-en.webp 1040w, ../img/app-progreso-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-progreso-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Progress at 55%: the drive map while it gathers the free space; on the right, files, steps, speed, time elapsed and time left, and the Stop button."></picture></span></a><figcaption>At 55%, gathering the free space. 10 seconds left.</figcaption></figure>
       </li>
       <li id="paso-resultado">
         <h3>Check the result</h3>
-        <p>When it’s done, it checks the drive’s structure for errors and shows you before and now. The drive is mounted again when you go back to the list or close the app.</p>
+        <p>When it’s done, XFDefrag checks the drive’s structure for errors and compares how it was before with how it is now. The drive is mounted again when you go back to the list or close the app.</p>
         <figure><a class="zoom" href="../img/app-resultado-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-resultado-claro-en.avif 1040w, ../img/app-resultado-claro-en-2x.avif 2080w" sizes="(min-width: 960px) 720px, 92vw"><source type="image/webp" srcset="../img/app-resultado-claro-en.webp 1040w, ../img/app-resultado-claro-en-2x.webp 2080w" sizes="(min-width: 960px) 720px, 92vw"><img src="../img/app-resultado-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Result: no files in pieces and a table comparing before and now."></picture></span></a><figcaption>No files in pieces, in 24 seconds.</figcaption></figure>
       </li>
     </ol>
@@ -189,14 +189,14 @@
   <div class="wrap cuts">
     <div>
       <h2 id="cortes-titulo">If the power goes out halfway</h2>
-      <p class="cuts-intro">XFDefrag copies the file to its new place and checks the copy before changing the entry that says where it is. Until that change the old place counts; after it, the new one. That’s why a cut at any moment leaves every file whole. <a href="https://github.com/dsancalm/xfdefrag/blob/main/README.md#pruebas">The tests</a> simulate cuts in the middle of a write.</p>
+      <p class="cuts-intro">XFDefrag copies the file to its new place and checks the copy before changing the entry that says where it is. Until that change, the file is read from its old place and, after it, from the new one. That’s why an interruption at any moment leaves every file intact. <a href="https://github.com/dsancalm/xfdefrag/blob/main/README.md#tests">The tests</a> simulate power cuts in the middle of a write.</p>
       <ol class="flow">
         <li class="flow-log">
           <h3>Writes it down first</h3>
           <p>Every move is recorded in a journal:</p>
           <dl>
             <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
-            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file deleted at the end. If it doesn’t fit, only the one on the computer is kept</dd></div>
+            <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file that is deleted at the end. If it doesn’t fit, there’s only the one on the computer</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
@@ -208,13 +208,13 @@
           <p>When you open the drive again, the app takes you to repair it:</p>
           <dl>
             <div><dt>Undoes</dt><dd>the last change if it was half written</dd></div>
-            <div><dt>Frees</dt><dd>the space that no longer belongs to any file</dd></div>
+            <div><dt>Frees</dt><dd>the space that no file uses any more</dd></div>
             <div><dt>Leaves the volume clean</dt><dd>also on another computer, if the journal on the drive is complete</dd></div>
           </dl>
         </li>
       </ol>
     </div>
-    <figure class="cuts-shot"><a class="zoom" href="../img/app-recuperar-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro-en.avif 1040w, ../img/app-recuperar-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 640px, 92vw"><source type="image/webp" srcset="../img/app-recuperar-oscuro-en.webp 1040w, ../img/app-recuperar-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 640px, 92vw"><img src="../img/app-recuperar-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Screen to recover a drive after a cut, with the steps it will take and the “Repair now” button."></picture></span></a><figcaption>A drive after a cut, ready to be repaired.</figcaption></figure>
+    <figure class="cuts-shot"><a class="zoom" href="../img/app-recuperar-oscuro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-recuperar-oscuro-en.avif 1040w, ../img/app-recuperar-oscuro-en-2x.avif 2080w" sizes="(min-width: 960px) 640px, 92vw"><source type="image/webp" srcset="../img/app-recuperar-oscuro-en.webp 1040w, ../img/app-recuperar-oscuro-en-2x.webp 2080w" sizes="(min-width: 960px) 640px, 92vw"><img src="../img/app-recuperar-oscuro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Screen to recover a drive after an interruption, with the steps it will take and the “Repair now” button."></picture></span></a><figcaption>A drive after an interruption, ready to be repaired.</figcaption></figure>
   </div>
 </section>
 
@@ -226,12 +226,12 @@
     <ul class="bento">
       <li class="tile tile-copy">
         <h3>Copy in one piece</h3>
-        <p>Queue up the files you want and XFDefrag copies them to the drive one after another, each in a single block. With just one, you can choose its gap on the map. Handy for <code>.iso</code> or <code>.img</code> images and virtual disks.</p>
+        <p>Queue up the files you want and XFDefrag copies them to the drive one after another, each in a single block. If you copy just one, you can choose its gap on the map. It’s useful for <code>.iso</code> or <code>.img</code> images and virtual disks.</p>
         <figure><a class="zoom" href="../img/app-copia-claro-en.png"><span class="window"><picture><source type="image/avif" srcset="../img/app-copia-claro-en.avif 1040w, ../img/app-copia-claro-en-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="../img/app-copia-claro-en.webp 1040w, ../img/app-copia-claro-en-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="../img/app-copia-claro-en.png" width="1040" height="680" loading="lazy" decoding="async" alt="Four files queued to be copied to the drive, with the place each one will take marked on the map."></picture></span></a><figcaption>Four files in the queue. The map shows where each one will go.</figcaption></figure>
       </li>
       <li class="tile tile-formats">
         <h3>exFAT and FAT32</h3>
-        <p>On partitions, disks with a single FAT32 or exFAT partition, and disk images. It also formats drives as either, with the cluster size you pick, from 1 KB to 1 MB (64 KB unless you change it; FAT32 goes up to 64 KB).</p>
+        <p>It works with partitions, with disks that have a single FAT32 or exFAT partition and with disk images. You can also format as either one, with clusters from 1 KB to 1 MB (64 KB unless you change it). FAT32 goes up to 64 KB.</p>
         <fieldset class="units">
           <legend class="visually-hidden">Cluster sizes when formatting</legend>
           <div class="units-top">
@@ -247,7 +247,7 @@
       <li class="tile tile-flag">
         <div>
           <h3>Contiguous flag on exFAT</h3>
-          <p>It marks contiguous files with the NoFatChain flag, which tells whoever reads them that each file is in one piece and there’s no need to follow the FAT.</p>
+          <p>XFDefrag marks contiguous files with the NoFatChain flag. Whatever reads them then knows that they’re in one piece and that there’s no need to follow the FAT.</p>
         </div>
         <div class="chain" aria-hidden="true">
           <span>Following the FAT</span><span class="chain-row chain-fat"><i></i><i></i><i></i><i></i><i></i><i></i></span>
@@ -257,7 +257,7 @@
       <li class="tile tile-free">
         <canvas class="tile-map" data-scene="gather" aria-hidden="true"></canvas>
         <h3>Gathered free space</h3>
-        <p>Tick “Also gather the free space” and it ends up in fewer, larger gaps. It moves more data and takes longer.</p>
+        <p>If you tick “Also gather the free space”, it ends up in fewer, larger gaps. It moves more data and takes longer.</p>
       </li>
     </ul>
   </div>
@@ -272,11 +272,11 @@
     <div class="faq-list">
       <details open>
         <summary>What is defragmenting for?</summary>
-        <p>On a hard disk you notice it in the speed: when a file is in pieces, the head has to jump from one to the next. Fragmentation doesn’t slow down an SD card or an SSD. There it helps when you need a file in one piece, such as a disk image for an emulator or a device that requires it.</p>
+        <p>On a hard disk you notice it in the speed, because the head has to jump from one piece to the next to read a fragmented file. Fragmentation doesn’t slow down an SD card or an SSD. On those, it helps when you need a file in one piece, such as a disk image for an emulator or a device that requires it.</p>
       </details>
       <details>
         <summary>How do I know if my disk will work?</summary>
-        <p>Plug it in and open the app: the list only shows FAT and exFAT drives, each with its format. A Mac’s APFS or Mac OS Extended disks, Windows’ NTFS and Linux’s ext4 don’t show up, and XFDefrag doesn’t touch them.</p>
+        <p>Plug it in and open the app. The list only shows FAT and exFAT drives, each with its format. A Mac’s APFS or Mac OS Extended disks, Windows’ NTFS and Linux’s ext4 don’t show up, and XFDefrag doesn’t touch them.</p>
       </details>
       <details>
         <summary>Does it run on Windows?</summary>
@@ -288,7 +288,7 @@
       </details>
       <details>
         <summary>What if I unplug the drive halfway?</summary>
-        <p>The files stay whole. When you open it again, the app takes you to repair it. There’s more in <a href="#cortes">If the power goes out halfway</a>.</p>
+        <p>Your files stay intact. When you open it again, the app takes you to repair it. It’s explained in <a href="#cortes">If the power goes out halfway</a>.</p>
       </details>
       <details>
         <summary>Is there still a terminal version?</summary>
@@ -296,7 +296,7 @@
       </details>
       <details>
         <summary>What about FAT12 or FAT16 drives?</summary>
-        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. The app won’t defragment FAT12 and FAT16 drives, and tells you why. Since v1.6 you can format them as FAT32 or exFAT from the app itself, which erases what they hold. If you need to defragment one without erasing it, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
+        <p>Since v1.5, XFDefrag only works with FAT32 and exFAT. The app won’t defragment FAT12 and FAT16 drives, and tells you why. Since v1.6 you can format them as FAT32 or exFAT from the app itself, although that erases everything on them. If you need to defragment one without erasing it, <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> still supports them.</p>
       </details>
     </div>
   </div>
@@ -311,7 +311,7 @@
         <div class="dl-primary get" data-get></div>
         <p class="backup">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-          <span><strong>Back up before you use it.</strong> XFDefrag never leaves a file half moved, but disks fail.</span>
+          <span><strong>Back up before you use it.</strong> XFDefrag never leaves a file partly moved, but drives do fail.</span>
         </p>
       </div>
       <div class="closing-art"><canvas data-scene="closing" aria-hidden="true"></canvas></div>
@@ -334,8 +334,8 @@
     <div class="first-run" id="primera-vez">
       <h3>Opening the app the first time</h3>
       <dl>
-        <div><dt>macOS</dt><dd>Open the <code>.dmg</code> and drag XFDefrag to Applications. It isn’t signed with an Apple certificate, so macOS won’t open it the first time: close the warning, go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</dd></div>
-        <div><dt>Linux</dt><dd>Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, which almost every desktop has. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</dd></div>
+        <div><dt>macOS</dt><dd>Open the <code>.dmg</code> and drag XFDefrag to Applications. The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Close the warning, go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</dd></div>
+        <div><dt>Linux</dt><dd>Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, included in almost every desktop. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</dd></div>
         <div><dt>Linux, permissions</dt><dd>The app uses udisks2 and a polkit agent to open drives, and <code>xdg-desktop-portal</code> (or <code>zenity</code>) to pick files. Common desktops such as GNOME or KDE already include them.</dd></div>
       </dl>
       <a class="made-with" href="https://slint.dev"><img src="../img/made-with-slint-dark.svg" width="140" height="64" loading="lazy" alt="#MadeWithSlint"></a>
@@ -347,7 +347,7 @@
   <div class="wrap cli">
     <div class="cli-head">
       <h2 id="cli-titulo">CLI (deprecated)</h2>
-      <p>v1.3.0 is the last version of XFDefrag with the CLI. It’s still available, but it no longer gets updates: from v1.4 on, only the app is released. If you have a desktop, use the app.</p>
+      <p>v1.3.0 is the last version of XFDefrag with the CLI. It’s still available, but it no longer gets updates. Since v1.4, only the app is released, and it’s the recommended option if you have a desktop.</p>
     </div>
     <div class="cli-body">
       <table class="files" id="cli-archivos">
@@ -386,10 +386,10 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
         <h3>Using it</h3>
         <ul>
           <li><code>xfdefrag</code> without arguments opens a menu to pick the drive.</li>
-          <li>With <code>-n</code> it shows what it would do without touching anything; with <code>-c</code> it also packs the free space together; with <code>-f</code> it defragments only the files or folders you name.</li>
-          <li><code>xfdefrag copy</code> copies a file to the drive in one piece, and <code>xfdefrag recover</code> recovers a drive after a cut.</li>
+          <li>With <code>-n</code> it shows what it would do without touching anything, with <code>-c</code> it also gathers the free space and with <code>-f</code> it defragments only the files or folders you name.</li>
+          <li><code>xfdefrag copy</code> copies a file to the drive in one piece, and <code>xfdefrag recover</code> recovers a drive after an interruption.</li>
           <li>With <code>--json</code> it reports what it does in lines other programs can read.</li>
-          <li>If it needs permission to open the drive, it asks for it. You can also run it with <code>sudo</code>.</li>
+          <li>If it needs permission to open the drive, the program asks for it. You can also run it with <code>sudo</code>. Its messages are in English.</li>
           <li>If macOS blocks the program because you downloaded it with a browser, remove the quarantine flag: <code class="cmd">sudo xattr -d com.apple.quarantine /usr/local/bin/xfdefrag</code>.</li>
         </ul>
       </div>

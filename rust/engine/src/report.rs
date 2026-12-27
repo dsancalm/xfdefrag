@@ -32,8 +32,8 @@ pub struct Live {
     pub hl: Vec<u8>,
     pub target: Option<Target>,
     pub step: Step,
-    /// asked to stop after the file under way: what `rehearse` said, if it
-    /// could, and when to ask it again
+    /// a stop was requested after the file in progress. It holds what
+    /// `rehearse` returned, if it could, and when to ask it again
     pub ends: Option<(u64, u64)>,
     pub again: f64,
     /// seconds between `progress` events (INTERVAL; 0 in tests: all)
@@ -184,8 +184,8 @@ const C_SYS: u8 = 3;
 const C_READ: u8 = 4;
 const C_WRITE: u8 = 5;
 
-/// If cluster c of node ni is already where the work under way wants it:
-/// the end of its piece, which is too.
+/// If cluster c of node ni is already where the work in progress wants it,
+/// returns the end of its piece, which is in place too.
 fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> Option<u32> {
     let t = live?.target.filter(|t| t.ni == ni && c >= t.start)?;
     let n = &v.nodes[ni as usize];
@@ -193,10 +193,10 @@ fn in_place(v: &Vol, live: Option<&Live>, ni: u32, c: u32) -> Option<u32> {
     (e.pstart == t.start + e.lstart).then(|| e.pstart + e.len)
 }
 
-/// `classify`: the class of clusters [c0, c1): fragmented and movable wins,
-/// then in use, then system, then free. On the live map what is in its final
-/// place is in use, though its file still has pieces elsewhere, and the
-/// room a step has taken is free until it is written.
+/// `classify`: the class of clusters [c0, c1). Fragmented and movable has
+/// priority, then in use, then system, then free. On the live map, what is in
+/// its final place is in use, though its file still has pieces elsewhere, and
+/// the space reserved by a step is free until it is written.
 fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
     let (mut used, mut sys) = (false, false);
     let step = live.map(|l| l.step);
@@ -408,8 +408,8 @@ fn draw(v: &Vol, force: bool) {
         }
         let ev = draw_json(l, v, t, stop, last);
         l.hl.fill(0);
-        // on a huge drive drawing takes a while, and nothing is copied meanwhile:
-        // at most a tenth of the time
+        // on a huge drive drawing takes a while, and nothing is copied
+        // meanwhile, so it takes at most a tenth of the time
         l.last = now_seconds();
         if l.every > 0.0 {
             l.every = INTERVAL.max(9.0 * (l.last - t));
@@ -486,9 +486,9 @@ pub fn ui_copy_wrote(v: &Vol, cl: u32, n: u32, done: u64) {
     }
 }
 
-/// `n` more bytes were read back and are what was written: the next event
-/// says so, and at once when they are the last of a copy, after which there
-/// are no more.
+/// `n` more bytes were read back and match what was written. The next event
+/// reports it. It is sent at once when they are the last of a copy, because
+/// there are no more events after them.
 pub fn ui_verified(v: &Vol, n: u64) {
     let all = out::with_run(|r| {
         let l = &mut r.live;
@@ -829,8 +829,8 @@ mod tests {
 
     #[test]
     fn what_was_written_turns_into_what_it_is_when_the_work_moves_on() {
-        // the user follows the square being written: behind it must stay
-        // what is there now, not a trail of squares still "writing"
+        // the user follows the square being written. Behind it, the map must
+        // show what is there now, not a trail of squares still "writing"
         let mut v = small_vol();
         v.nodes[1].nclusters = 2;
         bit_set(&mut v.busy, 7 - 2); // taken by the step, no owner yet
@@ -844,8 +844,9 @@ mod tests {
             ui_cells(&v, EV_WRITE, 7, 1);
             ui_cells(&v, EV_READ, 3, 1);
             let f = frames(&out::uninstall().unwrap_or_default());
-            // cluster 7 is free until it is written, then in use if that is
-            // its place, or one more piece if it is only out of the way
+            // cluster 7 is free until it is written. Then it is in use if that
+            // is its place, or one more piece if it was only moved out of the
+            // way
             let seven: Vec<&str> = f[1..].iter().map(|c| &c[5..6]).collect();
             assert_eq!(seven, ["0", "5", done]);
             // and what was read before is no longer marked
@@ -855,7 +856,7 @@ mod tests {
 
     #[test]
     fn what_a_copy_wrote_stays_on_the_map_piece_after_piece() {
-        // its clusters are free on the volume until the copy is over: a map
+        // its clusters are free on the volume until the copy is over, so a map
         // that only looked there would empty behind the square being written
         out::install(Run::default());
         let mut v = small_vol();
@@ -873,8 +874,8 @@ mod tests {
 
     #[test]
     fn a_square_written_and_checked_in_one_event_shows_as_written() {
-        // small files: written and read back in less than one event; if the
-        // check won, the square being written would never be seen
+        // small files are written and read back in less than one event. If the
+        // check had priority, the square being written would never be seen
         out::install(Run::default());
         let v = small_vol();
         ui_live_begin(&v);
@@ -892,7 +893,7 @@ mod tests {
         // a large file is minutes
         out::install(Run::default());
         let v = small_vol();
-        // only defrag takes notice of it
+        // only defrag uses it
         out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
         ui_copy_begin(&v, 7, 2, 700); // two clusters of 512, the last one not full
         out::with_run(|r| r.live.every = 0.0);
@@ -929,7 +930,8 @@ mod tests {
         assert_eq!(ev[3]["phase"], "done");
     }
 
-    // The app counts down to the moment it can stop, once it is asked to.
+    // The app counts down to the moment when it can stop, once a stop is
+    // requested.
     #[test]
     fn asked_to_stop_after_the_file_it_says_what_is_left_of_it() {
         out::install(Run::default());
@@ -937,12 +939,13 @@ mod tests {
         v.ncl = 20;
         v.owner.resize(20, OWNER_NONE);
         v.stats = Some(DfStats::default());
-        // of its two clusters, the last one is only set aside: it is not copied
+        // of its two clusters, the last one is only reserved, so it is not
+        // copied
         (v.nodes[2].nclusters, v.nodes[2].valid) = (2, 512);
         ui_live_begin(&v);
         out::with_run(|r| r.live.every = 0.0);
         ui_step(&v, 2, 0, 2, 12);
-        ui_cells(&v, EV_READ, 4, 1); // not asked yet
+        ui_cells(&v, EV_READ, 4, 1); // not requested yet
         out::with_run(|r| r.stop_after_file.store(true, Ordering::SeqCst));
         ui_cells(&v, EV_WRITE, 12, 1);
         v.stats = Some(DfStats {

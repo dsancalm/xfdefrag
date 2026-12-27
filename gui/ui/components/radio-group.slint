@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
-// A group of options of which one is chosen, as cards in a row; the edge of the
-// chosen one slides from one to the other.
-// It is one stop of Tab: the arrows move the choice.
+// A group of options with one chosen, shown as cards in a row. The edge of the
+// chosen one slides from one card to the other. The group is a single stop of
+// Tab, and the arrows move the choice.
 // From registry/components/radio-group.slint of shadcn-slint, without its
-// loose pieces (RadioGroupItem): a mark that goes from one card to another
-// belongs to the group, as here the focus and the keys do.
+// separate items (RadioGroupItem), because a mark that moves from one card to
+// another belongs to the group, like the focus and the keys.
 
 import { Theme, Motion } from "../theme/tokens.slint";
 import { FsOption } from "../state.slint";
 import { FocusRing, Keys, Focus } from "focus-ring.slint";
 import { SilentText, TypographyVariant } from "text.slint";
 
-// An option of the list `options`; the group has the focus and the keys.
+// An option of the list `options`. The group has the focus and the keys.
 component RadioOption inherits Rectangle {
     in property <string> text;
     in property <string> description;
@@ -69,7 +69,7 @@ component RadioOption inherits Rectangle {
 
 export component RadioGroup inherits Rectangle {
     in property <[FsOption]> options;
-    /// The chosen one; only the app's state changes it.
+    /// The chosen option. Only the app's state changes it.
     in property <int> current-index: -1;
     in property <bool> enabled: true;
     /// The user chose another option.
@@ -90,13 +90,13 @@ export component RadioGroup inherits Rectangle {
 
     accessible-role: radio-group;
     accessible-orientation: horizontal;
-    // screen readers are told that the focus is on the chosen one
+    // screen readers are told that the focus is on the chosen option
     accessible-delegate-focus: current-index;
     accessible-enabled: enabled;
 
     forward-focus: focus;
     focus := Keys {
-        // the area that scrolls to it leaves room for the ring
+        // the scroll area that brings it into view leaves room for the ring
         x: -8px; y: -8px;
         width: parent.width + 16px; height: parent.height + 16px;
         enabled: root.enabled;
@@ -131,7 +131,7 @@ export component RadioGroup inherits Rectangle {
         }
     }
 
-    // The mark of the chosen one.
+    // The mark of the chosen option.
     Rectangle {
         x: root.current-index * (root.card + 8px);
         width: root.card;

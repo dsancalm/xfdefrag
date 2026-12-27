@@ -1,7 +1,7 @@
-//! platform_macos.c: device names, raw devices, disk ioctls, and through
-//! CoreFoundation/IOKit/DiskArbitration hdiutil's plist, the medium type
-//! and the volume list. Not ported (ADR-003): Authorization Services and
-//! authopen: the app opens the drive and passes `--fd`.
+//! platform_macos.c: device names, raw devices, disk ioctls and, through
+//! CoreFoundation/IOKit/DiskArbitration, hdiutil's plist, the medium type and
+//! the volume list. Authorization Services and authopen are not ported
+//! (ADR-003), because the app opens the drive and passes `--fd`.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
 use std::fs::{File, OpenOptions};
@@ -367,7 +367,7 @@ fn image_mountpoint(path: &str, writable: bool, mnt: &mut String) -> i32 {
 }
 
 /// What getmntinfo(MNT_NOWAIT) gives, in a buffer of our own (getmntinfo
-/// shares a static one, not thread-safe: research/macos-ffi.md, trap 4):
+/// shares a static one, not thread-safe: research/macos-ffi.md, point 4):
 /// count with getfsstat(NULL), then fill, again while the buffer is short.
 fn mounted_list() -> Vec<libc::statfs> {
     loop {
@@ -461,8 +461,8 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
-/// Never here: macOS does not open a device that refuses writes for writing
-/// (EACCES, dkopen in IOMediaBSDClient.cpp).
+/// This never happens here, because macOS does not open for writing a device
+/// that refuses writes (EACCES, dkopen in IOMediaBSDClient.cpp).
 pub fn plat_read_only(_: &File) -> bool {
     false
 }
@@ -603,7 +603,7 @@ fn statfs_of(path: &str) -> Option<libc::statfs> {
     // SAFETY: an all-zero statfs is a valid value for statfs to overwrite.
     let mut sf: libc::statfs = unsafe { std::mem::zeroed() };
     // SAFETY: `c` is a NUL-terminated path and `sf` a statfs to fill
-    // (libc links statfs$INODE64 on x86_64, research/macos-ffi.md trap 3).
+    // (libc links statfs$INODE64 on x86_64, research/macos-ffi.md point 3).
     (unsafe { libc::statfs(c.as_ptr(), &mut sf) } == 0).then_some(sf)
 }
 
@@ -653,7 +653,7 @@ pub fn plat_fstype_of(path: &str) -> Option<String> {
 }
 
 /// `plat_names_equal`: names equal ignoring case and Unicode composition
-/// (CoreFoundation's comparison, research/macos-ffi.md trap 10)? `a` is a
+/// (CoreFoundation's comparison, research/macos-ffi.md point 10)? `a` is a
 /// name of the volume, `b` what the user typed (a C string: up to its first
 /// NUL).
 pub fn plat_names_equal(a: &str, b: &str) -> bool {

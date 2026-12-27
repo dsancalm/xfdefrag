@@ -82,7 +82,7 @@ pub const JR_ERR: i32 = -1;
 /// Asked without --yes: nothing asks any more (ADR-003), so a usage error
 /// (exit 2).
 pub const JR_UNCONFIRMED: i32 = -2;
-/// 'recover' cannot do it: the volume needs fsck (said already).
+/// 'recover' cannot do it: the volume needs fsck (already reported).
 pub const JR_NEEDS_FSCK: i32 = -3;
 
 /// Journal header flags: on-volume copy: a record did not fit.
@@ -694,7 +694,7 @@ fn journal_begin(v: &mut Vol, dir: Option<&str>) -> i32 {
 
 /// `journal_log`: append the record of one step (commit `c`, the new run
 /// new_start/new_len, the old extents) to `v.j` (which must be open), and to
-/// its copy on the volume. 0, or -1 (said).
+/// its copy on the volume. 0, or -1 (reported).
 pub fn journal_log(v: &mut Vol, c: &Commit, new_start: u32, new_len: u32, old: &[Extent]) -> i32 {
     let id = ident_of(v);
     let was_dirty = v.was_dirty;
@@ -790,7 +790,7 @@ fn host_flags(j: &Journal, was_dirty: bool) -> u32 {
 }
 
 /// `journal_note_disk`: say in the header of `v.j` whether the run keeps the
-/// copy on the volume. 0 or -1 (said).
+/// copy on the volume. 0 or -1 (reported).
 pub fn journal_note_disk(v: &mut Vol, on: bool) -> i32 {
     let id = ident_of(v);
     let was_dirty = v.was_dirty;
@@ -1260,7 +1260,7 @@ fn resync_mirrors(v: &mut Vol) -> u32 {
 /// removal of the journal file on the volume like any step. The file is
 /// written under another name and renamed into place: an existing journal
 /// stays until the new one is complete, and a planted link is replaced,
-/// never followed. None: not done (said).
+/// never followed. None: not done (reported).
 fn restart_journal(
     dir: Option<&str>,
     id: &Ident,
@@ -1400,7 +1400,7 @@ pub fn journal_decide(f: &JFacts) -> (i32, bool) {
 }
 
 /// journal_recover; ask: it would ask first (no --yes), and is refused after
-/// saying what it found; dry: only decides, without a word or a write. `st` gets
+/// saying what it found; dry: only decides, without a message or a write. `st` gets
 /// journal_decide's answer and whether the volume is marked dirty (it stays
 /// as given, JD_NONE, when no volume or journal is found).
 fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStatus) -> i32 {
@@ -1842,7 +1842,7 @@ pub fn journal_recover(d: &mut Disk, dir: Option<&str>, ask: bool) -> i32 {
 }
 
 /// `journal_status`: what journal_recover would do with this volume,
-/// without a word or a write.
+/// without a message or a write.
 pub fn journal_status(d: &mut Disk, dir: Option<&str>) -> JStatus {
     let mut st = JStatus::default();
     recover(d, dir, false, true, &mut st);
@@ -1900,7 +1900,7 @@ pub fn journal_start(v: &mut Vol, jdir: Option<&str>, on_volume: bool, keep: u32
 
 /// `journal_finish`: end a journaled run whose steps are all complete: the
 /// journal file removed, the volume marked clean, the journal here
-/// deleted; `v.j` becomes None. MV_OK or MV_FATAL (said).
+/// deleted; `v.j` becomes None. MV_OK or MV_FATAL (reported).
 pub fn journal_finish(v: &mut Vol) -> i32 {
     let mut rc = MV_OK;
     // the journal here stops claiming a copy on the drive before that copy
@@ -1924,7 +1924,7 @@ pub fn journal_finish(v: &mut Vol) -> i32 {
 
 /// `journal_abort`: something failed or was stopped after journal_start:
 /// keep the journal and let recovery undo the run now. MV_ERR, MV_FATAL or
-/// MV_UNRECOVERABLE (said).
+/// MV_UNRECOVERABLE (reported).
 pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
     end_run_journal(v, false);
     let r = journal_recover(&mut v.d, jdir, false);
@@ -1940,7 +1940,7 @@ pub fn journal_abort(v: &mut Vol, jdir: Option<&str>) -> i32 {
 }
 
 /// `journal_fail`: a commit write failed: keep the journal and leave the
-/// volume to recovery. MV_FATAL (said).
+/// volume to recovery. MV_FATAL (reported).
 pub fn journal_fail(v: &mut Vol) -> i32 {
     errcode("io");
     errmsg!("failed while committing; {NEEDS_RECOVER}");

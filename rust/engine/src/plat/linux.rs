@@ -83,7 +83,7 @@ struct MntEnt {
 /// getmntent's reading of one line (glibc misc/mntent_r.c): trailing
 /// blanks go, blank and '#' lines are skipped, fields are separated by
 /// spaces/tabs, a missing field is "", autofs entries with "ignore" are
-/// skipped (research/linux-sys.md, trap 3).
+/// skipped (research/linux-sys.md, point 3).
 fn parse_mount_line(line: &[u8]) -> Option<MntEnt> {
     let mut end = line.len();
     while end > 0 && (line[end - 1] == b' ' || line[end - 1] == b'\t') {
@@ -279,8 +279,8 @@ pub fn plat_geometry(d: &mut Disk) {
     }
 }
 
-/// Whether the device refuses writes (the switch of an SD card): it opens
-/// for writing all the same, and each write fails.
+/// Whether the device refuses writes (the switch of an SD card). It can still
+/// be opened for writing, but each write fails.
 pub fn plat_read_only(f: &File) -> bool {
     let mut ro: libc::c_int = 0;
     // SAFETY: BLKROGET writes one int to `ro`.
@@ -591,9 +591,9 @@ fn probe_fs(dev: &Path) -> i32 {
     }
 }
 
-/// A FUSE driver's mount says only "fuseblk", for exfat-fuse as for
-/// ntfs-3g: ask udev what the device holds (ID_FS_TYPE), or else look at
-/// it. None if neither tells.
+/// A FUSE driver's mount says only "fuseblk", for exfat-fuse as for ntfs-3g.
+/// This asks udev what the device contains (ID_FS_TYPE), or else reads it. None
+/// if neither gives an answer.
 fn fuseblk_type(m: &MInfo) -> Option<Vec<u8>> {
     let majmin = format!("{}:{}", m.maj, m.min);
     if let Some(t) = udev_prop(majmin.as_bytes(), b"ID_FS_TYPE", 256).filter(|t| !t.is_empty()) {
@@ -892,8 +892,8 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
 mod tests {
     use super::*;
 
-    /// The window shows what is written: if it stayed in the page cache, a slow
-    /// drive would look fast and then stand still at 99 %.
+    /// The window shows what is written. If it stayed in the page cache, a slow
+    /// drive would seem fast and then stand still at 99 %.
     #[test]
     fn a_write_out_leaves_nothing_in_the_page_cache() {
         let p = std::env::temp_dir().join(format!("xfd-writeout-{}", std::process::id()));
@@ -910,7 +910,7 @@ mod tests {
         if r == 0 {
             assert_eq!(st[1..3], [0, 0], "dirty, in writeback");
         }
-        // an error is not kept to itself: the fsync after it may not see it
+        // an error is reported, because the fsync after it may not see it
         let f = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_PATH)

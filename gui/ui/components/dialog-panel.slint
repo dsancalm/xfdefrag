@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The panel of a dialog, without the layer or the set-up: title, description, content and footer.
-// For the whole dialog, Dialog.
-// From registry/components/dialog-panel.slint of shadcn-slint, without the X:
-// the app's have a button that closes them, with its name on it.
+// The panel of a dialog, without the layer or the overlay: title, description,
+// content and footer. The complete dialog is Dialog.
+// From registry/components/dialog-panel.slint of shadcn-slint, without the X,
+// because the app's dialogs have a labelled button that closes them.
 
 import { PopoverSurface } from "popup-helpers.slint";
 import { Typography, TypographyVariant } from "text.slint";
@@ -32,7 +32,7 @@ export component DialogPanel inherits PopoverSurface {
     }
 }
 
-// The footer: its actions at the right, 8 px apart.
+// The footer, with its actions on the right, 8 px apart.
 export component DialogFooter inherits HorizontalLayout {
     alignment: end;
     spacing: 8px;

@@ -26,8 +26,8 @@ pub struct VolInfo {
     pub size: u64,
     /// removable / external media
     pub removable: bool,
-    /// its media comes out of the drive, or passes for it: a card or a stick,
-    /// not an external disk
+    /// whether its media can be removed from the drive, or the system treats it
+    /// that way: a card or a stick, not an external disk
     pub media_removable: bool,
     pub internal: bool,
 }

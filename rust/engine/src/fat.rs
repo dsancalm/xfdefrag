@@ -107,7 +107,7 @@ fn label_to_utf8(b: &[u8], outsz: usize) -> String {
 }
 
 /// `parse_dir`: read folder `dni`'s entries into child nodes; folders go
-/// to `queue`. 0, or -1 (said).
+/// to `queue`. 0, or -1 (reported).
 fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
     let mut data = Vec::new();
     if node_read_data(v, dni, &mut data) < 0 {
@@ -247,7 +247,7 @@ fn parse_dir(v: &mut Vol, dni: u32, queue: &mut Vec<u32>) -> i32 {
 }
 
 /// `fat_load`: load a FAT32 volume from its boot sector `b` into `v`
-/// (tree, FAT, allocation). 0, or -1 (said).
+/// (tree, FAT, allocation). 0, or -1 (reported).
 pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     let rsvd = u32::from(rd16(&b[14..]));
     let rootent = u32::from(rd16(&b[17..]));

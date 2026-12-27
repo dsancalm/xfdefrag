@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! How long the work under way will still take (ADR-025). Plain arithmetic,
-//! without the window or the engine.
+//! Estimates how long the work in progress will still take (ADR-025). It is
+//! plain arithmetic, without the window or the engine.
 
-/// An amount of work: bytes written, bytes read back to check them, and
-/// steps: moves, files marked or files opened, each of which takes a while
+/// An amount of work, made of bytes written, bytes read back to check them, and
+/// steps (moves, files marked or files opened). Each step takes a while
 /// whatever its size.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Work {
@@ -11,7 +11,7 @@ pub struct Work {
     pub verified: f64,
     pub steps: f64,
 }
-/// The same, to go over its three kinds.
+/// The same values as an array, to go over the three kinds.
 type Each = [f64; 3];
 const STEPS: usize = 2;
 impl Work {
@@ -23,27 +23,29 @@ fn sum(f: impl FnMut(usize) -> f64) -> f64 {
     (0..3).map(f).sum()
 }
 
-/// What each costs, next to a byte written, until it is measured.
+/// Initial cost of each kind relative to a byte written, used until it is
+/// measured.
 const GUESS: Each = [1.0, 0.5, 2.0 * 1024.0 * 1024.0];
-/// The pace is that of the last seconds, about this many.
+/// The speed is measured over the last seconds, about this many.
 const MEMORY: f64 = 30.0;
-/// Nothing is said before measuring for this many seconds.
+/// No estimate is given until this many seconds have been measured.
 const ENOUGH: f64 = 3.0;
-/// Once measured, a piece counts at most this many times what it should have
-/// taken: the drive stopping for a while says nothing about the rest.
+/// Once the speed is measured, a piece counts at most this many times what it
+/// should have taken. A drive that stops for a while says nothing about the
+/// rest of the work.
 const HICCUP: f64 = 3.0;
-/// What was said counts down by itself until it is off by more than this
-/// part of what is left: otherwise it would go up and down all the time.
+/// The time shown counts down on its own until it is off by more than this
+/// fraction of what is left. Otherwise it would go up and down all the time.
 const SLACK: f64 = 0.1;
 
 #[derive(Default)]
 pub struct Remaining {
     total: Each,
-    /// seconds spent on each kind, and what was done of it in them
+    /// seconds spent on each kind, and the work done in them
     spent: Each,
     made: Each,
     last: Option<(f64, Each)>,
-    /// when the work will be over, as last said
+    /// when the work will end, according to the last estimate
     end: f64,
 }
 
@@ -55,13 +57,13 @@ impl Remaining {
         }
     }
 
-    /// The work ends sooner, with this much done. The pace stays known.
+    /// The work ends earlier, with this much done. The measured speed is kept.
     pub fn ends_at(&mut self, total: Work) {
         self.total = total.each();
     }
 
-    /// The seconds left with `done` done at second `t`; None while they cannot
-    /// be told.
+    /// The seconds left with `done` done at second `t`. None while they cannot
+    /// be estimated.
     pub fn at(&mut self, t: f64, done: Work) -> Option<f64> {
         let done = done.each();
         if self
@@ -81,8 +83,8 @@ impl Remaining {
         (left > 0.0).then_some(self.end - t)
     }
 
-    /// What is done jumps before the next `at` (a file is left out): that is
-    /// not to be taken for speed.
+    /// The work done jumps before the next `at` (a file is left out). That jump
+    /// must not count as speed.
     pub fn jump(&mut self) {
         self.last = None;
     }
@@ -91,9 +93,10 @@ impl Remaining {
         sum(|k| self.spent[k])
     }
 
-    /// `secs` took it from `before` to `done`. Nobody says how much of them
-    /// went to each kind: they are shared out by what each should have taken.
-    /// False if nothing new was done: that time goes with what comes next.
+    /// Going from `before` to `done` took `secs`. There is no record of how
+    /// much of them went to each kind, so they are shared out according to what
+    /// each should have taken. Returns false if nothing new was done, and that
+    /// time is added to what comes next.
     fn measure(&mut self, secs: f64, done: Each, before: Each) -> bool {
         let pace = self.pace();
         let made = |k: usize| (done[k] - before[k]).max(0.0);
@@ -101,7 +104,8 @@ impl Remaining {
         if all == 0.0 {
             return false;
         }
-        // the first step is no hiccup: what one takes can be far from the guess
+        // the first step is not treated as a pause, because the real time can
+        // be far from the initial estimate
         let new_step = made(STEPS) > 0.0 && self.spent[STEPS] == 0.0;
         let counted = if self.measured() >= ENOUGH && !new_step {
             secs.min(HICCUP * all)
@@ -110,7 +114,8 @@ impl Remaining {
         };
         for (k, pace) in pace.iter().enumerate() {
             let share = made(k) * pace / all;
-            // by the whole time, or a drive now far slower would be taken for one that hiccups
+            // compared with the whole time, because otherwise a drive that has
+            // become much slower would be treated as one that pauses
             let fade = (-share * secs.min(MEMORY) / MEMORY).exp();
             self.spent[k] = self.spent[k] * fade + share * counted;
             self.made[k] = self.made[k] * fade + made(k);
@@ -118,8 +123,8 @@ impl Remaining {
         true
     }
 
-    /// Seconds per unit of each kind; one not seen yet costs what is guessed
-    /// from the others.
+    /// Seconds per unit of each kind. A kind not measured yet is estimated from
+    /// the others.
     fn pace(&self) -> Each {
         let made = sum(|k| self.made[k] * GUESS[k]);
         let spent = self.measured();
@@ -143,7 +148,8 @@ mod tests {
     use super::*;
 
     const MB: f64 = 1e6;
-    /// What a drive takes, in seconds: for a MB written, a MB read back and a step.
+    /// How long a drive takes, in seconds, for a MB written, a MB read back and
+    /// a step.
     const DISK: Each = [0.06, 0.03, 0.11];
     const STICK: Each = [0.2, 0.04, 0.3];
 
@@ -161,12 +167,12 @@ mod tests {
     struct Said {
         t: f64,
         left: Option<f64>,
-        /// what really was left
+        /// the time that was really left
         real: f64,
     }
 
     /// Moves files of these sizes (MB), one step each, on `drive`. For each
-    /// thing done: what was said to be left, and what really was.
+    /// thing done, returns the estimated time left and the real one.
     fn run(sizes: &[f64], drive: Each) -> Vec<Said> {
         let all: f64 = sizes.iter().sum();
         let mut r = Remaining::new(work([all * MB, all * MB, sizes.len() as f64]));
@@ -196,7 +202,7 @@ mod tests {
         said.into_iter().map(of).collect()
     }
 
-    /// How far off it is on average, over the length of the work.
+    /// The average error, relative to the length of the work.
     fn off(said: &[Said]) -> f64 {
         let known: Vec<f64> = said
             .iter()
@@ -208,8 +214,9 @@ mod tests {
 
     #[test]
     fn large_files_first_and_then_thousands_of_small_ones_the_small_ones_are_not_free() {
-        // the order the engine follows. By bytes alone it would be nearly over
-        // after the large ones, with most of the time still ahead
+        // the order the engine follows. Counting only bytes, it would seem
+        // nearly finished after the large files, with most of the time still
+        // ahead
         let sizes = [vec![50.0; 20], vec![0.02; 5000]].concat();
         for drive in [DISK, STICK] {
             let off = off(&run(&sizes, drive));
@@ -233,7 +240,7 @@ mod tests {
         let mut done = 0.0;
         for t in 0..=300 {
             left = r.at(t as f64, written(done));
-            done += if t < 100 { 80.0 } else { 4.0 }; // its fast memory is full
+            done += if t < 100 { 80.0 } else { 4.0 }; // its cache is full
         }
         let now = (20_000.0 - done) / 4.0;
         let left = left.unwrap();
@@ -248,7 +255,7 @@ mod tests {
         assert_eq!(at(60.0, 0.0), None, "nothing has been done yet");
         assert!(at(61.0, 5.0).is_some());
         assert_eq!(at(70.0, 10.0), None);
-        // more than planned: it is not over, and nobody knows
+        // more than planned, so it is not over and the time left is unknown
         assert_eq!(at(80.0, 12.0), None);
     }
 
@@ -258,7 +265,7 @@ mod tests {
         let mut at = |t, mb| r.at(t, written(mb));
         at(0.0, 0.0);
         let before = at(10.0, 50.0).unwrap();
-        at(20.0, 50.0); // the drive takes in what it was given
+        at(20.0, 50.0); // the drive is writing what it received
         assert!(at(21.0, 51.0).unwrap() > before);
     }
 
@@ -272,7 +279,7 @@ mod tests {
             if mb > 5000 {
                 assert!(left.unwrap() < before * 1.1, "{left:?} s at {t}");
             }
-            // 20 MB a second, and one minute without a word
+            // 20 MB per second, with one minute without events
             t += if mb == 5000 { 60.0 } else { 0.25 };
         }
     }
@@ -288,7 +295,7 @@ mod tests {
                 ups += (left > last) as i32;
                 last = left;
             }
-            t += if i % 2 == 1 { 0.1 } else { 0.3 }; // no two pieces take the same
+            t += if i % 2 == 1 { 0.1 } else { 0.3 }; // no two pieces take the same time
         }
         assert!(ups < 5, "{ups} times up");
     }

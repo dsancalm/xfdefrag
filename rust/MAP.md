@@ -1,15 +1,19 @@
 # Mapa del paso a Rust (v1.4)
 
-Objetivo: el motor de XFDefrag (`src/`, C) en Rust (`rust/engine`), dentro de
-la app, sin CLI publicado, igual que la v1.3.0 según `rust/eq` (ADR-004).
-Decisiones: `DECISIONS.md` (ADR-001…027). Términos: `GLOSSARY.md`. Reglas:
-`RULES.md`. Estado al día para una sesión nueva: `HANDOFF.md`.
+El objetivo es pasar el motor de XFDefrag (`src/`, C) a Rust (`rust/engine`), incluido en la app y sin CLI
+publicado, con el mismo resultado que la v1.3.0 según `rust/eq` (ADR-004). La información se reparte en los
+siguientes documentos:
+
+- `DECISIONS.md`: decisiones (ADR).
+- `GLOSSARY.md`: términos.
+- `RULES.md`: reglas.
+- `HANDOFF.md`: estado actual para una sesión nueva.
 
 ## Unidades
 
-Una sesión reserva una unidad (`claimed by <quién> <fecha hora>`) antes de
-empezar y la marca `done` con su resultado de gate y de `rust/eq`. Rutas por
-unidad para no pisarse.
+Cada sesión reserva una unidad (`claimed by <quién> <fecha hora>`) antes de empezar y, al acabar, la marca `done`
+con su resultado de gate y de `rust/eq`. Las rutas se separan por unidad para que las sesiones no coincidan en los
+mismos archivos.
 
 | Ola | Unidad | C | Rust | Estado |
 | ---: | --- | --- | --- | --- |
@@ -28,58 +32,58 @@ unidad para no pisarse.
 
 ## Pruebas de cada unidad
 
-Las que llevan `#[ignore]` dicen en el motivo qué necesitan
-(`cargo test -p xfdefrag-engine NOMBRE -- --ignored`).
+Las pruebas marcadas con `#[ignore]` indican en el motivo qué necesitan (`cargo test -p xfdefrag-engine NOMBRE --
+--ignored`).
 
-- U2: `vol::image_tests`: las imágenes de `mkimg.py` (FAT32 y exFAT desde la
-  v1.5; clústeres de 512 B a 32 KiB, casi llenas, nombres largos y con
-  acentos, FAT32 con una sola FAT activa) dan el mismo árbol que
-  `tests/fsinspect.py`, el mismo modelo que el C de la v1.3 (con un arnés) y
-  la misma imagen byte a byte tras marcar sucia, mover un archivo y marcar
-  limpia; con daños (cadena a un clúster libre, sucia sin `--force`, suma
-  del arranque y de la tabla up-case) dicen lo mismo que el C.
-- U3: `journal` decide como `check` y `recover` de la v1.3 en sus 278 casos
-  de corte y reescribe sus 280 diarios byte a byte (`XFD_U3_CASES`).
-- U4: `commands`: `check --map` y `defrag -n -c` con los valores del C.
-- U5: `engine/testdata/defrag_plan.c` saca del C de la v1.3.0 los valores
-  esperados (`defrag_plan.txt`) para 3000 volúmenes aleatorios en memoria:
-  `planning_functions_choose_as_the_c` y
+- **U2**: `vol::image_tests` usa las imágenes de `mkimg.py` (FAT32 y exFAT desde la v1.5; clústeres de 512 B a 32
+  KiB, casi llenas, nombres largos y con acentos, FAT32 con una sola FAT activa). Se obtiene el mismo árbol que con
+  `tests/fsinspect.py`, el mismo modelo que con el C de la v1.3 (con un arnés) y la misma imagen byte a byte tras
+  marcarla sucia, mover un archivo y marcarla limpia. Con daños (cadena a un clúster libre, sucia sin `--force`,
+  suma del arranque y de la tabla up-case) los mensajes son los mismos que en C.
+- **U3**: `journal` decide como `check` y `recover` de la v1.3 en sus 278 casos de corte y reescribe sus 280 diarios
+  byte a byte (`XFD_U3_CASES`).
+- **U4**: `commands` prueba `check --map` y `defrag -n -c` con los valores del C.
+- **U5**: `engine/testdata/defrag_plan.c` obtiene del C de la v1.3.0 los valores esperados (`defrag_plan.txt`) para
+  3000 volúmenes aleatorios en memoria. Los usan `planning_functions_choose_as_the_c` y
   `dry_runs_leave_every_file_where_the_c_does`.
-- U6: entradas FAT/exFAT, alias 8.3, `dos_stamp` y la elección de clústeres
-  (`best_fit`, `journal_space`, `free_near`), comparados byte a byte con el C
-  de la v1.3.0 (un programa C que incluye `copy.c`). `dos_stamp` usa
-  `libc::localtime_r` con `unsafe` en `copy.rs` (no en `plat`): ver ADR-011.
+- **U6**: las entradas FAT/exFAT, los alias 8.3, `dos_stamp` y la elección de clústeres (`best_fit`,
+  `journal_space`, `free_near`) se comparan byte a byte con el C de la v1.3.0 (un programa C que incluye `copy.c`).
+  `dos_stamp` usa `libc::localtime_r` con `unsafe` en `copy.rs` y no en `plat` (ver ADR-011).
 
 ## Resultado de U7
 
-`rust/eq/eq_more.py` (nuevo; ver `rust/eq/README.md`) contra el C de la
-v1.3.0 (240a191, `ref.sh`), con `xfdefrag-json` de depuración, todos iguales
-(código, eventos e imagen tras cada paso): jnl 2043, copy 657, damage 571,
-hooks 254, part 216, opts 205, rand 139 (`--random 1`), stop 80, dirty 39,
-fd 26, list 3; en total 4233, en ~11,5 min con 4 núcleos y las imágenes ya
-hechas (generarlas: ~10 min más, ~5 GB). `eq.py` completo: 299/299 en 5,5
-min. Ninguna diferencia fue del motor; las tres que salieron eran del banco
-(parar con la entrada cerrada compite con el hilo que la lee, también en C;
-leer la salida mientras se llena mueve el punto de parada; `list` ve los
-loop de otros casos en paralelo) y están corregidas o fuera (README).
-Pruebas `#[ignore]`: quitado en `dry_runs_leave_every_file_where_the_c_does`
-(defrag) y `growing_an_exfat_folder_rewrites_only_its_size_and_clusters`
-(copy); las de `commands` (python3, mkfs.vfat, mtools) y `vol` (git, cc…: el
-C sale ahora de `git archive` de la v1.3.0) siguen ignoradas con el motivo al
-día y pasan; `journal` necesita `XFD_U3_CASES` y `util` un archivo del C.
+Se comparó `rust/eq/eq_more.py` (nuevo; ver `rust/eq/README.md`) con el C de la v1.3.0 (240a191, `ref.sh`), usando
+`xfdefrag-json` de depuración. Todos los casos dieron el mismo código, los mismos eventos y la misma imagen tras cada
+paso: jnl 2043, copy 657, damage 571, hooks 254, part 216, opts 205, rand 139 (`--random 1`), stop 80, dirty 39, fd 26
+y list 3. En total son 4233 casos, en ~11,5 min con 4 núcleos y las imágenes ya generadas (generarlas necesita ~10 min
+más y ~5 GB). `eq.py` completo dio 299/299 en 5,5 min.
 
-No cubierto: un volumen montado (el contenedor no tiene `vfat`), «stop» a
-mitad de una desfragmentación (sin punto determinista con el reloj parado),
-`defrag`/`copy` con la entrada cerrada desde el principio (no determinista
-en la v1.3), macOS, dispositivos USB reales, una carpeta exFAT llena (256
-MiB), y las carpetas exFAT que se mueven o enlazan al crecer
-(`case_copy_dir_crash` de `tests/run_tests.py`; solo crecer en su sitio).
+Ninguna diferencia fue del motor. Las tres que aparecieron eran del banco y están corregidas o excluidas (README):
+
+- Al parar con la entrada cerrada se compite con el hilo que la lee, también en C.
+- Leer la salida mientras se llena cambia el punto de parada.
+- `list` ve los loop de otros casos en paralelo.
+
+Se quitó `#[ignore]` en `dry_runs_leave_every_file_where_the_c_does` (defrag) y
+`growing_an_exfat_folder_rewrites_only_its_size_and_clusters` (copy). Las pruebas de `commands` (python3, mkfs.vfat,
+mtools) y `vol` (git, cc…; el C se obtiene ahora con `git archive` de la v1.3.0) siguen ignoradas, con el motivo
+actualizado, y pasan. `journal` necesita `XFD_U3_CASES` y `util`, un archivo del C.
+
+No se cubren los siguientes casos:
+
+- un volumen montado (el contenedor no tiene `vfat`),
+- «stop» a mitad de una desfragmentación (sin punto determinista con el reloj parado),
+- `defrag`/`copy` con la entrada cerrada desde el principio (no determinista en la v1.3),
+- macOS y dispositivos USB reales,
+- una carpeta exFAT llena (256 MiB),
+- las carpetas exFAT que se mueven o enlazan al crecer (`case_copy_dir_crash` de `tests/run_tests.py`; solo se cubre
+  crecer en su sitio).
 
 ## Fuera de alcance
 
-Salida de texto, mapa de terminal, modo interactivo, pkexec, desmontar/montar
-desde el motor (ADR-003). FAT12/16, que desde la v1.5 se rechazan (ADR-016).
+Quedan fuera la salida de texto, el mapa de terminal, el modo interactivo, pkexec y desmontar o montar desde el motor
+(ADR-003). También FAT12/16, que desde la v1.5 se rechazan (ADR-016).
 
 ## Preguntas abiertas
 
-Ninguna (Dioni delegó las decisiones el 18 dic 2026).
+No hay ninguna. Dioni delegó las decisiones el 18 dic 2026.

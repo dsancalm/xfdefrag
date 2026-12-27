@@ -82,7 +82,7 @@ def merged(last):
             seen.add(number)
             link = f" ([#{number}](https://github.com/{REPO}/pull/{number}))"
         found = TITLE.fullmatch(title)
-        if not found and number:    # it can still be changed: do not leave it out in silence
+        if not found and number:    # it can still be changed: do not leave it out without a warning
             sys.exit(f"::error::Change the title of #{number} to «type: summary» and run this again: {title}")
         kind, text = found.groups() if found else ("chore", title)
         yield kind, text[:1].upper() + text[1:] + link
@@ -101,7 +101,7 @@ def bump(force):
     else:
         return None
     section = f"## {version}\n"
-    # what whoever uses the app notices; the rest, only if there is nothing else
+    # what users of the app notice; the rest, only if there is nothing else
     for name, types in (("Novedades", {"feat"}), ("Arreglos", {"fix"})) if kinds & {"feat", "fix"} \
             else (("Otros cambios", kinds),):
         if lines := [f"- {line}\n" for kind, line in changes if kind in types]:

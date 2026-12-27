@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! xfdefrag's graphical app. The window only shows things: all the work is
-//! done by the engine (`xfdefrag_engine`, rust/engine), linked into the app
-//! and run in this process with the arguments and JSON events the CLI had
-//! with --json. When the user chooses a drive the app opens it once, asking
-//! the system for permission (Linux: udisks2 and polkit; macOS:
-//! Authorization Services and authopen), keeps it open until the user goes
-//! back to the list, and hands it to the engine with --fd.
+//! xfdefrag's graphical app. The window only shows things. All the work is done
+//! by the engine (`xfdefrag_engine`, rust/engine), which is linked into the app
+//! and runs in this process with the arguments and JSON events the CLI had with
+//! --json. When the user chooses a drive, the app opens it once, asking the
+//! system for permission (udisks2 and polkit on Linux, Authorization Services
+//! and authopen on macOS). It keeps the drive open until the user goes back to
+//! the list, and passes it to the engine with --fd.
 
 #[cfg(test)]
 mod app_test;
@@ -45,10 +45,10 @@ use system::{spanish, AppState, Desktop};
 
 slint::include_modules!();
 
-/// What only winit tells.
+/// The events that only winit reports.
 struct Events {
     st: Arc<AppState>,
-    /// set once the window is made, which comes after the backend
+    /// set once the window is created, which happens after the backend
     #[cfg(target_os = "linux")]
     map: Rc<OnceCell<map::MapPanel>>,
     /// the system's settings may have changed while another app was in front
@@ -57,15 +57,17 @@ struct Events {
 }
 
 impl CustomApplicationHandler for Events {
-    /// The Dock's Quit and logging out on macOS come only here, and can no
-    /// longer be refused.
+    /// On macOS, the Dock's Quit and logging out only arrive here, when they
+    /// can no longer be refused.
     fn exiting(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) -> EventResult {
         self.st.let_go();
-        // Not asked for by us: AppKit calls exit() next, and the end of main,
-        // which says why not to let it, is never reached.
+        // The app did not ask for this exit. AppKit calls exit() next, so the
+        // end of main, which explains why exit() must be avoided, is never
+        // reached.
         #[cfg(target_os = "macos")]
         if !_event_loop.exiting() {
-            // SAFETY: ends the process, with the run over and the drives let go of.
+            // SAFETY: ends the process, with the run over and the drives
+            // released.
             unsafe { libc::_exit(0) }
         }
         EventResult::Propagate
@@ -94,13 +96,13 @@ impl CustomApplicationHandler for Events {
     }
 }
 
-/// Closing the window or the app. With work going the window asks first, then
-/// stops the run, waits and calls quit. Otherwise the window goes away at once
-/// and quit lets the drives go.
+/// Closes the window or the app. With work in progress, the window asks first,
+/// then stops the run, waits and calls quit. Otherwise, the window disappears
+/// at once and quit releases the drives.
 fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
     let st = &app.sys.st;
     let quitting = st.quitting.load(Ordering::SeqCst);
-    // between two files of a queue no job runs
+    // between two files of a queue there is no run
     let working = st.job.running() || app.screen() == Screen::Progress;
     if working && !quitting {
         let a = app.clone();
@@ -112,7 +114,7 @@ fn close(app: &Rc<flow::App<Desktop>>, win: &AppWindow) {
     }
 }
 
-/// The title bar has the colour of the window, as if it were part of it.
+/// Gives the title bar the colour of the window, as if it were part of it.
 #[cfg(target_os = "macos")]
 fn paint_title_bar(win: &AppWindow) {
     use objc2_app_kit::{NSColor, NSView};
@@ -122,7 +124,7 @@ fn paint_title_bar(win: &AppWindow) {
         let Ok(RawWindowHandle::AppKit(handle)) = w.window_handle().map(|h| h.as_raw()) else {
             return;
         };
-        // SAFETY: the view of a window that is alive, on the main thread.
+        // SAFETY: the view of a live window, on the main thread.
         let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
         if let Some(window) = view.window() {
             let [r, g, b] = [c.red, c.green, c.blue].map(f64::from);
@@ -132,8 +134,9 @@ fn paint_title_bar(win: &AppWindow) {
     });
 }
 
-/// What Slint's menu bar has no items for: Edit, without which the system's
-/// file panel takes no Command+V; and the name of «About», in the app's language.
+/// Menu items that Slint's menu bar does not provide: Edit, which the system's
+/// file panel needs to accept Command+V, and the name of «About» in the app's
+/// language.
 #[cfg(target_os = "macos")]
 fn finish_menu() {
     use objc2::{sel, MainThreadMarker, MainThreadOnly};
@@ -149,7 +152,8 @@ fn finish_menu() {
     if let Some(about) = bar.itemAtIndex(0).and_then(|m| m.submenu()?.itemAtIndex(0)) {
         about.setTitle(&t("menu.about"));
     }
-    // with no target they go to whatever has the focus, and are off if it takes none
+    // with no target, they go to whatever has the focus and are disabled if it
+    // does not accept them
     let edit = NSMenu::initWithTitle(NSMenu::alloc(main), &t("menu.edit"));
     for (title, action, key) in [
         ("edit.cut", sel!(cut:), "x"),
@@ -175,8 +179,9 @@ fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> 
 }
 
 fn main() {
-    // The AppImage's libraries are for this program (loaded by now, or found
-    // there anyway), not for the ones it starts: zenity, the browser.
+    // The AppImage's libraries are for this program (they are already loaded,
+    // or found there anyway) and not for the programs it starts, zenity and the
+    // browser.
     if std::env::var_os("APPDIR").is_some() {
         std::env::remove_var("LD_LIBRARY_PATH");
     }
@@ -192,9 +197,10 @@ fn main() {
             1
         }
     };
-    // The drives are let go of. What the flow still waits for (the next look at
-    // the drives) must not be destroyed with the thread: its timer would wake
-    // it while it holds the lock of its own channel, for ever.
+    // The drives have been released. What the flow still waits for (the next
+    // look at the drives) must not be destroyed with the thread, because its
+    // timer would wake it while it holds the lock of its own channel and block
+    // for ever.
     // SAFETY: ends the process, with nothing left to run.
     unsafe { libc::_exit(code) }
 }
@@ -223,7 +229,8 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
         a.with_titlebar_transparent(true)
     });
     backend.select()?;
-    // the name of the .desktop file: the icon and the name in the dock
+    // the name of the .desktop file, which gives the icon and the name in the
+    // dock
     let _ = slint::set_xdg_app_id("xfdefrag-gui");
     let win = AppWindow::new()?;
     #[cfg(target_os = "linux")]
@@ -233,14 +240,14 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
         let _ = shown.set(win.as_weak());
         let state = win.global::<State>();
         state.set_reduced_motion(system::less_motion());
-        // the window is not made until the event loop runs
+        // the window is not created until the event loop runs
         let w = win.as_weak();
         let _ = slint::spawn_local(async move {
             if let Some(win) = w.upgrade() {
                 let _ = win.window().winit_window().await;
                 paint_title_bar(&win);
             }
-            // the bar comes with the window, a turn of the loop later
+            // the bar is created with the window, one turn of the loop later
             slint::Timer::single_shot(std::time::Duration::from_millis(100), finish_menu);
         });
     }
@@ -248,8 +255,9 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     let map = map::MapPanel::new(&win);
     #[cfg(target_os = "linux")]
     let _ = panel.set(map.clone());
-    // From macOS 14 on, Slint draws from the display link, with no
-    // RedrawRequested. The software renderer has no notifier: Linux needs it.
+    // From macOS 14 on, Slint draws from the display link, without
+    // RedrawRequested. The software renderer has no notifier, so Linux needs
+    // RedrawRequested.
     #[cfg(target_os = "macos")]
     {
         let map = map.clone();
@@ -283,16 +291,16 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     let w = win.as_weak();
     win.window().on_close_requested(move || {
         close(&app, &w.unwrap());
-        CloseRequestResponse::KeepWindowShown // close hides it if it goes
+        CloseRequestResponse::KeepWindowShown // close hides it when it has to disappear
     });
 
     win.show()?;
-    // not until the window closes: the drives are let go of after that
+    // not before the window closes, because the drives are released after that
     slint::run_event_loop_until_quit()
 }
 
-/// The licence texts of what the app carries inside (build.rs) and, in the
-/// AppImage, of the system libraries next to it.
+/// The licence texts of what the app includes (build.rs) and, in the AppImage,
+/// of the system libraries next to it.
 fn load_licences(win: &AppWindow) {
     let s = win.global::<State>();
     if s.get_licences_loading() {
@@ -326,8 +334,9 @@ fn follow_motion(win: &AppWindow) {
             win.global::<State>().set_reduced_motion(less);
         });
     });
-    // Before the window shows, or it would come in moving. A portal that has
-    // to start first takes longer: then it does.
+    // This is read before the window is shown, because otherwise its first
+    // animation would play. A portal that has to start first takes longer, and
+    // in that case the animation does play.
     if let Ok(less) = wait.recv_timeout(std::time::Duration::from_millis(200)) {
         win.global::<State>().set_reduced_motion(less);
     }

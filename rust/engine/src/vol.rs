@@ -423,7 +423,7 @@ pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
 
 /// `old_fat_refused` for the volume `disk_select_partition` picked, before
 /// anything else reads it. A boot sector that cannot be read is left to
-/// `vol_open`, which says so.
+/// `vol_open`, which reports it.
 pub fn disk_old_fat_refused(d: &mut Disk) -> bool {
     if d.fs != FS_FAT12 && d.fs != FS_FAT16 {
         return false;
@@ -614,7 +614,7 @@ fn fat_write_dirty(v: &mut Vol, active: bool, mirrors: bool, done: bool) -> i32 
 
 /// `fat_flush`: write dirty FAT sectors, the active copy first, then the
 /// mirrors, so a crash in between leaves the active FAT ahead (recovery
-/// copies it over the mirrors). 0 or -1 (said).
+/// copies it over the mirrors). 0 or -1 (reported).
 pub fn fat_flush(v: &mut Vol) -> i32 {
     fat_write_dirty(v, true, true, true)
 }
@@ -936,7 +936,7 @@ fn node_dir_disk_off(v: &Vol, ni: u32, off: u64, out: &mut u64) -> i32 {
 }
 
 /// `node_read_data`: all of node `ni`'s clusters into `buf`. 0, or -1
-/// (said).
+/// (reported).
 pub fn node_read_data(v: &mut Vol, ni: u32, buf: &mut Vec<u8>) -> i32 {
     let n = &v.nodes[ni as usize];
     let total = u64::from(n.nclusters) * u64::from(v.cs);
@@ -1121,7 +1121,7 @@ pub fn walk_chain(v: &mut Vol, first: u32, expect: u32, ni: u32, what: Option<&s
     0
 }
 
-/// `vol_claim`: record node `ni` as owner of its clusters; -1 (said) if one
+/// `vol_claim`: record node `ni` as owner of its clusters; -1 (reported) if one
 /// is outside the volume or cross-linked.
 fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
     for i in 0..v.nodes[ni as usize].ext.len() {
@@ -1155,7 +1155,7 @@ fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
 /// as soon as its chain is known: folders never share clusters in a sound
 /// volume, so one already claimed means a folder is (directly or not) its
 /// own sub-folder, or cross-linked with another. Stop there instead of
-/// reading the same folders over and over. -1 (said) then.
+/// reading the same folders over and over. -1 (reported) then.
 pub fn vol_claim_dir(v: &mut Vol, ni: u32, what: &str) -> i32 {
     for i in 0..v.nodes[ni as usize].ext.len() {
         let e = v.nodes[ni as usize].ext[i];
@@ -1181,7 +1181,7 @@ pub fn vol_claim_dir(v: &mut Vol, ni: u32, what: &str) -> i32 {
 
 /// `vol_open`: load the volume on `v.d` (set by Vol::new). Errors are
 /// "inconsistent" unless they say otherwise; a dirty volume is refused
-/// without `force`. 0, or -1 (said; the model is freed, `v.d` kept).
+/// without `force`. 0, or -1 (reported; the model is freed, `v.d` kept).
 pub fn vol_open(v: &mut Vol, force: bool) -> i32 {
     let prev = errcode_scope(Some("inconsistent"));
     let r = vol_load(v, force);
@@ -1273,7 +1273,7 @@ pub fn vol_close(v: &mut Vol) {
 // ------------------------------------------------------------------
 
 /// `commit_add_span`: add a span (len = before.len() = after.len()) to `c`;
-/// -1 (said, "internal") past MAX_SPANS.
+/// -1 (reported, "internal") past MAX_SPANS.
 pub fn commit_add_span(c: &mut Commit, off: u64, before: &[u8], after: &[u8]) -> i32 {
     if c.s.len() >= MAX_SPANS {
         errmsg!("internal: too many changes in one step\n");
@@ -1378,7 +1378,7 @@ pub fn step_commit(v: &mut Vol, c: &Commit, vc: &[VChunk]) -> i32 {
 }
 
 /// `dirent_prepare`: prepare changing node `ni`'s first cluster to `first`
-/// (and exFAT's NoFatChain) in its directory entry. 0 or -1 (said if the
+/// (and exFAT's NoFatChain) in its directory entry. 0 or -1 (reported if the
 /// entry changed under us).
 pub fn dirent_prepare(v: &mut Vol, ni: u32, first: u32, nofatchain: bool, c: &mut Commit) -> i32 {
     let n = &v.nodes[ni as usize];
@@ -2123,7 +2123,7 @@ mod u2_tests {
         v.verify = true;
         ui_live_begin(&v);
         with_run(|r| {
-            // a square per cluster, for the first 20, and every event
+            // one square per cluster, for the first 20, and every event
             r.live.per = 1;
             r.live.ncells = 20;
             r.live.every = 0.0;
@@ -2134,8 +2134,9 @@ mod u2_tests {
             .filter(|e| e["event"] == "progress")
             .map(|e| e["cells"].clone())
             .collect();
-        // clusters 2 to 21: read (4), written (5) and then in use at its new
-        // place (12-14), which is free until then; read back; the old free
+        // clusters 2 to 21: read (4), written (5) and then in use at the new
+        // place (12-14), which is free until then. They are read back, and the
+        // old ones become free
         assert_eq!(
             f[1..],
             [
@@ -2304,7 +2305,7 @@ mod u2_tests {
 
     // A bitmap whose size is past anything the volume holds is refused
     // with a message: its cluster count must not wrap to 0, which would
-    // follow the chain as if it were a folder's and fail without a word
+    // follow the chain as if it were a folder's and fail without a message
     // (the app would show an error with no reason).
     #[test]
     fn an_exfat_bitmap_larger_than_the_volume_is_said() {
@@ -2330,8 +2331,8 @@ mod u2_tests {
     // "Parar" while the volume is read (ADR-028)
     // ---------------------------------------------------------------
 
-    /// One command as `run` does it, with "Parar" during read number `at`:
-    /// (exit code, events, bytes read once it had come).
+    /// One command as `run` executes it, with "Parar" during read number `at`.
+    /// Returns the exit code, the events and the bytes read after the stop.
     fn stopped_at(args: &[&str], at: Option<u32>, reading: bool) -> (i32, Vec<Value>, u64) {
         install(Run::default());
         with_run(|r| (r.stop_at_read, r.stop_reading) = (at, reading));
@@ -2345,10 +2346,10 @@ mod u2_tests {
         e["event"] == name
     }
 
-    // Closing the app, or going back to the list, waits for this: with a
-    // large drive on a slow port the whole reading takes minutes. A volume
-    // half read is not a damaged one: an error or a warning here would leave
-    // it unmounted, or ask for a repair it does not need.
+    // Closing the app, or going back to the list, waits for this. With a large
+    // drive on a slow port, the whole reading takes minutes. A half-read volume
+    // is not a damaged one, so an error or a warning here would leave it
+    // unmounted, or ask for a repair it does not need.
     #[test]
     fn a_stop_ends_the_first_reading_at_once_and_says_nothing_of_the_volume() {
         // 8 MiB of FAT, in one read were it not for the stop
@@ -2380,8 +2381,9 @@ mod u2_tests {
     }
 
     // Once something is written, the reads belong to the journal, the
-    // verification and the last check: cut one of those and the app would take
-    // a sound volume for a damaged one, or leave a step half done.
+    // verification and the last check. If one of those were interrupted, the
+    // app would take a sound volume for a damaged one, or leave a step half
+    // done.
     #[test]
     fn a_stop_at_any_read_of_a_defragmentation_leaves_a_sound_volume() {
         let raw = fat32_image();
@@ -2419,9 +2421,10 @@ mod u2_tests {
         let _ = std::fs::remove_dir_all(&jdir);
     }
 
-    // Gathering the free space begins with the largest files: stopped at 4 %,
-    // hours of copying were undone, and the drive was as before. Whenever it is
-    // asked, a stop after the file under way throws nothing away.
+    // Gathering the free space begins with the largest files. When it was
+    // stopped at 4 %, hours of copying were undone and the drive was as before.
+    // A stop after the file in progress loses nothing, whenever it is
+    // requested.
     #[test]
     fn a_stop_after_the_file_under_way_loses_nothing_of_what_was_copied() {
         for fs in ["exfat", "fat32"] {
@@ -2436,14 +2439,15 @@ mod u2_tests {
                 assert_eq!(rc, 0, "{args:?}: {ev:?}");
             };
             ok(&["format", "-y", "--type", fs, "--unit", "1024", p]);
-            // each after a gap: none is in pieces, and they can be gathered
+            // each one goes after a gap. None is in pieces, and they can be
+            // gathered
             let src = temp_img("stop-after-src", &[7; 5 << 10]);
             for (name, start) in [("A", "3000"), ("B", "4000"), ("C", "5000")] {
                 let to = format!("{p}:/{name}");
                 let from = src.0.to_str().unwrap_or("");
                 ok(&["copy", "--journal-dir", j, "--start", start, from, &to]);
             }
-            // what is beyond is free
+            // the space after them is free
             let raw = std::fs::read(&img.0).expect("read image")[..8 << 20].to_vec();
             let places = || {
                 let mut v = Vol::new(disk_on(&img.0));

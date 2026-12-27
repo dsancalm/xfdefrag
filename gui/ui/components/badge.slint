@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
 // A small label with its icon.
-// From registry/components/badge.slint of shadcn-slint; the app has only the
+// From registry/components/badge.slint of shadcn-slint. The app only uses the
 // yellow one (`warning`), so there are no variants.
 
 import { Theme } from "../theme/tokens.slint";
 import { Icon } from "icon.slint";
 import { SilentText, TypographyVariant } from "text.slint";
 
-// The root is a row aligned to the start: the label is as wide as what it says, in a VerticalLayout too.
+// The root is a row aligned to the start, so that the label is as wide as its
+// text, in a VerticalLayout too.
 export component Badge inherits HorizontalLayout {
     in property <string> text;
     /// Before the text (one of IconPaths).

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// What there is when there is nothing to show: an icon, a title and a description.
-// From registry/components/empty.slint of shadcn-slint. The app's: all of it at
-// the start of the line, as the rest of the screen, instead of in the middle.
+// Shown when there is nothing to list, with an icon, a title and a description.
+// From registry/components/empty.slint of shadcn-slint. In the app everything
+// is aligned to the start of the line, like the rest of the screen, instead of
+// centred.
 // `Empty { EmptyHeader { EmptyMedia {} EmptyTitle {} EmptyDescription {} } }`.
 
 import { Theme } from "../theme/tokens.slint";
@@ -15,8 +16,9 @@ export component Empty inherits Rectangle {
         padding-top: 40px;
         padding-bottom: 44px;
 
-        // Slint counts the lines of a text at the width its column offers, not at a
-        // smaller one it is given, but in a row that starts at the left
+        // Slint counts the lines of a text using the width of its column, even
+        // if the text is given a smaller one. It uses the smaller one in a row
+        // aligned to the start
         HorizontalLayout {
             alignment: start;
             @children

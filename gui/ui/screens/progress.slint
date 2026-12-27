@@ -17,7 +17,7 @@ export component UnplugNotice inherits VerticalLayout {
 }
 
 export component Working inherits Side {
-    // the button that stops goes off once pressed
+    // the button that stops is disabled once pressed
     property <bool> stopping: State.stopping;
     changed stopping => { title.take(); }
 
@@ -28,8 +28,9 @@ export component Working inherits Side {
                 padding-top: 16px;
                 NoticeBox {
                     notice: State.stop-notice;
-                    // apart from what the notice is called: it changes every second, and a screen
-                    // reader would say it all again each time
+                    // separate from the name of the notice, because it changes
+                    // every second and a screen reader would read it all again
+                    // each time
                     if State.stop-left != "": Typography { text: State.stop-left; color: Theme.destructive; font-weight: Theme.font-semibold; }
                 }
             }
@@ -61,7 +62,8 @@ export component Working inherits Side {
                 accessible-role: AccessibleRole.text;
                 accessible-label: State.file == "" ? State.phase : "\{State.phase} \{State.file} \{State.file-dir}";
                 accessible-live-region: polite;
-                // with no file to tell it is as tall, and what is below stays
+                // it keeps its height when there is no file to name, so that
+                // the content below does not move
                 alignment: start;
                 min-height: 56px;
                 SilentText { accessible-role: none; variant: TypographyVariant.small; text: State.phase; }

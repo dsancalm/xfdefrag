@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
-// An area that opens and closes: what is below makes room, instead of jumping.
+// An area that opens and closes. The content below moves gradually instead of
+// jumping.
 // From CollapsibleContent, in registry/components/collapsible.slint of
-// shadcn-slint; every header in the app is its own, so there is no Collapsible.
-// The app's: the content fades too, and without motion it is all at once.
+// shadcn-slint. Every header in the app is different, so there is no
+// Collapsible. In the app the content also fades, and with reduced motion the
+// change is immediate.
 
 import { Motion } from "../theme/tokens.slint";
 
@@ -15,9 +17,10 @@ export component CollapsibleContent inherits Rectangle {
 
     height: content.preferred-height * k;
     vertical-stretch: 0;
-    // only on its way: a focus ring goes past the edge
+    // only during the animation, because a focus ring extends past the edge
     clip: k < 1;
-    // Not there at all once closed: the focus does not go into what is not seen.
+    // It does not exist once closed, so that the focus does not enter hidden
+    // content.
     visible: k > 0;
 
     content := VerticalLayout {

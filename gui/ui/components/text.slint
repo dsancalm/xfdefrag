@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
-// The type scale of shadcn/ui with the app's sizes, and what the app builds on it.
-// From registry/components/text.slint of shadcn-slint. It is a Text, not a box
-// with one inside: the app cuts texts with an ellipsis and aligns them.
+// The type scale of shadcn/ui with the app's sizes, and the texts the app
+// builds on it.
+// From registry/components/text.slint of shadcn-slint. It is a Text and not a
+// box that contains one, because the app cuts texts with an ellipsis and aligns
+// them.
 import { Theme } from "../theme/tokens.slint";
 import { Fmt } from "../state.slint";
 import { Landing } from "focus-ring.slint";
 
 export enum TypographyVariant { h1, h2, p, lead, large, small, xs, muted }
 
-/// For screen readers it is not there: something around it says it. Whoever uses
-/// it repeats `accessible-role: none`: for Slint, what the base says is a role.
+/// Screen readers skip it because an element around it says the same. The
+/// element that uses it has to repeat `accessible-role: none`, because Slint
+/// treats the role of the base as a set role.
 export component SilentText inherits Text {
     in property <TypographyVariant> variant: TypographyVariant.p;
     /// The height of a line.
@@ -31,11 +34,13 @@ export component SilentText inherits Text {
         : variant == TypographyVariant.xs ? Theme.text-xs
         : Theme.text-sm;
     font-weight: heading || variant == TypographyVariant.large ? Theme.font-semibold : Theme.font-normal;
-    // v1.6.9's WebKit rounded each letter to whole pixels, which at 14 px ran wider
+    // v1.6.9's WebKit rounded each letter to whole pixels, which made text at
+    // 14 px wider
     letter-spacing: variant == TypographyVariant.h1 ? -0.54px
         : variant == TypographyVariant.h2 ? -0.264px
         : self.font-size > 13.5px && self.font-size <= 14px && self.font-weight < 600 ? 0.16px : 0;
-    // the factor is on the font's own line height: 1.3 for both faces (their hhea table)
+    // the factor applies to the font's own line height, which is 1.3 for both
+    // faces (their hhea table)
     line-height-factor: root.leading / (root.font-size * 1.3);
     wrap: word-wrap;
     accessible-role: none;
@@ -44,11 +49,12 @@ export component SilentText inherits Text {
 export component Typography inherits SilentText {
     accessible-role: AccessibleRole.text;
     accessible-label: self.text;
-    accessible-live-region: off; // what it is in says it whole
+    accessible-live-region: off; // its container says it in full
 }
 
-/// The heading of a screen. It takes the focus when what had it goes away
-/// with the screen before, so that Tab and screen readers carry on from here.
+/// The heading of a screen. It takes the focus when the element that had it
+/// disappears with the previous screen, so that Tab and screen readers continue
+/// from here.
 export component Heading inherits Rectangle {
     in property <string> text;
     in property <bool> large; // h1 instead of h2
@@ -86,7 +92,7 @@ component Word inherits Rectangle {
         color: root.ink;
         wrap: root.width < root.room ? no-wrap : word-wrap;
     }
-    // in a Flickable: what it holds takes no room in the layout
+    // inside a Flickable, so that its content takes no room in the layout
     Flickable {
         visible: false;
         interactive: false;
@@ -100,8 +106,8 @@ component Word inherits Rectangle {
     }
 }
 
-/// Two texts that run on in one paragraph: the first one stands out. Mute: what
-/// it is in says it.
+/// Two texts that follow each other in one paragraph, with the first one
+/// highlighted. Screen readers skip it because its container says it.
 export component SilentLead inherits Rectangle {
     in property <string> strong;
     in property <string> text;
@@ -109,8 +115,9 @@ export component SilentLead inherits Rectangle {
     in property <length> leading: 20px;
     in property <int> strong-weight: Theme.font-medium;
 
-    // Word by word: a Text has one weight. Slint rounds the width of a Text up to a
-    // whole pixel, which made the spaces uneven: it is measured 16 times as large.
+    // It is built word by word because a Text has a single weight. Slint rounds
+    // the width of a Text up to a whole pixel, which made the spaces uneven, so
+    // each word is measured at 16 times its size.
     box := FlexboxLayout {
         flex-wrap: wrap;
         // a space in this font

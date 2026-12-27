@@ -1,70 +1,118 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="Logo de XFDefrag. Desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="XFDefrag logo. It defragments USB sticks, SD cards and external disks on Linux and macOS (the text in the image is in Spanish)"></picture>
 </p>
 
 <h1 align="center">XFDefrag</h1>
 
-<p align="center">App para desfragmentar unidades <b>exFAT</b> y <b>FAT32</b> en <b>macOS</b> y <b>Linux</b>.</p>
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+
+<p align="center">XFDefrag is an app that defragments <b>exFAT</b> and <b>FAT32</b> drives on <b>macOS</b> and <b>Linux</b>.</p>
 
 <p align="center">
-  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="Estado de CI"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/gui.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/gui.yml?branch=main&amp;label=GUI" alt="Estado de GUI"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/release.yml?branch=main&amp;label=Release" alt="Estado de Release"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/pages.yml?branch=main&amp;label=Pages" alt="Estado de Pages"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="CI status"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/gui.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/gui.yml?branch=main&amp;label=GUI" alt="GUI status"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/release.yml?branch=main&amp;label=Release" alt="Release status"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/pages.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/pages.yml?branch=main&amp;label=Pages" alt="Pages status"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/v/release/dsancalm/xfdefrag?label=versi%C3%B3n" alt="Última versión"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/releases"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/total?label=descargas" alt="Descargas de todas las versiones"></a>
-  <a href="https://github.com/dsancalm/xfdefrag/blob/main/LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=licencia" alt="Licencia MIT"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases/latest"><img src="https://img.shields.io/github/v/release/dsancalm/xfdefrag?label=version" alt="Latest version"></a>
+  <a href="https://github.com/dsancalm/xfdefrag/releases"><img src="https://img.shields.io/github/downloads/dsancalm/xfdefrag/total?label=downloads" alt="Downloads of all versions"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dsancalm/xfdefrag?label=license" alt="MIT License"></a>
 </p>
 
-<p align="center"><a href="https://dsancalm.github.io/xfdefrag/"><b>dsancalm.github.io/xfdefrag</b></a></p>
+<p align="center"><a href="https://dsancalm.github.io/xfdefrag/en/"><b>dsancalm.github.io/xfdefrag/en</b></a></p>
 
-## Instalación
+## Features
 
-Cada versión publicada en [Releases](https://github.com/dsancalm/xfdefrag/releases) trae la app
-lista para usar.
+XFDefrag puts the files on USB sticks, SD cards, external disks and disk images into one piece each. It
+is most useful when a large file, such as an `.img` or `.iso` image or a virtual disk, has to be in a
+single piece.
 
-| Sistema                                      | Archivo                              |
-|----------------------------------------------|--------------------------------------|
-| Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
-| Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
-| macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
+- **exFAT and FAT32**: both file systems are supported, on macOS and on Linux. Since v1.5, FAT12 and
+  FAT16 drives are no longer defragmented. The app says why and can format them.
+  [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) still supports them.
+- **Protection against interruptions**: every move is written to a journal before it is made. The
+  journal is kept on the computer and in a hidden file on the drive itself. If the job is interrupted,
+  the files stay intact and **Repair now** leaves the drive clean, also on another computer. Jobs
+  interrupted with v1.3 can be recovered too.
+- **Checked copies**: every copy is read back and compared with the original. At the end, the
+  structure of the drive is checked.
+- **A plan first**: the work is calculated without writing to the drive and shown for review before
+  it starts.
+- **Gathered free space**: optionally, the free space is gathered into fewer, larger gaps.
+- **Copying in one piece**: one or more files can be copied to the drive, each in a single block. A
+  file goes in the smallest gap that holds it and, if several are the same size, in the one closest to
+  the start of the drive. When only one file is copied, the gap can also be chosen on the map. Since
+  v1.6.4, several files form a queue that is copied from largest to smallest, and the app says before
+  starting which ones do not fit in one piece.
+- **Formatting**: since v1.6, the app can create a new, empty exFAT or FAT32 file system on the drive,
+  with clusters from 1 KB to 1 MB (64 KB by default). FAT32 goes up to 64 KB and needs at least 65,525
+  clusters, so only the sizes that fit are offered. This also converts a FAT12 or FAT16 drive to FAT32
+  or exFAT. The volume is formatted without changing the partition table, and the boot area is written
+  last. If formatting is interrupted, the drive still appears in the list and can be formatted again.
+- **No sleep while working**: the app keeps the computer from going to sleep because of inactivity
+  while it works. The screen can turn off (on Xfce it stays on), and closing the lid still suspends the
+  computer. On some Linux desktops, the Suspend option asks for confirmation or does nothing until the
+  job ends.
+- **Folders**: exFAT folders are defragmented too. FAT32 folders are left where they are, because
+  moving them would mean rewriting the `..` entries of their subfolders.
+- ***NoFatChain* flag**: on exFAT, contiguous files are marked with this flag.
+- **Notice for SSDs and cards**: when it is certain that the drive has no moving parts (an SSD, an NVMe
+  drive or an SD card in a built-in reader), the app points out that fragmentation does not slow it down
+  and that defragmenting it only helps if files are needed in one piece. On Linux, almost no USB drive
+  can be told apart from a hard disk, so the notice is not shown for them.
+- **Language and theme**: the app is shown in English or Spanish, with a light or dark theme, following
+  the system settings.
 
-Cómo funciona por dentro y cómo se compila: [gui/README.md](gui/README.md).
+## Installation
+
+Every version published in [Releases](https://github.com/dsancalm/xfdefrag/releases) includes the app
+ready to use. The following table shows the file for each system.
+
+| System                                    | File                                 |
+|-------------------------------------------|--------------------------------------|
+| Linux x86_64                              | `xfdefrag-gui-linux-x86_64.AppImage` |
+| Linux 64-bit ARM (aarch64)                | `xfdefrag-gui-linux-arm64.AppImage`  |
+| macOS 11 or later (Apple Silicon, Intel)  | `xfdefrag-gui-macos-universal.dmg`   |
 
 <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/made-with-slint-dark.svg"><img src=".github/assets/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
 
-**macOS.** Abre el `.dmg` y arrastra XFDefrag a Aplicaciones. La app no está firmada con un
-certificado de Apple, así que la primera vez macOS no la deja abrir: cierra el aviso, ve a
-**Ajustes del Sistema › Privacidad y seguridad**, baja hasta el mensaje sobre XFDefrag y pulsa
-**Abrir igualmente**. Desde macOS 15 (Sequoia) ya no basta con Control-clic › Abrir. También
-puedes quitarle la marca de cuarentena desde la terminal:
+### macOS
+
+Open the `.dmg` and drag XFDefrag to Applications. The app is not signed with an Apple certificate, so
+macOS does not let you open it the first time. To allow it, close the warning, go to **System Settings ›
+Privacy & Security**, scroll down to the message about XFDefrag and click **Open Anyway**. Since macOS 15
+(Sequoia), Control-click › Open is no longer enough. You can also remove the quarantine flag with the
+following command:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/XFDefrag.app
 ```
 
-**Linux.** Hace falta una distribución con glibc 2.35 o posterior (Ubuntu 22.04, Debian 12,
-Fedora 36 o más nuevas), udisks2 y un escritorio que pida contraseñas (agente de polkit), que
-traen casi todos los escritorios. Dale permiso de ejecución y ábrela:
+### Linux
+
+You need a distribution with glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer), udisks2
+and a polkit agent, which is the part of the desktop that asks for the password. Almost all desktops
+include the last two. Run the app with the following commands:
 
 ```sh
 chmod +x xfdefrag-gui-linux-x86_64.AppImage
 ./xfdefrag-gui-linux-x86_64.AppImage
 ```
 
-La AppImage necesita FUSE, en concreto el programa `fusermount3` o `fusermount`, que viene con
-casi todos los escritorios (no hace falta `libfuse2`). Si no arranca y dice `No suitable
-fusermount binary found`, instala el paquete `fuse3` (`sudo apt install fuse3` o
-`sudo dnf install fuse3`), o ábrela sin FUSE con
-`./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`. Sin udisks2 o sin
-agente de polkit la app no puede abrir las unidades, pero sí imágenes de disco. Las ventanas para
-elegir archivos son las del escritorio: las abre `xdg-desktop-portal`, que traen casi todos, o, si
-no está, el programa `zenity`.
+The AppImage needs FUSE, specifically the `fusermount3` or `fusermount` program, which almost all
+desktops include. `libfuse2` is not needed. If the message `No suitable fusermount binary found` appears
+when you open it, install the `fuse3` package (`sudo apt install fuse3` or `sudo dnf install fuse3`). You
+can also run it without FUSE with `./xfdefrag-gui-linux-x86_64.AppImage --appimage-extract-and-run`.
 
-Cada versión incluye también `SHA256SUMS` para comprobar las descargas:
+Without udisks2 or a polkit agent the app cannot open drives, but it can open disk images. The windows
+for choosing files are those of the desktop. They are opened with `xdg-desktop-portal`, which almost all
+desktops include, or with the `zenity` program if it is not available.
+
+### Checking the downloads
+
+Every version also includes a `SHA256SUMS` file to check the downloads with:
 
 ```sh
 curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
@@ -72,201 +120,145 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-> **El programa de terminal (CLI) está obsoleto.** La v1.3.0 es la última versión que lo trae.
-> Sigue disponible en la [release v1.3.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0),
-> con su documentación en el [README de la v1.3.0](https://github.com/dsancalm/xfdefrag/blob/v1.3.0/README.md),
-> pero ya no se actualiza. Desde la v1.4 solo se publica la app.
+### Terminal program (deprecated)
 
-## Uso
+v1.3.0 is the last version that includes the terminal program (CLI). It is still available in the
+[v1.3.0 release](https://github.com/dsancalm/xfdefrag/releases/tag/v1.3.0), with its documentation (in
+Spanish) in the [v1.3.0 README](https://github.com/dsancalm/xfdefrag/blob/v1.3.0/README.md), but it is no
+longer updated. Since v1.4, only the app is published.
 
-> **Haz una copia de seguridad antes de usarla.** XFDefrag nunca deja un archivo a medio
-> mover, pero los discos fallan.
+## Usage
 
-1. Conecta la unidad y elígela en la lista. El sistema pide permiso una vez para usarla. También puedes
-   abrir una imagen de disco con **Abrir una imagen de disco…**.
-2. La app la analiza sin escribir nada y te enseña el mapa y los archivos en piezas.
-3. Pulsa **Desfragmentar…**, revisa el plan y pulsa **Desfragmentar ahora**. Si quieres juntar también los
-   huecos, marca antes **Agrupar también el espacio libre**.
-4. Espera al resultado, que compara el antes y el después. **Detener** termina antes el archivo que esté
-   moviendo, para no perder lo hecho, y te dice cuánto falta; **Detener ya** no espera y lo deja donde
-   estaba. Puedes seguir cuando quieras.
+> **Make a backup before using the app.** XFDefrag never leaves a file partly moved, but drives do fail.
 
-Desde el análisis también puedes copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
-borrarla y dejarla vacía (**Formatear…**).
+To defragment a drive, follow these steps:
 
-## Características
+1. Connect the drive and choose it in the list. The system asks once for permission to use it. You can
+   also open a disk image with **Open a disk image…**.
+2. Review the analysis, which is done without writing anything and shows the map and the files in pieces.
+3. Click **Defragment…**, review the plan and click **Defragment now**. To gather the gaps as well, first
+   tick **Also gather the free space**.
+4. See the result, which compares before and after.
 
-Trabaja sobre pendrives, tarjetas SD, discos externos e imágenes de disco. Sirve sobre todo
-cuando necesitas que un archivo grande (una imagen `.img`/`.iso`, un disco virtual) quede en una
-sola pieza.
+You can stop the job at any time and carry on later. **Stop** first finishes the file being moved, so
+that no work is lost, and shows how long is left. **Stop now** does not wait and leaves the file where it
+was.
 
-- **exFAT y FAT32**, en macOS y Linux. Desde la v1.5 ya no admite FAT12 ni FAT16: la app
-  no las desfragmenta y te dice por qué, aunque sí puede formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las admite.
-- **Aguanta los cortes de luz**: apunta cada movimiento en un diario (*journal*) antes de
-  hacerlo, y lo guarda en el ordenador y en un archivo oculto de la propia unidad. Si algo lo
-  corta, los archivos quedan intactos y **Reparar ahora** deja la unidad limpia, también si la
-  conectas a otro ordenador. Recupera también los cortes de la v1.3.
-- **Comprueba lo que copia**: vuelve a leer cada copia y la compara con el original, y al terminar
-  revisa la estructura de la unidad.
-- **Plan antes de tocar nada**: calcula el trabajo sin escribir y te lo enseña para que lo revises.
-- **Espacio libre agrupado** en menos huecos y más grandes, si lo pides.
-- **Copia en una pieza**: copia a la unidad uno o varios archivos y se asegura de que cada uno queda
-  en un solo bloque. Va al hueco más pequeño donde cabe (el más cercano al principio, si hay varios
-  iguales), o al que elijas con un clic en el mapa si es uno solo. Si eliges varios forman una cola
-  (desde la v1.6.4): van uno detrás de otro, del más grande al más pequeño, y la app te dice antes de
-  empezar cuáles no caben en una pieza.
-- **Formatear** (desde la v1.6): crea un exFAT o un FAT32 nuevo y vacío en la unidad, con el
-  tamaño de clúster que elijas, de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y
-  necesita al menos 65.525 clústeres, así que la app solo te ofrece los tamaños que caben. Sirve
-  también para pasar a FAT32 o exFAT una unidad FAT12 o FAT16. Formatea el volumen, sin tocar la
-  tabla de particiones, y escribe el arranque al final: si se corta a mitad, la unidad sigue
-  apareciendo en la lista y puedes volver a formatearla.
-- **El ordenador no se duerme a mitad**: mientras trabaja, la app evita que el equipo se suspenda
-  por inactividad. La pantalla puede apagarse (en Xfce se queda encendida) y cerrar la tapa sigue
-  suspendiendo. En algunos escritorios de Linux, Suspender pide confirmación o no actúa hasta que
-  termina.
-- **Carpetas**: en exFAT se desfragmentan también; en FAT se dejan en su sitio (moverlas
-  obligaría a reescribir las entradas `..` de sus subcarpetas).
-- **exFAT**: marca los archivos contiguos con el indicador *NoFatChain*.
-- **Aviso en SSD y tarjetas**: si sabe con seguridad que la unidad no tiene piezas móviles (SSD,
-  NVMe, tarjeta SD en un lector interno), te recuerda que la fragmentación no la hace más lenta y
-  que desfragmentarla solo sirve si necesitas archivos en una pieza. En Linux, casi nada de lo que
-  va por USB se puede distinguir de un disco duro, y ahí no avisa.
-- En castellano o en inglés, según el idioma del sistema, con tema claro u oscuro.
+From the analysis you can also copy files to the drive (**Copy files in one piece…**) or erase it and
+leave it empty (**Format…**).
 
-## Compilar
+## How it works
 
-La app se compila con Rust; los pasos están en [gui/README.md](gui/README.md). El motor
-que lee y escribe la unidad es el crate [rust/engine](rust/engine), que la app lleva dentro.
+XFDefrag reads the file system directly from the device. The app unmounts the drive before writing and
+mounts it again when it is done with it, if it is healthy. The location of the data is only changed by an
+atomic operation, the *move*, which has the following steps:
 
-## Cómo funciona
+1. The intention is recorded in the journal, on the computer and on the volume.
+2. The data is copied to free clusters, the new FAT chain is written and those clusters are marked as in
+   use.
+3. The device cache is flushed (barrier) and, optionally, the copy is read back and compared.
+4. The *commit* is made: a single directory or FAT entry changes to point to the copy.
+5. The device cache is flushed again.
+6. The old clusters are freed.
 
-XFDefrag lee el sistema de archivos directamente del dispositivo (la app lo desmonta antes de
-escribir y lo vuelve a montar al soltarlo, si está sano) y solo cambia la ubicación de los datos
-mediante una operación atómica, el *movimiento*:
+Until step 4, the file points to its original data, which is still intact. After that it points to the
+copy, which is already completely written. For this reason, an interruption at any moment leaves every
+file intact.
 
-1. Registra la intención en el diario (en el ordenador y en el volumen).
-2. Copia los datos a clústeres libres, escribe la nueva cadena FAT y marca esos clústeres como
-   ocupados.
-3. Barrera (vaciado de la caché del dispositivo) y, opcionalmente, relectura y comparación.
-4. *Commit*: una sola entrada de directorio o de FAT pasa a apuntar a la copia.
-5. Barrera.
-6. Libera los clústeres antiguos.
+The planner places each fragmented file in the cheapest gap that contains only free clusters or clusters
+of the file itself. If there is none, the clusters of other files are moved out of the cheapest area. The
+pieces of fragmented files are moved one by one, while contiguous files are always moved whole and are
+never fragmented. If gathering the free space was requested, the contiguous files are moved towards the
+start of the drive at the end, to gather it into larger gaps (consolidation).
 
-Hasta el paso 4, el archivo apunta a sus datos originales, que siguen intactos. A partir de ahí
-apunta a la copia, que ya está escrita entera. Un corte en cualquier momento deja todos los
-archivos enteros.
+### Recovery after an interruption
 
-Sobre esa operación, el planificador coloca cada archivo fragmentado en el hueco más barato que
-contenga solo clústeres libres o del propio archivo. Si no existe, saca de la zona más barata
-los clústeres de otros archivos: los trozos de archivos fragmentados, uno a uno, y los archivos
-contiguos, siempre enteros, sin fragmentarlos nunca. Si pides agrupar el espacio libre, al final
-agrupa más abajo los archivos contiguos para juntarlo en huecos más grandes (consolidación).
+The drive is marked as *dirty* for the whole job. If the job is interrupted because the power goes out,
+the drive is unplugged or the app is force-closed, **Repair now** is offered when the drive is opened
+again. It does the following:
 
-### Recuperación tras una interrupción
+1. It undoes the last *commit* if it was only partly written.
+2. It frees the clusters in the journal that no longer belong to any file.
+3. It synchronizes the copies of the FAT again and marks the drive as clean.
 
-La unidad se marca como *sucia* durante todo el trabajo. Si se corta (se va la luz, se
-desconecta la unidad, se cierra la app a la fuerza), al volver a abrir esa unidad la app te
-ofrece **Reparar ahora**, que:
+The journal is applied even if the system marked the drive as clean after the interruption. This happens
+on macOS, which mounts the drive when it is plugged in again. In that case, the last step is only undone
+if it is still as the job left it. If the system has already changed it, it is left as it is and the whole
+drive is checked. During the repair the drive is marked as dirty again, in case there is another
+interruption.
 
-1. deshace el último *commit* si quedó a medio escribir,
-2. libera los clústeres del diario que ya no son de ningún archivo,
-3. resincroniza las copias de la FAT y marca la unidad como limpia.
+**Stop** finishes placing the file being moved and does not start another one. **Stop now**, or closing
+the app, abandons the move in progress and the file stays where it was, unless the change was already being
+written, in which case it is completed. Either way, nothing is left unfinished.
 
-Si después del corte el sistema dejó la unidad marcada como limpia (macOS lo hace al volver a
-conectarla, porque la monta), el diario se aplica igual. El último paso solo se deshace si sigue
-tal como lo dejó el trabajo. Si el sistema ya lo cambió, lo deja como está y comprueba la
-unidad entera. Mientras repara, la unidad vuelve a estar marcada como sucia, por si hay otro corte.
+The journal is kept in two places, in the same format as in v1.3:
 
-Con **Detener**, el trabajo para limpiamente: termina de colocar el archivo que esté moviendo y
-no empieza otro. Con **Detener ya**, o al cerrar la app, abandona el movimiento en curso (el
-archivo se queda donde estaba; si ya estaba escribiendo el cambio, lo termina). En los dos casos,
-nada queda a medias.
+- **On the computer**: in `~/.xfdefrag`, on both Linux and macOS. Versions before 1.2 kept it in
+  `~/.local/state/xfdefrag` (or `$XDG_STATE_HOME/xfdefrag`) on Linux and in
+  `~/Library/Application Support/xfdefrag` on macOS. If one of those versions left a journal there after an
+  interruption, **Repair now** finds it too and deletes it when it finishes.
+- **On the drive**: in `XFDEFRAG.JNL`, a hidden system file in the root folder. It takes at least 256 KiB
+  and up to 4 MiB depending on the size of the volume, or one whole cluster, of 16 MiB at most, on volumes
+  with large clusters. It is created at the start, in the free gap closest to the end of the volume, which
+  is the area that defragmenting uses last, and deleted at the end.
 
-El diario se guarda en dos sitios, con el mismo formato que la v1.3:
+If the drive is unplugged during the job and connected to another computer, **Repair now** uses the copy on
+the drive. This copy is not created if there is not enough free space, or if the root folder already has a
+file of the user's with that name, which is not touched. In those cases there is only the journal on the
+computer.
 
-- **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Las versiones anteriores
-  a la 1.2 lo guardaban en `~/.local/state/xfdefrag` (o `$XDG_STATE_HOME/xfdefrag`) en Linux y en
-  `~/Library/Application Support/xfdefrag` en macOS; si un corte de esas versiones dejó allí su
-  diario, **Reparar ahora** lo sigue encontrando y lo borra al terminar.
+A job with this copy may be recovered on another computer and the drive interrupted again afterwards. The
+journal left on the first computer is then out of date. **Repair now** does not apply it and asks for the
+drive to be repaired, or recovered on the computer that ran the last job.
 
-- **En la unidad**: un archivo oculto de sistema, `XFDEFRAG.JNL`, en la carpeta raíz (al menos
-  256 KiB; hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como mucho, en
-  volúmenes de clústeres grandes). Se crea al empezar, en el hueco libre más cercano al final del
-  volumen (la zona que la desfragmentación usa en último lugar), y se borra al terminar. Si la
-  unidad se desconecta a mitad y la conectas a otro ordenador, **Reparar ahora** usa esta copia. No se
-  crea si no hay espacio libre suficiente, ni si ya hay en
-  la raíz un archivo tuyo con ese nombre (que no se toca); en esos casos solo queda el diario del
-  ordenador.
+### Tests
 
-  Si un trabajo con esta copia se recuperó en otro ordenador y la unidad volvió a quedar
-  interrumpida después, el diario que quedó en el primer ordenador es antiguo: **Reparar ahora** no lo
-  aplica y pide reparar la unidad (o recuperarla en el ordenador del último trabajo).
+The tests format images with the system's `mkfs` and fragment them by writing through the operating
+system's driver. After each run of the engine they check that `fsck` finds no errors, that the SHA-256 of
+every file matches and that an independent reader (`fsinspect.py`) finds no fragmentation. They also
+simulate power cuts in the middle of a write. The
+[contributing guide](CONTRIBUTING.md#ejecutar-las-pruebas) (in Spanish) explains how to run them.
 
-## Estructura del proyecto
+## Documentation
 
-```
-gui/                  la app (Rust y Slint); ver gui/README.md
-rust/
-  engine/             el motor: lee y escribe FAT/exFAT, planifica, diario, copia
-  xfdefrag-json/      binario solo para pruebas, no se publica
-  eq/                 banco 1:1 contra el C de la v1.3.0
-  DECISIONS.md        decisiones del paso a Rust (ADR)
-tests/
-  run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
-  stress_full.py      prueba de estrés con un volumen casi lleno
-  fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
-web/                  la web (GitHub Pages)
-```
+The following documents are in Spanish:
 
-## Pruebas
+- [gui/README.md](gui/README.md): how the app is built and how it works inside.
+- [CONTRIBUTING.md](CONTRIBUTING.md): development environment, project structure, tests and publishing
+  of versions.
+- [rust/DECISIONS.md](rust/DECISIONS.md): design decisions (ADRs).
+- [CHANGELOG.md](CHANGELOG.md): changes in each version.
 
-Las pruebas formatean imágenes con el `mkfs` del sistema, las fragmentan escribiendo a través del
-controlador del SO y, después de cada pasada del motor, comprueban que `fsck` pasa, que el
-SHA-256 de todos los archivos coincide y que un lector independiente (`fsinspect.py`) confirma
-que ya no hay fragmentación. También simulan cortes de corriente en mitad de una escritura.
-Usan `xfdefrag-json`, un binario que solo existe para las pruebas y que ejecuta el motor igual
-que la app.
+## Help
 
-```sh
-cargo build --release --manifest-path rust/Cargo.toml -p xfdefrag-json
-sudo python3 tests/run_tests.py --quick     # versión reducida
-sudo python3 tests/run_tests.py --only copy # solo los casos cuyo nombre contiene "copy"
-cargo test --manifest-path rust/Cargo.toml  # pruebas del motor, sin disco
-```
+The [FAQ](https://dsancalm.github.io/xfdefrag/en/#preguntas) on the website answers the most common
+questions. For anything else, or to report a bug, open an
+[issue](https://github.com/dsancalm/xfdefrag/issues).
 
-- **macOS**: funciona como usuario normal, sin `sudo` (usa `hdiutil` y `diskutil`).
-- **Linux**: necesita root (`losetup`, `mount`) y los paquetes `exfatprogs` y `dosfstools`.
+## Contributing
 
-`rust/eq` compara el motor con el C de la v1.3.0 escenario por escenario: mismos eventos, mismo
-código de salida y la misma imagen byte a byte ([rust/eq/README.md](rust/eq/README.md)).
+Contributions from other people are welcome. Read the [contributing guide](CONTRIBUTING.md) (in Spanish)
+before opening an issue or a pull request.
 
-Cada *pull request* que toca `rust/` o `tests/` pasa por GitHub Actions: `cargo fmt`, `clippy`
-(también para macOS), las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en
-macOS. Al fusionar en `main` una novedad o un arreglo de la app, GitHub Actions sube la versión,
-escribe [CHANGELOG.md](CHANGELOG.md), compila la app y la publica en *Releases* como *pre-release* (ver
-[CONTRIBUTING.md](CONTRIBUTING.md#publicar-una-versión)).
+## License
 
-## Contribuir
+XFDefrag is distributed under the MIT License. The full text is in [LICENSE](LICENSE) and covers all of
+XFDefrag's code.
 
-Si quieres ayudar, lee antes la [guía de contribución](CONTRIBUTING.md) y luego abre un *issue* o
-un *pull request*.
+The icons of the app and the website are from [Lucide](https://lucide.dev), under the ISC License. Some
+come from Feather, under the MIT License, and their text is in
+[web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt). The GitHub logo is from Octicons, also under the
+MIT License.
 
-## Licencia
+The window is made with [Slint](https://slint.dev), which is included in the downloads under its
+*Royalty-free Desktop, Mobile, and Web Applications 2.0* license. It is not a free software license. It
+allows Slint to be distributed inside a desktop app such as this one, but not on its own or in embedded
+systems. Slint is also available under the GPL-3.0 and under a commercial license. What its license
+requires, and where that is met, is explained in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#slint-qué-licencia-se-usa) (in Spanish).
 
-Licencia MIT. El texto completo está en [LICENSE](LICENSE) y vale para todo el código de XFDefrag.
-
-Los iconos de la app y de la web son de [Lucide](https://lucide.dev), con licencia ISC (algunos
-vienen de Feather, con licencia MIT; el texto está en [web/img/LICENSE-lucide.txt](web/img/LICENSE-lucide.txt)),
-salvo el logo de GitHub, que es de Octicons (MIT).
-La app trae en su pantalla inicial, en **Licencias**, los avisos de copyright y las licencias de los
-iconos, las fuentes y las bibliotecas de Rust que lleva dentro. En la AppImage también salen los de
-las pocas bibliotecas del sistema que la acompañan (las de X11 y del teclado, de Ubuntu), con la
-dirección del código fuente de cada una, y en macOS, los de Skia, que dibuja la ventana. La lista completa, con las de Linux y las de macOS, está en
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-
-La ventana está hecha con [Slint](https://slint.dev), que las descargas llevan dentro con su licencia
-*Royalty-free Desktop, Mobile, and Web Applications 2.0*. No es una licencia libre: permite repartir Slint dentro de una
-app de escritorio como esta, pero no suelto ni en sistemas embebidos. Slint también se ofrece con la
-GPL-3.0 y con una licencia comercial. El código de XFDefrag es MIT; qué pide la de Slint y dónde se
-cumple está en [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#slint-qué-licencia-se-usa).
+On the first screen of the app, the **Licenses** button shows the copyright notices and licenses of the
+icons, fonts and Rust libraries that are included. The AppImage also shows those of the few system
+libraries that ship with it (the X11 and keyboard ones, from Ubuntu), with the address of the source code
+of each one. On macOS it shows those of Skia, which draws the window. The full list, with the ones for
+Linux and for macOS, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

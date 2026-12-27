@@ -1,8 +1,8 @@
 # Glosario: términos del C y su nombre en Rust
 
-Cada término del dominio, qué es y cómo se llama en `rust/engine`. Las funciones
-conservan su nombre de C (ya están en snake_case) dentro del módulo que
-corresponde a su archivo `.c`.
+En la siguiente tabla se indica cada término del dominio, su significado y su nombre en `rust/engine`. Las
+funciones conservan su nombre de C, que ya está en snake_case, dentro del módulo que corresponde a su archivo
+`.c`.
 
 | C | Qué es | Rust |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ corresponde a su archivo `.c`.
 | `DISK_RO` / `DISK_RW` | Modo de apertura | `disk::DISK_RO` / `disk::DISK_RW` (`i32`) |
 | `volinfo_t` | Una unidad de `list` | `plat::VolInfo` |
 | `vol_t` (vol.c) | Modelo en memoria del volumen (FAT o exFAT), dueño de su `Disk` y de su diario | `vol::Vol` |
-| `boot_t` / `boot_parse` | Lo que dice el sector de arranque | `vol::Boot` / `vol::boot_parse` |
+| `boot_t` / `boot_parse` | Datos del sector de arranque | `vol::Boot` / `vol::boot_parse` |
 | `node_t` | Archivo, carpeta, raíz o archivo de sistema del árbol | `vol::Node` |
 | `extent_t` | Trozo contiguo de un archivo (lógico → físico) | `vol::Extent` |
 | `span_t` / `commit_t` | Bytes de metadatos antes/después que un paso escribe de una vez | `vol::Span` / `vol::Commit` |
@@ -38,7 +38,7 @@ corresponde a su archivo `.c`.
 | `v->nnodes`, `v->nodes` | Nodos del árbol | `Vol::nodes: Vec<Node>`, `Vol::nnodes()` |
 | `vol_t` recién puesto a cero | Volumen sin abrir con su disco | `Vol::new(disk)` |
 | `xmalloc_aligned` | Búfer alineado a 4096 para E/S directa | `util::AlignedBuf` |
-| `utf16_to_utf8` + fin en NUL | Conserva los NUL; córtalo tú | `util::utf16_to_utf8` + `util::until_nul` |
+| `utf16_to_utf8` + fin en NUL | Conserva los NUL y quien llama debe cortar la cadena | `util::utf16_to_utf8` + `util::until_nul` |
 | `NEEDS_RECOVER(dev)`, `NOTHING_MORE_CHANGED(verb)` | Textos con parámetro (el primero, desde la v1.6.1, sin el dispositivo) | `vol::NEEDS_RECOVER`, `vol::nothing_more_changed` |
 | `REPAIR_HINT`, `DIRTY_KEPT`, `DIRTY_REFUSED` | Textos fijos | `vol::REPAIR_HINT` (y macro `repair_hint!` para `concat!`), `vol::DIRTY_KEPT`, `vol::DIRTY_REFUSED` |
 | `json_message` | `message` de un evento: ≤ 2047 bytes, sin `\n` final | `out::json_message` |
@@ -58,4 +58,4 @@ corresponde a su archivo `.c`.
 | `geteuid() == 0` | Se ejecuta como root | `plat::plat_is_root` |
 | `minfo_t` (platform_linux.c) | Un montaje de /proc/self/mountinfo | `MInfo` (privado de `plat/linux.rs`) |
 | `fake_plat.c` (tests/unit) | Plataforma falsa de las pruebas de `args` | módulo `args::fake` (solo en pruebas) |
-| `ident_t`, `rec_t` (journal.c) | Volumen que dice la cabecera del diario; un registro leído | privados: `journal::Ident`, `journal::Rec` (sus tramos `RSpan` apuntan a los bytes del diario) |
+| `ident_t`, `rec_t` (journal.c) | Volumen indicado en la cabecera del diario; un registro leído | privados: `journal::Ident`, `journal::Rec` (sus tramos `RSpan` apuntan a los bytes del diario) |

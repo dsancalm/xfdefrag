@@ -17,10 +17,10 @@ export component AppWindow inherits Window {
     background: Theme.background;
     default-font-family: Theme.font-sans;
     default-font-size: 14px;
-    // Asked for only while something moves: at rest the window draws nothing.
+    // Requested only while something moves. At rest the window draws nothing.
     property <duration> tick: Map.moving ? animation-tick() : 0ms;
     changed tick => { Map.frame(); }
-    /// The theme, the scale of the screen or the motion asked for is another.
+    /// The theme, the scale of the screen or the motion setting has changed.
     callback look-changed();
     property <bool> dark: System.color-scheme == ColorScheme.dark;
     init => { Theme.mode = dark ? ThemeMode.dark : ThemeMode.light; }
@@ -34,7 +34,8 @@ export component AppWindow inherits Window {
     property <bool> still: State.reduced-motion;
     changed still => { root.look-changed(); }
     MenuBar {
-        // the system's own items, in the language of the app; «About» and Edit, in main.rs
+        // the system's own items, in the language of the app. «About» and Edit
+        // are in main.rs
         Menu {
             title: "XFDefrag";
             MenuItem { title: Fmt.t("menu.services"); role: services; }
@@ -43,7 +44,7 @@ export component AppWindow inherits Window {
             MenuItem { title: Fmt.t("menu.showAll"); role: show-all; }
             MenuItem { title: Fmt.t("menu.quit"); role: quit; activated => { Act.quit(); } }
         }
-        // Control is the Command key on macOS, and Meta is Control.
+        // On macOS, Control is the Command key and Meta is Control.
         Menu {
             title: Fmt.t("menu.window");
             MenuItem { title: Fmt.t("menu.minimize"); shortcut: @keys(Control + M); activated => { root.minimized = true; } }
