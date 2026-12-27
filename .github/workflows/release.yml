@@ -72,8 +72,10 @@ jobs:
               echo "::error::Run this workflow on main, not on $GITHUB_REF"
               exit 1
             fi
-            # an old run, run again: its version would leave out the rest
-            if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            # An old run, run again: its version would leave out the rest.  Asked
+            # to GitHub: checkout leaves origin/main on the commit of the run.
+            main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$main" != "$GITHUB_SHA" ]; then
               echo "::error::main has moved on from $GITHUB_SHA: use the last run, or Run workflow on main"
               exit 1
             fi
