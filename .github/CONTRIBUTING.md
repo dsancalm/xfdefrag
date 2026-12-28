@@ -29,10 +29,10 @@ incluir los siguientes datos:
 
 - Sistema operativo y versión (p. ej. `macOS 14.5 arm64`, `Ubuntu 24.04 x86_64`).
 - Versión de XFDefrag, que se muestra en la ventana de la aplicación, o *commit* compilado.
-- Sistema de archivos (exFAT o FAT32), tamaño del volumen y tamaño de clúster.
+- Sistema de archivos (exFAT, FAT32 o NTFS), tamaño del volumen y tamaño de clúster.
 - Pasos realizados en la aplicación y mensaje que se mostró, con **Detalles** abierto si lo tiene.
 - Si el volumen quedó dañado, la salida de `fsck` (`fsck.exfat` o `fsck.vfat` en Linux, *Primeros
-  auxilios*, `fsck_exfat` o `fsck_msdos` en macOS) y si **Reparar ahora** lo arregló.
+  auxilios*, `fsck_exfat` o `fsck_msdos` en macOS, `chkdsk` en Windows si es NTFS) y si **Reparar ahora** lo arregló.
 
 Lo más útil es que el error se pueda reproducir con una imagen pequeña (`dd`, `mkfs` y unos cuantos
 archivos). En ese caso se deben adjuntar los pasos. **No se deben subir imágenes con datos personales.**
@@ -52,13 +52,14 @@ tiempo.
 ```
 gui/                  la aplicación (Rust y Slint); ver gui/README.md
 rust/
-  engine/             el motor: lee y escribe FAT/exFAT, planifica, diario, copia
+  engine/             el motor: lee y escribe FAT/exFAT/NTFS, planifica, diario, copia
   xfdefrag-json/      binario solo para pruebas, no se publica
   eq/                 banco 1:1 contra el C de la v1.3.0
   DECISIONS.md        decisiones de diseño (ADR)
 tests/
   run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
   stress_full.py      prueba de estrés con un volumen casi lleno
+  ntfs.py, ntfs.ps1   NTFS de extremo a extremo, con chkdsk en Windows
   fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
 web/                  la web (GitHub Pages)
 ```
@@ -137,12 +138,17 @@ resultado, salvo que su finalidad sea precisamente cambiar el comportamiento. FA
 excepción. Desde la v1.5 el motor los rechaza (`old_fat`) y el banco comprueba que lo haga sin modificar
 la imagen.
 
+NTFS se prueba aparte, porque solo Windows puede comprobarlo por completo. En `.github/workflows/ntfs.yml`,
+Windows crea los volúmenes (`tests/ntfs.ps1`), el motor los desfragmenta, los recupera tras un corte y los
+formatea en Linux y en macOS (`tests/ntfs.py`), y Windows revisa el resultado con `chkdsk` y compara todos
+los archivos. Se ejecuta en los PR que cambian el motor.
+
 Antes de abrir un PR se debe pasar como mínimo `--quick` en el sistema disponible. En cada PR, GitHub Actions
 ejecuta las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en macOS
 (`.github/workflows/ci.yml`), además de las pruebas de la aplicación (`.github/workflows/gui.yml`), por lo que
 también se comprueba el otro sistema.
 En macOS se ejecuta `--short` también en `main` y al publicar, para no superar unos 30 minutos. Si se
-modifica el planificador, el diario, `fat.rs`, `exfat.rs` o `copy.rs`, se debe ejecutar la batería
+modifica el planificador, el diario, `fat.rs`, `exfat.rs`, `ntfs.rs` o `copy.rs`, se debe ejecutar la batería
 completa y `stress_full.py`.
 
 **Nunca se debe probar con una unidad que contenga datos importantes.** Se deben usar imágenes.

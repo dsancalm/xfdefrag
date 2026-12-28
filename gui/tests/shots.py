@@ -773,7 +773,7 @@ def main():
         s.wait_text(tx("solo formatear", "format only"))
         shot(s, args.out, "01c-unidades-fat16" + suffix)
         s.click(tx("solo formatear", "format only"))
-        s.wait_text(tx("solo desfragmenta FAT32 y exFAT", "only defragments FAT32 and exFAT"))
+        s.wait_text(tx("solo desfragmenta FAT32, exFAT y NTFS", "only defragments FAT32, exFAT and NTFS"))
         expect(e.calls() == ["open rw flags=128 " + old], e.calls())
         s.click(tx("Formatear…", "Format…"))
         s.wait_text(tx("Sistema de archivos", "File system"))
@@ -813,7 +813,7 @@ def main():
         # ---- no drives -----------------------------------------------------
         e.udisks([])
         s = e.app()
-        s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"))
+        s.wait_text(tx("No hay ninguna unidad", "No FAT, exFAT or NTFS drive"))
         shot(s, args.out, "01b-unidades-vacio" + suffix, 2)
         # plugged in and then unplugged, with nobody touching the window (each
         # time the stand-in is a new process, as if udisks2 had restarted)
@@ -831,7 +831,7 @@ def main():
         s.wait(lambda: e.looks() >= n + 2, 15)
         expect("SD_CAMARA" in (focus(s) or ""), "the list is drawn again at every look: %s" % s.focused())
         e.udisks([])
-        s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 10)
+        s.wait_text(tx("No hay ninguna unidad", "No FAT, exFAT or NTFS drive"), 10)
         # Tab and screen readers continue from the heading instead of starting
         # over
         s.wait(lambda: focus(s) == tx("Elige una unidad", "Choose a drive"), 5)

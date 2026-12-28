@@ -435,9 +435,12 @@ impl Rec<'_> {
         for t in 0..4 {
             wr64(&mut info[8 * t..], self.now);
         }
-        wr32(&mut info[32..], self.name.map_or(0, |n| n.2 & !FOLDER));
+        wr32(&mut info[32..], self.name.map_or(HIDDEN, |n| n.2 & !FOLDER));
         wr32(&mut info[52..], self.security);
-        add(0x10, "", &Here(&info), false);
+        // the reserved ones have the first version, which does not say what
+        // its permissions are: they are in the record
+        let len = if self.name.is_some() { 72 } else { 48 };
+        add(0x10, "", &Here(&info[..len]), false);
         if let Some(n) = self.file_name() {
             add(0x30, "", &Here(&n), true);
         }
@@ -683,7 +686,11 @@ pub fn ntfs_plan(l: &Layout, label: &[u16], serial: u64, hidden: u64, now: u64) 
         .collect();
     listed.sort();
     // kept by the system for itself
-    files.extend((12..16).map(|no| rec(no, None, vec![(0x80, "", Here(&[]))])));
+    let permissions = descriptor(PERMISSIONS[1]);
+    files.extend((12..16).map(|no| {
+        let attrs = vec![(0x50, "", Here(&permissions[..])), (0x80, "", Here(&[]))];
+        rec(no, None, attrs)
+    }));
     files.extend(extended);
 
     let mut mft = Vec::new();

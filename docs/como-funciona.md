@@ -28,10 +28,29 @@ grandes (consolidación).
 
 La [recuperación tras una interrupción](recuperacion.md) se explica en un documento aparte.
 
+## NTFS
+
+En NTFS los pasos son los mismos, y lo que cambia en el *commit* es el registro del archivo en la tabla
+maestra de archivos (`$MFT`), que contiene la lista de sus trozos. Cada registro que debe cambiar se
+cambia en un movimiento propio, porque solo se puede escribir uno sin riesgo de dejarlo a medias. Los
+archivos comprimidos, dispersos y cifrados y los flujos de datos alternativos se mueven sin abrirlos, por
+lo que su contenido no cambia. Los archivos propios del sistema, como `$MFT`, se quedan en su sitio.
+
+Windows anota lo que va a cambiar en un registro (`$LogFile`). La aplicación no toca un volumen cuyo
+registro tenga algo pendiente. Si no lo tiene, se vacía antes de empezar, porque describiría archivos que
+ya no están en el mismo lugar. Cuando Windows abre la unidad, vuelve a iniciar el registro.
+
+## Formateo
+
+Al formatear se escriben las tablas de un sistema de archivos vacío y se deja para el final la zona de
+arranque. Los datos anteriores no se borran, aunque el sistema ya no puede llegar a ellos. Las tablas de
+NTFS las escribe código propio de XFDefrag, hecho a partir de la documentación pública del formato.
+
 ## Pruebas
 
 Las pruebas formatean imágenes con el `mkfs` del sistema y las fragmentan escribiendo a través del
 controlador del sistema operativo. Después de cada pasada del motor se comprueba que `fsck` termina sin
 errores, que coincide el SHA-256 de todos los archivos y que un lector independiente (`fsinspect.py`)
-no encuentra fragmentación. También se simulan cortes de corriente en mitad de una escritura. El modo
-de ejecutarlas se explica en la [guía de contribución](../.github/CONTRIBUTING.md#ejecutar-las-pruebas).
+no encuentra fragmentación. También se simulan cortes de corriente en mitad de una escritura. En NTFS, es
+Windows quien crea los volúmenes y, después del trabajo de la aplicación, los revisa con `chkdsk` y
+compara todos los archivos. El modo de ejecutarlas se explica en la [guía de contribución](../.github/CONTRIBUTING.md#ejecutar-las-pruebas).

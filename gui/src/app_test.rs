@@ -948,6 +948,114 @@ fn a_drive_that_has_had_failures_says_so_before_anything_is_moved() {
     says(&b.screen(), "La unidad ha tenido fallos");
 }
 
+/// `check` for an NTFS volume.
+fn check_ntfs(args: &[String], send: Send) -> Result<i32, String> {
+    check(args, &mut |mut e: Value| {
+        if e["event"] == "info" {
+            e["fs"] = json!("NTFS");
+        }
+        send(e)
+    })
+}
+
+// The engine does not copy files onto NTFS, so a button for it would only lead
+// to an error. The window has to say what to do instead.
+#[test]
+fn an_ntfs_drive_is_defragmented_but_not_offered_to_copy_files_onto() {
+    let b = Bench::new();
+    b.engine(|args, send| match &*args[0] {
+        "defrag" => {
+            send(
+                json!({ "event": "plan", "nothing_to_do": true, "consolidate": false,
+                "defragment": 0, "mark_contiguous": 0 }),
+            );
+            Ok(0)
+        }
+        _ => check_ntfs(args, send),
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "Desfragmentar…");
+    says(&said, "se copian con el sistema");
+    never_says(&said, "Copiar archivos en una pieza");
+    b.go(|a| async move { a.make_plan().await });
+    never_says(&b.screen(), "Copiar archivos en una pieza");
+}
+
+// If Windows is hibernated, moving its files would damage them. The analysis is
+// still useful, and it has to say what to do before defragmenting.
+#[test]
+fn a_drive_windows_has_not_finished_with_says_so_and_is_not_defragmented() {
+    let b = Bench::new();
+    for (code, what) in [
+        ("hibernated", "elige Reiniciar"),
+        ("ntfs_log", "cambios a medias"),
+        ("snapshots", "puntos de restauración"),
+        ("unsupported", "no admite este tipo"),
+    ] {
+        b.engine(move |args, send| {
+            send(warning(code));
+            check_ntfs(args, send)
+        });
+        b.choose(usb());
+        let said = b.screen();
+        says(&said, "No se puede desfragmentar todavía");
+        says(&said, what);
+        says(&said, "Formatear…");
+        never_says(&said, "Desfragmentar…");
+    }
+}
+
+// fsck does not know NTFS, and First Aid does not repair it.
+#[test]
+fn a_dirty_ntfs_drive_is_sent_to_windows() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        check_ntfs(args, send)
+    });
+    b.choose(Drive {
+        fs: "NTFS".into(),
+        ..usb()
+    });
+    let said = b.screen();
+    says(&said, "chkdsk D: /f");
+    never_says(&said, "fsck");
+    never_says(&said, "Primeros auxilios");
+}
+
+#[test]
+fn an_ntfs_drive_is_formatted_as_ntfs_unless_another_is_chosen() {
+    let b = Bench::new();
+    let asked = Rc::new(RefCell::new(vec![]));
+    let a = asked.clone();
+    b.engine(move |args, send| {
+        if args[0] != "format" {
+            return check_ntfs(args, send);
+        }
+        a.borrow_mut().push(args.join(" "));
+        for (fs, unit) in [("FAT32", 32768), ("exFAT", 65536), ("NTFS", 4096)] {
+            send(
+                json!({ "event": "format_sizes", "fs": fs, "volume_bytes": 10_000,
+                "default": unit, "sizes": [{ "unit": unit, "ok": true }] }),
+            );
+        }
+        Ok(0)
+    });
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    says(&b.screen(), "macOS solo lo lee");
+    let act = b.win.global::<Act>();
+    // up to 32 characters fit, and no more
+    act.invoke_set_label("ñ".repeat(40).into());
+    b.go(|a| async move { a.format().await });
+    let name = "ñ".repeat(32);
+    assert_eq!(
+        asked.borrow()[1],
+        format!("format -y --type ntfs --unit 4096 --label {name} /dev/sdb1")
+    );
+}
+
 #[test]
 fn a_plan_without_a_single_step_says_so_and_does_not_offer_to_start() {
     let b = Bench::new();

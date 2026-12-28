@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
-<p align="center">XFDefrag es una aplicación para desfragmentar unidades <b>exFAT</b> y <b>FAT32</b> en <b>macOS</b> y <b>Linux</b>.</p>
+<p align="center">XFDefrag es una aplicación para desfragmentar unidades <b>exFAT</b>, <b>FAT32</b> y <b>NTFS</b> en <b>macOS</b> y <b>Linux</b>.</p>
 
 <p align="center">
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="Estado de CI"></a>
@@ -29,7 +29,8 @@ XFDefrag deja en una sola pieza los archivos de pendrives, tarjetas SD, discos e
 de disco. Resulta útil sobre todo cuando un archivo grande, como una imagen `.img` o `.iso` o un
 disco virtual, tiene que quedar en una sola pieza.
 
-- **exFAT y FAT32**: se admiten los dos sistemas de archivos, en macOS y en Linux. Desde la v1.5 no
+- **exFAT, FAT32 y NTFS**: se admiten los tres sistemas de archivos, en macOS y en Linux, sin instalar
+  ningún otro controlador. NTFS se admite desde la v1.8, salvo para copiar archivos. Desde la v1.5 no
   se desfragmentan las unidades FAT12 ni FAT16. La aplicación indica el motivo y permite
   formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las
   admite.
@@ -48,17 +49,21 @@ disco virtual, tiene que quedar en una sola pieza.
   cercano al principio de la unidad. Cuando se copia un solo archivo también se puede elegir el hueco
   en el mapa. Desde la v1.6.4, varios archivos forman una cola que se copia de mayor a menor, y antes
   de empezar se indica cuáles no caben en una pieza.
-- **Formateo**: desde la v1.6 se puede crear en la unidad un sistema exFAT o FAT32 nuevo y vacío, con
-  clústeres de 1 KB a 1 MB (64 KB por defecto). FAT32 llega a 64 KB y necesita al menos 65.525
-  clústeres, por lo que solo se ofrecen los tamaños que caben. También sirve para pasar a FAT32 o
-  exFAT una unidad FAT12 o FAT16. Se formatea el volumen sin modificar la tabla de particiones y la
+- **Formateo**: se puede crear en la unidad un sistema exFAT, FAT32 o, desde la v1.8, NTFS nuevo y
+  vacío, con clústeres de 1 KB a 1 MB. FAT32 y NTFS llegan a 64 KB, y FAT32 necesita al menos 65.525
+  clústeres, por lo que solo se ofrecen los tamaños que caben. Por defecto son de 64 KB, y de 4 KB en
+  NTFS. También sirve para pasar una unidad de un sistema de archivos a otro, incluidas las FAT12 y
+  FAT16. Se formatea el volumen sin modificar la tabla de particiones y la
   zona de arranque se escribe al final. Si el formateo se interrumpe, la unidad sigue apareciendo en
   la lista y se puede volver a formatear.
 - **Suspensión del equipo**: mientras se trabaja, se evita que el equipo se suspenda por inactividad.
   La pantalla puede apagarse (en Xfce permanece encendida) y cerrar la tapa sigue suspendiendo el
   equipo. En algunos escritorios de Linux, la opción Suspender pide confirmación o no actúa hasta que
   termina el trabajo.
-- **Carpetas**: las de exFAT también se desfragmentan. Las de FAT32 se dejan en su sitio, porque
+- **Precaución con Windows**: una unidad NTFS se analiza, pero no se modifica, si Windows está hibernado
+  en ella, se apagó con el inicio rápido o dejó en ella cambios a medias o puntos de restauración. La
+  aplicación explica qué hacer en cada caso.
+- **Carpetas**: las de exFAT y NTFS también se desfragmentan. Las de FAT32 se dejan en su sitio, porque
   moverlas obligaría a reescribir las entradas `..` de sus subcarpetas.
 - **Indicador *NoFatChain***: en exFAT, los archivos contiguos se marcan con este indicador.
 - **Aviso en SSD y tarjetas**: cuando se sabe con seguridad que la unidad no tiene piezas móviles
@@ -151,7 +156,9 @@ antes el archivo que se esté moviendo, para no perder lo hecho, y se indica cu�
 **Detener ya** no se espera y el archivo se queda donde estaba.
 
 Desde el análisis también se pueden copiar archivos a la unidad (**Copiar archivos en una pieza…**) o
-borrarla y dejarla vacía (**Formatear…**).
+borrarla y dejarla vacía (**Formatear…**). En una unidad NTFS, los archivos se copian con el sistema y
+después se desfragmenta la unidad. macOS solo puede leer las unidades NTFS, pero la aplicación también las
+desfragmenta y las formatea en él.
 
 ## Documentación
 
