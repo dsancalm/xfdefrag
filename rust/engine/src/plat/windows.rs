@@ -21,9 +21,10 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_DISK_CORRUPT,
     ERROR_DISK_FULL, ERROR_FILE_CORRUPT, ERROR_FILE_ENCRYPTED, ERROR_FILE_NOT_FOUND,
-    ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE, ERROR_INVALID_NAME, ERROR_IO_PENDING,
-    ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_UNRECOGNIZED_VOLUME,
-    ERROR_WRITE_PROTECT, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+    ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE, ERROR_INVALID_FUNCTION, ERROR_INVALID_NAME,
+    ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
+    ERROR_UNRECOGNIZED_VOLUME, ERROR_WRITE_PROTECT, GENERIC_READ, GENERIC_WRITE,
+    INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -330,7 +331,9 @@ fn open_raw(path: &str, write: bool) -> Result<File> {
 /// encrypted.
 pub fn plat_open_volume(dev: &str) -> Result<File> {
     let f = open_raw(&device_path(dev), true)?;
-    control(&f, IOCTL_DISK_IS_WRITABLE)?;
+    if plat_read_only(&f) {
+        return Err(win32(ERROR_WRITE_PROTECT));
+    }
     // never by force, which would cut off whoever is writing on it. An
     // antivirus or the indexer looks at a drive for a moment and lets it go.
     let mut tries = 10;
@@ -373,16 +376,18 @@ fn encrypted(f: &File) -> Result<bool> {
     #[repr(C)]
     #[derive(Default)]
     struct Extents(VOLUME_DISK_EXTENTS, [DISK_EXTENT; 31]);
-    // a device without partitions, such as a floppy, does not know the request
-    let Ok(Extents(x, _)) = ioctl::<(), Extents>(f, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None)
-    else {
-        return Ok(false);
+    let (disk, start) = match ioctl::<(), Extents>(f, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None) {
+        Ok(Extents(x, _)) => (x.Extents[0].DiskNumber, x.Extents[0].StartingOffset as u64),
+        // a drive without partitions may not know the request
+        Err(e) if e.raw_os_error() == Some(ERROR_INVALID_FUNCTION as i32) => {
+            (device_number(f).ok_or(e)?.1, 0)
+        }
+        Err(e) => return Err(e),
     };
-    let e = x.Extents[0];
-    let disk = open_raw(&format!(r"\\.\PhysicalDrive{}", e.DiskNumber), false)?;
+    let disk = open_raw(&format!(r"\\.\PhysicalDrive{disk}"), false)?;
     let (mut a, mut b) = (AlignedBuf::new(ALIGN), AlignedBuf::new(ALIGN));
     plat_read_at(f, a.as_mut_slice(), 0)?;
-    plat_read_at(&disk, b.as_mut_slice(), e.StartingOffset as u64)?;
+    plat_read_at(&disk, b.as_mut_slice(), start)?;
     Ok(a.as_slice() != b.as_slice())
 }
 

@@ -75,7 +75,9 @@ trap { $_.ScriptStackTrace | Out-Host; if ($win -and -not $proc.HasExited) { Sav
 Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable before
 
 function Start-App {
-    $script:proc = Start-Process $App -PassThru
+    # in the folder where choosing a file of the drive leaves it: a drive with a
+    # program there cannot be locked
+    $script:proc = Start-Process (Resolve-Path $App) -WorkingDirectory 'V:\' -PassThru
     $script:win = $null
     # by its title too: the event loop has a window of its own
     $same = [System.Windows.Automation.AndCondition]::new(

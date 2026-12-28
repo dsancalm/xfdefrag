@@ -35,7 +35,8 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject, INFINITE, PROCESS_DUP_HANDLE,
 };
 use windows_sys::Win32::UI::Shell::{
-    ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, MessageBoxW,
@@ -147,17 +148,26 @@ fn number(h: RawHandle) -> i32 {
     h as isize as i32
 }
 
+/// The path of the program for the administrator, who does not have the letters
+/// the user gave to folders of the network. `real` is `exe` without them.
+fn without_network_letter(exe: &str, real: &str) -> String {
+    real.strip_prefix(r"\\?\UNC\")
+        .map_or_else(|| exe.into(), |r| format!(r"\\{r}"))
+}
+
 /// Starts `exe` (this program) as an administrator, which Windows asks the user
 /// about, to open `dev`.
 fn open_as_admin(exe: &str, dev: &str) -> Io<File> {
+    let real = std::fs::canonicalize(exe).unwrap_or_default();
+    let program = without_network_letter(exe, &real.to_string_lossy());
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (exe, args) = (
-        wide(exe),
+        wide(&program),
         wide(&format!("{OPEN_VOLUME} \"{dev}\" {}", std::process::id())),
     );
     let mut i = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         hwnd: our_window(),
         lpVerb: w!("runas"),
         lpFile: exe.as_ptr(),
@@ -172,7 +182,12 @@ fn open_as_admin(exe: &str, dev: &str) -> Io<File> {
         let how = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
         CoInitializeEx(std::ptr::null(), how as u32);
         if ShellExecuteExW(&mut i) == 0 {
-            return Err(Error::last_os_error());
+            let e = Error::last_os_error();
+            // what is missing is the program, not the drive
+            return Err(match plat_errno(&e) {
+                Some(libc::ENOENT) => Error::other(format!("{program}: {e}")),
+                _ => e,
+            });
         }
         let _process = OwnedHandle::from_raw_handle(i.hProcess);
         WaitForSingleObject(i.hProcess, INFINITE);
@@ -248,6 +263,11 @@ impl Held {
         // Windows does not lock a drive with a program running from it
         if plat_device_of(&exe).is_some_and(|d| d.eq_ignore_ascii_case(dev)) {
             return Err("app_on_drive".into());
+        }
+        // The window of Windows to choose a file leaves the app in the folder of
+        // that file, and Windows does not lock a drive with a program there
+        if let Some(windows) = std::env::var_os("SystemRoot") {
+            let _ = std::env::set_current_dir(windows);
         }
         let f = match plat_open_volume(dev) {
             Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
@@ -400,6 +420,27 @@ mod tests {
         assert_eq!(h.fd("Q:"), Err("not_open".to_string()));
         assert_eq!(h.state("Q:"), "none");
         assert_eq!(h.release("Q:", true), Ok("none"));
+    }
+
+    /// An administrator would not find the program at Z:, and it is the only
+    /// path that has to change.
+    #[test]
+    fn the_administrator_gets_the_network_path_of_the_program() {
+        let path = without_network_letter;
+        let (z, c) = (r"Z:\Tools\xfdefrag.exe", r"C:\Tools\xfdefrag.exe");
+        assert_eq!(
+            path(z, r"\\?\UNC\nas\t\xfdefrag.exe"),
+            r"\\nas\t\xfdefrag.exe"
+        );
+        assert_eq!(path(c, r"\\?\C:\Tools\xfdefrag.exe"), c);
+        assert_eq!(path(c, ""), c);
+    }
+
+    /// The program missing must not be told as the drive missing.
+    #[test]
+    fn a_program_that_does_not_start_is_not_a_drive_that_is_missing() {
+        let e = open_as_admin(r"C:\none\xfdefrag.exe", "Q:").unwrap_err();
+        assert!(said(&e).starts_with(r"open_failed: C:\none\"), "{e}");
     }
 
     /// What the user has to do is different for each of these.
