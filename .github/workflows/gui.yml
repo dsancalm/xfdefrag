@@ -150,7 +150,8 @@ jobs:
           pwsh tests/window.ps1 -App target/debug/xfdefrag-gui.exe -Out 'D:\window'
           XFDEFRAG_TEST_DEVICE=V: XFDEFRAG_TEST_APP="$(cygpath -w "$PWD/target/debug/xfdefrag-gui.exe")" \
             cargo test --locked -- --ignored the_app_opens_a_drive windows_does_not_idle |
-            tee /dev/stderr | grep 'test result: ok\. 2 passed'
+            tee "$RUNNER_TEMP/ran.txt"
+          grep 'test result: ok\. 2 passed' "$RUNNER_TEMP/ran.txt"
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Windows'
         with:
