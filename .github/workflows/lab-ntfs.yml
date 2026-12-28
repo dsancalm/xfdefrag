@@ -1,0 +1,66 @@
+# Temporary: does moving NTFS clusters survive chkdsk, ntfs3 and a Mac?  Not for main.
+name: Lab NTFS
+on:
+  push:
+    branches: [claude/project-thread-l78asg]
+permissions:
+  contents: read
+concurrency: { group: lab-ntfs, cancel-in-progress: true }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - shell: pwsh
+        run: ./lab-ntfs/win.ps1
+      - shell: bash
+        run: tar czf orig.tgz -C /d/ntfs orig.vhd want.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: orig, path: orig.tgz, retention-days: 1 }
+  linux:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: orig }
+      - run: |
+          tar xzf orig.tgz; uname -r
+          sudo apt-get install -y linux-modules-extra-$(uname -r) >/dev/null 2>&1 || true
+          sudo modprobe ntfs3 || true; grep ntfs /proc/filesystems || true
+          python3 lab-ntfs/ntfslab.py defrag orig.vhd
+          D=$(sudo losetup -fP --show orig.vhd); mkdir m
+          sudo mount -t ntfs3 -o ro ${D}p1 m && sudo python3 lab-ntfs/mk.py sums m > now.txt && sudo umount m
+          tr -d '\r' < want.txt > w.txt; wc -l w.txt now.txt; diff w.txt now.txt | head -20 && echo "=== compared"
+          sudo dmesg | grep -i ntfs | tail -20
+  mac:
+    needs: windows
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: orig }
+      - run: |
+          tar xzf orig.tgz; sw_vers; mv orig.vhd orig.img
+          ls -d /System/Library/Filesystems/ntfs.fs /System/Library/Extensions/ntfs.kext; ls /System/Library/Filesystems /System/Library/ExtensionKit/Extensions | grep -iE "ntfs|msdos|exfat|fskit" || true
+          ls /System/Library/Filesystems/ntfs.fs/Contents/Resources || true
+          hdiutil attach -nomount -imagekey diskimage-class=CRawDiskImage orig.img | tee att; D=$(awk 'NR==1{print $1}' att)
+          diskutil list $D; ls -l ${D/disk/rdisk}*
+          python3 lab-ntfs/ntfslab.py defrag ${D/disk/rdisk}s1 --offset 0
+          diskutil mount ${D}s1; mount | grep -i ntfs; M=$(mount | grep "^${D}s1 " | sed -E 's/^[^ ]+ on (.*) \(.*/\1/')
+          touch "$M/x" || echo "=== read-only, as expected"
+          python3 lab-ntfs/mk.py sums "$M" > now.txt; tr -d '\r' < want.txt > w.txt; wc -l w.txt now.txt
+          python3 - <<'P'
+          import unicodedata as u
+          f = lambda p: sorted(u.normalize("NFC", l) for l in open(p, encoding="utf8"))
+          a, b = f("w.txt"), f("now.txt"); print("=== hashes", "equal" if a == b else "DIFFER"); print([x for x in a if x not in b][:8], [x for x in b if x not in a][:8])
+          P
+          echo "=== write while mounted?"; python3 lab-ntfs/ntfslab.py defrag ${D/disk/rdisk}s1 --offset 0 --shuffle || true
+          hdiutil detach $D -force
