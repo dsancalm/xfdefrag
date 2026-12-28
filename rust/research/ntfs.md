@@ -61,7 +61,8 @@ probable es que sea un archivo del sistema, que la prueba no mueve.
 Se repitieron las escrituras en una imagen de `mkntfs`, con una parada después de cada una, y se leyeron todos los
 archivos con `ntfs-3g`. Esta parte se hizo en local y no está en la ejecución de GitHub Actions. En 755 de los 757
 cortes entre dos escrituras no se perdió nada. Los otros dos corresponden a la marca de «sucio». Aparte, se probaron
-13 cortes en mitad de la escritura de un registro. Ambos problemas los resuelve el diario del motor, que guarda los bytes de antes y de después de cada paso:
+13 cortes en mitad de la escritura de un registro. Ambos problemas los resuelve el diario del motor, que guarda los
+bytes de antes y de después de cada paso:
 
 - **Registro a medias**: el registro de un archivo ocupa dos sectores de 512 bytes. Si solo se escribe el primero,
   `ntfs-3g` no puede leer ese archivo, y en 1 de los 13 casos no pudo montar el volumen. Al restaurar los bytes
