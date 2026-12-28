@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A group of options with one chosen, shown as cards in a row. The edge of the
+// A group of options with one chosen, shown as cards in a column. The edge of the
 // chosen one slides from one card to the other. The group is a single stop of
 // Tab, and the arrows move the choice.
 // From registry/components/radio-group.slint of shadcn-slint, without its
@@ -75,7 +75,8 @@ export component RadioGroup inherits Rectangle {
     /// The user chose another option.
     callback selected(index: int);
 
-    property <length> card: (self.width - 8px) / 2;
+    // they are all the same height, because each has one line of description
+    property <length> card: (self.height + 8px) / max(1, options.length) - 8px;
 
     function select(index: int) {
         if !root.enabled || index == root.current-index || !root.options[index].enabled {
@@ -89,7 +90,7 @@ export component RadioGroup inherits Rectangle {
     }
 
     accessible-role: radio-group;
-    accessible-orientation: horizontal;
+    accessible-orientation: vertical;
     // screen readers are told that the focus is on the chosen option
     accessible-delegate-focus: current-index;
     accessible-enabled: enabled;
@@ -113,10 +114,10 @@ export component RadioGroup inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    VerticalLayout {
         spacing: 8px;
         for option[i] in root.options: RadioOption {
-            width: root.card;
+            vertical-stretch: 1;
             text: option.name;
             description: option.note;
             checked: i == root.current-index;
@@ -133,12 +134,12 @@ export component RadioGroup inherits Rectangle {
 
     // The mark of the chosen option.
     Rectangle {
-        x: root.current-index * (root.card + 8px);
-        width: root.card;
+        y: root.current-index * (root.card + 8px);
+        height: root.card;
         border-radius: Theme.radius-md;
         border-width: 2px;
         border-color: Theme.primary;
-        animate x { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
+        animate y { duration: 300ms; easing: Motion.settle; enabled: Motion.on; }
 
         FocusRing {
             active: focus.ring;
