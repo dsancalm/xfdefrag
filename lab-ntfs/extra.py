@@ -14,6 +14,7 @@ p = os.path.join(root, "disperso.bin"); open(p, "wb").close()
 if win: subprocess.run(["fsutil", "sparse", "setflag", p], check=True)
 with open(p, "r+b") as f:
     for i in range(60): f.seek(i * 1_000_000); f.write(r.randbytes(70000))
+os.remove(f"{root}/lastre")
 if win:
     os.mkdir(f"{root}/comp"); subprocess.run(["compact", "/c", os.path.join(root, "comp")], check=True)
     with open(f"{root}/comp/c.txt", "wb") as f:
@@ -24,4 +25,3 @@ if win:
     os.mkdir(f"{root}/efs"); subprocess.run(["cipher", "/e", os.path.join(root, "efs")])
     with open(f"{root}/efs/secreto.bin", "wb") as f: f.write(r.randbytes(700_000))
     os.link(f"{root}/miles de trozos.bin", f"{root}/enlace.bin")
-os.remove(f"{root}/lastre")
