@@ -233,8 +233,13 @@ fn main() {
     // look at the drives) must not be destroyed with the thread, because its
     // timer would wake it while it holds the lock of its own channel and block
     // for ever.
+    #[cfg(windows)]
+    windows::end(code);
+    #[cfg(unix)]
     // SAFETY: ends the process, with nothing left to run.
-    unsafe { libc::_exit(code) }
+    unsafe {
+        libc::_exit(code)
+    }
 }
 
 fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {

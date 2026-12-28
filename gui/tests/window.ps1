@@ -66,6 +66,8 @@ function Get-Map {
     [System.Convert]::ToBase64String([System.Security.Cryptography.SHA256]::HashData($m.ToArray()))
 }
 
+trap { if ($win -and -not $proc.HasExited) { Save-Window 'failed' }; break }
+
 Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable before
 
 function Start-App {
@@ -75,7 +77,8 @@ function Start-App {
     $script:win = Wait-For 'the window' { $UI::RootElement.FindFirst($Scope::Children, $same) }
     Wait-For 'the title' { $win.Current.Name -eq 'XFDefrag' } | Out-Null
     # a virtual disk is not a removable one
-    $box = Wait-For 'the switch' { Find 'Also show non-removable disks' }
+    $can = [System.Windows.Automation.PropertyCondition]::new($UI::IsTogglePatternAvailableProperty, $true)
+    $box = Wait-For 'the switch' { $win.FindAll($Scope::Descendants, $can) | Where-Object { $_.Current.Name.Contains('Also show non-removable disks') } | Select-Object -First 1 }
     $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Wait-For 'the drive' { Find 'LAB' } | Out-Null
     Start-Sleep 1

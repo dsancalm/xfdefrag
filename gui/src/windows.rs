@@ -31,8 +31,8 @@ use windows_sys::Win32::System::Com::{
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
-    INFINITE, PROCESS_DUP_HANDLE,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, TerminateProcess,
+    WaitForSingleObject, INFINITE, PROCESS_DUP_HANDLE,
 };
 use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -317,6 +317,14 @@ pub fn no_disk_is_an_error() {
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
 }
 
+/// Ends the process at once. `_exit` does not do that on Windows: it destroys
+/// first what this thread holds (see the end of main).
+pub fn end(code: i32) -> ! {
+    // SAFETY: it ends this process; nothing runs after it.
+    unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
+    std::process::abort()
+}
+
 static SESSION: OnceLock<(WNDPROC, Arc<AppState>)> = OnceLock::new();
 
 /// Signing out and shutting down end the app, and winit does not say so: the
@@ -342,8 +350,7 @@ unsafe extern "system" fn on_message(hwnd: HWND, what: u32, w: WPARAM, l: LPARAM
     let (before, st) = SESSION.get().unwrap();
     if what == WM_ENDSESSION && w != 0 {
         st.let_go();
-        // SAFETY: ends the process, with the run over and the drives released.
-        unsafe { libc::_exit(0) }
+        end(0);
     }
     // SAFETY: the message as it came, to the procedure that would have had it.
     unsafe { CallWindowProcW(*before, hwnd, what, w, l) }
