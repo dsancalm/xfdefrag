@@ -418,18 +418,26 @@ pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
     0
 }
 
-/// Whether the dirty mark is only in $MFT, as a cut between the two writes of
-/// `ntfs_set_dirty` leaves it, and Windows is not using the volume. ntfs-3g
-/// does not mount a volume whose $MFTMirr is not equal.
+/// Whether $MFT and $MFTMirr differ only in the dirty mark, which is in the first
+/// one, as a cut between the two writes of `ntfs_set_dirty` leaves them, and
+/// Windows is not using the volume. ntfs-3g does not mount it like that. The Linux
+/// driver also marks $MFT first, but it writes the whole record, with another
+/// update sequence number: that volume is only dirty.
 pub fn ntfs_half_marked(d: &mut Disk, g: &Boot) -> bool {
-    let [first, copy] = [g.mft, g.mirr].map(|at| {
-        let at = flag_place(d, g, at, &mut quiet)?;
-        let mut b = [0u8; 2];
-        disk_read_quiet(d, at, &mut b).ok()?;
-        Some(rd16(&b))
-    });
-    first.is_some_and(|f| f & VOL_DIRTY != 0 && copy == Some(f & !VOL_DIRTY))
-        && matches!(ntfs_in_use(d, g), Ok(None))
+    let Some(at) = flag_place(d, g, g.mft, &mut quiet) else {
+        return false;
+    };
+    let at = (at - g.mft) as usize;
+    let mut first = vec![0u8; 4 * g.rec as usize];
+    let mut copy = first.clone();
+    if disk_read_quiet(d, g.mft, &mut first).is_err()
+        || disk_read_quiet(d, g.mirr, &mut copy).is_err()
+    {
+        return false;
+    }
+    let f = rd16(&first[at..]);
+    wr16(&mut first[at..], f & !VOL_DIRTY);
+    f & VOL_DIRTY != 0 && first == copy && matches!(ntfs_in_use(d, g), Ok(None))
 }
 
 // ------------------------------------------------------------------
@@ -2479,6 +2487,17 @@ pub(crate) mod tests {
         assert!(ntfs_dirty(&mut d, &g));
         // it is only another dirty volume now
         assert_eq!(journal_recover(&mut d, dir.to_str(), false), JR_NONE);
+        // Linux writes the whole record 3 with another sequence number, and its
+        // files may not be intact: that is not a run of XFDefrag
+        std::fs::write(&p, &img).unwrap();
+        let rec = g.mft + 3 * u64::from(g.rec);
+        let usa = rec + u64::from(rd16(&img[rec as usize + 4..]));
+        let usn = rd16(&img[usa as usize..]).wrapping_add(1).to_le_bytes();
+        for at in [usa, rec + 510, rec + 1022] {
+            assert_eq!(disk_write(&mut d, at, &usn), 0);
+        }
+        assert_eq!(disk_write(&mut d, first, &VOL_DIRTY.to_le_bytes()), 0);
+        assert!(ntfs_dirty(&mut d, &g) && !ntfs_half_marked(&mut d, &g));
         std::fs::remove_file(&p).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
