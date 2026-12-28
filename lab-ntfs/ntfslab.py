@@ -161,7 +161,7 @@ class Ntfs:
             raise Refused("not NTFS (BitLocker says -FVE-FS-)")
         self.ss = struct.unpack_from("<H", b, 11)[0]
         spc = b[13]
-        self.cs = self.ss * (spc if spc < 0x80 else 1 << (256 - spc))
+        self.cs = self.ss * (spc if spc <= 0x80 else 1 << (256 - spc))
         self.ncl = struct.unpack_from("<Q", b, 40)[0] * self.ss // self.cs
         mft = struct.unpack_from("<Q", b, 48)[0]
         c = struct.unpack_from("<b", b, 64)[0]
@@ -230,11 +230,15 @@ class Ntfs:
         f = struct.unpack_from("<H", rec, o)[0]
         struct.pack_into("<H", rec, o, f | 1 if on else f & ~1)
         out = fix_out(rec)
-        self.d.write(self.where(VOLUME), out, "dirty")
-        # the mirror holds the first four records
-        m = next(a for a in self.attrs(self.record(1)) if a.type == 0x80)
-        self.d.write(m.runs[0][1] * self.cs + VOLUME * self.rs, out, "dirty-mirror")
+        self.put(VOLUME, out, "dirty")
         self.d.sync()
+
+    def put(self, no, out, what):
+        self.d.write(self.where(no), out, what)
+        # the mirror holds four records, or a cluster of them if that is more
+        m = next(a for a in self.attrs(self.record(1)) if a.type == 0x80)
+        if no < m.size // self.rs:
+            self.d.write(m.runs[0][1] * self.cs + no * self.rs, out, what + "-mirror")
 
     # ---- clusters
 
@@ -330,7 +334,7 @@ class Ntfs:
             self.d.write(at * self.cs, self.d.read(l * self.cs, n * self.cs), "data")
             at += n
         self.d.sync()
-        self.d.write(self.where(no), fix_out(rec), "commit")
+        self.put(no, fix_out(rec), "commit")
         self.d.sync()
         for n, l in old:
             self.mark(l, n, 0)

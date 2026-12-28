@@ -32,4 +32,12 @@ foreach ($m in "free", "torn") {
   Copy-Item "$w\orig.vhd" "$w\c.vhd" -Force; python "$L\cut.py" "$w\c.vhd" "$w\t.pkl" $m
   attach "$w\c.vhd"; check "cut $m"; same "cut $m"; detach "$w\c.vhd"
 }
+
+foreach ($u in "512", "16K", "64K") {
+  Write-Host "##### cluster $u"
+  dp "create vdisk file=$w\u$u.vhd maximum=500 type=fixed`nselect vdisk file=$w\u$u.vhd`nattach vdisk`nconvert mbr`ncreate partition primary`nformat fs=ntfs quick unit=$u`nassign letter=V"
+  python "$L\mk.py" fill V:\ 600 8; python "$L\mk.py" sums V:\ > "$w\want$u.txt"; detach "$w\u$u.vhd"
+  python "$L\ntfslab.py" defrag "$w\u$u.vhd" --shuffle; attach "$w\u$u.vhd"; check "cluster $u"
+  Copy-Item "$w\want.txt" "$w\want-main.txt"; Copy-Item "$w\want$u.txt" "$w\want.txt"; same "cluster $u"; Copy-Item "$w\want-main.txt" "$w\want.txt"; detach "$w\u$u.vhd"
+}
 exit 0
