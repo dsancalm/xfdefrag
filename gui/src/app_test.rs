@@ -1036,6 +1036,37 @@ fn a_dirty_ntfs_drive_is_sent_to_windows() {
         ..usb()
     });
     says(&b.screen(), "chkdsk D: /f");
+
+    // also when it is known only from a run that was cut, and if it could not be
+    // read, both ways are said
+    for known in [true, false] {
+        let b = Bench::unopened();
+        b.engine(move |args, send| {
+            if args[0] == "recover" {
+                send(json!({ "event": "recover", "found": true, "dirty": true }));
+                return Ok(0);
+            }
+            send(warning("interrupted_run"));
+            if known {
+                check_ntfs(args, send)
+            } else {
+                Ok(1)
+            }
+        });
+        b.choose(Drive {
+            device: "disco.img".into(),
+            fs: String::new(),
+            image: true,
+            ..usb()
+        });
+        b.go(|a| async move { a.recover().await });
+        let said = b.screen();
+        says(&said, "chkdsk D: /f");
+        assert_eq!(
+            said.contains("fsck") || said.contains("Primeros auxilios"),
+            !known
+        );
+    }
 }
 
 // Between exFAT and NTFS there may be one that does not fit the drive.

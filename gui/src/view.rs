@@ -900,22 +900,24 @@ impl<S: System> View<S> {
                 "exFAT" => "fsck.exfat",
                 _ => "fsck.vfat",
             };
-            // no other system has a complete repair of NTFS
-            let windows = d.fs() == "NTFS";
             let mut linux = step("dirty.linux", t("dirty.linuxHow"));
             linux.command = format!("sudo {fsck} {}", for_shell(device(d))).into();
             if d.fs().is_empty() {
                 linux.tail = tv("dirty.linuxOr", &[("a", "fsck.exfat".into())]).into();
             }
-            vec![if windows {
-                let mut s = step("dirty.windows", t("dirty.windowsHow"));
-                s.command = "chkdsk D: /f".into();
-                s
-            } else if cfg!(target_os = "macos") {
+            // no other system has a complete repair of NTFS
+            let mut chkdsk = step("dirty.windows", t("dirty.windowsHow"));
+            chkdsk.command = "chkdsk D: /f".into();
+            let here = if cfg!(target_os = "macos") {
                 step("dirty.mac", t("dirty.macHow"))
             } else {
                 linux
-            }]
+            };
+            match d.fs() {
+                "NTFS" => vec![chkdsk],
+                "" => vec![here, chkdsk], // an image that could not be read
+                _ => vec![here],
+            }
         } else {
             vec![
                 step("recover.s1", t("recover.s1b")),

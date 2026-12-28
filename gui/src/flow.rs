@@ -1437,6 +1437,13 @@ impl<S: System> App<S> {
         if self.leaving_it() {
             return; // it was interrupted, so it says nothing about the drive
         }
+        // the ways of repairing it depend on the file system, which was not known
+        // if this is an image
+        self.set(|d| {
+            if let (Some(i), Some(drive)) = (first::<Info>(&c.events, "info"), &mut d.drive) {
+                drive.fs = i.fs;
+            }
+        });
         if c.warned("interrupted_run") || c.warned("interrupted_clean") {
             // Kept open (and unmounted) for the repair.
             return self.set(|d| {
@@ -1464,13 +1471,6 @@ impl<S: System> App<S> {
             // released, or the system's repair says that it is in use
             self.release_for_repair().await;
         } else if c.warned("dirty") || c.failed_with("dirty") {
-            // that screen says how to repair this file system, and it is not
-            // known yet if this is an image
-            self.set(|d| {
-                if let (Some(i), Some(drive)) = (first::<Info>(&c.events, "info"), &mut d.drive) {
-                    drive.fs = i.fs;
-                }
-            });
             return self.to_dirty().await;
         }
         let a = analysis_from(&c.events).filter(|_| c.exit == 0);

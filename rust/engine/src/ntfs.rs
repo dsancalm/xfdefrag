@@ -12,7 +12,7 @@
 //! is no code from ntfs-3g or mkntfs here, since their licence does not allow
 //! it.
 
-use std::collections::HashMap;
+use std::collections::hash_map::{Entry, HashMap};
 
 use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK};
 use crate::disk::{disk_in_use, disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
@@ -1361,43 +1361,94 @@ pub fn ntfs_spare(v: &Vol, ni: u32) -> u32 {
     spare.min().unwrap_or(u32::MAX)
 }
 
+/// The part of the list of runs of node `ni` that has logical cluster `lidx`.
+fn piece_of(v: &Vol, ni: u32, lidx: u32) -> Piece {
+    // INFALLIBLE: move_range only asks for parts that ntfs_split gave
+    v.nt.pieces[ni as usize]
+        .iter()
+        .find(|p| (p.first..p.first + p.n).contains(&lidx))
+        .copied()
+        .expect("a piece of the list of runs")
+}
+
+/// File record `no` as it is on the disk, and where it is; None if it cannot
+/// be read (reported).
+fn record_now(v: &mut Vol, no: u32) -> Option<(Places, Vec<u8>)> {
+    let rs = u64::from(v.nt.g.rec);
+    let mut r = vec![0u8; rs as usize];
+    let at = places(&v.nt.mft, u64::from(no) * rs, rs).unwrap_or_default();
+    let mut o = 0;
+    for &(off, l) in &at {
+        if disk_read(&mut v.d, off, &mut r[o..o + l as usize]) < 0 {
+            return None;
+        }
+        o += l as usize;
+    }
+    Some((at, r))
+}
+
+/// Changes record `r`, already without its fixups, as `ntfs_prepare` says.
+fn change_record(v: &Vol, r: &mut [u8], ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
+    let p = piece_of(v, ni, lidx);
+    match patch_runs(r, &p, &v.nodes[ni as usize], lidx, n, dst) {
+        Some(true) => MV_OK,
+        Some(false) => MV_NOSPACE,
+        None => changed_record(v, ni),
+    }
+}
+
+fn changed_record(v: &Vol, ni: u32) -> i32 {
+    let p = node_path(v, ni);
+    errcode("inconsistent");
+    errmsg!("{}: its file record changed unexpectedly; aborting\n", p);
+    MV_ERR
+}
+
+/// Whether all the `parts` of node `ni` (`ntfs_split`) can go to the clusters
+/// from `dst` on: those in the same record share its room. As `ntfs_prepare`.
+pub fn ntfs_all_fit(v: &mut Vol, ni: u32, parts: &[(u32, u32)], dst: u32) -> i32 {
+    let mut records: HashMap<u32, Vec<u8>> = HashMap::new();
+    for &(l, k) in parts {
+        let no = piece_of(v, ni, l).rec;
+        let r = match records.entry(no) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let Some((_, mut r)) = record_now(v, no) else {
+                    return MV_ERR;
+                };
+                if !(r.starts_with(b"FILE") && unprotect(&mut r)) {
+                    return changed_record(v, ni);
+                }
+                e.insert(r)
+            }
+        };
+        let rc = change_record(v, r, ni, l, k, dst + (l - parts[0].0));
+        if rc != MV_OK {
+            return rc;
+        }
+    }
+    MV_OK
+}
+
 /// Prepares the change of [lidx, lidx+n) of node `ni`, inside one of the
 /// parts of `ntfs_split`, to the clusters from `dst` on: the new list of runs,
 /// in its record. MV_OK; MV_NOSPACE if the list does not fit there any more;
 /// MV_ERR (reported).
 pub fn ntfs_prepare(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32, c: &mut Commit) -> i32 {
-    // INFALLIBLE: move_range only asks for parts that ntfs_split gave
-    let p = v.nt.pieces[ni as usize]
-        .iter()
-        .find(|p| (p.first..p.first + p.n).contains(&lidx))
-        .copied()
-        .expect("a piece of the list of runs");
+    let p = piece_of(v, ni, lidx);
     let g = v.nt.g;
     let rs = u64::from(g.rec);
     let at = u64::from(p.rec) * rs;
-    let mut old = vec![0u8; rs as usize];
-    let mut to = places(&v.nt.mft, at, rs).unwrap_or_default();
-    let mut o = 0;
-    for &(off, l) in &to {
-        if disk_read(&mut v.d, off, &mut old[o..o + l as usize]) < 0 {
-            return MV_ERR;
-        }
-        o += l as usize;
-    }
-    let mut new = old.clone();
-    let node = &v.nodes[ni as usize];
-    let done = new.starts_with(b"FILE") && unprotect(&mut new);
-    let r = done
-        .then(|| patch_runs(&mut new, &p, node, lidx, n, dst))
-        .flatten();
-    let Some(fits) = r else {
-        let p = node_path(v, ni);
-        errcode("inconsistent");
-        errmsg!("{}: its file record changed unexpectedly; aborting\n", p);
+    let Some((mut to, mut old)) = record_now(v, p.rec) else {
         return MV_ERR;
     };
-    if !fits {
-        return MV_NOSPACE;
+    let mut new = old.clone();
+    if !(new.starts_with(b"FILE") && unprotect(&mut new)) {
+        return changed_record(v, ni);
+    }
+    let rc = change_record(v, &mut new, ni, lidx, n, dst);
+    if rc != MV_OK {
+        return rc;
     }
     protect(&mut new);
     if p.rec < v.nt.mirrored {
@@ -1880,6 +1931,19 @@ pub(crate) mod tests {
         assert_ne!(v.nodes[ni as usize].flags & crate::vol::NF_STUCK, 0);
         // what does fit moves
         assert_eq!(crate::defrag::move_range(&mut v, ni, 0, 14, 3002), MV_OK);
+
+        drop(v);
+
+        // each part needs 8 bytes more, and there are only 8 for both
+        let mut img = in_two_parts(2100);
+        patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1016));
+        std::fs::write(&p, &img).unwrap();
+        for (lidx, n, fits) in [(2, 7, false), (2, 2, true)] {
+            let mut v = open(&p);
+            let r = crate::defrag::move_range(&mut v, ni, lidx, n, 3002);
+            assert_eq!(r, if fits { MV_OK } else { MV_NOSPACE });
+            assert_eq!(std::fs::read(&p).unwrap() == img, !fits);
+        }
         std::fs::remove_file(&p).unwrap();
     }
 
@@ -2151,7 +2215,13 @@ pub(crate) mod tests {
             first[1] = out;
             build(&mut img, 0, 0, &first);
             let mut now = img.clone();
-            now[1000 * UNIT as usize..][..32].copy_from_slice(&list[24..]);
+            // after that one, attributes that say nothing of $MFT
+            let at = 1000 * UNIT as usize;
+            for e in now[at..][..30 << 20].chunks_exact_mut(32) {
+                e.fill(0);
+                e[4] = 32;
+            }
+            now[at..][..32].copy_from_slice(&list[24..]);
             let p = save("list", &now);
             let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RO);
             let r = reported(|read| load_mft(&mut d, &g, read)).unwrap();

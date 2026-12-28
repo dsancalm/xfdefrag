@@ -911,7 +911,13 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     let mut ioerr = 0;
     if partno <= 0 {
         d.fs = probe_at(d, 0, &mut ioerr).0;
-        if d.fs != FS_UNKNOWN {
+        // The tools that make partitions can leave there the start of an NTFS
+        // volume that took the whole disk before.
+        let old = d.fs == FS_NTFS
+            && collect_partitions(d, &mut 0, &mut false)
+                .iter()
+                .any(|p| p.fs != FS_UNKNOWN);
+        if d.fs != FS_UNKNOWN && !old {
             return 0;
         }
     }
@@ -1351,6 +1357,16 @@ pub(crate) mod tests {
             let (r, base, _, ev) = select(&img, no);
             assert_eq!((r, base), (0, at * 512), "{ev:?}");
         }
+        // Before it was partitioned, the whole disk was NTFS, and the code of
+        // sector 0 was kept: a format would take the partitions with it.
+        let table = img[446..512].to_vec();
+        img[..446].copy_from_slice(&ntfs[..446]);
+        assert_eq!(select(&img, 0).1, 100 * 512);
+        // without partitions, it is still the volume
+        img[446..510].fill(0);
+        assert_eq!(select(&img, 0).1, 0);
+        img[..446].fill(0);
+        img[446..512].copy_from_slice(&table);
         // and the NTFS one, if it is alone
         img[100 * 512..101 * 512].fill(0);
         assert_eq!(select(&img, 0).1, 12000 * 512);

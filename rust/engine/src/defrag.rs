@@ -2,7 +2,7 @@
 
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
-use crate::ntfs::{ntfs_prepare, ntfs_spare, ntfs_split};
+use crate::ntfs::{ntfs_all_fit, ntfs_prepare, ntfs_spare, ntfs_split};
 use crate::out::{self, Event};
 use crate::report::{
     ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Step, Target, EV_DONE, EV_READ,
@@ -302,14 +302,12 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     if copied {
         // all or none: with only some of them moved, the file would be in more
         // pieces than before
-        for &(l, k) in &parts {
-            let r = ntfs_prepare(v, ni, l, k, dst + (l - lidx), &mut Commit::default());
-            if r == MV_NOSPACE {
-                stuck(v, ni);
-            }
-            if r != MV_OK {
-                return r;
-            }
+        let r = ntfs_all_fit(v, ni, &parts, dst);
+        if r == MV_NOSPACE {
+            stuck(v, ni);
+        }
+        if r != MV_OK {
+            return r;
         }
         // the copy is what takes long: a stop leaves the file where it was
         if !range_free(v, dst, n) {
