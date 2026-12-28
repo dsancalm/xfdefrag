@@ -462,7 +462,8 @@ divide para que cada paso cambie uno solo. Si la lista nueva no cabe en su regis
 bytes), el archivo solo se mueve entero (`NF_WHOLE`) o se queda donde está. No se crean registros, para no tocar la
 estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
 `$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
-pendiente. Dentro va la copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Quien la abra antes que
+pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
+copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Quien la abra antes que
 `recover` escribe en el registro, y de ese modo se sabe que el diario ya no vale. La marca de sucio son dos bytes de
 un sector, en `$MFT` y en `$MFTMirr`, y no necesita diario. No se escribe si Windows está hibernado (`hibernated`), si el
 registro tiene algo pendiente o es de una versión que solo Windows termina (`ntfs_log`), si hay instantáneas
@@ -484,5 +485,7 @@ la documentación pública y lo que deja Windows Server 2025 al formatear. `$UpC
 diferencias, y una prueba comprueba su suma. El clúster por defecto es de 4 KB, como en Windows, o el menor por encima que
 quepa. No se ofrecen los de más de 64 KB, que solo lee Windows. La carpeta raíz da permiso total a todos, porque la
 unidad se usará en varios equipos. La zona de arranque se escribe al final, como en los demás, y su copia va en el último
-sector. `$MFT` empieza con 256 registros y tiene detrás el espacio libre donde crecer.
+sector. `$MFT` empieza con 256 registros y tiene detrás el espacio libre donde crecer. Si la unidad ya era NTFS, antes de
+nada se borra el primer registro de su `$MFT` y el de su copia: esa tabla puede estar lejos de lo que se escribe, y un
+corte dejaría a la vista los archivos antiguos con parte de sus datos sobrescrita.
 Consequences: `chkdsk` revisa en la CI un volumen de cada tamaño de clúster, recién formateado y con archivos.

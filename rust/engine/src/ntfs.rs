@@ -400,15 +400,19 @@ pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
 enum Log {
     /// closed by Windows, with nothing pending
     Closed,
-    /// filled with 0xFF
+    /// filled with 0xFF, or a run was cut while doing it
     Empty,
     /// in use, or in a version that only Windows can finish
     Open,
     Damaged,
+    /// a read failed
+    Unreadable,
 }
 
 /// The first bytes of the log have both of its restart pages.
 const LOG_HEAD: u64 = 64 << 10;
+/// What is read of a restart page.
+const LOG_PAGE: usize = 4096;
 
 /// Where $LogFile is, from its record.
 fn log_places(d: &mut Disk, g: &Boot) -> Option<Places> {
@@ -422,23 +426,21 @@ fn log_places(d: &mut Disk, g: &Boot) -> Option<Places> {
     (p.iter().map(|x| x.1).sum::<u64>() >= 2 * LOG_HEAD).then_some(p)
 }
 
-fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> Log {
+/// The state of the log, and where in it is the restart page that says so.
+fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> (Log, u64) {
     let mut b = vec![0u8; LOG_HEAD as usize];
     let mut at = 0;
     for (o, l) in places(p, 0, LOG_HEAD).unwrap_or_default() {
         if disk_read_quiet(d, o, &mut b[at..at + l as usize]).is_err() {
-            return Log::Damaged;
+            return (Log::Unreadable, 0);
         }
         at += l as usize;
     }
-    if b[..8192].iter().all(|&x| x == 0xFF) {
-        return Log::Empty;
-    }
     // the most recent of the two restart pages; the second one comes after
     // the first, whose size is in its header
-    let mut best: Option<(u64, bool)> = None;
+    let mut best: Option<(u64, bool, usize)> = None;
     for at in [0, 4096, 8192, 16384, 32768] {
-        let page = &mut b[at..at + 4096];
+        let page = &mut b[at..at + LOG_PAGE];
         if !(page.starts_with(b"RSTR") || page.starts_with(b"CHKD")) || !unprotect(page) {
             continue;
         }
@@ -449,15 +451,37 @@ fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> Log {
         };
         let closed = rd16(&a[12..]) == 0xFFFF || rd16(&a[14..]) & 0x0002 != 0;
         let lsn = rd64(a);
-        if best.is_none_or(|(l, _)| lsn > l) {
-            best = Some((lsn, closed && version == (1, 1)));
+        if best.is_none_or(|(l, ..)| lsn > l) {
+            best = Some((lsn, closed && version == (1, 1), at));
         }
     }
     match best {
-        Some((_, true)) => Log::Closed,
-        Some((_, false)) => Log::Open,
-        None => Log::Damaged,
+        Some((_, true, at)) => (Log::Closed, at as u64),
+        Some((_, false, at)) => (Log::Open, at as u64),
+        // the page that counts goes last (log_empty): if a cut left it half
+        // written, the other one was already empty
+        None if b[..8192]
+            .chunks(LOG_PAGE)
+            .any(|p| p.iter().all(|&x| x == 0xFF)) =>
+        {
+            (Log::Empty, 0)
+        }
+        None => (Log::Damaged, 0),
     }
+}
+
+/// Fills the whole log with 0xFF, the page that says that nothing is pending
+/// last. 0 or -1.
+fn log_empty(d: &mut Disk, p: &[(u64, u64)]) -> i32 {
+    let size = p.iter().map(|x| x.1).sum();
+    let at = log_state(d, p).1;
+    let end = at + LOG_PAGE as u64;
+    for (from, to) in [(0, at), (end, size), (at, end)] {
+        if log_fill(d, p, from, to) < 0 {
+            return -1;
+        }
+    }
+    0
 }
 
 /// Fills [from, to) of the log with 0xFF. 0 or -1.
@@ -507,9 +531,7 @@ fn journal_bytes(vol_bytes: u64) -> u64 {
 /// bytes; (0, 0) if there is no room for it. None: it could not be written.
 pub fn ntfs_journal_setup(d: &mut Disk, g: &Boot) -> Option<(u64, u32)> {
     let p = log_places(d, g)?;
-    let size = p.iter().map(|x| x.1).sum();
-    // its beginning last: until then, it still says that nothing is pending
-    if log_fill(d, &p, LOG_HEAD, size) < 0 || log_fill(d, &p, 0, LOG_HEAD) < 0 {
+    if log_empty(d, &p) < 0 {
         return None;
     }
     Some(journal_place(&p, g).unwrap_or_default())
@@ -527,8 +549,7 @@ pub fn ntfs_journal_remove(d: &mut Disk, g: &Boot, all: bool) -> i32 {
         return -1;
     };
     if all {
-        let size = p.iter().map(|x| x.1).sum();
-        return log_fill(d, &p, 0, size);
+        return log_empty(d, &p);
     }
     match log_room(&p, journal_bytes(g.vol_bytes)) {
         Some((at, len)) => log_fill(d, &p, at, at + len),
@@ -536,11 +557,23 @@ pub fn ntfs_journal_remove(d: &mut Disk, g: &Boot, all: bool) -> i32 {
     }
 }
 
+/// Whether nobody has opened the volume since a run emptied its log.
+pub fn ntfs_untouched(d: &mut Disk, g: &Boot) -> bool {
+    log_places(d, g).is_some_and(|p| log_state(d, &p).0 == Log::Empty)
+}
+
 /// The bytes of the journal kept in the log, if nobody has opened the volume
 /// since. `rerr`: they could not be read.
 pub fn ntfs_disk_journal(d: &mut Disk, g: &Boot, rerr: &mut bool) -> Option<Vec<u8>> {
+    let mut r = vec![0u8; g.rec as usize];
+    if disk_read(d, g.mft + R_LOG * u64::from(g.rec), &mut r) < 0 {
+        *rerr = true;
+        return None;
+    }
     let p = log_places(d, g)?;
-    if log_state(d, &p) != Log::Empty {
+    let state = log_state(d, &p).0;
+    *rerr = state == Log::Unreadable;
+    if state != Log::Empty {
         return None;
     }
     let (at, len) = journal_place(&p, g)?;
@@ -835,10 +868,8 @@ fn add_file(v: &mut Vol, no: u32, mut f: File, node_of: &mut [u32]) -> i32 {
         let ty = if system || unnamed {
             N_SYS
         } else if f.dir {
-            v.ndirs += 1;
             N_DIR
         } else {
-            v.nfiles += 1;
             N_FILE
         };
         let ni = node_new(v, parent, ty, Some(&name));
@@ -1005,12 +1036,16 @@ fn set_parents(v: &mut Vol, node_of: &[u32]) -> i32 {
             if k != 2 || n.ntype == N_SYS {
                 continue;
             }
-            match n.ntype {
-                N_DIR => v.ndirs -= 1,
-                _ => v.nfiles -= 1,
-            }
             n.ntype = N_SYS;
             n.flags &= !NF_MOVABLE;
+        }
+    }
+    // each file once, even if it has several streams
+    for n in node_of.iter().filter_map(|&ni| v.nodes.get(ni as usize)) {
+        match n.ntype {
+            N_DIR => v.ndirs += 1,
+            N_FILE => v.nfiles += 1,
+            _ => {}
         }
     }
     0
@@ -1118,10 +1153,10 @@ fn refusal(v: &mut Vol) -> Option<(&'static str, &'static str)> {
         }
     }
     let g = v.nt.g;
-    let log = log_places(&mut v.d, &g).map_or(Log::Damaged, |p| log_state(&mut v.d, &p));
+    let log = log_places(&mut v.d, &g).map_or(Log::Damaged, |p| log_state(&mut v.d, &p).0);
     match log {
         Log::Closed | Log::Empty => {}
-        Log::Open | Log::Damaged => {
+        Log::Open | Log::Damaged | Log::Unreadable => {
             return Some((
                 "ntfs_log",
                 "Windows did not finish with this drive: it was disconnected without ejecting it, \
@@ -1453,7 +1488,7 @@ pub(crate) mod tests {
         let g = boot_parse(&after[..4096]);
         assert!(!ntfs_dirty(&mut d, &g));
         let log = log_places(&mut d, &g).unwrap();
-        assert_eq!(log_state(&mut d, &log), Log::Empty);
+        assert_eq!(log_state(&mut d, &log).0, Log::Empty);
         assert_eq!(
             ntfs_disk_journal(&mut d, &g, &mut false).map(|b| b[0]),
             Some(0xFF)
@@ -1530,5 +1565,167 @@ pub(crate) mod tests {
         assert_eq!(ntfs_set_dirty(&mut d, &g, false), 0);
         assert!(std::fs::read(&p).unwrap() == img);
         std::fs::remove_file(&p).unwrap();
+    }
+
+    /// Changes record `no` with `f`, which receives it and where its
+    /// attributes of type `ty` are.
+    fn patch(img: &mut [u8], no: usize, ty: u32, f: impl FnOnce(&mut [u8], &[usize])) {
+        let at = rd64(&img[48..]) as usize * UNIT as usize + no * 1024;
+        let r = &mut img[at..at + 1024];
+        assert!(unprotect(r));
+        let all = attrs(r).unwrap();
+        let of: Vec<usize> = all.iter().filter(|a| a.ty == ty).map(|a| a.at).collect();
+        f(r, &of);
+        protect(r);
+    }
+
+    fn open(p: &std::path::Path) -> Vol {
+        let mut v = Vol::new(crate::disk::tests::open(p, crate::disk::DISK_RW));
+        assert_eq!(crate::vol::vol_open(&mut v, true), 0);
+        v
+    }
+
+    #[test]
+    fn a_file_of_the_system_is_not_counted_whatever_it_has() {
+        // The change journal of Windows has two streams with clusters.
+        let journal = TestFile {
+            name: "$UsnJrnl",
+            streams: vec![
+                ("$J", vec![(Some(2500), 2)]),
+                ("$Max", vec![(Some(2510), 1)]),
+            ],
+        };
+        let mut all = files();
+        all.push(journal);
+        let mut img = volume(32 << 20, 512, UNIT, &all);
+        patch(&mut img, 35, AT_NAME, |r, at| {
+            let v = at[0] + usize::from(rd16(&r[at[0] + 20..]));
+            wr32(&mut r[v..], R_EXTEND);
+        });
+        let p = save("extend", &img);
+        let (rc, evs) = engine(&["check", p.to_str().unwrap()]);
+        assert_eq!(rc, 0, "{evs:?}");
+        assert_eq!(ev(&evs, "info")["files"], 3);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn clusters_that_a_file_has_twice_stop_the_run() {
+        // The first move would free clusters that are still in use.
+        let twice = [TestFile {
+            name: "twice.bin",
+            streams: vec![("", vec![(Some(2000), 4), (Some(1900), 2), (Some(2002), 4)])],
+        }];
+        let img = volume(16 << 20, 512, UNIT, &twice);
+        let p = save("twice", &img);
+        let (rc, evs) = engine(&["defrag", "-y", p.to_str().unwrap()]);
+        assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+        assert!(std::fs::read(&p).unwrap() == img);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_two_parts_moves_whole_or_not_at_all() {
+        // Two parts of one stream, in a record that is full: the second one
+        // needs a longer list to move only its first half.
+        let parts = [TestFile {
+            name: "parts.bin",
+            streams: vec![("", vec![(Some(2000), 4)]), ("", vec![(Some(2100), 10)])],
+        }];
+        let mut img = volume(16 << 20, 512, UNIT, &parts);
+        patch(&mut img, 32, AT_DATA, |r, at| {
+            r[at[1] + 16..at[1] + 24].copy_from_slice(&4u64.to_le_bytes());
+            r[at[1] + 24..at[1] + 32].copy_from_slice(&13u64.to_le_bytes());
+            wr32(&mut r[24..], 1024);
+        });
+        let p = save("parts", &img);
+        let mut v = open(&p);
+        let ni = (1..v.nnodes())
+            .find(|&i| v.nodes[i as usize].name.as_deref() == Some("parts.bin"))
+            .unwrap();
+        assert_eq!(ntfs_split(&v, ni, 0, 9), [(0, 4), (4, 5)]);
+        let r = crate::defrag::move_range(&mut v, ni, 0, 9, 3002);
+        assert_eq!(r, MV_NOSPACE);
+        assert!(std::fs::read(&p).unwrap() == img, "nothing was moved");
+        // what does fit moves
+        assert_eq!(crate::defrag::move_range(&mut v, ni, 0, 14, 3002), MV_OK);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_cut_while_the_log_is_emptied_leaves_it_closed_or_empty() {
+        // Otherwise, 'recover' would send the user to Windows for nothing.
+        let mut img = volume(16 << 20, 512, UNIT, &[]);
+        let g = boot_parse(&img[..4096]);
+        let r = record(&img, R_LOG as usize);
+        let at = attr_places(&g, attrs(&r).unwrap().last().unwrap()).unwrap()[0].0 as usize;
+        let page = restart_page(2);
+        for (first, second, state) in [
+            // (sectors already emptied of each page)
+            (0, 0, Log::Closed),
+            (0, 3, Log::Closed),
+            (0, 8, Log::Closed),
+            (3, 8, Log::Empty),
+            (8, 8, Log::Empty),
+            (8, 3, Log::Empty),
+            // the two at once: not something that a run does
+            (3, 3, Log::Damaged),
+        ] {
+            for (i, done) in [(0, first), (4096, second)] {
+                let b = &mut img[at + i..at + i + 4096];
+                b.copy_from_slice(&page);
+                b[..done * 512].fill(0xFF);
+            }
+            let p = save("log", &img);
+            let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+            let log = log_places(&mut d, &g).unwrap();
+            assert_eq!(log_state(&mut d, &log).0, state, "{first} {second}");
+            assert_eq!(log_empty(&mut d, &log), 0);
+            assert_eq!(log_state(&mut d, &log).0, Log::Empty);
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
+    fn recovery_writes_nothing_where_windows_is_hibernated() {
+        // Windows expects the volume as it left it, mark included.
+        let hibernated = [TestFile {
+            name: "hiberfil.sys",
+            streams: vec![("", vec![(Some(2000), 2)])],
+        }];
+        let mut img = volume(16 << 20, 512, UNIT, &hibernated);
+        let p = save("recover", &img);
+        let dir = p.with_extension("d");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut v = open(&p);
+        assert_eq!(
+            crate::journal::journal_start(&mut v, dir.to_str(), false, 0),
+            MV_OK
+        );
+        // a step that was half written when it was cut
+        let at = 2600 * u64::from(UNIT);
+        let mut c = Commit::default();
+        assert_eq!(commit_add_span(&mut c, at, &[1; 1024], &[2; 1024]), 0);
+        assert_eq!(crate::journal::journal_log(&mut v, &c, 0, 0, &[]), 0);
+        img[at as usize..][..512].fill(2);
+        img[at as usize + 512..][..512].fill(1);
+        drop(v);
+        // since then, Windows used it, closed its log and hibernated
+        img[2000 * UNIT as usize..][..4].copy_from_slice(b"HIBR");
+        let g = boot_parse(&img[..4096]);
+        let r = record(&img, R_LOG as usize);
+        let at = attr_places(&g, attrs(&r).unwrap().last().unwrap()).unwrap()[0].0 as usize;
+        img[at..at + 4096].copy_from_slice(&restart_page(2));
+        // still marked dirty, or the journal would only be discarded
+        let mut d = crate::disk::tests::open(&save("recover", &img), crate::disk::DISK_RW);
+        assert_eq!(ntfs_set_dirty(&mut d, &g, true), 0);
+        let before = std::fs::read(&p).unwrap();
+        assert_eq!(
+            crate::journal::journal_recover(&mut d, dir.to_str(), false),
+            crate::journal::JR_NEEDS_FSCK
+        );
+        assert!(std::fs::read(&p).unwrap() == before);
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

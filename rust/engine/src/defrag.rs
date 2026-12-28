@@ -296,7 +296,21 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     if v.fs != FS_NTFS {
         return move_step(v, ni, lidx, n, dst);
     }
-    for (l, k) in ntfs_split(v, ni, lidx, n) {
+    let parts = ntfs_split(v, ni, lidx, n);
+    if parts.len() > 1 && !v.d.dry_run {
+        // all or none: with only some of them moved, the file would be in more
+        // pieces than before
+        for &(l, k) in &parts {
+            let r = ntfs_prepare(v, ni, l, k, dst + (l - lidx), &mut Commit::default());
+            if r == MV_NOSPACE {
+                v.nodes[ni as usize].flags |= NF_WHOLE;
+            }
+            if r != MV_OK {
+                return r;
+            }
+        }
+    }
+    for (l, k) in parts {
         let r = move_step(v, ni, l, k, dst + (l - lidx));
         if r == MV_NOSPACE {
             v.nodes[ni as usize].flags |= NF_WHOLE;

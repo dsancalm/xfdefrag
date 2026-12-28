@@ -13,15 +13,17 @@
 //! empty). Only a cut inside that last write (12 sectors in one request)
 //! can leave an exFAT the system does not see; its backup region is
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
-//! contents are not wiped (a quick format).
+//! contents are not wiped (a quick format). An old NTFS, whose table can be
+//! anywhere, loses the first record of that table before the rest.
 
+use crate::disk::disk_write_quiet;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::format_ntfs::{ntfs_plan, ntfs_used};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
 use crate::report::bytes_progress;
 use crate::util::{now_seconds, wr16, wr32, wr64, AlignedBuf};
-use crate::vol::boot_parse;
+use crate::vol::{boot_parse, Boot, FS_NTFS};
 use crate::{errmsg, msg};
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -498,6 +500,19 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     p
 }
 
+/// If the old volume is NTFS, its file table can be far from what is written
+/// now: without this, a run cut short would leave every old file listed, with
+/// the clusters of some of them overwritten. A damaged one must not prevent the
+/// format, so what cannot be written is left as it is.
+fn forget_ntfs(d: &mut Disk, old: &Boot) {
+    if old.fs == FS_NTFS {
+        for at in [old.mft, old.mirr] {
+            let _ = disk_write_quiet(d, at, &vec![0u8; old.rec as usize]);
+        }
+        disk_sync(d);
+    }
+}
+
 /// Writes `p` on `d`: what is filled, then the rest, a barrier, the head, a
 /// barrier. 0, or -1 (reported).
 fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
@@ -735,13 +750,13 @@ fn format_volume(
     // home folder (fs-SERIAL-NCL.journal) must not match the new one.
     let mut b0 = AlignedBuf::new(4096);
     let old = if disk_read(d, 0, b0.as_mut_slice()) == 0 {
-        boot_parse(b0.as_slice()).serial
+        boot_parse(b0.as_slice())
     } else {
-        0
+        Boot::default()
     };
     let mut serial = crate::journal::random_gen();
-    if serial == old || serial == 0 {
-        serial = old.wrapping_add(1).max(1);
+    if serial == old.serial || serial == 0 {
+        serial = old.serial.wrapping_add(1).max(1);
     }
     let hidden = d.base / u64::from(ss);
     let plan = match kind {
@@ -758,6 +773,7 @@ fn format_volume(
         kind.name(),
         unit >> 10
     );
+    forget_ntfs(d, &old);
     if write_plan(d, &plan) < 0 {
         return EXIT_ERR;
     }
@@ -1383,6 +1399,28 @@ pub(crate) mod tests {
             assert_ne!(Some(&s), seen.last());
             seen.push(s);
         }
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_format_that_is_cut_does_not_leave_the_old_ntfs_files_listed() {
+        // Their table is not where the new one is written, and by then their
+        // clusters may already be overwritten.
+        let l = layout(Kind::Ntfs, 64 << 20, 512, 4096).unwrap();
+        let img = image_of(&ntfs_plan(&l, &[], 1, 0, 1), 64 << 20);
+        let p =
+            std::env::temp_dir().join(format!("xfdefrag-format-{}-old.img", std::process::id()));
+        std::fs::write(&p, &img).unwrap();
+        let dev = p.to_str().unwrap();
+        assert_eq!(engine(&["check", dev]).0, 0);
+        let mut d = crate::disk::tests::open(&p, DISK_RW);
+        forget_ntfs(&mut d, &boot_parse(&img[..4096]));
+        disk_close(&mut d);
+        let (rc, evs) = engine(&["check", dev]);
+        assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+        // it can be formatted again
+        assert_eq!(engine(&["format", "-y", "--type", "ntfs", dev]).0, 0);
+        assert_eq!(engine(&["check", dev]).0, 0);
         std::fs::remove_file(&p).unwrap();
     }
 }

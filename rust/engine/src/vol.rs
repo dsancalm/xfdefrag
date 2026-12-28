@@ -1219,7 +1219,9 @@ fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
                 return -1;
             }
             let o = v.owner[(c - 2) as usize];
-            if o != OWNER_NONE && o != ni {
+            // on NTFS, not even twice in the same file; walk_chain looks at
+            // that on the others
+            if o != OWNER_NONE && (o != ni || v.fs == FS_NTFS) {
                 let p1 = node_path(v, ni);
                 let p2 = node_path(v, o);
                 errmsg!(
