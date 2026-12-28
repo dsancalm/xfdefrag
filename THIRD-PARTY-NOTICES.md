@@ -27,21 +27,22 @@ líneas de copyright, que están en las tablas.
 | --- | --- | --- | --- | --- |
 | [ab_glyph 0.2.33](https://github.com/alexheretic/ab-glyph) | Linux | Apache-2.0 | Alex Butler &lt;alexheretic@gmail.com> | [6](#texto-6) |
 | [ab_glyph_rasterizer 0.1.10](https://github.com/alexheretic/ab-glyph) | Linux | Apache-2.0 | Alex Butler &lt;alexheretic@gmail.com> | [6](#texto-6) |
-| [accesskit 0.25.2](https://github.com/AccessKit/accesskit) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
+| [accesskit 0.25.2](https://github.com/AccessKit/accesskit) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
 | [accesskit_atspi_common 0.21.2](https://github.com/AccessKit/accesskit) | Linux | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
-| [accesskit_consumer 0.39.3](https://github.com/AccessKit/accesskit) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
+| [accesskit_consumer 0.39.3](https://github.com/AccessKit/accesskit) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
 | [accesskit_macos 0.27.3](https://github.com/AccessKit/accesskit) | macOS | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
 | [accesskit_unix 0.24.2](https://github.com/AccessKit/accesskit) | Linux | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
-| [accesskit_winit 0.34.3](https://github.com/AccessKit/accesskit) | Linux, macOS | Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
-| [adler2 2.0.1](https://github.com/oyvindln/adler2) | Linux, macOS | 0BSD OR MIT OR Apache-2.0 | Copyright (C) Jonas Schievink &lt;jonasschievink@gmail.com> | [8](#texto-8), [9](#texto-9), [10](#texto-10) |
+| [accesskit_windows 0.35.3](https://github.com/AccessKit/accesskit) | Windows | MIT OR Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
+| [accesskit_winit 0.34.3](https://github.com/AccessKit/accesskit) | Linux, macOS, Windows | Apache-2.0 | Copyright 2015 The Chromium Authors. All rights reserved. | [7](#texto-7) |
+| [adler2 2.0.1](https://github.com/oyvindln/adler2) | Linux, macOS, Windows | 0BSD OR MIT OR Apache-2.0 | Copyright (C) Jonas Schievink &lt;jonasschievink@gmail.com> | [8](#texto-8), [9](#texto-9), [10](#texto-10) |
 | [ahash 0.8.17](https://github.com/tkaitchuck/ahash) | Linux | MIT OR Apache-2.0 | Copyright (c) 2018 Tom Kaitchuck | [10](#texto-10), [11](#texto-11) |
-| [allocator-api2 0.2.22](https://github.com/zakarumych/allocator-api2) | Linux, macOS | MIT OR Apache-2.0 | Zakarum &lt;zaq.dev@icloud.com> | [6](#texto-6), [10](#texto-10) |
-| [arboard 3.7.0](https://github.com/1Password/arboard) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2022 The Arboard contributors | [4](#texto-4), [6](#texto-6) |
-| [arrayref 0.3.9](https://github.com/droundy/arrayref) | Linux, macOS | BSD-2-Clause | Copyright (c) 2015 David Roundy &lt;roundyd@physics.oregonstate.edu> | [12](#texto-12) |
-| [arrayvec 0.7.9](https://github.com/bluss/arrayvec) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) Ulrik Sverdrup "bluss" 2015-2023 | [10](#texto-10), [11](#texto-11) |
+| [allocator-api2 0.2.22](https://github.com/zakarumych/allocator-api2) | Linux, macOS, Windows | MIT OR Apache-2.0 | Zakarum &lt;zaq.dev@icloud.com> | [6](#texto-6), [10](#texto-10) |
+| [arboard 3.7.0](https://github.com/1Password/arboard) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2022 The Arboard contributors | [4](#texto-4), [6](#texto-6) |
+| [arrayref 0.3.9](https://github.com/droundy/arrayref) | Linux, macOS, Windows | BSD-2-Clause | Copyright (c) 2015 David Roundy &lt;roundyd@physics.oregonstate.edu> | [12](#texto-12) |
+| [arrayvec 0.7.9](https://github.com/bluss/arrayvec) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) Ulrik Sverdrup "bluss" 2015-2023 | [10](#texto-10), [11](#texto-11) |
 | [as-raw-xcb-connection 1.0.1](https://github.com/psychon/as-raw-xcb-connection) | Linux | MIT OR Apache-2.0 | Copyright 2019 as-raw-xcb-connection Contributers | [10](#texto-10), [11](#texto-11) |
 | [async-broadcast 0.7.2](https://github.com/smol-rs/async-broadcast) | Linux | MIT OR Apache-2.0 | Copyright 2020 Yoshua Wuyts<br>Copyright (c) 2020 Yoshua Wuyts | [13](#texto-13), [14](#texto-14) |
-| [async-channel 2.5.0](https://github.com/smol-rs/async-channel) | Linux, macOS | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
+| [async-channel 2.5.0](https://github.com/smol-rs/async-channel) | Linux, macOS, Windows | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [async-executor 1.14.1](https://github.com/smol-rs/async-executor) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [async-io 2.7.0](https://github.com/smol-rs/async-io) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [async-lock 3.5.0](https://github.com/smol-rs/async-lock) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
@@ -52,140 +53,142 @@ líneas de copyright, que están en las tablas.
 | [atspi 0.29.0](https://github.com/odilia-app/atspi) | Linux | Apache-2.0 OR MIT | Copyright (c) 2022 Tait Hoyem &lt;tait@tait.tech> | [10](#texto-10), [11](#texto-11) |
 | [atspi-common 0.13.0](https://github.com/odilia-app/atspi) | Linux | Apache-2.0 OR MIT | Copyright (c) 2022 Tait Hoyem &lt;tait@tait.tech> | [10](#texto-10), [11](#texto-11) |
 | [atspi-proxies 0.13.0](https://github.com/odilia-app/atspi) | Linux | Apache-2.0 OR MIT | Copyright (c) 2022 Tait Hoyem &lt;tait@tait.tech> | [10](#texto-10), [11](#texto-11) |
-| [base64 0.23.1](https://github.com/marshallpierce/rust-base64) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2025 Alice Maz, Marshall Pierce | [11](#texto-11), [14](#texto-14) |
+| [base64 0.23.1](https://github.com/marshallpierce/rust-base64) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2025 Alice Maz, Marshall Pierce | [11](#texto-11), [14](#texto-14) |
 | [bit-set 0.10.0](https://github.com/contain-rs/bit-set) | macOS | Apache-2.0 OR MIT | Copyright (c) 2026 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [bit-vec 0.9.1](https://github.com/contain-rs/bit-vec) | macOS | Apache-2.0 OR MIT | Copyright (c) 2023 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [bitflags 1.3.2](https://github.com/bitflags/bitflags) | macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [bitflags 2.13.2](https://github.com/bitflags/bitflags) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [bitflags 2.13.2](https://github.com/bitflags/bitflags) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [block2 0.5.1](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [block2 0.6.2](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [blocking 1.7.0](https://github.com/smol-rs/blocking) | Linux | Apache-2.0 OR MIT | Autores de blocking | [10](#texto-10), [11](#texto-11) |
-| [bytemuck 1.25.2](https://github.com/Lokathor/bytemuck) | Linux, macOS | Zlib OR Apache-2.0 OR MIT | Copyright (c) 2019 Daniel "Lokathor" Gee. | [11](#texto-11), [16](#texto-16), [17](#texto-17) |
-| [byteorder-lite 0.1.0](https://github.com/image-rs/byteorder-lite) | Linux, macOS | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant | [14](#texto-14), [18](#texto-18) |
+| [bytemuck 1.25.2](https://github.com/Lokathor/bytemuck) | Linux, macOS, Windows | Zlib OR Apache-2.0 OR MIT | Copyright (c) 2019 Daniel "Lokathor" Gee. | [11](#texto-11), [16](#texto-16), [17](#texto-17) |
+| [byteorder-lite 0.1.0](https://github.com/image-rs/byteorder-lite) | Linux, macOS, Windows | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant | [14](#texto-14), [18](#texto-18) |
 | [calloop 0.13.0](https://github.com/Smithay/calloop) | Linux | MIT | Copyright (c) 2018 Victor Berger | [10](#texto-10) |
 | [calloop 0.14.5](https://github.com/Smithay/calloop) | Linux | MIT | Copyright (c) 2018 Victor Berger | [10](#texto-10) |
 | [calloop-wayland-source 0.3.0](https://github.com/smithay/calloop-wayland-source) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
 | [calloop-wayland-source 0.4.2](https://github.com/smithay/calloop-wayland-source) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
-| [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton | [10](#texto-10), [11](#texto-11) |
+| [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton | [10](#texto-10), [11](#texto-11) |
 | [cgl 0.3.2](https://github.com/servo/cgl-rs) | macOS | MIT  OR  Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
-| [chrono 0.4.46](https://github.com/chronotope/chrono) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. | [20](#texto-20) |
-| [clru 0.6.3](https://github.com/marmeladema/clru-rs) | Linux, macOS | MIT | Copyright (c) 2020 Élie ROUDNINSKI (marmeladema) &lt;xademax@gmail.com> | [10](#texto-10) |
+| [chrono 0.4.46](https://github.com/chronotope/chrono) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. | [20](#texto-20) |
+| [clipboard-win 5.5.0](https://github.com/DoumanAsh/clipboard-win) | Windows | BSL-1.0 | Douman &lt;douman@gmx.se> | [21](#texto-21) |
+| [clru 0.6.3](https://github.com/marmeladema/clru-rs) | Linux, macOS, Windows | MIT | Copyright (c) 2020 Élie ROUDNINSKI (marmeladema) &lt;xademax@gmail.com> | [10](#texto-10) |
 | [codespan-reporting 0.13.1](https://github.com/brendanzab/codespan) | macOS | Apache-2.0 | Brendan Zabarauskas &lt;bjzaba@yahoo.com.au> | [11](#texto-11) |
-| [color_quant 1.1.0](https://github.com/image-rs/color_quant.git) | Linux, macOS | MIT | Copyright (c) 2016 PistonDevelopers | [14](#texto-14) |
-| [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue) | Linux, macOS | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>Taiki Endo &lt;te316e89@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
-| [const-field-offset 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
+| [color_quant 1.1.0](https://github.com/image-rs/color_quant.git) | Linux, macOS, Windows | MIT | Copyright (c) 2016 PistonDevelopers | [14](#texto-14) |
+| [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue) | Linux, macOS, Windows | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>Taiki Endo &lt;te316e89@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
+| [const-field-offset 0.2.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
 | [core-foundation 0.9.4](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
 | [core-foundation-sys 0.8.7](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
 | [core-graphics 0.23.2](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
 | [core-graphics-types 0.1.3](https://github.com/servo/core-foundation-rs) | macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11) |
-| [crc32fast 1.5.6](https://github.com/srijs/rust-crc32fast) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors | [4](#texto-4), [11](#texto-11) |
-| [critical-section 1.2.0](https://github.com/rust-embedded/critical-section) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2022 The critical-section authors | [10](#texto-10), [11](#texto-11) |
-| [crossbeam-channel 0.5.17](https://github.com/crossbeam-rs/crossbeam) | macOS | MIT OR Apache-2.0 | Copyright (c) 2019 The Crossbeam Project Developers<br>Copyright (c) 2009 The Go Authors. All rights reserved. | [11](#texto-11), [14](#texto-14), [22](#texto-22) |
-| [crossbeam-utils 0.8.23](https://github.com/crossbeam-rs/crossbeam) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2019 The Crossbeam Project Developers | [11](#texto-11), [14](#texto-14) |
+| [crc32fast 1.5.6](https://github.com/srijs/rust-crc32fast) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors | [4](#texto-4), [11](#texto-11) |
+| [critical-section 1.2.0](https://github.com/rust-embedded/critical-section) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2022 The critical-section authors | [10](#texto-10), [11](#texto-11) |
+| [crossbeam-channel 0.5.17](https://github.com/crossbeam-rs/crossbeam) | macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2019 The Crossbeam Project Developers<br>Copyright (c) 2009 The Go Authors. All rights reserved. | [11](#texto-11), [14](#texto-14), [23](#texto-23) |
+| [crossbeam-utils 0.8.23](https://github.com/crossbeam-rs/crossbeam) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2019 The Crossbeam Project Developers | [11](#texto-11), [14](#texto-14) |
 | [ctor 0.10.1](https://github.com/mmastrac/rust-ctor) | Linux | Apache-2.0 OR MIT | Matt Mastracci &lt;matthew@mastracci.com> | [10](#texto-10), [11](#texto-11) |
-| [cursor-icon 1.2.0](https://github.com/rust-windowing/cursor-icon) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright 2023 Kirill Chibisov<br>Copyright (c) 2023 Kirill Chibisov | [10](#texto-10), [17](#texto-17), [23](#texto-23) |
-| [data-url 0.3.2](https://github.com/servo/rust-url) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
-| [derive_more 2.1.1](https://github.com/JelteF/derive_more) | Linux, macOS | MIT | Copyright (c) 2016 Jelte Fennema | [14](#texto-14) |
+| [cursor-icon 1.2.0](https://github.com/rust-windowing/cursor-icon) | Linux, macOS, Windows | MIT OR Apache-2.0 OR Zlib | Copyright 2023 Kirill Chibisov<br>Copyright (c) 2023 Kirill Chibisov | [10](#texto-10), [17](#texto-17), [24](#texto-24) |
+| [data-url 0.3.2](https://github.com/servo/rust-url) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [derive_more 2.1.1](https://github.com/JelteF/derive_more) | Linux, macOS, Windows | MIT | Copyright (c) 2016 Jelte Fennema | [14](#texto-14) |
 | [dispatch 0.2.0](http://github.com/SSheldon/rust-dispatch) | macOS | MIT | Copyright (c) Steven Sheldon | [4](#texto-4) |
 | [dispatch2 0.3.1](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [dlib 0.5.3](https://github.com/elinorbgr/dlib) | Linux | MIT | Copyright (c) 2015 Victor Berger | [10](#texto-10) |
 | [downcast-rs 1.2.1](https://github.com/marcianx/downcast-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2020 Ashish Myles and contributors | [10](#texto-10), [11](#texto-11) |
-| [dpi 0.1.2](https://github.com/rust-windowing/winit) | Linux, macOS | Apache-2.0 AND MIT | Copyright (c) 2018 Jorge Aparicio<br>Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited | [11](#texto-11), [24](#texto-24) |
-| [either 1.19.0](https://github.com/rayon-rs/either) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 | [10](#texto-10), [11](#texto-11) |
+| [dpi 0.1.2](https://github.com/rust-windowing/winit) | Linux, macOS, Windows | Apache-2.0 AND MIT | Copyright (c) 2018 Jorge Aparicio<br>Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited | [11](#texto-11), [25](#texto-25) |
+| [either 1.19.0](https://github.com/rayon-rs/either) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 | [10](#texto-10), [11](#texto-11) |
 | [endi 1.1.1](https://github.com/zeenix/endi) | Linux | MIT | Zeeshan Ali Khan &lt;zeenix@gmail.com> | [10](#texto-10) |
-| [enumflags2 0.7.12](https://github.com/meithecatte/enumflags2) | Linux | MIT OR Apache-2.0 | Copyright 2017-2023 Maik Klein, Maja Kądziołka<br>Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka | [10](#texto-10), [25](#texto-25) |
-| [equivalent 1.0.3](https://github.com/indexmap-rs/equivalent) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2016--2023 | [10](#texto-10), [11](#texto-11) |
+| [enumflags2 0.7.12](https://github.com/meithecatte/enumflags2) | Linux | MIT OR Apache-2.0 | Copyright 2017-2023 Maik Klein, Maja Kądziołka<br>Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka | [10](#texto-10), [26](#texto-26) |
+| [equivalent 1.0.3](https://github.com/indexmap-rs/equivalent) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2016--2023 | [10](#texto-10), [11](#texto-11) |
 | [errno 0.3.15](https://github.com/lambda-fairy/rust-errno) | Linux | MIT OR Apache-2.0 | Copyright (c) 2014 Chris Wong | [10](#texto-10), [11](#texto-11) |
-| [euclid 0.22.14](https://github.com/servo/euclid) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
-| [event-listener 5.4.2](https://github.com/smol-rs/event-listener) | Linux, macOS | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
-| [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy) | Linux, macOS | Apache-2.0 OR MIT | John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
+| [error-code 3.4.0](https://github.com/DoumanAsh/error-code) | Windows | BSL-1.0 | Douman &lt;douman@gmx.se> | [21](#texto-21) |
+| [euclid 0.22.14](https://github.com/servo/euclid) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2012-2013 Mozilla Foundation | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
+| [event-listener 5.4.2](https://github.com/smol-rs/event-listener) | Linux, macOS, Windows | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
+| [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy) | Linux, macOS, Windows | Apache-2.0 OR MIT | John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [fastrand 2.5.0](https://github.com/smol-rs/fastrand) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com> | [10](#texto-10), [11](#texto-11) |
-| [fdeflate 0.3.7](https://github.com/image-rs/fdeflate) | Linux, macOS | MIT OR Apache-2.0 | The image-rs Developers | [4](#texto-4), [6](#texto-6) |
-| [field-offset 0.3.7](https://github.com/Diggsey/rust-field-offset) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016-2021 Diggory Blake, and other contributors. | [4](#texto-4), [6](#texto-6) |
-| [fixed_decimal 0.7.3](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [flate2 1.1.11](https://github.com/rust-lang/flate2-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014-2026 Alex Crichton | [10](#texto-10), [11](#texto-11) |
-| [float-cmp 0.9.0](https://github.com/mikedilger/float-cmp) | Linux, macOS | MIT | Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd | [10](#texto-10) |
-| [foldhash 0.2.0](https://github.com/orlp/foldhash) | Linux, macOS | Zlib | Copyright (c) 2024 Orson Peters | [17](#texto-17) |
-| [font-types 0.12.7](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [fontdb 0.24.0](https://github.com/RazrFalcon/fontdb) | Linux, macOS | MIT | Copyright (c) 2020 Yevhenii Reizner | [14](#texto-14) |
-| [fontique 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2024 the Parley Authors | [10](#texto-10), [11](#texto-11) |
+| [fdeflate 0.3.7](https://github.com/image-rs/fdeflate) | Linux, macOS, Windows | MIT OR Apache-2.0 | The image-rs Developers | [4](#texto-4), [6](#texto-6) |
+| [field-offset 0.3.7](https://github.com/Diggsey/rust-field-offset) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2016-2021 Diggory Blake, and other contributors. | [4](#texto-4), [6](#texto-6) |
+| [fixed_decimal 0.7.3](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [flate2 1.1.11](https://github.com/rust-lang/flate2-rs) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014-2026 Alex Crichton | [10](#texto-10), [11](#texto-11) |
+| [float-cmp 0.9.0](https://github.com/mikedilger/float-cmp) | Linux, macOS, Windows | MIT | Copyright (c) 2014-2020 Optimal Computing (NZ) Ltd | [10](#texto-10) |
+| [foldhash 0.2.0](https://github.com/orlp/foldhash) | Linux, macOS, Windows | Zlib | Copyright (c) 2024 Orson Peters | [17](#texto-17) |
+| [font-types 0.12.7](https://github.com/googlefonts/fontations) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [fontdb 0.24.0](https://github.com/RazrFalcon/fontdb) | Linux, macOS, Windows | MIT | Copyright (c) 2020 Yevhenii Reizner | [14](#texto-14) |
+| [fontique 0.12.0](https://github.com/linebender/parley) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2024 the Parley Authors | [10](#texto-10), [11](#texto-11) |
 | [foreign-types 0.5.0](https://github.com/sfackler/foreign-types) | macOS | MIT OR Apache-2.0 | Copyright (c) 2017 The foreign-types Developers | [10](#texto-10), [11](#texto-11) |
 | [foreign-types-shared 0.3.1](https://github.com/sfackler/foreign-types) | macOS | MIT OR Apache-2.0 | Copyright (c) 2017 The foreign-types Developers | [10](#texto-10), [11](#texto-11) |
-| [form_urlencoded 1.2.3](https://github.com/servo/rust-url) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2016 The rust-url developers | [10](#texto-10), [11](#texto-11) |
-| [futures 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-channel 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-core 0.3.34](https://github.com/rust-lang/futures-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-executor 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-io 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
+| [form_urlencoded 1.2.3](https://github.com/servo/rust-url) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013-2016 The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [futures 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-channel 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-core 0.3.34](https://github.com/rust-lang/futures-rs) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-executor 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-io 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
 | [futures-lite 2.7.0](https://github.com/smol-rs/futures-lite) | Linux | Apache-2.0 OR MIT | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [11](#texto-11), [15](#texto-15) |
-| [futures-sink 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-task 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
-| [futures-util 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [23](#texto-23) |
+| [futures-sink 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-task 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
+| [futures-util 0.3.34](https://github.com/rust-lang/futures-rs) | Linux | MIT OR Apache-2.0 | Copyright (c) 2016 Alex Crichton<br>Copyright (c) 2017 The Tokio Authors | [10](#texto-10), [24](#texto-24) |
 | [gethostname 1.1.0](https://codeberg.org/swsnr/gethostname.rs.git) | Linux | Apache-2.0 | Sebastian Wiesner &lt;sebastian@swsnr.de> | [11](#texto-11) |
-| [getrandom 0.4.4](https://github.com/rust-random/getrandom) | Linux | MIT OR Apache-2.0 | Copyright (c) 2018-2026 The rust-random Project Developers<br>Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [27](#texto-27) |
-| [gif 0.14.2](https://github.com/image-rs/image-gif) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [11](#texto-11), [14](#texto-14) |
+| [getrandom 0.4.4](https://github.com/rust-random/getrandom) | Linux | MIT OR Apache-2.0 | Copyright (c) 2018-2026 The rust-random Project Developers<br>Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [28](#texto-28) |
+| [gif 0.14.2](https://github.com/image-rs/image-gif) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [11](#texto-11), [14](#texto-14) |
 | [glow 0.18.0](https://github.com/grovesNL/glow) | macOS | MIT OR Apache-2.0 OR Zlib | Joshua Groves &lt;josh@joshgroves.com><br>Dzmitry Malyshau &lt;kvarkus@gmail.com> | [10](#texto-10), [11](#texto-11), [17](#texto-17) |
-| [glutin 0.32.3](https://github.com/rust-windowing/glutin) | macOS | Apache-2.0 | Copyright 2022 Kirill Chibisov | [23](#texto-23) |
+| [glutin 0.32.3](https://github.com/rust-windowing/glutin) | macOS | Apache-2.0 | Copyright 2022 Kirill Chibisov | [24](#texto-24) |
 | [half 2.7.1](https://github.com/VoidStarKat/half-rs) | macOS | MIT OR Apache-2.0 | Kathryn Long &lt;squeeself@gmail.com> | [4](#texto-4), [6](#texto-6) |
-| [harfrust 0.12.0](https://github.com/harfbuzz/harfrust) | Linux, macOS | MIT | Copyright (c) HarfBuzz developers<br>Copyright (c) 2020 Yevhenii Reizner | [14](#texto-14) |
-| [hashbrown 0.16.1](https://github.com/rust-lang/hashbrown) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
-| [hashbrown 0.17.2](https://github.com/rust-lang/hashbrown) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
+| [harfrust 0.12.0](https://github.com/harfbuzz/harfrust) | Linux, macOS, Windows | MIT | Copyright (c) HarfBuzz developers<br>Copyright (c) 2020 Yevhenii Reizner | [14](#texto-14) |
+| [hashbrown 0.16.1](https://github.com/rust-lang/hashbrown) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
+| [hashbrown 0.17.2](https://github.com/rust-lang/hashbrown) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2016 Amanieu d'Antras | [10](#texto-10), [11](#texto-11) |
 | [hex 0.4.3](https://github.com/KokaKiwi/rust-hex) | Linux | MIT OR Apache-2.0 | Copyright (c) 2013-2014 The Rust Project Developers.<br>Copyright (c) 2015-2020 The rust-hex Developers | [10](#texto-10), [11](#texto-11) |
-| [htmlparser 0.2.1](https://github.com/jdrouet/htmlparser.git) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
-| [i-slint-backend-selector 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [i-slint-backend-winit 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [i-slint-common 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [i-slint-core 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [i-slint-renderer-skia 1.19.1](https://github.com/slint-ui/slint) | macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [i-slint-renderer-software 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [iana-time-zone 0.1.65](https://github.com/strawlab/iana-time-zone) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2020 Andrew Straw<br>Copyright (c) 2020 Andrew D. Straw | [10](#texto-10), [23](#texto-23) |
-| [icu_collections 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_decimal 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_decimal_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_locale_core 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_locale_fallback 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_locale_fallback_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_normalizer 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_normalizer_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_properties 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_properties_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_provider 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_segmenter 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [icu_segmenter_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [idna 1.1.0](https://github.com/servo/rust-url/) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
-| [idna_adapter 1.2.2](https://github.com/hsivonen/idna_adapter) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) The rust-url developers | [10](#texto-10), [11](#texto-11) |
-| [image 0.25.10](https://github.com/image-rs/image) | Linux, macOS | MIT OR Apache-2.0 | The image-rs Developers | [4](#texto-4), [6](#texto-6) |
-| [image-webp 0.2.5](https://github.com/image-rs/image-webp) | Linux, macOS | MIT OR Apache-2.0 | Autores de image-webp | [4](#texto-4), [6](#texto-6) |
-| [imagesize 0.15.0](https://github.com/Roughsketch/imagesize) | Linux, macOS | MIT | Copyright (c) 2017 Maiddog | [4](#texto-4) |
-| [imgref 1.12.3](https://github.com/kornelski/imgref) | Linux, macOS | CC0-1.0 OR Apache-2.0 | Kornel Lesiński &lt;kornel@geekhood.net> | [11](#texto-11), [29](#texto-29) |
-| [indexmap 2.15.0](https://github.com/indexmap-rs/indexmap) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2016--2017 | [10](#texto-10), [11](#texto-11) |
-| [itertools 0.15.0](https://github.com/rust-itertools/itertools) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 | [10](#texto-10), [11](#texto-11) |
-| [itoa 1.0.19](https://github.com/dtolnay/itoa) | Linux, macOS | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [keyboard-types 0.8.3](https://github.com/rust-windowing/keyboard-types) | macOS | MIT OR Apache-2.0 | Copyright (c) 2017 Pyfisch | [10](#texto-10), [11](#texto-11) |
-| [kurbo 0.13.2](https://github.com/linebender/kurbo) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2018 Raph Levien | [10](#texto-10), [11](#texto-11) |
-| [libc 0.2.192](https://github.com/rust-lang/libc) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) The Rust Project Developers | [6](#texto-6), [10](#texto-10) |
-| [libloading 0.8.9](https://github.com/nagisa/rust_libloading/) | Linux, macOS | ISC | Copyright © 2015, Simonas Kazlauskas | [30](#texto-30) |
-| [libm 0.2.16](https://github.com/rust-lang/compiler-builtins) | Linux, macOS | MIT | Copyright (c) 2018 Jorge Aparicio<br>Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited | [31](#texto-31) |
-| [linebender_resource_handle 0.1.1](https://github.com/linebender/raw_resource_handle) | Linux, macOS | Apache-2.0 OR MIT | Autores de linebender_resource_handle | [4](#texto-4), [6](#texto-6) |
-| [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [32](#texto-32), [33](#texto-33) |
-| [linux-raw-sys 0.4.15](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [32](#texto-32), [33](#texto-33) |
-| [litemap 0.8.3](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
+| [htmlparser 0.2.1](https://github.com/jdrouet/htmlparser.git) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
+| [i-slint-backend-selector 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-backend-winit 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-common 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-core 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-renderer-skia 1.19.1](https://github.com/slint-ui/slint) | macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [i-slint-renderer-software 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [iana-time-zone 0.1.65](https://github.com/strawlab/iana-time-zone) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2020 Andrew Straw<br>Copyright (c) 2020 Andrew D. Straw | [10](#texto-10), [24](#texto-24) |
+| [icu_collections 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_decimal 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_decimal_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_locale_core 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_locale_fallback 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_locale_fallback_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_normalizer 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_normalizer_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_properties 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_properties_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_provider 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_segmenter 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [icu_segmenter_data 2.4.0](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [idna 1.1.0](https://github.com/servo/rust-url/) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [idna_adapter 1.2.2](https://github.com/hsivonen/idna_adapter) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [image 0.25.10](https://github.com/image-rs/image) | Linux, macOS, Windows | MIT OR Apache-2.0 | The image-rs Developers | [4](#texto-4), [6](#texto-6) |
+| [image-webp 0.2.5](https://github.com/image-rs/image-webp) | Linux, macOS, Windows | MIT OR Apache-2.0 | Autores de image-webp | [4](#texto-4), [6](#texto-6) |
+| [imagesize 0.15.0](https://github.com/Roughsketch/imagesize) | Linux, macOS, Windows | MIT | Copyright (c) 2017 Maiddog | [4](#texto-4) |
+| [imgref 1.12.3](https://github.com/kornelski/imgref) | Linux, macOS, Windows | CC0-1.0 OR Apache-2.0 | Kornel Lesiński &lt;kornel@geekhood.net> | [11](#texto-11), [30](#texto-30) |
+| [indexmap 2.15.0](https://github.com/indexmap-rs/indexmap) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2016--2017 | [10](#texto-10), [11](#texto-11) |
+| [itertools 0.15.0](https://github.com/rust-itertools/itertools) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 | [10](#texto-10), [11](#texto-11) |
+| [itoa 1.0.19](https://github.com/dtolnay/itoa) | Linux, macOS, Windows | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
+| [keyboard-types 0.8.3](https://github.com/rust-windowing/keyboard-types) | macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2017 Pyfisch | [10](#texto-10), [11](#texto-11) |
+| [kurbo 0.13.2](https://github.com/linebender/kurbo) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2018 Raph Levien | [10](#texto-10), [11](#texto-11) |
+| [libc 0.2.192](https://github.com/rust-lang/libc) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) The Rust Project Developers | [6](#texto-6), [10](#texto-10) |
+| [libloading 0.8.9](https://github.com/nagisa/rust_libloading/) | Linux, macOS | ISC | Copyright © 2015, Simonas Kazlauskas | [31](#texto-31) |
+| [libm 0.2.16](https://github.com/rust-lang/compiler-builtins) | Linux, macOS, Windows | MIT | Copyright (c) 2018 Jorge Aparicio<br>Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited | [32](#texto-32) |
+| [linebender_resource_handle 0.1.1](https://github.com/linebender/raw_resource_handle) | Linux, macOS, Windows | Apache-2.0 OR MIT | Autores de linebender_resource_handle | [4](#texto-4), [6](#texto-6) |
+| [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [33](#texto-33), [34](#texto-34) |
+| [linux-raw-sys 0.4.15](https://github.com/sunfishcode/linux-raw-sys) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online> | [10](#texto-10), [11](#texto-11), [33](#texto-33), [34](#texto-34) |
+| [litemap 0.8.3](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [lock_api 0.4.14](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [log 0.4.35](https://github.com/rust-lang/log) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [lyon_algorithms 1.0.22](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
-| [lyon_extra 1.1.0](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
-| [lyon_geom 1.0.20](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
-| [lyon_path 1.0.19](https://github.com/nical/lyon) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
-| [memchr 2.8.4](https://github.com/BurntSushi/memchr) | Linux, macOS | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant | [14](#texto-14), [18](#texto-18), [34](#texto-34) |
-| [memmap2 0.9.12](https://github.com/RazrFalcon/memmap2-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright [2015] [Dan Burkert]<br>Copyright (c) 2020 Yevhenii Reizner<br>Copyright (c) 2015 Dan Burkert | [10](#texto-10), [23](#texto-23) |
-| [memoffset 0.9.1](https://github.com/Gilnaa/memoffset) | Linux, macOS | MIT | Copyright (c) 2017 Gilad Naaman | [10](#texto-10) |
-| [miniz_oxide 0.8.9](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | Linux, macOS | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software<br>Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC<br>Copyright (c) 2017 Frommi<br>Copyright (c) 2017-2024 oyvindln<br>Copyright (c) 2020 Frommi | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
-| [miniz_oxide 0.9.1](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | Linux, macOS | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software<br>Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC<br>Copyright (c) 2017 Frommi<br>Copyright (c) 2017-2024 oyvindln<br>Copyright (c) 2020 Frommi | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
-| [moxcms 0.8.2](https://github.com/awxkee/moxcms.git) | Linux, macOS | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [23](#texto-23), [35](#texto-35) |
-| [muda 0.21.2](https://github.com/tauri-apps/muda) | macOS | Apache-2.0 OR MIT | Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy | [4](#texto-4), [11](#texto-11), [36](#texto-36) |
+| [log 0.4.35](https://github.com/rust-lang/log) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [lyon_algorithms 1.0.22](https://github.com/nical/lyon) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
+| [lyon_extra 1.1.0](https://github.com/nical/lyon) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
+| [lyon_geom 1.0.20](https://github.com/nical/lyon) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
+| [lyon_path 1.0.19](https://github.com/nical/lyon) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013 Nicolas Silva | [14](#texto-14) |
+| [memchr 2.8.4](https://github.com/BurntSushi/memchr) | Linux, macOS, Windows | Unlicense OR MIT | Copyright (c) 2015 Andrew Gallant | [14](#texto-14), [18](#texto-18), [35](#texto-35) |
+| [memmap2 0.9.12](https://github.com/RazrFalcon/memmap2-rs) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright [2015] [Dan Burkert]<br>Copyright (c) 2020 Yevhenii Reizner<br>Copyright (c) 2015 Dan Burkert | [10](#texto-10), [24](#texto-24) |
+| [memoffset 0.9.1](https://github.com/Gilnaa/memoffset) | Linux, macOS, Windows | MIT | Copyright (c) 2017 Gilad Naaman | [10](#texto-10) |
+| [miniz_oxide 0.8.9](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | Linux, macOS, Windows | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software<br>Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC<br>Copyright (c) 2017 Frommi<br>Copyright (c) 2017-2024 oyvindln<br>Copyright (c) 2020 Frommi | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
+| [miniz_oxide 0.9.1](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | Linux, macOS, Windows | MIT OR Zlib OR Apache-2.0 | Copyright 2013-2014 RAD Game Tools and Valve Software<br>Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC<br>Copyright (c) 2017 Frommi<br>Copyright (c) 2017-2024 oyvindln<br>Copyright (c) 2020 Frommi | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
+| [moxcms 0.8.2](https://github.com/awxkee/moxcms.git) | Linux, macOS, Windows | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [24](#texto-24), [36](#texto-36) |
+| [muda 0.21.2](https://github.com/tauri-apps/muda) | macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy | [4](#texto-4), [11](#texto-11), [37](#texto-37) |
 | [naga 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [naga-types 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
-| [num-traits 0.2.19](https://github.com/rust-num/num-traits) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
+| [num-traits 0.2.19](https://github.com/rust-num/num-traits) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [objc-sys 0.3.5](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2 0.5.3](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2 0.6.5](https://github.com/madsmtm/objc2) | macOS | MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
@@ -200,109 +203,109 @@ líneas de copyright, que están en las tablas.
 | [objc2-metal 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-quartz-core 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
 | [objc2-uniform-type-identifiers 0.3.2](https://github.com/madsmtm/objc2) | macOS | Zlib OR Apache-2.0 OR MIT | Copyright 2026 Mads Marquart | [10](#texto-10) |
-| [once_cell 1.21.4](https://github.com/matklad/once_cell) | Linux, macOS | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
+| [once_cell 1.21.4](https://github.com/matklad/once_cell) | Linux, macOS, Windows | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
 | [ordered-stream 0.2.1](https://github.com/z-galaxy/ordered-stream) | Linux | MIT OR Apache-2.0 | Daniel De Graaf &lt;code@danieldg.net><br>Zeeshan Ali Khan &lt;zeenix@z-gala.xyz> | [10](#texto-10), [11](#texto-11) |
 | [owned_ttf_parser 0.25.3](https://github.com/alexheretic/owned-ttf-parser) | Linux | Apache-2.0 | Alex Butler &lt;alexheretic@gmail.com> | [6](#texto-6) |
-| [parking 2.2.1](https://github.com/smol-rs/parking) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2014-2020 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
+| [parking 2.2.1](https://github.com/smol-rs/parking) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2014-2020 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
 | [parking_lot 0.12.5](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
 | [parking_lot_core 0.9.12](https://github.com/Amanieu/parking_lot) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016 The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [parlance 0.1.2](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
-| [parley 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
-| [parley_data 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
-| [parley_emoji 0.12.0](https://github.com/linebender/parley) | Linux, macOS | MIT | Copyright 2020 the Parley Authors<br>Copyright (c) 2026 Christian Hansen &lt;chansen@cpan.org> | [37](#texto-37) |
-| [parley_engine 0.12.0](https://github.com/linebender/parley) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2025 the Parley Authors | [6](#texto-6), [10](#texto-10) |
-| [percent-encoding 2.3.2](https://github.com/servo/rust-url/) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [parlance 0.1.2](https://github.com/linebender/parley) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
+| [parley 0.12.0](https://github.com/linebender/parley) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
+| [parley_data 0.12.0](https://github.com/linebender/parley) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2020 the Parley Authors | [10](#texto-10), [11](#texto-11) |
+| [parley_emoji 0.12.0](https://github.com/linebender/parley) | Linux, macOS, Windows | MIT | Copyright 2020 the Parley Authors<br>Copyright (c) 2026 Christian Hansen &lt;chansen@cpan.org> | [38](#texto-38) |
+| [parley_engine 0.12.0](https://github.com/linebender/parley) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2025 the Parley Authors | [6](#texto-6), [10](#texto-10) |
+| [percent-encoding 2.3.2](https://github.com/servo/rust-url/) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
 | [phf 0.14.0](https://github.com/rust-phf/rust-phf) | Linux | MIT | Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi | [14](#texto-14) |
 | [phf_shared 0.14.0](https://github.com/rust-phf/rust-phf) | Linux | MIT | Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi | [14](#texto-14) |
-| [pico-args 0.5.0](https://github.com/RazrFalcon/pico-args) | Linux, macOS | MIT | Copyright (c) 2019 Yevhenii Reizner | [10](#texto-10) |
-| [pin-project 1.2.0](https://github.com/taiki-e/pin-project) | Linux, macOS | Apache-2.0 OR MIT | Autores de pin-project | [6](#texto-6), [10](#texto-10) |
-| [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite) | Linux, macOS | Apache-2.0 OR MIT | Autores de pin-project-lite | [6](#texto-6), [10](#texto-10) |
-| [pin-utils 0.1.1](https://github.com/rust-lang/pin-utils) | macOS | MIT OR Apache-2.0 | Copyright 2018 The pin-utils authors<br>Copyright (c) 2018 The pin-utils authors | [10](#texto-10), [23](#texto-23) |
-| [pin-weak 1.1.0](https://github.com/sixtyfpsui/pin-weak) | Linux, macOS | MIT | Copyright (c) 2020 Olivier Goffart &lt;ogoffart@sixtyfps.io> | [10](#texto-10) |
+| [pico-args 0.5.0](https://github.com/RazrFalcon/pico-args) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Yevhenii Reizner | [10](#texto-10) |
+| [pin-project 1.2.0](https://github.com/taiki-e/pin-project) | Linux, macOS, Windows | Apache-2.0 OR MIT | Autores de pin-project | [6](#texto-6), [10](#texto-10) |
+| [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite) | Linux, macOS, Windows | Apache-2.0 OR MIT | Autores de pin-project-lite | [6](#texto-6), [10](#texto-10) |
+| [pin-utils 0.1.1](https://github.com/rust-lang/pin-utils) | macOS | MIT OR Apache-2.0 | Copyright 2018 The pin-utils authors<br>Copyright (c) 2018 The pin-utils authors | [10](#texto-10), [24](#texto-24) |
+| [pin-weak 1.1.0](https://github.com/sixtyfpsui/pin-weak) | Linux, macOS, Windows | MIT | Copyright (c) 2020 Olivier Goffart &lt;ogoffart@sixtyfps.io> | [10](#texto-10) |
 | [piper 0.2.5](https://github.com/smol-rs/piper) | Linux | MIT OR Apache-2.0 | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
-| [png 0.18.1](https://github.com/image-rs/image-png) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [10](#texto-10), [11](#texto-11) |
+| [png 0.18.1](https://github.com/image-rs/image-png) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 nwin | [10](#texto-10), [11](#texto-11) |
 | [polling 3.12.0](https://github.com/smol-rs/polling) | Linux | Apache-2.0 OR MIT | Stjepan Glavina &lt;stjepang@gmail.com><br>John Nunley &lt;dev@notgull.net> | [10](#texto-10), [11](#texto-11) |
 | [pollster 1.0.3](https://github.com/zesterer/pollster) | Linux | MIT OR Apache-2.0 | Copyright (c) 2020-2021 Joshua Barretto | [10](#texto-10), [11](#texto-11) |
-| [polycool 0.4.0](https://github.com/linebender/kurbo) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Raph Levien | [10](#texto-10), [11](#texto-11) |
-| [portable-atomic 1.15.0](https://github.com/taiki-e/portable-atomic) | Linux, macOS | Apache-2.0 OR MIT | Autores de portable-atomic | [6](#texto-6), [10](#texto-10) |
-| [potential_utf 0.1.6](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
+| [polycool 0.4.0](https://github.com/linebender/kurbo) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 Raph Levien | [10](#texto-10), [11](#texto-11) |
+| [portable-atomic 1.15.0](https://github.com/taiki-e/portable-atomic) | Linux, macOS, Windows | Apache-2.0 OR MIT | Autores de portable-atomic | [6](#texto-6), [10](#texto-10) |
+| [potential_utf 0.1.6](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2) | Linux | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com><br>Alex Crichton &lt;alex@alexcrichton.com> | [6](#texto-6), [10](#texto-10) |
 | [profiling 1.0.18](https://github.com/aclysma/profiling) | macOS | MIT OR Apache-2.0 | Copyright (c) 2020 Philip Degarmo and other contributors | [4](#texto-4) |
-| [pulldown-cmark 0.13.6](https://github.com/raphlinus/pulldown-cmark) | Linux, macOS | MIT | Copyright 2015 Google Inc. All rights reserved. | [38](#texto-38) |
-| [pxfm 0.2.3](https://github.com/awxkee/pxfm) | Linux, macOS | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [23](#texto-23), [35](#texto-35) |
-| [quick-error 2.0.1](http://github.com/tailhook/quick-error) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The quick-error Developers | [10](#texto-10), [11](#texto-11) |
+| [pulldown-cmark 0.13.6](https://github.com/raphlinus/pulldown-cmark) | Linux, macOS, Windows | MIT | Copyright 2015 Google Inc. All rights reserved. | [39](#texto-39) |
+| [pxfm 0.2.3](https://github.com/awxkee/pxfm) | Linux, macOS, Windows | BSD-3-Clause OR Apache-2.0 | Copyright 2024 Radzivon Bartoshyk<br>Copyright (c) Radzivon Bartoshyk. All rights reserved. | [24](#texto-24), [36](#texto-36) |
+| [quick-error 2.0.1](http://github.com/tailhook/quick-error) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 The quick-error Developers | [10](#texto-10), [11](#texto-11) |
 | [quote 1.0.47](https://github.com/dtolnay/quote) | Linux | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [raw-window-handle 0.6.2](https://github.com/rust-windowing/raw-window-handle) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) 2019 Osspial<br>Copyright (c) 2020 Osspial | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
+| [raw-window-handle 0.6.2](https://github.com/rust-windowing/raw-window-handle) | Linux, macOS, Windows | MIT OR Apache-2.0 OR Zlib | Copyright (c) 2019 Osspial<br>Copyright (c) 2020 Osspial | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
 | [raw-window-metal 1.1.0](https://github.com/rust-windowing/raw-window-metal) | macOS | MIT OR Apache-2.0 | Autores de raw-window-metal | [10](#texto-10), [11](#texto-11) |
-| [read-fonts 0.41.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [read-fonts 0.47.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [resvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
-| [rfd 0.18.0](https://github.com/PolyMeilex/rfd) | Linux, macOS | MIT | Copyright (c) 2022 Bartłomiej Maryńczak | [4](#texto-4) |
-| [rgb 0.8.53](https://github.com/kornelski/rust-rgb) | Linux, macOS | MIT | Copyright (c) 2019 Kornel | [4](#texto-4) |
-| [roxmltree 0.21.3](https://github.com/RazrFalcon/roxmltree) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Yevhenii Reizner | [11](#texto-11), [14](#texto-14) |
+| [read-fonts 0.41.0](https://github.com/googlefonts/fontations) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [read-fonts 0.47.0](https://github.com/googlefonts/fontations) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [resvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
+| [rfd 0.18.0](https://github.com/PolyMeilex/rfd) | Linux, macOS, Windows | MIT | Copyright (c) 2022 Bartłomiej Maryńczak | [4](#texto-4) |
+| [rgb 0.8.53](https://github.com/kornelski/rust-rgb) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Kornel | [4](#texto-4) |
+| [roxmltree 0.21.3](https://github.com/RazrFalcon/roxmltree) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 Yevhenii Reizner | [11](#texto-11), [14](#texto-14) |
 | [rustc-hash 1.1.0](https://github.com/rust-lang-nursery/rustc-hash) | macOS | Apache-2.0 OR MIT | The Rust Project Developers | [10](#texto-10), [11](#texto-11) |
-| [rustix 0.38.44](https://github.com/bytecodealliance/rustix) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online><br>Jakub Konka &lt;kubkon@jakubkonka.com> | [10](#texto-10), [11](#texto-11), [33](#texto-33), [39](#texto-39) |
-| [rustix 1.1.7](https://github.com/bytecodealliance/rustix) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online><br>Jakub Konka &lt;kubkon@jakubkonka.com> | [10](#texto-10), [11](#texto-11), [33](#texto-33), [39](#texto-39) |
+| [rustix 0.38.44](https://github.com/bytecodealliance/rustix) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online><br>Jakub Konka &lt;kubkon@jakubkonka.com> | [10](#texto-10), [11](#texto-11), [34](#texto-34), [40](#texto-40) |
+| [rustix 1.1.7](https://github.com/bytecodealliance/rustix) | Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman &lt;dev@sunfishcode.online><br>Jakub Konka &lt;kubkon@jakubkonka.com> | [10](#texto-10), [11](#texto-11), [34](#texto-34), [40](#texto-40) |
 | [scoped-tls 1.0.1](https://github.com/alexcrichton/scoped-tls) | Linux | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton | [10](#texto-10), [11](#texto-11) |
-| [scoped-tls-hkt 0.1.5](https://github.com/Diggsey/scoped-tls-hkt) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2020 Diggory Blake | [10](#texto-10), [11](#texto-11) |
-| [scopeguard 1.2.0](https://github.com/bluss/scopeguard) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers | [10](#texto-10), [11](#texto-11) |
+| [scoped-tls-hkt 0.1.5](https://github.com/Diggsey/scoped-tls-hkt) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2020 Diggory Blake | [10](#texto-10), [11](#texto-11) |
+| [scopeguard 1.2.0](https://github.com/bluss/scopeguard) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers | [10](#texto-10), [11](#texto-11) |
 | [sctk-adwaita 0.10.1](https://github.com/PolyMeilex/sctk-adwaita) | Linux | MIT | Copyright (c) 2022 Bartłomiej Maryńczak | [4](#texto-4) |
-| [serde 1.0.230](https://github.com/serde-rs/serde) | Linux, macOS | MIT OR Apache-2.0 | Erick Tryzelaar &lt;erick.tryzelaar@gmail.com><br>David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [serde_core 1.0.230](https://github.com/serde-rs/serde) | Linux, macOS | MIT OR Apache-2.0 | Erick Tryzelaar &lt;erick.tryzelaar@gmail.com><br>David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [serde_json 1.0.157](https://github.com/serde-rs/json) | Linux, macOS | MIT OR Apache-2.0 | Autores de serde_json | [6](#texto-6), [10](#texto-10) |
+| [serde 1.0.230](https://github.com/serde-rs/serde) | Linux, macOS, Windows | MIT OR Apache-2.0 | Erick Tryzelaar &lt;erick.tryzelaar@gmail.com><br>David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
+| [serde_core 1.0.230](https://github.com/serde-rs/serde) | Linux, macOS, Windows | MIT OR Apache-2.0 | Erick Tryzelaar &lt;erick.tryzelaar@gmail.com><br>David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
+| [serde_json 1.0.157](https://github.com/serde-rs/json) | Linux, macOS, Windows | MIT OR Apache-2.0 | Autores de serde_json | [6](#texto-6), [10](#texto-10) |
 | [signal-hook-registry 1.4.9](https://github.com/vorner/signal-hook) | Linux | MIT OR Apache-2.0 | Copyright (c) 2017 tokio-jsonrpc developers | [10](#texto-10), [11](#texto-11) |
-| [simd-adler32 0.3.10](https://github.com/mcountryman/simd-adler32) | Linux, macOS | MIT | Copyright (c) [2021] [Marvin Countryman] | [4](#texto-4) |
-| [simplecss 0.2.2](https://github.com/linebender/simplecss) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
-| [siphasher 1.0.5](https://github.com/jedisct1/rust-siphash) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2012-2016 The Rust Project Developers.<br>Copyright 2016-2026 Frank Denis. | [10](#texto-10), [11](#texto-11), [40](#texto-40) |
+| [simd-adler32 0.3.10](https://github.com/mcountryman/simd-adler32) | Linux, macOS, Windows | MIT | Copyright (c) [2021] [Marvin Countryman] | [4](#texto-4) |
+| [simplecss 0.2.2](https://github.com/linebender/simplecss) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
+| [siphasher 1.0.5](https://github.com/jedisct1/rust-siphash) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2012-2016 The Rust Project Developers.<br>Copyright 2016-2026 Frank Denis. | [10](#texto-10), [11](#texto-11), [41](#texto-41) |
 | [skia-bindings 0.157.0](https://github.com/rust-skia/rust-skia) | macOS | MIT | Copyright (c) 2019 LongYinan &amp; Armin Sander<br>Copyright (c) 2019 rust-skia Contributors | [4](#texto-4) |
 | [skia-safe 0.157.0](https://github.com/rust-skia/rust-skia) | macOS | MIT | Copyright (c) 2019 LongYinan &amp; Armin Sander<br>Copyright (c) 2019 rust-skia Contributors | [4](#texto-4) |
-| [skrifa 0.44.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [skrifa 0.50.0](https://github.com/googlefonts/fontations) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [slab 0.4.12](https://github.com/tokio-rs/slab) | Linux, macOS | MIT | Copyright (c) 2019 Carl Lerche | [10](#texto-10) |
-| [slint 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [28](#texto-28) |
-| [slotmap 1.1.1](https://github.com/orlp/slotmap) | Linux, macOS | Zlib | Copyright (c) 2021 Orson Peters &lt;orsonpeters@gmail.com> | [17](#texto-17) |
-| [smallvec 1.16.7](https://github.com/smallvec/smallvec) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 The Servo Project Developers | [10](#texto-10), [11](#texto-11) |
+| [skrifa 0.44.0](https://github.com/googlefonts/fontations) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [skrifa 0.50.0](https://github.com/googlefonts/fontations) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [slab 0.4.12](https://github.com/tokio-rs/slab) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Carl Lerche | [10](#texto-10) |
+| [slint 1.19.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 | Slint Developers &lt;info@slint.dev> | [29](#texto-29) |
+| [slotmap 1.1.1](https://github.com/orlp/slotmap) | Linux, macOS, Windows | Zlib | Copyright (c) 2021 Orson Peters &lt;orsonpeters@gmail.com> | [17](#texto-17) |
+| [smallvec 1.16.7](https://github.com/smallvec/smallvec) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 The Servo Project Developers | [10](#texto-10), [11](#texto-11) |
 | [smithay-client-toolkit 0.19.2](https://github.com/smithay/client-toolkit) | Linux | MIT | Copyright (c) 2018 Victor Berger | [10](#texto-10) |
 | [smithay-client-toolkit 0.20.0](https://github.com/smithay/client-toolkit) | Linux | MIT | Copyright (c) 2018 Victor Berger | [10](#texto-10) |
 | [smithay-clipboard 0.7.3](https://github.com/smithay/smithay-clipboard) | Linux | MIT | Copyright (c) 2018 Lucas Timmins &amp; Victor Berger | [10](#texto-10) |
-| [smol_str 0.2.2](https://github.com/rust-analyzer/smol_str) | Linux, macOS | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
-| [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2022 Kirill Chibisov | [10](#texto-10), [23](#texto-23) |
+| [smol_str 0.2.2](https://github.com/rust-analyzer/smol_str) | Linux, macOS, Windows | MIT OR Apache-2.0 | Aleksey Kladov &lt;aleksey.kladov@gmail.com> | [10](#texto-10), [11](#texto-11) |
+| [softbuffer 0.4.8](https://github.com/rust-windowing/softbuffer) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2022 Kirill Chibisov | [10](#texto-10), [24](#texto-24) |
 | [spin_on 0.1.1]() | macOS | Apache-2.0 OR MIT | paulkernfeld &lt;me@paulkernfeld.com> | [10](#texto-10), [11](#texto-11) |
-| [stable_deref_trait 1.2.1](https://github.com/storyyeller/stable_deref_trait) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2017 Robert Grosse | [10](#texto-10), [11](#texto-11) |
-| [static_assertions 1.1.0](https://github.com/nvzqz/static-assertions-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2017 Nikolai Vazquez | [4](#texto-4), [11](#texto-11) |
-| [strict-num 0.1.1](https://github.com/RazrFalcon/strict-num) | Linux, macOS | MIT | Copyright (c) 2022 Yevhenii Reizner | [10](#texto-10) |
-| [strum 0.28.0](https://github.com/Peternator7/strum) | Linux, macOS | MIT | Copyright (c) 2019 Peter Glotfelty | [4](#texto-4) |
-| [svgtypes 0.16.2](https://github.com/linebender/svgtypes) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2018 Yevhenii Reizner | [10](#texto-10), [11](#texto-11) |
-| [swash 0.2.11](https://github.com/dfrg/swash) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
+| [stable_deref_trait 1.2.1](https://github.com/storyyeller/stable_deref_trait) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2017 Robert Grosse | [10](#texto-10), [11](#texto-11) |
+| [static_assertions 1.1.0](https://github.com/nvzqz/static-assertions-rs) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2017 Nikolai Vazquez | [4](#texto-4), [11](#texto-11) |
+| [strict-num 0.1.1](https://github.com/RazrFalcon/strict-num) | Linux, macOS, Windows | MIT | Copyright (c) 2022 Yevhenii Reizner | [10](#texto-10) |
+| [strum 0.28.0](https://github.com/Peternator7/strum) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Peter Glotfelty | [4](#texto-4) |
+| [svgtypes 0.16.2](https://github.com/linebender/svgtypes) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2018 Yevhenii Reizner | [10](#texto-10), [11](#texto-11) |
+| [swash 0.2.11](https://github.com/dfrg/swash) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
 | [syn 3.0.10](https://github.com/dtolnay/syn) | Linux | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [sys-locale 0.3.2](https://github.com/1Password/sys-locale) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2021 1Password | [4](#texto-4), [11](#texto-11) |
-| [taffy 0.15.1](https://github.com/DioxusLabs/taffy) | Linux, macOS | MIT | Copyright (c) 2018 Visly Inc.<br>Copyright (c) 2026 Taffy Authors | [4](#texto-4) |
+| [sys-locale 0.3.2](https://github.com/1Password/sys-locale) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2021 1Password | [4](#texto-4), [11](#texto-11) |
+| [taffy 0.15.1](https://github.com/DioxusLabs/taffy) | Linux, macOS, Windows | MIT | Copyright (c) 2018 Visly Inc.<br>Copyright (c) 2026 Taffy Authors | [4](#texto-4) |
 | [thiserror 1.0.69](https://github.com/dtolnay/thiserror) | Linux | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [thiserror 2.0.24](https://github.com/dtolnay/thiserror) | Linux, macOS | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
-| [tiny-skia 0.11.4](https://github.com/RazrFalcon/tiny-skia) | Linux | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [41](#texto-41) |
-| [tiny-skia 0.12.0](https://github.com/linebender/tiny-skia) | Linux, macOS | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [41](#texto-41) |
-| [tiny-skia-path 0.11.4](https://github.com/RazrFalcon/tiny-skia/tree/master/path) | Linux | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [41](#texto-41) |
-| [tiny-skia-path 0.12.0](https://github.com/linebender/tiny-skia/tree/master/path) | Linux, macOS | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [41](#texto-41) |
+| [thiserror 2.0.24](https://github.com/dtolnay/thiserror) | Linux, macOS, Windows | MIT OR Apache-2.0 | David Tolnay &lt;dtolnay@gmail.com> | [6](#texto-6), [10](#texto-10) |
+| [tiny-skia 0.11.4](https://github.com/RazrFalcon/tiny-skia) | Linux | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [42](#texto-42) |
+| [tiny-skia 0.12.0](https://github.com/linebender/tiny-skia) | Linux, macOS, Windows | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [42](#texto-42) |
+| [tiny-skia-path 0.11.4](https://github.com/RazrFalcon/tiny-skia/tree/master/path) | Linux | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [42](#texto-42) |
+| [tiny-skia-path 0.12.0](https://github.com/linebender/tiny-skia/tree/master/path) | Linux, macOS, Windows | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved.<br>Copyright (c) 2020 Yevhenii Reizner All rights reserved. | [42](#texto-42) |
 | [tiny-xlib 0.2.5](https://github.com/rust-windowing/tiny-xlib) | Linux | MIT OR Apache-2.0 OR Zlib | Copyright (c) 2023 John Nunley | [4](#texto-4), [6](#texto-6), [17](#texto-17) |
-| [tinystr 0.8.5](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [tinyvec 1.13.3](https://github.com/Lokathor/tinyvec) | Linux, macOS | Zlib OR Apache-2.0 OR MIT | Copyright (c) 2019 Daniel "Lokathor" Gee. | [10](#texto-10), [11](#texto-11), [17](#texto-17) |
-| [tracing 0.1.45](https://github.com/tokio-rs/tracing) | Linux, macOS | MIT | Copyright (c) 2019 Tokio Contributors | [10](#texto-10) |
-| [tracing-core 0.1.37](https://github.com/tokio-rs/tracing) | Linux, macOS | MIT | Copyright (c) 2019 Tokio Contributors | [10](#texto-10) |
+| [tinystr 0.8.5](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [tinyvec 1.13.3](https://github.com/Lokathor/tinyvec) | Linux, macOS, Windows | Zlib OR Apache-2.0 OR MIT | Copyright (c) 2019 Daniel "Lokathor" Gee. | [10](#texto-10), [11](#texto-11), [17](#texto-17) |
+| [tracing 0.1.45](https://github.com/tokio-rs/tracing) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Tokio Contributors | [10](#texto-10) |
+| [tracing-core 0.1.37](https://github.com/tokio-rs/tracing) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Tokio Contributors | [10](#texto-10) |
 | [ttf-parser 0.25.1](https://github.com/harfbuzz/ttf-parser) | Linux | MIT OR Apache-2.0 | Copyright (c) 2018 Yevhenii Reizner | [10](#texto-10), [11](#texto-11) |
-| [unicase 2.10.0](https://github.com/seanmonstar/unicase) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2014-2026 Sean McArthur | [10](#texto-10), [11](#texto-11) |
-| [unicode-bidi 0.3.18](https://github.com/servo/unicode-bidi) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [42](#texto-42) |
-| [unicode-ident 1.0.27](https://github.com/dtolnay/unicode-ident) | Linux, macOS | (MIT OR Apache-2.0) AND Unicode-3.0 | Copyright © 1991-2023 Unicode, Inc. | [6](#texto-6), [10](#texto-10), [43](#texto-43) |
-| [unicode-linebreak 0.1.5](https://github.com/axelf4/unicode-linebreak) | Linux, macOS | Apache-2.0 | Axel Forsman &lt;axelsfor@gmail.com> | [11](#texto-11) |
-| [unicode-script 0.5.9](https://github.com/unicode-rs/unicode-script) | Linux, macOS | MIT OR Apache-2.0 | Copyright 2021 The Unicode-rs Developers<br>Copyright (c) 2019 Manish Goregaokar | [4](#texto-4), [23](#texto-23) |
-| [unicode-segmentation 1.14.0](https://github.com/unicode-rs/unicode-segmentation) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
-| [unicode-vo 0.1.0](https://github.com/RazrFalcon/unicode-vo) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
+| [unicase 2.10.0](https://github.com/seanmonstar/unicase) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2014-2026 Sean McArthur | [10](#texto-10), [11](#texto-11) |
+| [unicode-bidi 0.3.18](https://github.com/servo/unicode-bidi) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [43](#texto-43) |
+| [unicode-ident 1.0.27](https://github.com/dtolnay/unicode-ident) | Linux, macOS | (MIT OR Apache-2.0) AND Unicode-3.0 | Copyright © 1991-2023 Unicode, Inc. | [6](#texto-6), [10](#texto-10), [44](#texto-44) |
+| [unicode-linebreak 0.1.5](https://github.com/axelf4/unicode-linebreak) | Linux, macOS, Windows | Apache-2.0 | Axel Forsman &lt;axelsfor@gmail.com> | [11](#texto-11) |
+| [unicode-script 0.5.9](https://github.com/unicode-rs/unicode-script) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright 2021 The Unicode-rs Developers<br>Copyright (c) 2019 Manish Goregaokar | [4](#texto-4), [24](#texto-24) |
+| [unicode-segmentation 1.14.0](https://github.com/unicode-rs/unicode-segmentation) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
+| [unicode-vo 0.1.0](https://github.com/RazrFalcon/unicode-vo) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2018 Reizner Evgeniy | [11](#texto-11), [14](#texto-14) |
 | [unicode-width 0.2.3](https://github.com/unicode-rs/unicode-width) | macOS | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers | [10](#texto-10), [11](#texto-11), [19](#texto-19) |
-| [url 2.5.9](https://github.com/servo/rust-url) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
-| [usvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
-| [utf8_iter 1.1.0](https://github.com/hsivonen/utf8_iter) | Linux, macOS | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [44](#texto-44), [45](#texto-45) |
-| [utf_types 1.0.0](https://github.com/hsivonen/utf_types) | Linux, macOS | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [45](#texto-45), [46](#texto-46) |
-| [uuid 1.30.0](https://github.com/uuid-rs/uuid) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2014 The Rust Project Developers<br>Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon | [10](#texto-10), [11](#texto-11) |
-| [vtable 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [21](#texto-21) |
+| [url 2.5.9](https://github.com/servo/rust-url) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2013-2025 The rust-url developers | [10](#texto-10), [11](#texto-11) |
+| [usvg 0.49.0](https://github.com/linebender/resvg) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright 2017 the Resvg Authors | [6](#texto-6), [10](#texto-10) |
+| [utf8_iter 1.1.0](https://github.com/hsivonen/utf8_iter) | Linux, macOS, Windows | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [45](#texto-45), [46](#texto-46) |
+| [utf_types 1.0.0](https://github.com/hsivonen/utf_types) | Linux, macOS, Windows | Apache-2.0 OR MIT | Henri Sivonen &lt;hsivonen@hsivonen.fi> | [11](#texto-11), [46](#texto-46), [47](#texto-47) |
+| [uuid 1.30.0](https://github.com/uuid-rs/uuid) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2014 The Rust Project Developers<br>Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon | [10](#texto-10), [11](#texto-11) |
+| [vtable 0.5.1](https://github.com/slint-ui/slint) | Linux, macOS, Windows | MIT OR Apache-2.0 | Slint Developers &lt;info@slint.dev> | [11](#texto-11), [22](#texto-22) |
 | [wayland-backend 0.3.17](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-client 0.31.15](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-csd-frame 0.3.0](https://github.com/rust-windowing/wayland-csd-frame) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [10](#texto-10) |
@@ -313,28 +316,41 @@ líneas de copyright, que están en las tablas.
 | [wayland-protocols-plasma 0.3.12](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-protocols-wlr 0.3.12](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
 | [wayland-sys 0.31.11](https://github.com/smithay/wayland-rs) | Linux | MIT | Copyright (c) 2015 Elinor Berger | [10](#texto-10) |
-| [webbrowser 1.2.8](https://github.com/amodm/webbrowser-rs) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) 2015-2022 Amod Malviya | [13](#texto-13), [14](#texto-14) |
-| [weezl 0.1.12](https://github.com/image-rs/weezl) | Linux, macOS | MIT OR Apache-2.0 | Copyright (c) HeroicKatora 2020 | [11](#texto-11), [14](#texto-14) |
+| [webbrowser 1.2.8](https://github.com/amodm/webbrowser-rs) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) 2015-2022 Amod Malviya | [13](#texto-13), [14](#texto-14) |
+| [weezl 0.1.12](https://github.com/image-rs/weezl) | Linux, macOS, Windows | MIT OR Apache-2.0 | Copyright (c) HeroicKatora 2020 | [11](#texto-11), [14](#texto-14) |
 | [wgpu 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [wgpu-hal 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [wgpu-naga-bridge 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
 | [wgpu-types 30.0.2](https://github.com/gfx-rs/wgpu) | macOS | MIT OR Apache-2.0 | Copyright (c) 2025 The gfx-rs developers | [4](#texto-4), [6](#texto-6) |
-| [winit 0.30.13](https://github.com/rust-windowing/winit) | Linux, macOS | Apache-2.0 | The winit contributors<br>Pierre Krieger &lt;pierre.krieger1708@gmail.com> | [11](#texto-11) |
+| [windows 0.62.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-collections 0.3.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-core 0.62.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-future 0.3.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-link 0.2.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-result 0.4.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-strings 0.5.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-sys 0.52.0](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-sys 0.61.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-targets 0.52.6](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows-threading 0.2.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows_x86_64_msvc 0.52.6](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [winit 0.30.13](https://github.com/rust-windowing/winit) | Linux, macOS, Windows | Apache-2.0 | The winit contributors<br>Pierre Krieger &lt;pierre.krieger1708@gmail.com> | [11](#texto-11) |
 | [winnow 1.0.5](https://github.com/winnow-rs/winnow) | Linux | MIT | Autores de winnow | [10](#texto-10) |
-| [write-fonts 0.50.0](https://github.com/googlefonts/fontations) | macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [25](#texto-25) |
-| [writeable 0.6.4](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
+| [write-fonts 0.50.0](https://github.com/googlefonts/fontations) | macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
+| [writeable 0.6.4](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [x11-dl 2.21.0](https://github.com/AltF02/x11-rs.git) | Linux | MIT | daggerbot &lt;daggerbot@gmail.com><br>Erle Pereira &lt;erle@erlepereira.com><br>AltF02 &lt;contact@altf2.dev> | [10](#texto-10) |
 | [x11rb 0.13.2](https://github.com/psychon/x11rb) | Linux | MIT OR Apache-2.0 | Copyright 2019 x11rb Contributers | [10](#texto-10), [11](#texto-11) |
 | [x11rb-protocol 0.13.2](https://github.com/psychon/x11rb) | Linux | MIT OR Apache-2.0 | Copyright 2019 x11rb Contributers | [10](#texto-10), [11](#texto-11) |
 | [xcursor 0.3.12](https://github.com/esposm03/xcursor-rs) | Linux | MIT | Copyright (c) 2020 Samuele Esposito | [4](#texto-4) |
 | [xkbcommon-dl 0.4.2](https://github.com/rust-windowing/xkbcommon-dl) | Linux | MIT | Copyright (c) 2023 Kirill Chibisov | [14](#texto-14) |
-| [xkeysym 0.2.1](https://github.com/notgull/xkeysym) | Linux | MIT OR Apache-2.0 OR Zlib | Copyright 2022-2023 John Nunley<br>Copyright (c) 2022-2023 John Nunley | [10](#texto-10), [17](#texto-17), [23](#texto-23) |
-| [xmlwriter 0.1.0](https://github.com/RazrFalcon/xmlwriter) | Linux, macOS | MIT | Copyright (c) 2019 Reizner Evgeniy | [14](#texto-14) |
-| [yazi 0.2.2](https://github.com/dfrg/yazi) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
+| [xkeysym 0.2.1](https://github.com/notgull/xkeysym) | Linux | MIT OR Apache-2.0 OR Zlib | Copyright 2022-2023 John Nunley<br>Copyright (c) 2022-2023 John Nunley | [10](#texto-10), [17](#texto-17), [24](#texto-24) |
+| [xmlwriter 0.1.0](https://github.com/RazrFalcon/xmlwriter) | Linux, macOS, Windows | MIT | Copyright (c) 2019 Reizner Evgeniy | [14](#texto-14) |
+| [yazi 0.2.2](https://github.com/dfrg/yazi) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
 | [yeslogic-fontconfig-sys 6.0.2](https://github.com/yeslogic/fontconfig-rs) | Linux | MIT | Copyright 2019 YesLogic Pty. Ltd.<br>Copyright 2016 Manuel Reinhardt<br>Copyright 2014 Austin Bonander<br>Copyright 2013 The Servo Project Developers. | [14](#texto-14) |
-| [yoke 0.8.4](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
+| [yoke 0.8.4](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
 | [zbus 5.19.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zbus 6.9.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zbus-lockstep 0.5.2](https://github.com/luukvanderduim/zbus-lockstep) | Linux | MIT | Luuk van der Duim &lt;luukvanderduim@gmail.com><br>Tait Hoyem&lt;tait@tait.tech> | [10](#texto-10) |
@@ -342,16 +358,16 @@ líneas de copyright, que están en las tablas.
 | [zbus_utils 6.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zcheapstr 1.4.0](https://github.com/z-galaxy/zcheapstr/) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zcheapstr contributors | [10](#texto-10) |
-| [zeno 0.3.3](https://github.com/dfrg/zeno) | Linux, macOS | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
-| [zerocopy 0.8.66](https://github.com/google/zerocopy) | Linux, macOS | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>Copyright 2019 The Fuchsia Authors. | [10](#texto-10), [23](#texto-23), [47](#texto-47) |
-| [zerofrom 0.1.8](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [zerotrie 0.2.5](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [zerovec 0.11.9](https://github.com/unicode-org/icu4x) | Linux, macOS | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [26](#texto-26) |
-| [zmij 1.0.23](https://github.com/dtolnay/zmij) | Linux, macOS | MIT | David Tolnay &lt;dtolnay@gmail.com> | [10](#texto-10) |
+| [zeno 0.3.3](https://github.com/dfrg/zeno) | Linux, macOS, Windows | Apache-2.0 OR MIT | Copyright (c) 2020 Chad Brokaw | [10](#texto-10), [11](#texto-11) |
+| [zerocopy 0.8.66](https://github.com/google/zerocopy) | Linux, macOS | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>Copyright 2019 The Fuchsia Authors. | [10](#texto-10), [24](#texto-24), [48](#texto-48) |
+| [zerofrom 0.1.8](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [zerotrie 0.2.5](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [zerovec 0.11.9](https://github.com/unicode-org/icu4x) | Linux, macOS, Windows | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. | [27](#texto-27) |
+| [zmij 1.0.23](https://github.com/dtolnay/zmij) | Linux, macOS, Windows | MIT | David Tolnay &lt;dtolnay@gmail.com> | [10](#texto-10) |
 | [zocket 0.2.1](https://github.com/z-galaxy/zocket) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zocket contributors | [10](#texto-10) |
-| [zruntime 0.2.5](https://github.com/z-galaxy/zruntime) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zruntime contributors<br>Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina &amp; Zeeshan Ali Khan | [48](#texto-48) |
-| [zune-core 0.5.6](https://github.com/etemesi254/zune-image) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [49](#texto-49) |
-| [zune-jpeg 0.5.18](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | Linux, macOS | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [49](#texto-49) |
+| [zruntime 0.2.5](https://github.com/z-galaxy/zruntime) | Linux | MIT | Copyright (c) 2026 Zeeshan Ali Khan &amp; zruntime contributors<br>Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina &amp; Zeeshan Ali Khan | [49](#texto-49) |
+| [zune-core 0.5.6](https://github.com/etemesi254/zune-image) | Linux, macOS, Windows | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [50](#texto-50) |
+| [zune-jpeg 0.5.18](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | Linux, macOS, Windows | MIT OR Apache-2.0 OR Zlib | Copyright (c) zune-image developers | [4](#texto-4), [11](#texto-11), [50](#texto-50) |
 | [zvariant 5.15.1](https://github.com/z-galaxy/zbus/) | Linux | MIT | Copyright (c) 2024 Zeeshan Ali Khan &amp; zbus contributors | [10](#texto-10) |
 | [zvariant_utils 4.2.0](https://github.com/z-galaxy/zbus/) | Linux | MIT | Zeeshan Ali Khan &lt;zeeshanak@gnome.org><br>turbocooler &lt;turbocooler@cocaine.ninja> | [10](#texto-10) |
 
@@ -361,13 +377,21 @@ La ventana se dibuja con Skia.
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [Skia m157](https://github.com/rust-skia/skia) | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved. | [41](#texto-41) |
-| [skcms (in Skia)](https://skia.googlesource.com/skcms) | BSD-3-Clause | Copyright (c) 2018 Google Inc. All rights reserved. | [50](#texto-50) |
+| [Skia m157](https://github.com/rust-skia/skia) | BSD-3-Clause | Copyright (c) 2011 Google Inc. All rights reserved. | [42](#texto-42) |
+| [skcms (in Skia)](https://skia.googlesource.com/skcms) | BSD-3-Clause | Copyright (c) 2018 Google Inc. All rights reserved. | [51](#texto-51) |
 | [Expat (in Skia)](https://github.com/libexpat/libexpat) | MIT | Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper<br>Copyright (c) 2001-2025 Expat maintainers | [10](#texto-10) |
-| [libjpeg-turbo (in Skia)](https://github.com/libjpeg-turbo/libjpeg-turbo) | IJG AND BSD-3-Clause AND Zlib | Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.<br>Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved. | [51](#texto-51) |
-| [libpng (in Skia)](https://github.com/pnggroup/libpng) | libpng-2.0 | Copyright (c) 1995-2026 The PNG Reference Library Authors.<br>Copyright (c) 2018-2026 Cosmin Truta.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.<br>Copyright (c) 1996-1997 Andreas Dilger.<br>Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are<br>Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from<br>Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88, | [52](#texto-52) |
+| [libjpeg-turbo (in Skia)](https://github.com/libjpeg-turbo/libjpeg-turbo) | IJG AND BSD-3-Clause AND Zlib | Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.<br>Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved. | [52](#texto-52) |
+| [libpng (in Skia)](https://github.com/pnggroup/libpng) | libpng-2.0 | Copyright (c) 1995-2026 The PNG Reference Library Authors.<br>Copyright (c) 2018-2026 Cosmin Truta.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson.<br>Copyright (c) 1996-1997 Andreas Dilger.<br>Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.<br>Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson, are<br>Copyright (c) 1998-2000 Glenn Randers-Pehrson, are derived from<br>Copyright (c) 1996-1997 Andreas Dilger, are derived from libpng-0.88, | [53](#texto-53) |
 | [Wuffs (in Skia)](https://github.com/google/wuffs) | Apache-2.0 OR MIT | Copyright 2023 The Wuffs Authors | [10](#texto-10) |
-| [zlib (in Skia)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [53](#texto-53) |
+| [zlib (in Skia)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [54](#texto-54) |
+
+## Solo en la aplicación de Windows
+
+El programa incluye la biblioteca de C de Microsoft (`libcmt`, `libvcruntime` y `libucrt`, de Visual Studio), que el
+compilador enlaza dentro para que no haya que instalar nada antes. No es software libre. Los términos de Visual
+Studio permiten distribuirla dentro de un programa, como *código distribuible*
+([lista de Visual Studio 2022](https://learn.microsoft.com/es-es/visualstudio/releases/2022/redistribution)).
+El resto de lo que usa la aplicación es parte de Windows y no se distribuye con ella.
 
 ## Solo en la AppImage de Linux
 
@@ -375,21 +399,21 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [54](#texto-54) |
-| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [55](#texto-55) |
-| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [56](#texto-56) |
-| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [57](#texto-57) |
+| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [55](#texto-55) |
+| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [56](#texto-56) |
+| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [57](#texto-57) |
+| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [58](#texto-58) |
 | [mimalloc (in type2-runtime)](https://github.com/microsoft/mimalloc) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | [4](#texto-4) |
-| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [58](#texto-58) |
-| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [53](#texto-53) |
-| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [59](#texto-59) |
-| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [60](#texto-60) |
-| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [61](#texto-61) |
-| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [62](#texto-62) |
-| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [63](#texto-63) |
-| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [64](#texto-64) |
-| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [65](#texto-65) |
-| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [66](#texto-66) |
+| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [59](#texto-59) |
+| [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [54](#texto-54) |
+| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [60](#texto-60) |
+| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [61](#texto-61) |
+| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [62](#texto-62) |
+| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [63](#texto-63) |
+| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [64](#texto-64) |
+| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [65](#texto-65) |
+| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [66](#texto-66) |
+| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [67](#texto-67) |
 
 ### libfuse, con licencia LGPL-2.1
 
@@ -2212,6 +2236,34 @@ limitations under the License.
 ### Texto 21
 
 ````text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+### Texto 22
+
+````text
 MIT License
 
 Copyright (c) <year> <copyright holders>
@@ -2223,7 +2275,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 22
+### Texto 23
 
 ````text
 ===============================================================================
@@ -2820,7 +2872,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Texto 23
+### Texto 24
 
 ````text
                                  Apache License
@@ -3025,7 +3077,7 @@ limitations under the License.
    limitations under the License.
 ````
 
-### Texto 24
+### Texto 25
 
 ````text
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -3073,7 +3125,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ````
 
-### Texto 25
+### Texto 26
 
 ````text
 Apache License
@@ -3145,7 +3197,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Texto 26
+### Texto 27
 
 ````text
 UNICODE LICENSE V3
@@ -3195,7 +3247,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-### Texto 27
+### Texto 28
 
 ````text
                               Apache License
@@ -3401,7 +3453,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ````
 
-### Texto 28
+### Texto 29
 
 ````text
 # Slint Royalty-free Desktop, Mobile, and Web Applications License
@@ -3449,7 +3501,7 @@ SixtyFPS is only liable for conflicting rights of third parties if SixtyFPS was 
 Unless required by law, SixtyFPS won't be liable for any direct, indirect, incidental, or consequential damages arising in any way out of the use of the Software.
 ````
 
-### Texto 29
+### Texto 30
 
 ````text
 Creative Commons Legal Code
@@ -3575,7 +3627,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ````
 
-### Texto 30
+### Texto 31
 
 ````text
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without
@@ -3590,7 +3642,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ````
 
-### Texto 31
+### Texto 32
 
 ````text
 rust-lang/libm as a whole is available for use under the MIT license:
@@ -3845,7 +3897,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ````
 
-### Texto 32
+### Texto 33
 
 ````text
 Short version for non-lawyers:
@@ -3879,7 +3931,7 @@ is licensed under:
 at your option.
 ````
 
-### Texto 33
+### Texto 34
 
 ````text
                                  Apache License
@@ -4102,7 +4154,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ````
 
-### Texto 34
+### Texto 35
 
 ````text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -4110,7 +4162,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ````
 
-### Texto 35
+### Texto 36
 
 ````text
 Redistribution and use in source and binary forms, with or without modification,
@@ -4139,7 +4191,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 36
+### Texto 37
 
 ````text
 SPDXVersion: SPDX-2.1
@@ -4163,7 +4215,7 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ````
 
-### Texto 37
+### Texto 38
 
 ````text
 <https://github.com/chansen/c-emoji>
@@ -4193,7 +4245,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 38
+### Texto 39
 
 ````text
 The MIT License
@@ -4218,7 +4270,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### Texto 39
+### Texto 40
 
 ````text
 Short version for non-lawyers:
@@ -4252,7 +4304,7 @@ is licensed under:
 at your option.
 ````
 
-### Texto 40
+### Texto 41
 
 ````text
 Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
@@ -4261,7 +4313,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ````
 
-### Texto 41
+### Texto 42
 
 ````text
 Redistribution and use in source and binary forms, with or without
@@ -4293,7 +4345,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 42
+### Texto 43
 
 ````text
 This project is copyright 2015, The Servo Project Developers (given in the
@@ -4306,7 +4358,7 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ````
 
-### Texto 43
+### Texto 44
 
 ````text
 UNICODE LICENSE V3
@@ -4349,7 +4401,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-### Texto 44
+### Texto 45
 
 ````text
 Copyright Mozilla Foundation
@@ -4396,7 +4448,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ````
 
-### Texto 45
+### Texto 46
 
 ````text
 Copyright Mozilla Foundation
@@ -4426,7 +4478,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 46
+### Texto 47
 
 ````text
 Copyright Mozilla Foundation
@@ -4451,7 +4503,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ````
 
-### Texto 47
+### Texto 48
 
 ````text
 Redistribution and use in source and binary forms, with or without
@@ -4478,7 +4530,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 48
+### Texto 49
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -4510,7 +4562,7 @@ benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
 ````
 
-### Texto 49
+### Texto 50
 
 ````text
 zlib License
@@ -4534,7 +4586,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-### Texto 50
+### Texto 51
 
 ````text
 //
@@ -4567,7 +4619,7 @@ freely, subject to the following restrictions:
 --------------------------------------------------------------------------------
 ````
 
-### Texto 51
+### Texto 52
 
 ````text
 This software is based in part on the work of the Independent JPEG Group.
@@ -4972,7 +5024,7 @@ TO DO
 Please send bug reports, offers of help, etc. to jpeg-info@jpegclub.org.
 ````
 
-### Texto 52
+### Texto 53
 
 ````text
 COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
@@ -5102,7 +5154,7 @@ this source code in a product, acknowledgment is not required but would
 be appreciated.
 ````
 
-### Texto 53
+### Texto 54
 
 ````text
 Copyright notice:
@@ -5128,7 +5180,7 @@ Copyright notice:
   jloup@gzip.org          madler@alumni.caltech.edu
 ````
 
-### Texto 54
+### Texto 55
 
 ````text
 MIT License
@@ -5160,7 +5212,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Texto 55
+### Texto 56
 
 ````text
 MIT License
@@ -5200,7 +5252,7 @@ the following terms:
   https://zlib.net/zlib_license.html
 ````
 
-### Texto 56
+### Texto 57
 
 ````text
 The following files may be used under the terms of the GNU Lesser
@@ -5725,7 +5777,7 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ````
 
-### Texto 57
+### Texto 58
 
 ````text
 The squashfuse distribution as a whole is copyright Dave
@@ -5760,7 +5812,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 58
+### Texto 59
 
 ````text
 musl as a whole is licensed under the following standard MIT license:
@@ -5949,7 +6001,7 @@ permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ````
 
-### Texto 59
+### Texto 60
 
 ````text
 BSD License
@@ -5983,7 +6035,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 60
+### Texto 61
 
 ````text
 Source: http://xkbcommon.org/
@@ -6053,7 +6105,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
 SOFTWARE.
 ````
 
-### Texto 61
+### Texto 62
 
 ````text
 This package was debianized by ISHIKAWA Mutsumi <ishikawa@debian.org> on
@@ -6112,7 +6164,7 @@ Debian license:
   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Texto 62
+### Texto 63
 
 ````text
 This package was downloaded from
@@ -6200,7 +6252,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 63
+### Texto 64
 
 ````text
 This package was debianized by Jamey Sharp <sharpone@debian.org> on
@@ -6246,7 +6298,7 @@ Software without prior written authorization from the
 authors.
 ````
 
-### Texto 64
+### Texto 65
 
 ````text
 This package was downloaded from
@@ -6437,7 +6489,7 @@ information in this document.  This documentation is provided ``as is''
 without express or implied warranty.
 ````
 
-### Texto 65
+### Texto 66
 
 ````text
 This package was downloaded from
@@ -6484,7 +6536,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 66
+### Texto 67
 
 ````text
 This package was downloaded from

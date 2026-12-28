@@ -10,6 +10,7 @@ targets = [
     "aarch64-unknown-linux-gnu",
     "x86_64-apple-darwin",
     "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
 ]
 
 [licenses]
@@ -17,6 +18,7 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    "BSL-1.0",    # Boost, not the Business Source License (BUSL-1.1)
     "ISC",
     "LicenseRef-Slint-Royalty-free-2.0",
     "MIT",

@@ -3,6 +3,7 @@
 """The engine on Windows, on volumes that Windows has mounted (ADR-034).
 
     python tests/windows.py DIR     as an administrator; DIR for the disks
+    python tests/windows.py window DIR     only the disk of gui/tests/window.ps1
 
 For exFAT, FAT32 and NTFS, on a virtual disk made and filled by Windows: the
 engine reads the volume while it is in use, refuses to write on it if a file is
@@ -33,8 +34,8 @@ def diskpart(*lines):
         sys.exit(f"diskpart {lines}:\n{p.stdout}")
 
 
-def make(vhd, fmt):
-    diskpart(f"create vdisk file={vhd} maximum=600 type=fixed", f"select vdisk file={vhd}",
+def make(vhd, fmt, mb=600):
+    diskpart(f"create vdisk file={vhd} maximum={mb} type=fixed", f"select vdisk file={vhd}",
              "attach vdisk", "convert mbr", "create partition primary",
              f"format {fmt} quick label=LAB", "assign letter=V")
 
@@ -58,7 +59,9 @@ def chkdsk(when):
 def same(want, when):
     back()
     print(f"  {when}:")
-    if not compare(want, sums(ROOT)):
+    got = sums(ROOT)
+    got.pop("XFDEFRAG.JNL", None)  # of a run that was cut
+    if not compare(want, got):
         sys.exit(1)
 
 
@@ -155,9 +158,25 @@ def one(fs, where):
     diskpart(f"select vdisk file={vhd}", "detach vdisk")
 
 
+def for_the_window(where):
+    """A drive that takes some seconds to defragment."""
+    make(os.path.join(where, "window.vhd"), FORMATS["exFAT"], 3000)
+    r = random.Random(4)
+    files = [open(f"{ROOT}video {i}.bin", "wb", buffering=0) for i in range(4)]
+    for _ in range(40):
+        for f in files:
+            f.write(r.randbytes(5_000_000))
+            os.fsync(f.fileno())
+    for f in files:
+        f.close()
+
+
 def main():
-    where = os.path.abspath(sys.argv[1])
+    where = os.path.abspath(sys.argv[-1])
     os.makedirs(where, exist_ok=True)
+    if sys.argv[1] == "window":
+        for_the_window(where)
+        return
     for fs in FORMATS:
         print(fs, flush=True)
         one(fs, where)

@@ -23,7 +23,8 @@ pub fn set_lang(l: Lang) {
 
 /// A text by its key, or the key itself if there is no such text.
 pub fn t(key: &str) -> &str {
-    match TEXTS.iter().find(|(k, ..)| *k == key) {
+    let here = if cfg!(windows) { WINDOWS } else { &[] };
+    match here.iter().chain(TEXTS).find(|(k, ..)| *k == key) {
         Some((_, es, en)) => match LANG.get() {
             Lang::Es => es,
             Lang::En => en,
@@ -459,6 +460,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("dirty.macHow", "Abre Utilidad de Discos, elige la unidad y pulsa Primeros auxilios.", "Open Disk Utility, choose the drive and click First Aid."),
     ("dirty.windows", "En Windows", "On Windows"),
     ("dirty.windowsHow", "NTFS solo se repara del todo en Windows. Conéctala a un ordenador con Windows, abre el símbolo del sistema como administrador y escribe esto, con la letra que le toque a la unidad:", "Only Windows can fully repair NTFS. Plug it into a Windows computer, open Command Prompt as administrator and type this, with the letter the drive gets:"),
+    ("dirty.windowsHere", "Abre el símbolo del sistema como administrador y escribe esto:", "Open Command Prompt as administrator and type this:"),
     ("dirty.title", "Repárala con el sistema", "Repair it with the system"),
     ("dirty.lead", "XFDefrag no trabaja sobre una unidad sucia. Cuando la repares, vuelve a analizarla y el sistema te pedirá permiso otra vez.", "XFDefrag doesn’t work on a dirty drive. Once you’ve repaired it, analyze it again and the system will ask for permission again."),
     ("fsck.p1", "XFDefrag no puede terminar la reparación porque el volumen cambió después del corte, porque no se puede leer o porque el diario que necesita está incompleto.", "XFDefrag can’t finish the repair because the volume changed after the interruption, it can’t be read, or the journal it needs is incomplete."),
@@ -594,6 +596,8 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("err.cancelled", "No se dio permiso para volver a abrir la unidad.", "Permission to open the drive again wasn’t given."),
     ("err.read_only", "Está protegida contra escritura. Quita la pestaña de protección, si la tiene, y prueba otra vez.", "It’s write-protected. Turn off its lock switch, if it has one, and try again."),
     ("err.busy", "Otro programa está usando la unidad. Ciérralo y prueba otra vez.", "Another program is using the drive. Close it and try again."),
+    ("err.encrypted", "La unidad está cifrada con BitLocker y XFDefrag no puede trabajar con ella.", "The drive is encrypted with BitLocker, and XFDefrag can’t work on it."),
+    ("err.app_on_drive", "XFDefrag está guardado en esta unidad y no puede trabajar con ella mientras se ejecuta desde ahí. Cópialo a otra unidad y ábrelo desde la copia.", "XFDefrag is stored on this drive and can’t work on it while running from there. Copy it to another drive and open the copy."),
     ("err.dirty", "La unidad está marcada como sucia. Repárala primero con el sistema.", "The drive is marked as dirty. Repair it with the system first."),
     ("err.inconsistent", "La estructura del volumen tiene errores. La unidad queda sin montar: repárala con el sistema (fsck, Primeros auxilios o, si es NTFS, chkdsk en Windows) y prueba otra vez.", "The structure of the volume has errors. The drive is left unmounted: repair it with the system (fsck, First Aid or, for NTFS, chkdsk on Windows) and try again."),
     ("err.io", "Error de lectura o escritura en la unidad. Mira que esté bien conectada y prueba otra vez; si sigue igual, puede estar dañada.", "Read or write error on the drive. Check that it’s properly connected and try again. If nothing changes, it may be damaged."),
@@ -644,6 +648,23 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("menu.zoom", "Zoom", "Zoom"),
     ("menu.fullscreen", "Pantalla completa", "Full Screen"),
     ("menu.close", "Cerrar ventana", "Close Window"),
+];
+
+/// The ones that are different on Windows, where drives have a letter and are
+/// not mounted by hand.
+#[rustfmt::skip]
+const WINDOWS: &[(&str, &str, &str)] = &[
+    ("drives.mountedAt", "unidad {a}", "drive {a}"),
+    ("drives.notMounted", "sin letra", "no letter"),
+    ("analysis.askingLead", "Windows te pide permiso para usarla. Mientras XFDefrag la tenga abierta, ningún otro programa puede usarla.", "Windows asks for your permission to use it. While XFDefrag has it open, no other program can use it."),
+    ("plan.unmount", "XFDefrag tiene la unidad reservada. Los demás programas podrán usarla cuando vuelvas a la lista de unidades o cierres la app.", "XFDefrag has reserved the drive. Other programs can use it again when you go back to the list of drives or close the app."),
+    ("result.mountLater", "Los demás programas podrán usar la unidad cuando vuelvas a la lista de unidades o cierres la app.", "Other programs can use the drive again when you go back to the list of drives or close the app."),
+    ("dirty.windowsHow", "Ponle una letra a la imagen con un programa que monte imágenes de disco, abre el símbolo del sistema como administrador y escribe esto, con esa letra:", "Give the image a letter with a program that mounts disk images, open Command Prompt as administrator and type this, with that letter:"),
+    ("err.permission", "Windows no da permiso para abrir {a}. Prueba con un usuario administrador.", "Windows doesn’t allow opening {a}. Try with an administrator account."),
+    ("err.busy", "Otro programa está usando la unidad. Cierra los archivos y las ventanas que tengas abiertos en ella y prueba otra vez.", "Another program is using the drive. Close the files and windows you have open on it and try again."),
+    ("err.inconsistent", "La estructura del volumen tiene errores. Repara la unidad con chkdsk y prueba otra vez.", "The structure of the volume has errors. Repair the drive with chkdsk and try again."),
+    ("err.ntfs_log", "La última vez que se usó quedaron cambios a medias en esta unidad. Ábrela en el Explorador de archivos, expúlsala, vuelve a conectarla y analízala otra vez.", "The last time it was used, unfinished changes were left on this drive. Open it in File Explorer, eject it, plug it in again and analyze it once more."),
+    ("err.remount_failed", "XFDefrag ya ha terminado con ella, pero Windows no la abre. Desconéctala y vuelve a conectarla.", "XFDefrag is done with it, but Windows won’t open it. Unplug it and plug it in again."),
 ];
 
 /// The position in a list that matches the typed text. It is the next item
@@ -756,6 +777,11 @@ mod tests {
             assert!(!es.is_empty() && !en.is_empty(), "{key}");
             assert_eq!(holes(es), holes(en), "{key}");
             assert!(TEXTS[..i].iter().all(|t| t.0 != *key), "{key} twice");
+        }
+        for (key, es, en) in WINDOWS {
+            let other = TEXTS.iter().find(|t| t.0 == *key).expect(key);
+            let same = holes(es) == holes(other.1) && holes(en) == holes(other.1);
+            assert!(same, "{key}");
         }
     }
 

@@ -4,8 +4,12 @@
 //! and runs in this process with the arguments and JSON events the CLI had with
 //! --json. When the user chooses a drive, the app opens it once, asking the
 //! system for permission (udisks2 and polkit on Linux, Authorization Services
-//! and authopen on macOS). It keeps the drive open until the user goes back to
-//! the list, and passes it to the engine with --fd.
+//! and authopen on macOS, User Account Control on Windows). It keeps the drive
+//! open until the user goes back to the list, and passes it to the engine with
+//! --fd.
+
+// no console window; a debug build keeps it, to see its messages
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(test)]
 mod app_test;
@@ -26,12 +30,16 @@ mod testing;
 #[cfg(target_os = "linux")]
 mod udisks;
 mod view;
+#[cfg(windows)]
+mod windows;
 #[cfg(target_os = "macos")]
 use macos as drives;
 #[cfg(target_os = "linux")]
 use udisks as drives;
+#[cfg(windows)]
+use windows as drives;
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::{winit, CustomApplicationHandler, EventResult};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
@@ -49,10 +57,10 @@ slint::include_modules!();
 struct Events {
     st: Arc<AppState>,
     /// set once the window is created, which happens after the backend
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     map: Rc<OnceCell<map::MapPanel>>,
     /// the system's settings may have changed while another app was in front
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     win: Rc<OnceCell<slint::Weak<AppWindow>>>,
 }
 
@@ -81,13 +89,13 @@ impl CustomApplicationHandler for Events {
         _: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         if let (winit::event::WindowEvent::RedrawRequested, Some(map)) = (event, self.map.get()) {
             map.drawn();
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         let win = self.win.get().and_then(|w| w.upgrade());
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         if let (winit::event::WindowEvent::Focused(true), Some(win)) = (event, win) {
             let state = win.global::<State>();
             state.set_reduced_motion(system::less_motion());
@@ -131,6 +139,16 @@ fn paint_title_bar(win: &AppWindow) {
             let color = NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.);
             window.setBackgroundColor(Some(&color));
         }
+    });
+}
+
+/// The same on Windows 11. Windows 10 does not let the colour be chosen.
+#[cfg(windows)]
+fn paint_title_bar(win: &AppWindow) {
+    use winit::platform::windows::{Color, WindowExtWindows};
+    let c = win.global::<Theme>().get_background().to_argb_u8();
+    win.window().with_winit_window(|w| {
+        w.set_title_background_color(Some(Color::from_rgb(c.red, c.green, c.blue)));
     });
 }
 
@@ -179,6 +197,10 @@ fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> 
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(code) = windows::opener() {
+        std::process::exit(code);
+    }
     // The AppImage's libraries are for this program (they are already loaded,
     // or found there anyway) and not for the programs it starts, zenity and the
     // browser.
@@ -188,12 +210,19 @@ fn main() {
     let code = match run(Arc::default()) {
         Ok(()) => 0,
         Err(e) => {
-            let what = if spanish() {
-                "XFDefrag no puede abrir su ventana: hace falta una sesión gráfica (X11 o Wayland)"
-            } else {
-                "XFDefrag cannot open its window: it needs a graphical session (X11 or Wayland)"
+            let what = match (spanish(), cfg!(windows)) {
+                (true, true) => "XFDefrag no puede abrir su ventana.",
+                (false, true) => "XFDefrag cannot open its window.",
+                (true, _) => {
+                    "XFDefrag no puede abrir su ventana: hace falta una sesión gráfica (X11 o Wayland)"
+                }
+                (false, _) => {
+                    "XFDefrag cannot open its window: it needs a graphical session (X11 or Wayland)"
+                }
             };
             eprintln!("{what}\n{e}");
+            #[cfg(windows)]
+            windows::tell(&format!("{what}\n{e}"));
             1
         }
     };
@@ -211,15 +240,15 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     } else {
         i18n::Lang::En
     });
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     let panel = Rc::<OnceCell<_>>::default();
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let shown = Rc::<OnceCell<_>>::default();
     let events = Events {
         st: st.clone(),
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         map: panel.clone(),
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         win: shown.clone(),
     };
     let backend = slint::BackendSelector::new().with_winit_custom_application_handler(events);
@@ -235,7 +264,7 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     let win = AppWindow::new()?;
     #[cfg(target_os = "linux")]
     follow_motion(&win);
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
         let _ = shown.set(win.as_weak());
         let state = win.global::<State>();
@@ -247,17 +276,18 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
                 let _ = win.window().winit_window().await;
                 paint_title_bar(&win);
             }
+            #[cfg(target_os = "macos")]
             // the bar is created with the window, one turn of the loop later
             slint::Timer::single_shot(std::time::Duration::from_millis(100), finish_menu);
         });
     }
 
     let map = map::MapPanel::new(&win);
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     let _ = panel.set(map.clone());
     // From macOS 14 on, Slint draws from the display link, without
-    // RedrawRequested. The software renderer has no notifier, so Linux needs
-    // RedrawRequested.
+    // RedrawRequested. The software renderer has no notifier, so Linux and
+    // Windows need RedrawRequested.
     #[cfg(target_os = "macos")]
     {
         let map = map.clone();
@@ -270,10 +300,10 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
     let app = flow::App::new(Desktop::new(st, win.as_weak()));
     let view = view::View::new(app.clone(), &win, map.clone());
 
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     let w = win.as_weak();
     win.on_look_changed(move || {
-        #[cfg(target_os = "macos")]
+        #[cfg(not(target_os = "linux"))]
         w.upgrade().iter().for_each(paint_title_bar);
         map.refresh();
         view.repaint_legend();

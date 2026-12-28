@@ -106,12 +106,13 @@ type Package = (String, Vec<String>);
 /// it and the text.
 pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
     let targets = match os {
-        "linux" => LINUX,
-        "macos" => MACOS,
+        "linux" => &LINUX[..],
+        "macos" => &MACOS,
+        "windows" => &WINDOWS,
         _ => panic!("notices: no targets for {os}"),
     };
     let named = |c: Crate| (format!("{} {}", c.name, c.version), c.texts);
-    let mut packages: Vec<Package> = crates(&targets).into_iter().map(named).collect();
+    let mut packages: Vec<Package> = crates(targets).into_iter().map(named).collect();
     packages.extend(rust_std());
     let skia = if os == "macos" { &SKIA[..] } else { &[] };
     for [name, _, _, file] in COMPONENTS.iter().chain(skia) {
@@ -157,6 +158,7 @@ fn run(program: &str, args: &[&str]) -> String {
 
 pub const LINUX: [&str; 2] = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"];
 pub const MACOS: [&str; 2] = ["x86_64-apple-darwin", "aarch64-apple-darwin"];
+pub const WINDOWS: [&str; 1] = ["x86_64-pc-windows-msvc"];
 
 pub struct Crate {
     pub name: String,

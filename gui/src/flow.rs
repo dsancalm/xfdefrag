@@ -20,6 +20,7 @@ use serde_json::Value;
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashSet;
 use std::future::Future;
+use std::path::is_separator;
 use std::rc::Rc;
 
 use crate::gaps::{self, Gap};
@@ -473,11 +474,12 @@ pub fn released_note(r: Released) -> &'static str {
 /// How long the drive list waits before it is read again (seconds).
 const SCAN_EVERY: f64 = 3.0;
 
+/// The name in a path of this computer.
 pub fn base(p: &str) -> &str {
-    &p[p.rfind('/').map_or(0, |i| i + 1)..]
+    &p[p.rfind(is_separator).map_or(0, |i| i + 1)..]
 }
 pub fn dir_of(p: &str) -> &str {
-    match p.rfind('/') {
+    match p.rfind(is_separator) {
         None | Some(0) => "/",
         Some(i) => &p[..i],
     }

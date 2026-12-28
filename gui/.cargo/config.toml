@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# On Windows the app is one file that runs anywhere: Microsoft's C library goes
+# inside it (ADR-034).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

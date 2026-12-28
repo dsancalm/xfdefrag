@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: MIT
+# The app on Windows, driven the way a screen reader does (UI Automation): from
+# the list of drives to a defragmented one, on a disk of its own.
+#
+#     python tests/windows.py window DIR     makes it, mounted at V:
+#     pwsh gui/tests/window.ps1 -App APP.exe -Out DIR
+#
+# As an administrator, so that Windows does not ask for permission.
+param([Parameter(Mandatory)] [string] $App, [Parameter(Mandatory)] [string] $Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+$UI = [System.Windows.Automation.AutomationElement]
+$Scope = [System.Windows.Automation.TreeScope]
+New-Item -ItemType Directory -Force $Out | Out-Null
+
+function Wait-For([string] $what, [scriptblock] $cond, [int] $seconds = 30) {
+    $end = (Get-Date).AddSeconds($seconds)
+    do {
+        if ($proc.HasExited) { throw "the app ended by itself: $($proc.ExitCode)" }
+        $v = & $cond
+        if ($v) { return $v }
+        Start-Sleep -Milliseconds 50
+    } while ((Get-Date) -lt $end)
+    Save-Window 'failed'
+    $all = $win.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $all | ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } catch {} } | Out-Host
+    throw "waited for: $what"
+}
+
+# The first enabled element with $name in its name; of a type, if it is given.
+function Find([string] $name, $type) {
+    $all = $win.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($e in $all) {
+        try {
+            $c = $e.Current
+            if ($c.Name.Contains($name) -and $c.IsEnabled -and (-not $type -or $c.ControlType -eq $type)) { return $e }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    }
+}
+
+function Press([string] $name) {
+    $button = [System.Windows.Automation.ControlType]::Button
+    # its final position: while a screen changes, the old elements are there too
+    Wait-For $name { Find $name $button } | Out-Null
+    Start-Sleep -Milliseconds 600
+    $e = Wait-For $name { Find $name $button }
+    $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Get-Picture($rect) {
+    $b = [System.Drawing.Bitmap]::new([int] $rect.Width, [int] $rect.Height)
+    $g = [System.Drawing.Graphics]::FromImage($b)
+    $g.CopyFromScreen([int] $rect.X, [int] $rect.Y, 0, 0, $b.Size)
+    $g.Dispose()
+    $b
+}
+
+function Save-Window([string] $name) {
+    (Get-Picture $win.Current.BoundingRectangle).Save((Join-Path $Out "$name.png"))
+}
+
+function Get-Map {
+    $e = Wait-For 'the map' { Find 'Cluster map of the drive' }
+    $m = [System.IO.MemoryStream]::new()
+    (Get-Picture $e.Current.BoundingRectangle).Save($m, [System.Drawing.Imaging.ImageFormat]::Png)
+    [System.Convert]::ToBase64String([System.Security.Cryptography.SHA256]::HashData($m.ToArray()))
+}
+
+Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable before
+$proc = Start-Process $App -PassThru
+$win = $null
+$same = [System.Windows.Automation.PropertyCondition]::new($UI::ProcessIdProperty, $proc.Id)
+$win = Wait-For 'the window' { $UI::RootElement.FindFirst($Scope::Children, $same) }
+Wait-For 'the title' { $win.Current.Name -eq 'XFDefrag' } | Out-Null
+
+# a virtual disk is not a removable one
+$box = Wait-For 'the switch' { Find 'Also show non-removable disks' }
+$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+Wait-For 'the drive' { Find 'LAB' } | Out-Null
+Start-Sleep 1
+Save-Window '1-drives'
+if (Find '(C:)') { throw 'the drive of Windows is in the list' }
+Press 'LAB'
+Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+Start-Sleep 1
+Save-Window '2-analysis'
+if (Test-Path V:\) { throw 'the drive is open and others can use it' }
+Press 'Defragment…'
+Press 'Defragment now'
+Wait-For 'the job' { Find 'Stop' } | Out-Null
+
+# the map is drawn while the job runs
+$maps = @{}
+for ($i = 0; -not (Find 'No files in pieces') -and $i -lt 600; $i++) {
+    if (Find 'Cluster map of the drive') { $maps[(Get-Map)] = 1 }
+    if ($i -eq 2) { Save-Window '3-working' }
+    Start-Sleep -Milliseconds 100
+}
+"the map changed $($maps.Count) times" | Out-Host
+if ($maps.Count -lt 4) { throw 'the map does not move while the job runs' }
+Wait-For 'the result' { Find 'No files in pieces' } 120 | Out-Null
+Start-Sleep 1
+Save-Window '4-result'
+Press 'Drives'
+Wait-For 'the drive, back in Windows' { Test-Path V:\ } | Out-Null
+Wait-For 'the list' { Find 'LAB' } | Out-Null
+
+Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable after
+if (Compare-Object $before $after) { throw 'the files are not the same' }
+
+# closed from its title bar, with a drive open
+Press 'LAB'
+Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+$win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+if (-not $proc.WaitForExit(20000)) { throw 'the app did not close' }
+if ($proc.ExitCode) { throw "the app ended with $($proc.ExitCode)" }
+if (-not (Test-Path V:\)) { throw 'the drive did not go back to Windows' }
+chkdsk V: /f /x
+if ($LASTEXITCODE) { throw "chkdsk: $LASTEXITCODE" }

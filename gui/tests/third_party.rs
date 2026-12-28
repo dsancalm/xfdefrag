@@ -11,7 +11,7 @@ use std::fmt::Write;
 #[allow(dead_code)] // build.rs uses the rest
 #[path = "../third_party.rs"]
 mod third_party;
-use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, SKIA};
+use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, SKIA, WINDOWS};
 
 const FILE: &str = "../THIRD-PARTY-NOTICES.md";
 
@@ -155,6 +155,16 @@ GPL-3.0 ni la comercial.
   XFDefrag con Slint también debe cumplirlos.
 ";
 
+const WINDOWS_RUNTIME: &str = "
+## Solo en la aplicación de Windows
+
+El programa incluye la biblioteca de C de Microsoft (`libcmt`, `libvcruntime` y `libucrt`, de Visual Studio), que el
+compilador enlaza dentro para que no haya que instalar nada antes. No es software libre. Los términos de Visual
+Studio permiten distribuirla dentro de un programa, como *código distribuible*
+([lista de Visual Studio 2022](https://learn.microsoft.com/es-es/visualstudio/releases/2022/redistribution)).
+El resto de lo que usa la aplicación es parte de Windows y no se distribuye con ella.
+";
+
 const LGPL: &str = "
 ### libfuse, con licencia LGPL-2.1
 
@@ -241,8 +251,12 @@ fn id(c: &Crate) -> String {
 
 fn document() -> String {
     let on = |targets: &[&str]| -> BTreeSet<String> { crates(targets).iter().map(id).collect() };
-    let (linux, macos) = (on(&LINUX), on(&MACOS));
-    let every = [LINUX, MACOS].concat();
+    let systems = [
+        ("Linux", on(&LINUX)),
+        ("macOS", on(&MACOS)),
+        ("Windows", on(&WINDOWS)),
+    ];
+    let every = [&LINUX[..], &MACOS, &WINDOWS].concat();
     let linked = crates(&every);
 
     let mut texts = Texts::default();
@@ -281,11 +295,8 @@ líneas de copyright, que están en las tablas.
             | --- | --- | --- | --- | --- |\n";
     for c in &linked {
         let id = id(c);
-        let system = match (linux.contains(&id), macos.contains(&id)) {
-            (true, true) => "Linux, macOS",
-            (true, false) => "Linux",
-            _ => "macOS",
-        };
+        let on = systems.iter().filter(|(_, all)| all.contains(&id));
+        let system = on.map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
         let first = format!("[{id}]({}) | {system}", c.url);
         // Cargo takes "/" as OR
         let license = c.license.replace('/', " OR ");
@@ -303,6 +314,8 @@ líneas de copyright, que están en las tablas.
         let authors = format!("Autores de {name}");
         out += &texts.row(&first, license, &[read(file)], &authors);
     }
+
+    out += WINDOWS_RUNTIME;
 
     out += "\n## Solo en la AppImage de Linux\n\nLas bibliotecas del sistema son las de Ubuntu 22.04, con la \
             versión exacta y la dirección de su código fuente en la aplicación.\n\n\

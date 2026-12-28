@@ -8,13 +8,13 @@ use slint::{ComponentHandle, Weak};
 use std::cell::Cell;
 use std::fs::File;
 use std::future::Future;
-use std::os::fd::BorrowedFd;
-use std::os::unix::fs::FileExt;
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use xfdefrag_engine::disk::Disk;
+use xfdefrag_engine::plat::{plat_open_source, plat_read_at};
 
 use crate::flow::{Drive, Identity, Released, RunEnd, System};
 use crate::{drives, engine, AppWindow};
@@ -106,8 +106,8 @@ impl System for Desktop {
     }
 
     /// On Linux the list comes from udisks2, because the engine's `list` would
-    /// need root to read the devices. On macOS it comes from the engine's
-    /// `list`.
+    /// need root to read the devices. On macOS and Windows it comes from the
+    /// engine's `list`.
     async fn list_drives(&self, all: bool) -> Result<Vec<Drive>, String> {
         let drives = off(move || drives::list(all)).await?;
         let shown = drives.into_iter().map(|d| Drive {
@@ -133,12 +133,7 @@ impl System for Desktop {
                 return Err("closing".into()); // quit is releasing the drives
             }
             let fd = st.held.acquire(&device, &name)?;
-            // SAFETY: it is open while it is held, and only this job, which has
-            // the slot, releases it.
-            let fd = unsafe { BorrowedFd::borrow_raw(fd) };
-            Ok(identity(
-                fd.try_clone_to_owned().map_err(|e| e.to_string())?.into(),
-            ))
+            Ok(identity(copy_of(fd).map_err(|e| e.to_string())?))
         })
         .await
     }
@@ -257,6 +252,22 @@ impl System for Desktop {
     }
 }
 
+/// A copy of the drive the app holds as `fd`. It is open while it is held, and
+/// only the job that has the slot, which is the one that calls this, releases
+/// it.
+fn copy_of(fd: i32) -> std::io::Result<File> {
+    #[cfg(unix)]
+    // SAFETY: see above.
+    let held = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    #[cfg(windows)]
+    // SAFETY: see above.
+    let held = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(fd as isize as _) };
+    #[cfg(unix)]
+    return Ok(held.try_clone_to_owned()?.into());
+    #[cfg(windows)]
+    Ok(held.try_clone_to_owned()?.into())
+}
+
 /// Identifies this drive or image. It uses only the part of the first sector
 /// that a run, a mount or fsck does not change, which is the serial number
 /// given when it was formatted, or the whole sector if it is not FAT, exFAT or
@@ -266,7 +277,7 @@ fn identity(f: File) -> Identity {
     #[repr(C, align(4096))]
     struct Sector([u8; 4096]);
     let mut s = Sector([0; 4096]);
-    let read = f.read_exact_at(&mut s.0, 0).is_ok();
+    let read = plat_read_at(&f, &mut s.0, 0).is_ok();
     let volume = match &s.0 {
         _ if !read => &[][..],
         s if &s[3..11] == b"EXFAT   " => &s[100..104],
@@ -329,30 +340,37 @@ pub fn unmount_patiently(
 /// engine does the full check (also for a file on another partition of a whole
 /// disk). A path on the held, unmounted drive is "no_such_file".
 fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
-    use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
-    let m = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
+    // Windows does not open anything on a drive that is held
+    #[cfg(windows)]
+    if device.is_some_and(|d| {
+        path.get(..d.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(&d))
+    }) {
+        return Err("source_on_dest".into());
+    }
+    let m = plat_open_source(path)
         .and_then(|f| f.metadata())
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::PermissionDenied => "source_permission".to_string(),
-            std::io::ErrorKind::NotFound => "no_such_file".to_string(),
-            _ if e.raw_os_error() == Some(libc::ENOTDIR) => "no_such_file".to_string(),
+            ErrorKind::PermissionDenied => "source_permission".to_string(),
+            ErrorKind::NotFound | ErrorKind::NotADirectory => "no_such_file".to_string(),
             _ => format!("source_io: {e}"),
         })?;
     if !m.is_file() {
         return Err("no_such_file".into());
     }
-    // A file on a mounted volume has the volume's device as its st_dev.
-    let on_drive = device
-        .and_then(|d| std::fs::metadata(d).ok())
-        .is_some_and(|d| {
-            (d.file_type().is_block_device() || d.file_type().is_char_device())
-                && d.rdev() == m.dev()
-        });
-    if on_drive {
-        return Err("source_on_dest".into());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        // A file on a mounted volume has the volume's device as its st_dev.
+        let on_drive = device
+            .and_then(|d| std::fs::metadata(d).ok())
+            .is_some_and(|d| {
+                (d.file_type().is_block_device() || d.file_type().is_char_device())
+                    && d.rdev() == m.dev()
+            });
+        if on_drive {
+            return Err("source_on_dest".into());
+        }
     }
     Ok(m.len())
 }
@@ -363,8 +381,8 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
 /// path that cannot be examined is an error ("no_such_file" if it does not
 /// exist), so that the window shows it with a Retry.
 fn on_fat(path: &str) -> Result<bool, String> {
-    std::fs::metadata(path).map_err(|e| match e.raw_os_error() {
-        Some(libc::ENOENT | libc::ENOTDIR) => "no_such_file".to_string(),
+    std::fs::metadata(path).map_err(|e| match e.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => "no_such_file".to_string(),
         _ => e.to_string(),
     })?;
     Ok(xfdefrag_engine::plat::plat_volume_of(path).is_some())
@@ -392,6 +410,8 @@ fn file_dialog() -> bool {
 pub fn open_repo() {
     let with: &[&[&str]] = if cfg!(target_os = "macos") {
         &[&["/usr/bin/open"]]
+    } else if cfg!(windows) {
+        &[&["explorer.exe"]]
     } else {
         &[&["xdg-open"], &["gio", "open"]]
     };
@@ -468,6 +488,8 @@ pub fn watch_motion(tell: impl Fn(bool) + Send + 'static) {
 pub fn less_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
+#[cfg(windows)]
+pub use crate::windows::less_motion;
 
 #[cfg(test)]
 mod tests {

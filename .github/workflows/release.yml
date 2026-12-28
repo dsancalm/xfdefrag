@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Builds the app (gui/, with the engine rust/engine inside it) and publishes its
-# packages as a GitHub pre-release: the AppImages for Linux x86_64 and arm64
-# and the disk image for macOS, with their SHA256SUMS (ADR-012 in
+# packages as a GitHub pre-release: the AppImages for Linux x86_64 and arm64,
+# the disk image for macOS and the .exe for Windows, with their SHA256SUMS (ADR-012 in
 # rust/DECISIONS.md: no CLI since v1.4).  It does so on its own when a pull
 # request titled feat or fix, or any type with "!", changes the app:
 # .github/release/version.py takes the next version and its notes from the
@@ -103,6 +103,7 @@ jobs:
           - { name: Linux x86_64, runner: ubuntu-22.04,     file: xfdefrag-gui-linux-x86_64.AppImage, elf: x86-64 }
           - { name: Linux arm64,  runner: ubuntu-22.04-arm, file: xfdefrag-gui-linux-arm64.AppImage,  elf: aarch64 }
           - { name: macOS universal, runner: macos-latest,  file: xfdefrag-gui-macos-universal.dmg }
+          - { name: Windows x86_64, runner: windows-latest, file: xfdefrag-gui-windows-x86_64.exe }
     env:
       VERSION: ${{ needs.version.outputs.version }}
       FILE: ${{ matrix.file }}
@@ -122,6 +123,7 @@ jobs:
           toolchain: stable
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Packager
+        if: runner.os != 'Windows'
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build the AppImage
         if: runner.os == 'Linux'
@@ -141,6 +143,12 @@ jobs:
           lipo -create -output target/release/xfdefrag-gui target/*-apple-darwin/release/xfdefrag-gui
           cargo packager --release --formats app,dmg
           mv target/package/XFDefrag_*.dmg "$GITHUB_WORKSPACE/$FILE"
+      - name: Build the program (one file, with everything inside)
+        if: runner.os == 'Windows'
+        working-directory: gui
+        run: |
+          cargo build --release --locked
+          mv target/release/xfdefrag-gui.exe "$env:GITHUB_WORKSPACE/$env:FILE"
       - name: Check the AppImage
         if: runner.os == 'Linux'
         run: |
@@ -195,6 +203,26 @@ jobs:
             wait $pid || true
           done
           hdiutil detach dmg
+      - name: Check the program for Windows
+        if: runner.os == 'Windows'
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-Item "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1]
+          # only libraries that come with Windows: nothing to install first
+          $dlls = & $dumpbin /dependents $env:FILE | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches.Groups[1].Value }
+          $dlls
+          if (-not $dlls -or $dlls -match '^(vcruntime|msvcp|api-ms-win-crt)') { throw 'it needs the C library of Microsoft' }
+          $dlls | Where-Object { $_ -notlike 'api-ms-win-*' } | ForEach-Object { Get-Item "$env:SystemRoot\System32\$_" } | Out-Null
+          $info = (Get-Item $env:FILE).VersionInfo
+          if ("$($info.ProductName) $($info.ProductVersion)" -ne "XFDefrag $env:VERSION") { throw "it says $info" }
+          # it starts on its own in an empty folder and its window opens
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP\alone"
+          Copy-Item $env:FILE $dir
+          $p = Start-Process "$dir\$env:FILE" -PassThru
+          for ($i = 0; $i -lt 60 -and $p.MainWindowTitle -ne 'XFDefrag'; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
+          if ($p.MainWindowTitle -ne 'XFDefrag') { throw 'no window' }
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(20000) -or $p.ExitCode) { throw 'it does not close' }
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.file }}
@@ -239,8 +267,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           shopt -s failglob    # a missing package stops here
-          files=(xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg)
-          test ${#files[@]} -eq 3
+          files=(xfdefrag-gui-*.AppImage xfdefrag-gui-*.dmg xfdefrag-gui-*.exe)
+          test ${#files[@]} -eq 4
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           # Worked out again: if this job is run again later, another version
