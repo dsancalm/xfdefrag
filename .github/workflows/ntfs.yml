@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: MIT
+# NTFS with Windows as the judge (tests/ntfs.py): Windows makes the volumes,
+# the engine works on them on Linux and macOS, and chkdsk looks at the result.
+name: NTFS
+
+on:
+  pull_request:
+    paths:
+      - "rust/engine/**"
+      - "tests/ntfs.*"
+      - ".github/workflows/ntfs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ntfs-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  make:
+    name: Windows makes the volumes
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: tests/ntfs.ps1 make D:\ntfs
+        shell: pwsh
+      - run: tar czf volumes.tgz -C /d/ntfs .
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: volumes
+          path: volumes.tgz
+          compression-level: 0
+          retention-days: 1
+
+  linux:
+    name: The engine works on them
+    needs: make
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: volumes
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
+        with:
+          workspaces: rust
+      - name: Build the engine's test driver
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p xfdefrag-json
+      - name: Install ntfs-3g
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ntfs-3g
+      - run: |
+          mkdir ntfs
+          tar xzf volumes.tgz -C ntfs
+          sudo python3 tests/ntfs.py engine ntfs
+          sudo rm -r ntfs/state ntfs/empty.vhd
+          tar czf results.tgz -C ntfs .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results.tgz
+          compression-level: 0
+          retention-days: 1
+
+  check:
+    name: Windows checks the result
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: results
+      - run: mkdir /d/ntfs && tar xzf results.tgz -C /d/ntfs
+        shell: bash
+      - run: tests/ntfs.ps1 check D:\ntfs
+        shell: pwsh
+
+  macos:
+    name: The same on macOS
+    needs: make
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: volumes
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
+        with:
+          workspaces: rust
+      - name: Build the engine's test driver
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p xfdefrag-json
+      - run: |
+          mkdir ntfs
+          tar xzf volumes.tgz -C ntfs
+          python3 tests/ntfs.py mac ntfs
