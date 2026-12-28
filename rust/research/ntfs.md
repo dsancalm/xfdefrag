@@ -45,10 +45,13 @@ alternativos, enlaces duros y el diario USN activo. El programa trabajó despué
 | Informe de `defrag /A` de Windows | Del 80 % de espacio fragmentado al 1 % |
 | `chkdsk /f` tras el cambio | Código 0, sin problemas |
 | `chkdsk /f` tras escribir después desde Windows | Código 0, sin problemas |
-| `chkdsk /f` tras mover los 3324 flujos del volumen | Código 0, sin problemas |
+| `chkdsk /f` tras mover los 3324 flujos de usuario, sin tocar `$LogFile` | Código 0, sin problemas |
 | SHA-256 leído desde Windows | Los 3322 archivos iguales |
 | Clústeres de 512 bytes, 16 KB y 64 KB, moviendo todo | `chkdsk` con código 0 y archivos iguales en los tres |
 | SHA-256 leído con `ntfs3` (Linux 7.0) | Iguales los 3321 que puede leer. No admite el archivo cifrado con EFS |
+
+Antes de mover nada, el programa vacía `$LogFile` rellenándolo con `0xFF`, como hace `ntfs-3g`. Windows aceptó el
+volumen tanto con el registro vacío como sin tocarlo.
 
 El 1 % restante es un archivo en 5 trozos que el programa no cuenta como fragmentado. No se ha identificado; lo más
 probable es que sea un archivo del sistema, que la prueba no mueve.
@@ -56,8 +59,9 @@ probable es que sea un archivo del sistema, que la prueba no mueve.
 ### Cortes de corriente
 
 Se repitieron las escrituras en una imagen de `mkntfs`, con una parada después de cada una, y se leyeron todos los
-archivos con `ntfs-3g`. En 755 de los 757 puntos de corte entre escrituras no se perdió nada. Los casos que fallan
-son dos, y ambos los resuelve el diario del motor, que guarda los bytes de antes y de después de cada paso:
+archivos con `ntfs-3g`. Esta parte se hizo en local y no está en la ejecución de GitHub Actions. En 755 de los 757
+cortes entre dos escrituras no se perdió nada. Los otros dos corresponden a la marca de «sucio». Aparte, se probaron
+13 cortes en mitad de la escritura de un registro. Ambos problemas los resuelve el diario del motor, que guarda los bytes de antes y de después de cada paso:
 
 - **Registro a medias**: el registro de un archivo ocupa dos sectores de 512 bytes. Si solo se escribe el primero,
   `ntfs-3g` no puede leer ese archivo, y en 1 de los 13 casos no pudo montar el volumen. Al restaurar los bytes
@@ -159,4 +163,4 @@ Cuando no encuentra unidades, la v1.7.3 explica que NTFS no se admite, así que 
 El programa y el workflow están en el commit `afacdcd` de este PR (`lab-ntfs/` y `.github/workflows/lab-ntfs.yml`), y
 sus resultados, en la
 [ejecución de GitHub Actions](https://github.com/dsancalm/xfdefrag/actions/runs/52330059733). Se retiraron después
-porque es código desechable.
+porque es código desechable. El programa que repite todos los cortes en Linux no está publicado.
