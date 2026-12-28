@@ -7,6 +7,7 @@
 //! The engine never unmounts (ADR-003): a mounted volume opened for writing
 //! is refused with `mounted`, as the C CLI does with `--fd`.
 
+use std::ffi::CString;
 use std::fs::{File, Metadata};
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
 use std::os::unix::io::{AsRawFd, FromRawFd};
@@ -483,6 +484,19 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
         buf.copy_from_slice(&b[s..s + buf.len()]);
         Ok(())
     }
+}
+
+/// Whether the system can be writing on the volume now: it is mounted, and not
+/// read-only, which is how macOS always mounts NTFS.
+pub fn disk_in_use(d: &Disk) -> bool {
+    let Ok(at) = CString::new(d.mountpoint.as_str()) else {
+        return true;
+    };
+    // SAFETY: an all-zero statvfs is a valid value for statvfs to overwrite.
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `at` is NUL-terminated and `s` a statvfs to fill.
+    let known = !at.is_empty() && unsafe { libc::statvfs(at.as_ptr(), &mut s) } == 0;
+    !at.is_empty() && !(known && s.f_flag & libc::ST_RDONLY != 0)
 }
 
 /// `disk_read_quiet`: as disk_read without a message; Err(errno).

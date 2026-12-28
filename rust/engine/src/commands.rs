@@ -7,7 +7,9 @@ use crate::copy::copy_into;
 use crate::defrag::{
     defrag_run, free_runs, node_needs_flag, DfOpts, DfStats, MV_FATAL, MV_OK, MV_STOPPED,
 };
-use crate::disk::{disk_close, disk_open, disk_select_partition, Disk, DISK_RO, DISK_RW};
+use crate::disk::{
+    disk_close, disk_in_use, disk_open, disk_select_partition, Disk, DISK_RO, DISK_RW,
+};
 use crate::exfat::exfat_load_upcase;
 use crate::journal::{
     journal_end, journal_finish, journal_recover, journal_start, journal_status, JD_APPLY_DRIVE,
@@ -23,8 +25,8 @@ use crate::report::{
 use crate::util::{human_size, now_seconds, sanitize_display};
 use crate::vol::{
     disk_old_fat_refused, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
-    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
-    N_ROOT, OWNER_NONE, REPAIR_HINT,
+    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, FS_NTFS, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR,
+    N_FILE, N_ROOT, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, vmsg, warnmsg};
 
@@ -427,8 +429,8 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
         return if v.d.cut { EXIT_STOPPED } else { EXIT_ERR };
     }
     let pending = journal_hint(&mut v, o);
-    if v.was_dirty && v.d.mountpoint.is_empty() {
-        // mounted, "dirty" is normal
+    if v.was_dirty && (v.d.mountpoint.is_empty() || (v.fs == FS_NTFS && !disk_in_use(&v.d))) {
+        // mounted, "dirty" is normal, unless it is NTFS and read-only
         errcode("dirty");
         if pending {
             warnmsg!(
@@ -441,7 +443,7 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             );
         }
     }
-    if let (Some((code, why)), true) = (v.nt.refused, v.d.mountpoint.is_empty()) {
+    if let Some((code, why)) = v.nt.refused {
         errcode(code);
         warnmsg!("{}", why);
     }
@@ -521,7 +523,7 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
         }
         return false;
     }
-    if !live && refused(v) {
+    if refused(v) {
         return true;
     }
     v.verify = !o.no_verify;

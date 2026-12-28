@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK};
-use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
+use crate::disk::{disk_in_use, disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
 use crate::out::errcode;
 use crate::util::{bit_set, rd16, rd32, rd64, sanitize_display, utf16_to_utf8, wr16, wr32, Owners};
@@ -705,6 +705,9 @@ fn read_attrs(r: &[u8], no: u32, f: &mut File) -> Option<()> {
     Some(())
 }
 
+/// The longest list of attributes of a record that is read.
+const LIST_MAX: u64 = 1 << 20;
+
 /// Where $MFT is: its list of runs may be in several records of $MFT itself,
 /// each one in the part that the previous ones tell. None if it makes no
 /// sense.
@@ -725,13 +728,17 @@ fn load_mft(d: &mut Disk, g: &Boot, read: Reader<'_>) -> Option<(Places, u64)> {
         let list = if l.resident() {
             l.value()?.to_vec()
         } else {
-            let mut b = Vec::new();
-            for (at, n) in attr_places(g, l)? {
-                let o = b.len();
-                b.resize(o + n as usize, 0);
-                read(d, at, &mut b[o..])?;
+            let p = attr_places(g, l)?;
+            let size = rd64(&l.b[48..]);
+            if size > LIST_MAX {
+                return None;
             }
-            b.truncate(rd64(&l.b[48..]) as usize);
+            let mut b = vec![0; size as usize];
+            let mut o = 0;
+            for (at, n) in places(&p, 0, size)? {
+                read(d, at, &mut b[o..o + n as usize])?;
+                o += n as usize;
+            }
             b
         };
         let mut e = &list[..];
@@ -1312,7 +1319,9 @@ fn refusal(v: &mut Vol) -> Result<Option<Refusal>, ()> {
         }
     }
     let g = v.nt.g;
-    if !matches!(log_now(&mut v.d, &g)?.1, Log::Closed | Log::Empty) {
+    let log = log_now(&mut v.d, &g)?.1;
+    // the system that has it mounted may be using the log
+    if !matches!(log, Log::Closed | Log::Empty) && !disk_in_use(&v.d) {
         return Ok(Some(UNFINISHED));
     }
     Ok(snapshots.then_some(SNAPSHOTS))
@@ -1687,6 +1696,13 @@ pub(crate) mod tests {
             assert!(std::fs::read(&p).unwrap() == img, "{code}: it was changed");
             // it can still be looked at
             assert_eq!(engine(&["check", p.to_str().unwrap()]).0, 0);
+            // mounted, the log is in use by the system, but the rest is said
+            let d = crate::disk::tests::open(&p, crate::disk::DISK_RO);
+            let mut v = Vol::new(d);
+            v.d.mountpoint = std::env::temp_dir().to_str().unwrap().to_string();
+            assert_eq!(crate::vol::vol_open(&mut v, true), 0);
+            let said = (code == "hibernated").then_some(code);
+            assert_eq!(v.nt.refused.map(|r| r.0), said);
             std::fs::remove_file(&p).unwrap();
         }
     }
@@ -2086,7 +2102,7 @@ pub(crate) mod tests {
         }
         list[31] = 26;
         list[32..40].copy_from_slice(&half.to_le_bytes());
-        let mut build = |no: usize, base: u64, body: &[Vec<u8>]| {
+        let build = |img: &mut [u8], no: usize, base: u64, body: &[Vec<u8>]| {
             let start = usize::from(rd16(&old[20..]));
             let mut r = old[..start].to_vec();
             r[32..40].copy_from_slice(&base.to_le_bytes());
@@ -2101,7 +2117,7 @@ pub(crate) mod tests {
         };
         let mut second = part(half, n);
         wr16(&mut second[14..], 7);
-        build(24, 1 << 48, &[second]);
+        build(&mut img, 24, 1 << 48, &[second]);
         let mut first: Vec<Vec<u8>> = Vec::new();
         for a in &all {
             first.push(if a.ty == AT_DATA {
@@ -2110,8 +2126,8 @@ pub(crate) mod tests {
                 a.b.to_vec()
             });
         }
-        first.insert(1, list);
-        build(0, 0, &first);
+        first.insert(1, list.clone());
+        build(&mut img, 0, 0, &first);
         let p = save("mft", &img);
         for args in [&["check"][..], &["defrag", "-y"], &["check"]] {
             let args = [args, &[p.to_str().unwrap()]].concat();
@@ -2119,7 +2135,29 @@ pub(crate) mod tests {
             assert_eq!(rc, 0, "{args:?}: {evs:?}");
             assert_eq!(ev(&evs, "info")["files"], 3);
         }
-        std::fs::remove_file(&p).unwrap();
+        // that list may also be out of the record, but a damaged one is not
+        // read: its size can be that of the whole drive
+        let g = boot_parse(&img[..4096]);
+        for (size, found) in [(32u64, true), (30 << 20, false)] {
+            let mut out = data.b[..64].to_vec();
+            wr32(&mut out, AT_LIST);
+            wr16(&mut out[32..], 64);
+            out[24..32].copy_from_slice(&8191u64.to_le_bytes());
+            out[48..56].copy_from_slice(&size.to_le_bytes());
+            out.extend(encode_runs(&[(Some(1000), 8192)]));
+            out.resize(out.len().next_multiple_of(8), 0);
+            let len = out.len() as u32;
+            wr32(&mut out[4..], len);
+            first[1] = out;
+            build(&mut img, 0, 0, &first);
+            let mut now = img.clone();
+            now[1000 * UNIT as usize..][..32].copy_from_slice(&list[24..]);
+            let p = save("list", &now);
+            let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RO);
+            let r = reported(|read| load_mft(&mut d, &g, read)).unwrap();
+            assert_eq!(r.map(|x| x.0.len()), found.then_some(2));
+            std::fs::remove_file(&p).unwrap();
+        }
     }
 
     /// Every file and its pieces, as (LCN, clusters), by its name.
