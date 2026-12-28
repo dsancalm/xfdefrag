@@ -1,4 +1,5 @@
 //! xfdefrag-json as a process.
+#![cfg(unix)]
 
 use std::os::unix::ffi::OsStrExt;
 use std::process::{Command, Stdio};

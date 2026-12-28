@@ -39,17 +39,18 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
         with:
           workspaces: rust
       - name: Format
         run: cargo fmt --check
-      - name: Lints (Linux, and the macOS code for both Mac architectures)
+      - name: Lints (Linux, the macOS code for both Mac architectures, and Windows)
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo clippy --all-targets --locked --target aarch64-apple-darwin -- -D warnings
           cargo clippy --all-targets --locked --target x86_64-apple-darwin -- -D warnings
+          cargo clippy --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
       # The gate of every unit (ADR-005): nothing left unported.
       - name: No todo!() or unimplemented!()
         run: |
@@ -166,3 +167,25 @@ jobs:
       # what depends most on macOS, in about 30 min.
       - name: Tests (hdiutil disk images, no root needed)
         run: python3 tests/run_tests.py --short
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
+        with:
+          workspaces: rust
+      - name: Rust tests
+        working-directory: rust
+        run: cargo test --locked
+      - name: Build the engine's test driver
+        run: cargo build --release --locked --manifest-path rust/Cargo.toml -p xfdefrag-json
+      - name: Tests (virtual disks mounted by Windows, and chkdsk)
+        run: python -X utf8 tests/windows.py D:\xfdefrag

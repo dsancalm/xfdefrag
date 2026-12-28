@@ -7,13 +7,10 @@
 //! The engine never unmounts (ADR-003): a mounted volume opened for writing
 //! is refused with `mounted`, as the C CLI does with `--fd`.
 
-use std::ffi::CString;
-use std::fs::{File, Metadata};
-use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
-use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::fs::File;
 
 use crate::out::{self, errcode};
-use crate::plat;
+use crate::plat::{self, Node};
 use crate::util::{human_size, rd32, rd64, strerror, AlignedBuf};
 use crate::vol::{
     vol_probe, vol_probe_bytes, FS_EXFAT, FS_FAT12, FS_FAT16, FS_FAT32, FS_NTFS, FS_UNKNOWN,
@@ -137,88 +134,7 @@ fn test_env(name: &str) -> Option<String> {
 }
 
 fn errno_of(e: &std::io::Error) -> i32 {
-    e.raw_os_error().unwrap_or(libc::EIO)
-}
-
-/// Two runs at once on one image would undo each other's moves, so a run that
-/// writes keeps the others out (EBUSY). A device is opened exclusively instead
-/// (plat_open, or the app). On a file system without locks, the image is not
-/// locked.
-fn lock_image(d: &Disk, f: File, mode: i32) -> std::io::Result<File> {
-    let how = if mode == DISK_RW {
-        libc::LOCK_EX
-    } else {
-        libc::LOCK_SH
-    };
-    // SAFETY: flock on a descriptor we own. The lock is released when f is
-    // closed.
-    if !d.is_dev && unsafe { libc::flock(f.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-            return Err(std::io::Error::from_raw_os_error(libc::EBUSY));
-        }
-    }
-    Ok(f)
-}
-
-/// `--fd N`: use the descriptor the caller opened (the app gets it from
-/// udisks or authopen) instead of opening DEVICE, after checking that it is
-/// DEVICE and open as needed. A copy is used (close-on-exec, like ours).
-fn adopt_fd(d: &Disk, st: &Metadata, mode: i32) -> Option<File> {
-    let gfd = out::fd();
-    // SAFETY: an all-zero `struct stat` is a valid value to be filled in.
-    let mut fs: libc::stat = unsafe { std::mem::zeroed() };
-    // SAFETY: fstat only writes to `fs`; an fd that is not open gives EBADF.
-    if unsafe { libc::fstat(gfd, &mut fs) } < 0 {
-        let e = std::io::Error::last_os_error();
-        errcode("fd_mismatch");
-        errmsg!("--fd {}: {}\n", gfd, strerror(errno_of(&e)));
-        return None;
-    }
-    let fmt = fs.st_mode & libc::S_IFMT;
-    let same = if d.is_dev {
-        (fmt == libc::S_IFBLK || fmt == libc::S_IFCHR) && fs.st_rdev as u64 == st.rdev()
-    } else {
-        fmt == libc::S_IFREG && fs.st_dev as u64 == st.dev() && fs.st_ino as u64 == st.ino()
-    };
-    if !same {
-        errcode("fd_mismatch");
-        errmsg!("--fd {} is not {}\n", gfd, d.path);
-        return None;
-    }
-    // SAFETY: F_GETFL reads the descriptor's flags; gfd was checked by fstat.
-    let acc = unsafe { libc::fcntl(gfd, libc::F_GETFL) } & libc::O_ACCMODE;
-    let bad = if mode == DISK_RW {
-        acc != libc::O_RDWR
-    } else {
-        acc == libc::O_WRONLY
-    };
-    if bad {
-        errcode("fd_mismatch");
-        errmsg!(
-            "--fd {} is not open for {}\n",
-            gfd,
-            if mode == DISK_RW {
-                "reading and writing"
-            } else {
-                "reading"
-            }
-        );
-        return None;
-    }
-    // SAFETY: sets FD_CLOEXEC on the caller's descriptor (not for helpers we
-    // might start), as the C does; it changes nothing else.
-    unsafe { libc::fcntl(gfd, libc::F_SETFD, libc::FD_CLOEXEC) };
-    // SAFETY: duplicates gfd to a new descriptor >= 3 that only we own.
-    let fd = unsafe { libc::fcntl(gfd, libc::F_DUPFD_CLOEXEC, 3) };
-    if fd < 0 {
-        let e = std::io::Error::last_os_error();
-        errcode("io");
-        errmsg!("--fd {}: {}\n", gfd, strerror(errno_of(&e)));
-        return None;
-    }
-    // SAFETY: fd is a fresh descriptor from F_DUPFD_CLOEXEC, owned by nothing else.
-    Some(unsafe { File::from_raw_fd(fd) })
+    plat::plat_errno(e).unwrap_or(libc::EIO)
 }
 
 /// The testing hooks (ADR-008) that `env` (the environment) sets, reported as
@@ -274,8 +190,8 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     test_hooks(d, |n| std::env::var_os(n));
 
     plat::plat_resolve(d);
-    let st = match std::fs::metadata(&d.path) {
-        Ok(st) => st,
+    let node = match plat::plat_node(&d.path) {
+        Ok(node) => node,
         Err(e) => {
             let e = errno_of(&e);
             errcode(if e == libc::ENOENT || e == libc::ENOTDIR {
@@ -289,9 +205,8 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             return -1;
         }
     };
-    let ft = st.file_type();
-    d.is_dev = ft.is_block_device() || ft.is_char_device();
-    if !d.is_dev && !ft.is_file() {
+    d.is_dev = node == Node::Device;
+    if node == Node::Other {
         errcode("not_device");
         errmsg!("{}: not a device or image file\n", d.spec);
         return -1;
@@ -322,12 +237,12 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     }
 
     if out::fd() >= 0 {
-        match adopt_fd(d, &st, mode) {
+        match plat::plat_adopt(d, mode) {
             Some(f) => d.fd = Some(f),
             None => return -1,
         }
     } else {
-        match plat::plat_open(d, mode).and_then(|f| lock_image(d, f, mode)) {
+        match plat::plat_open(d, mode).and_then(|f| plat::plat_lock_image(d, f, mode)) {
             Ok(f) => d.fd = Some(f),
             Err(e) => {
                 let e = errno_of(&e);
@@ -372,7 +287,8 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             }
         }
     } else {
-        d.size = st.size();
+        let len = d.fd.as_ref().and_then(|f| f.metadata().ok());
+        d.size = len.map_or(0, |m| m.len());
     }
     if d.blksz < 512 || d.blksz > 65536 || (d.blksz & (d.blksz - 1)) != 0 {
         d.blksz = 512;
@@ -417,12 +333,12 @@ pub fn disk_media(d: &Disk) -> i32 {
 fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
     #[cfg(test)]
     out::note_read(buf.len());
-    f.read_exact_at(buf, off).map_err(|e| errno_of(&e))
+    plat::plat_read_at(f, buf, off).map_err(|e| errno_of(&e))
 }
 
 /// pwrite all of `buf` (EINTR retried); a write of 0 bytes is EIO.
 fn full_pwrite(f: &File, buf: &[u8], off: u64) -> Result<(), i32> {
-    f.write_all_at(buf, off).map_err(|e| errno_of(&e))
+    plat::plat_write_at(f, buf, off).map_err(|e| errno_of(&e))
 }
 
 /// The bounce buffer, at least `n` bytes (page aligned).
@@ -489,14 +405,7 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
 /// Whether the system can be writing on the volume now: it is mounted, and not
 /// read-only, which is how macOS always mounts NTFS.
 pub fn disk_in_use(d: &Disk) -> bool {
-    let Ok(at) = CString::new(d.mountpoint.as_str()) else {
-        return true;
-    };
-    // SAFETY: an all-zero statvfs is a valid value for statvfs to overwrite.
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `at` is NUL-terminated and `s` a statvfs to fill.
-    let known = !at.is_empty() && unsafe { libc::statvfs(at.as_ptr(), &mut s) } == 0;
-    !at.is_empty() && !(known && s.f_flag & libc::ST_RDONLY != 0)
+    !d.mountpoint.is_empty() && !plat::plat_mounted_read_only(&d.mountpoint)
 }
 
 /// `disk_read_quiet`: as disk_read without a message; Err(errno).
@@ -551,17 +460,12 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
                 if d.crash_torn && len > bs && abs.is_multiple_of(bs) {
                     let _ = full_pwrite(f, &buf[..d.blksz as usize], abs);
                 }
-                // SAFETY: fsync(2) itself (std's sync_all is F_FULLFSYNC on
-                // macOS) on a descriptor this File owns.
-                unsafe { libc::fsync(f.as_raw_fd()) };
             }
             out::log(&format!(
                 "\n[test] simulated crash after {} writes\n",
                 d.crash_after
             ));
-            // ADR-014: _exit, as the C: no atexit handlers, no flushing
-            // SAFETY: _exit ends the process at once; nothing runs after it.
-            unsafe { libc::_exit(99) };
+            plat::plat_crash(d.fd.as_ref());
         }
     }
     if d.fail_write_at >= 0 && abs == d.fail_write_at as u64 {
@@ -1241,8 +1145,11 @@ pub(crate) mod tests {
         assert_eq!(ev[1]["message"], "/: not a device or image file");
     }
 
+    #[cfg(unix)]
     #[test]
     fn fd_must_be_the_device_and_open_as_needed() {
+        use std::os::unix::fs::FileExt;
+        use std::os::unix::io::AsRawFd;
         let img = temp_img("fd", &pattern(4096));
         let other = temp_img("fd-other", &pattern(1024));
         let ro = File::open(&img.0).expect("open ro");

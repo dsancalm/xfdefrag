@@ -18,3 +18,17 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # CoreFoundation for hdiutil's plist, names, IOKit and DiskArbitration
 # (research/macos-ffi.md); IOKit and DiskArbitration are declared in plat/macos.rs.
 core-foundation-sys = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+] }

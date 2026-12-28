@@ -1625,7 +1625,6 @@ mod u2_tests {
     use serde_json::Value;
     use std::fs::{File, OpenOptions};
     use std::io::Write;
-    use std::os::unix::fs::FileExt;
     use std::path::{Path, PathBuf};
 
     /// The events this thread's run emitted.
@@ -2565,7 +2564,7 @@ mod u2_tests {
             let before = places();
             let mut kept = std::collections::BTreeSet::new();
             for at in 0.. {
-                f.write_all_at(&raw, 0).expect("write image");
+                crate::plat::plat_write_at(&f, &raw, 0).expect("write image");
                 install(Run::default());
                 with_run(|r| (r.stop_at_read, r.stop_gently) = (Some(at), true));
                 let args = ["defrag", "-y", "--consolidate", "--journal-dir", j, p];

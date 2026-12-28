@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The engine on Windows, on volumes that Windows has mounted (ADR-034).
+
+    python tests/windows.py DIR     as an administrator; DIR for the disks
+
+For exFAT, FAT32 and NTFS, on a virtual disk made and filled by Windows: the
+engine reads the volume while it is in use, refuses to write on it if a file is
+open, defragments it after a cut at half way, copies a file onto it and formats
+it. Each time, Windows mounts it again by itself, chkdsk finds nothing to
+correct and every file is as it was.
+"""
+import os
+import random
+import subprocess
+import sys
+import time
+
+import ntfs
+from ntfs import compare, engine, fill, sums
+
+ntfs.ENGINE += ".exe"
+DEV = "V:"
+ROOT = "V:/"
+LABEL = "Año nuevo"
+FORMATS = {"exFAT": "fs=exfat", "FAT": "fs=fat32 unit=4096", "NTFS": "fs=ntfs"}
+
+
+def diskpart(*lines):
+    p = subprocess.run(["diskpart"], input="\n".join(lines) + "\nexit\n",
+                       capture_output=True, text=True)
+    if p.returncode:
+        sys.exit(f"diskpart {lines}:\n{p.stdout}")
+
+
+def make(vhd, fmt):
+    diskpart(f"create vdisk file={vhd} maximum=600 type=fixed", f"select vdisk file={vhd}",
+             "attach vdisk", "convert mbr", "create partition primary",
+             f"format {fmt} quick label=LAB", "assign letter=V")
+
+
+def back():
+    """Windows has the volume again, without anyone asking for it."""
+    for _ in range(20):
+        if os.path.exists(ROOT):
+            return
+        time.sleep(0.5)
+    sys.exit("the volume did not come back")
+
+
+def chkdsk(when):
+    p = subprocess.run(["chkdsk", DEV, "/f", "/x"], capture_output=True, text=True, input="")
+    print(f"  chkdsk {when}: {p.returncode}")
+    if p.returncode:
+        sys.exit(p.stdout)
+
+
+def same(want, when):
+    back()
+    print(f"  {when}:")
+    if not compare(want, sums(ROOT)):
+        sys.exit(1)
+
+
+def pieces():
+    ev = engine("check", DEV)
+    return next(e for e in ev if e["event"] == "fragmentation")["files"]
+
+
+def volume():
+    ev = engine("list", "--all")
+    if any(e.get("mounted_at", "").upper().startswith("C:") for e in ev):
+        sys.exit("the drive of Windows is in the list")
+    return next(e for e in ev if e.get("device") == DEV)
+
+
+def one(fs, where):
+    vhd = os.path.join(where, f"{fs}.vhd")
+    make(vhd, FORMATS[fs])
+    fill(ROOT)
+    want = sums(ROOT)
+    v = volume()
+    if (v["fs"], v["label"], v["mounted_at"]) != (fs, "LAB", "V:\\") or not v["size"]:
+        sys.exit(f"list: {v}")
+    n = pieces()
+    print(f"  {n} files in pieces")
+    if not n:
+        sys.exit("nothing to do: the test proves nothing")
+
+    with open(f"{ROOT}/tiny.txt", encoding="ascii"):
+        ev = engine("defrag", "-y", DEV, rc=1)
+        if not any(e.get("code") == "busy" for e in ev):
+            sys.exit(f"with a file open: {ev}")
+    same(want, "refused with a file open")
+
+    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="300", XFDEFRAG_CRASH_TORN="1")
+    back()
+    engine("recover", "-y", DEV)
+    same(want, "cut and recovered")
+    chkdsk("after the recovery")
+
+    engine("defrag", "-y", "-c", DEV)
+    same(want, "defragmented")
+    if pieces():
+        sys.exit("there are still files in pieces")
+    chkdsk("after the defragmentation")
+
+    if fs != "NTFS":
+        src = os.path.join(where, "nueva.bin")
+        with open(src, "wb") as f:
+            f.write(random.Random(3).randbytes(30_000_001))
+        engine("copy", src, f"{DEV}:/carpeta con ñ")
+        back()
+        got = sums(ROOT)
+        want["carpeta con ñ/nueva.bin"] = sums(where)["nueva.bin"]
+        if not compare(want, got):
+            sys.exit(1)
+        # in the local time of this computer, as Windows reads it
+        if abs(os.path.getmtime(src) - os.path.getmtime(f"{ROOT}carpeta con ñ/nueva.bin")) > 2:
+            sys.exit("the date of the copy is another")
+        chkdsk("after the copy")
+
+    for to in FORMATS:
+        kind = "fat32" if to == "FAT" else to.lower()
+        label = LABEL.upper() if to == "FAT" else LABEL
+        engine("format", "-y", "--type", kind, "--label", label, DEV)
+        back()
+        v = volume()
+        if (v["fs"], v["label"]) != (to, label):
+            sys.exit(f"formatted as {to}: {v}")
+        chkdsk(f"formatted as {to}")
+        fill(ROOT, small=20, big=2)
+        now = sums(ROOT)
+        chkdsk(f"with files on {to}")
+        same(now, f"written by Windows on {to}")
+    diskpart(f"select vdisk file={vhd}", "detach vdisk")
+
+
+def main():
+    where = os.path.abspath(sys.argv[1])
+    os.makedirs(where, exist_ok=True)
+    for fs in FORMATS:
+        print(fs, flush=True)
+        one(fs, where)
+
+
+if __name__ == "__main__":
+    main()
