@@ -13,7 +13,8 @@ use crate::vol::{
     cl_busy, cl_off, cl_valid, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
     fatlink_prepare, node_cluster_at, node_find_extent, node_path, node_replace, step_commit,
     vol_alloc, vol_flush, vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol,
-    FS_EXFAT, FS_NTFS, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, NF_WHOLE, OWNER_NONE,
+    FS_EXFAT, FS_NTFS, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, NF_STUCK, NF_WHOLE,
+    OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
 use std::time::{Duration, Instant};
@@ -160,7 +161,7 @@ fn copy_data(
         let mut dc = dst.wrapping_add(l.wrapping_sub(lidx));
         let mut left = u64::from(e.len).min(valid_cl - u64::from(l)) as u32;
         while left != 0 {
-            if out::stopped() {
+            if out::stopped() && !v.hold_stop {
                 return MV_STOPPED;
             }
             let k = ((chunk / v.cs as usize) as u32).min(left);
@@ -205,7 +206,7 @@ pub fn vchunk_add(vc: &mut Vec<VChunk>, off: u64, buf: &[u8]) {
 pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
     chunk_buf(v);
     for c in vc {
-        if out::stopped() {
+        if out::stopped() && !v.hold_stop {
             return MV_STOPPED; // the step is rolled back; nothing changes
         }
         let cl = 2 + ((c.off - v.heap_off) / u64::from(v.cs)) as u32;
@@ -303,23 +304,28 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         for &(l, k) in &parts {
             let r = ntfs_prepare(v, ni, l, k, dst + (l - lidx), &mut Commit::default());
             if r == MV_NOSPACE {
-                v.nodes[ni as usize].flags |= NF_WHOLE;
+                v.nodes[ni as usize].flags |= NF_WHOLE | NF_STUCK;
             }
             if r != MV_OK {
                 return r;
             }
         }
     }
+    let together = v.nodes[ni as usize].ext.len() == 1;
+    let mut r = MV_OK;
     for (l, k) in parts {
-        let r = move_step(v, ni, l, k, dst + (l - lidx));
+        r = move_step(v, ni, l, k, dst + (l - lidx));
         if r == MV_NOSPACE {
-            v.nodes[ni as usize].flags |= NF_WHOLE;
+            v.nodes[ni as usize].flags |= NF_WHOLE | NF_STUCK;
         }
         if r != MV_OK {
-            return r;
+            break;
         }
+        // a file in one piece is not left in two because of a stop
+        v.hold_stop = together;
     }
-    MV_OK
+    v.hold_stop = false;
+    r
 }
 
 /// One step of `move_range`.
@@ -573,7 +579,7 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
         if g.flags & NF_MOVABLE == 0 || (pinned && (!p.relax || g.ext.len() != 1)) {
             return INF;
         }
-        if g.ext.len() > 1 && g.flags & NF_WHOLE != 0 {
+        if g.flags & NF_STUCK != 0 || (g.ext.len() > 1 && g.flags & NF_WHOLE != 0) {
             return INF;
         }
         if g.ext.len() == 1 {

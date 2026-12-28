@@ -1251,7 +1251,7 @@ impl<S: System> View<S> {
 
 /// Applies the same limit as the web's field with maxlength. Only the part of
 /// the typed or pasted text that fits is inserted, and the existing letters
-/// stay.
+/// stay, even if there are already too many of them.
 fn fitting(old: &str, new: &str, most: usize) -> String {
     let same = |(a, b): &(char, char)| a == b;
     let head = old.chars().zip(new.chars()).take_while(same).count();
@@ -1259,6 +1259,7 @@ fn fitting(old: &str, new: &str, most: usize) -> String {
     let tail = old.chars().rev().zip(new.chars().rev());
     let tail = tail.take_while(same).count().min(left.len() - head);
     let mut end = left.len() - tail; // of the new text
+    let most = most.max(old.encode_utf16().count());
     let long = |l: &[char]| l.iter().map(|c| c.len_utf16()).sum::<usize>() > most;
     while long(&left) {
         end = end.max(1) - 1;

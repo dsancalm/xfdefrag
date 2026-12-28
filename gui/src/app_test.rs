@@ -1054,6 +1054,14 @@ fn an_ntfs_drive_is_formatted_as_ntfs_unless_another_is_chosen() {
         asked.borrow()[1],
         format!("format -y --type ntfs --unit 4096 --label {name} /dev/sdb1")
     );
+
+    // exFAT takes 11: the name is shortened letter by letter, not at once
+    b.app.set_format_fs(crate::flow::FormatFs::ExFat);
+    b.app.set_format_label("ñ".repeat(20));
+    act.invoke_set_label("ñ".repeat(19).into());
+    assert_eq!(b.app.data().format_label, "ñ".repeat(19));
+    act.invoke_set_label("ñ".repeat(20).into());
+    assert_eq!(b.app.data().format_label, "ñ".repeat(19));
 }
 
 #[test]

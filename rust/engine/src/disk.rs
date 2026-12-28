@@ -889,7 +889,8 @@ fn fs_name(fs: i32) -> &'static str {
 }
 
 /// `disk_select_partition`: find the FAT/exFAT/NTFS filesystem (the whole
-/// device, or partition `partno` > 0, or the only FAT/exFAT/NTFS partition) and
+/// device, or partition `partno` > 0, or the only FAT/exFAT partition, or the
+/// only NTFS one if there is none of those) and
 /// set `base` (and `size` to the partition's end). 0, or -1 (reported).
 pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
@@ -930,6 +931,12 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
                 ioerr = p[k].err;
             }
         }
+    }
+    // The app cannot choose a partition of an image, so NTFS is only a candidate
+    // if there is no other one, as before it was supported.
+    let mut others = (0..n).filter(|&i| !p[i].esp && ![FS_UNKNOWN, FS_NTFS].contains(&p[i].fs));
+    if let (true, Some(i), None) = (cand > 1, others.next(), others.next()) {
+        (pick, cand) = (Some(i), 1);
     }
     let picked_unknown = pick.is_none_or(|k| p[k].fs == FS_UNKNOWN);
     if ioerr != 0
@@ -1321,6 +1328,18 @@ pub(crate) mod tests {
         assert_eq!(ev[0]["code"], "several_partitions");
         let (r, base, _, _) = select(&img, 2);
         assert_eq!((r, base), (0, 12000 * 512));
+        // With an NTFS one next to it, the only FAT one is still found: the app
+        // cannot ask which partition of an image to open.
+        mbr_entry(&mut img, 1, 0x07, 12000, 10000);
+        let ntfs = crate::format_ntfs::tests::volume(16 << 20, 512, 4096, &[]);
+        img[12000 * 512..12001 * 512].copy_from_slice(&ntfs[..512]);
+        for (no, at) in [(0, 100), (2, 12000)] {
+            let (r, base, _, ev) = select(&img, no);
+            assert_eq!((r, base), (0, at * 512), "{ev:?}");
+        }
+        // and the NTFS one, if it is alone
+        img[100 * 512..101 * 512].fill(0);
+        assert_eq!(select(&img, 0).1, 12000 * 512);
     }
 
     #[test]

@@ -78,6 +78,9 @@ pub const NF_WHOLE: u8 = 0x04;
 pub const NF_SELECTED: u8 = 0x08;
 /// defrag: defragmented in this run; do not disturb.
 pub const NF_PINNED: u8 = 0x10;
+/// NTFS: its list of runs did not fit when it was going to be moved; no other
+/// file counts on it leaving its place.
+pub const NF_STUCK: u8 = 0x20;
 
 /// C `sizeof v->label`: the most bytes of a label, with its NUL.
 pub const LABEL_SZ: usize = 96;
@@ -310,6 +313,8 @@ pub struct Vol {
     pub verify: bool,
     /// exFAT: never set NoFatChain (--keep-chains)
     pub keep_chains: bool,
+    /// a stop waits until the file being moved is whole again
+    pub hold_stop: bool,
 }
 
 impl Vol {

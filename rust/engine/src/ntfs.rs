@@ -781,8 +781,10 @@ pub fn ntfs_load(v: &mut Vol, b: &[u8]) -> i32 {
                 errmsg!("file record {} of the $MFT is damaged\n", me);
                 return -1;
             }
+            // 0: a file of its own. The records of $MFT, which is number 0, have
+            // its sequence number.
             let base = rd64(&r[32..]);
-            if base & 0xFFFF_FFFF_FFFF != 0 {
+            if base != 0 {
                 extra.push((base as u32, (base >> 48) as u16, f));
             } else if f.list {
                 spread.insert(me, f);
@@ -1228,6 +1230,12 @@ pub fn ntfs_prepare(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32, c: &mut C
     }
     protect(&mut new);
     if p.rec < v.nt.mirrored {
+        // what it has now, which may not be the same as in $MFT
+        old.resize(2 * rs as usize, 0);
+        new.extend_from_within(..);
+        if disk_read(&mut v.d, g.mirr + at, &mut old[rs as usize..]) < 0 {
+            return MV_ERR;
+        }
         to.push((g.mirr + at, rs));
     }
     let mut o = 0;
@@ -1236,7 +1244,7 @@ pub fn ntfs_prepare(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32, c: &mut C
         if commit_add_span(c, off, &old[r.clone()], &new[r]) < 0 {
             return MV_ERR;
         }
-        o = (o + l as usize) % rs as usize;
+        o += l as usize;
     }
     MV_OK
 }
@@ -1624,29 +1632,72 @@ pub(crate) mod tests {
         std::fs::remove_file(&p).unwrap();
     }
 
-    #[test]
-    fn a_file_in_two_parts_moves_whole_or_not_at_all() {
-        // Two parts of one stream, in a record that is full: the second one
-        // needs a longer list to move only its first half.
+    /// A volume with a file whose list of runs is in two parts, of 4 and 10
+    /// clusters, in a record without free space.
+    fn in_two_parts(second: u64) -> Vec<u8> {
         let parts = [TestFile {
             name: "parts.bin",
-            streams: vec![("", vec![(Some(2000), 4)]), ("", vec![(Some(2100), 10)])],
+            streams: vec![("", vec![(Some(2000), 4)]), ("", vec![(Some(second), 10)])],
         }];
         let mut img = volume(16 << 20, 512, UNIT, &parts);
         patch(&mut img, 32, AT_DATA, |r, at| {
             r[at[1] + 16..at[1] + 24].copy_from_slice(&4u64.to_le_bytes());
             r[at[1] + 24..at[1] + 32].copy_from_slice(&13u64.to_le_bytes());
+            // the first part has the size of the whole file
+            for size in [40, 48, 56] {
+                r[at[0] + size..at[0] + size + 8].copy_from_slice(&(14u64 << 12).to_le_bytes());
+            }
             wr32(&mut r[24..], 1024);
         });
+        img
+    }
+
+    fn node(v: &Vol, name: &str) -> u32 {
+        (1..v.nnodes())
+            .find(|&i| v.nodes[i as usize].name.as_deref() == Some(name))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_stop_does_not_leave_in_two_a_file_that_was_in_one_piece() {
+        let img = in_two_parts(2004);
+        let p = save("stop", &img);
+        let (mut before, mut during) = (0, 0);
+        for at in 0.. {
+            std::fs::write(&p, &img).unwrap();
+            let mut v = open(&p);
+            v.verify = true;
+            let ni = node(&v, "parts.bin");
+            crate::out::install(crate::out::Run::default());
+            crate::out::with_run(|r| r.stop_at_read = Some(at));
+            let r = crate::defrag::move_range(&mut v, ni, 0, 14, 3000);
+            let stopped = crate::out::stopped();
+            crate::out::uninstall();
+            let ext = &v.nodes[ni as usize].ext;
+            assert_eq!(ext.len(), 1, "stopped at read {at}: {ext:?}");
+            if !stopped {
+                break; // it ended before that read
+            }
+            assert_eq!(ext[0].pstart, if r == MV_OK { 3000 } else { 2002 });
+            *(if r == MV_OK { &mut during } else { &mut before }) += 1;
+        }
+        assert!(before > 0 && during > 0, "{before} {during}");
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_file_in_two_parts_moves_whole_or_not_at_all() {
+        // The second part needs a longer list to move only its first half.
+        let img = in_two_parts(2100);
         let p = save("parts", &img);
         let mut v = open(&p);
-        let ni = (1..v.nnodes())
-            .find(|&i| v.nodes[i as usize].name.as_deref() == Some("parts.bin"))
-            .unwrap();
+        let ni = node(&v, "parts.bin");
         assert_eq!(ntfs_split(&v, ni, 0, 9), [(0, 4), (4, 5)]);
         let r = crate::defrag::move_range(&mut v, ni, 0, 9, 3002);
         assert_eq!(r, MV_NOSPACE);
         assert!(std::fs::read(&p).unwrap() == img, "nothing was moved");
+        // no other file counts on its leaving its place
+        assert_ne!(v.nodes[ni as usize].flags & crate::vol::NF_STUCK, 0);
         // what does fit moves
         assert_eq!(crate::defrag::move_range(&mut v, ni, 0, 14, 3002), MV_OK);
         std::fs::remove_file(&p).unwrap();
@@ -1727,5 +1778,103 @@ pub(crate) mod tests {
         assert!(std::fs::read(&p).unwrap() == before);
         std::fs::remove_file(&p).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_journal_keeps_what_each_copy_of_a_record_really_had() {
+        // Recovery refuses a volume with anything else in the place of a step.
+        // With clusters of 64 KiB, $MFTMirr has records of the user's files.
+        let unit = 64 << 10;
+        let file = [TestFile {
+            name: "a.bin",
+            streams: vec![("", vec![(Some(300), 1), (Some(310), 1)])],
+        }];
+        let mut img = volume(32 << 20, 512, unit, &file);
+        let mirr = (rd64(&img[56..]) * u64::from(unit)) as usize;
+        img[mirr + 32 * 1024 + 200] ^= 1;
+        let p = save("mirror", &img);
+        let mut v = open(&p);
+        assert_eq!(v.nt.mirrored, 64);
+        let (ni, mut c) = (node(&v, "a.bin"), Commit::default());
+        assert_eq!(ntfs_prepare(&mut v, ni, 0, 2, 402, &mut c), MV_OK);
+        assert_eq!(c.s.len(), 2);
+        for s in &c.s {
+            assert!(s.before == img[s.off as usize..][..1024], "at {}", s.off);
+        }
+        assert!(c.s[0].after == c.s[1].after);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn the_file_table_may_be_in_pieces_itself() {
+        // On an old and full drive, its list of runs needs more records. They
+        // say that they belong to record 0, which is also the number that the
+        // records of the other files have there.
+        // (a size of its own: the journals of two equal volumes are the same)
+        let mut img = volume(40 << 20, 512, UNIT, &files());
+        let mft = rd64(&img[48..]) as usize * UNIT as usize;
+        let old = record(&img, 0);
+        let all = attrs(&old).unwrap();
+        let data = all.iter().find(|a| a.ty == AT_DATA).unwrap();
+        let [(Some(lcn), n)] = data.runs().unwrap()[..] else {
+            panic!("$MFT is not in one piece");
+        };
+        let half = n / 2;
+        // the attribute with [lo, end) of the runs
+        let part = |lo: u64, end: u64| {
+            let mut b = data.b[..64].to_vec();
+            b[16..24].copy_from_slice(&lo.to_le_bytes());
+            b[24..32].copy_from_slice(&(end - 1).to_le_bytes());
+            wr16(&mut b[32..], 64);
+            b.extend(encode_runs(&[(Some(lcn + lo), end - lo)]));
+            b.resize(b.len().next_multiple_of(8), 0);
+            let len = b.len() as u32;
+            wr32(&mut b[4..], len);
+            b
+        };
+        // $ATTRIBUTE_LIST, only with the second part: in record 24
+        let mut list = vec![0u8; 24 + 32];
+        for (at, x) in [(0, AT_LIST), (4, 56), (16, 32), (24, AT_DATA)] {
+            wr32(&mut list[at..], x);
+        }
+        for (at, x) in [(14, 99), (20, 24), (28, 32), (40, 24), (46, 1), (48, 7)] {
+            wr16(&mut list[at..], x);
+        }
+        list[31] = 26;
+        list[32..40].copy_from_slice(&half.to_le_bytes());
+        let mut build = |no: usize, base: u64, body: &[Vec<u8>]| {
+            let start = usize::from(rd16(&old[20..]));
+            let mut r = old[..start].to_vec();
+            r[32..40].copy_from_slice(&base.to_le_bytes());
+            body.iter().for_each(|b| r.extend(b));
+            r.extend(AT_END.to_le_bytes());
+            r.resize(r.len().next_multiple_of(8), 0);
+            let used = r.len() as u32;
+            wr32(&mut r[24..], used);
+            r.resize(1024, 0);
+            protect(&mut r);
+            img[mft + no * 1024..][..1024].copy_from_slice(&r);
+        };
+        let mut second = part(half, n);
+        wr16(&mut second[14..], 7);
+        build(24, 1 << 48, &[second]);
+        let mut first: Vec<Vec<u8>> = Vec::new();
+        for a in &all {
+            first.push(if a.ty == AT_DATA {
+                part(0, half)
+            } else {
+                a.b.to_vec()
+            });
+        }
+        first.insert(1, list);
+        build(0, 0, &first);
+        let p = save("mft", &img);
+        for args in [&["check"][..], &["defrag", "-y"], &["check"]] {
+            let args = [args, &[p.to_str().unwrap()]].concat();
+            let (rc, evs) = engine(&args);
+            assert_eq!(rc, 0, "{args:?}: {evs:?}");
+            assert_eq!(ev(&evs, "info")["files"], 3);
+        }
+        std::fs::remove_file(&p).unwrap();
     }
 }
