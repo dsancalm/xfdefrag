@@ -67,6 +67,9 @@ function Get-Map {
     [System.Convert]::ToBase64String([System.Security.Cryptography.SHA256]::HashData($m.ToArray()))
 }
 
+# Whether others can use the drive. Test-Path fails on one that is locked.
+function Free { [System.IO.Directory]::Exists('V:\') }
+
 trap { $_.ScriptStackTrace | Out-Host; if ($win -and -not $proc.HasExited) { Save-Window 'failed' }; break }
 
 Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable before
@@ -109,7 +112,7 @@ Press 'LAB'
 Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
 Start-Sleep 1
 Save-Window '2-analysis'
-if (Test-Path V:\) { throw 'the drive is open and others can use it' }
+if (Free) { throw 'the drive is open and others can use it' }
 Press 'Defragment…'
 Press 'Defragment now'
 Wait-For 'the job' { Find 'Stop' } | Out-Null
@@ -117,7 +120,8 @@ Wait-For 'the job' { Find 'Stop' } | Out-Null
 # the map is drawn while the job runs
 $maps = @{}
 for ($i = 0; -not (Find 'No files in pieces') -and $i -lt 600; $i++) {
-    if (Find 'Cluster map of the drive') { $maps[(Get-Map)] = 1 }
+    # the screen may change in between
+    try { if (Find 'Cluster map of the drive') { $maps[(Get-Map)] = 1 } } catch [System.Windows.Automation.ElementNotAvailableException] {}
     if ($i -eq 2) { Save-Window '3-working' }
     Start-Sleep -Milliseconds 100
 }
@@ -127,7 +131,7 @@ Wait-For 'the result' { Find 'No files in pieces' } 120 | Out-Null
 Start-Sleep 1
 Save-Window '4-result'
 Press 'Drives'
-Wait-For 'the drive, back in Windows' { Test-Path V:\ } | Out-Null
+Wait-For 'the drive, back in Windows' { Free } | Out-Null
 Wait-For 'the list' { Find 'LAB' } | Out-Null
 
 Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable after
@@ -139,6 +143,6 @@ Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
 $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
 if (-not $proc.WaitForExit(20000)) { throw 'the app did not close' }
 if ($proc.ExitCode) { throw "the app ended with $($proc.ExitCode)" }
-if (-not (Test-Path V:\)) { throw 'the drive did not go back to Windows' }
+if (-not (Free)) { throw 'the drive did not go back to Windows' }
 chkdsk V: /f /x
 if ($LASTEXITCODE) { throw "chkdsk: $LASTEXITCODE" }
