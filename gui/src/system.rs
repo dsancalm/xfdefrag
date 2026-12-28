@@ -415,10 +415,13 @@ pub fn open_repo() {
     } else {
         &[&["xdg-open"], &["gio", "open"]]
     };
+    // on Windows, a program of that name in the folder of the app would go first
+    let from = std::env::var_os("SystemRoot").filter(|_| cfg!(windows));
+    let from = std::path::PathBuf::from(from.unwrap_or_default());
     std::thread::spawn(move || {
         // the next one only if this one is not installed
         with.iter().any(|open| {
-            std::process::Command::new(open[0])
+            std::process::Command::new(from.join(open[0]))
                 .args(&open[1..])
                 .arg("https://github.com/dsancalm/xfdefrag")
                 .status()

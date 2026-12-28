@@ -2463,6 +2463,7 @@ mod u2_tests {
         let img = temp_img("stop-read", &fat32_image());
         let f = OpenOptions::new().write(true).open(&img.0).expect("open");
         f.set_len(2 << 30).expect("grow");
+        drop(f); // on Windows nobody else can have it open to write
         let p = img.0.to_str().unwrap_or("");
         let format = ["format", "-y", "--type", "exfat", "--unit", "1024", p];
         assert_eq!(stopped_at(&format, None, false).0, 0);
@@ -2536,8 +2537,9 @@ mod u2_tests {
     fn a_stop_after_the_file_under_way_loses_nothing_of_what_was_copied() {
         for fs in ["exfat", "fat32"] {
             let img = temp_img(&format!("stop-after-{fs}"), &fat32_image());
-            let f = OpenOptions::new().write(true).open(&img.0).expect("open");
-            f.set_len(72 << 20).expect("grow");
+            // on Windows nobody else can have it open to write during a run
+            let open = || OpenOptions::new().write(true).open(&img.0).expect("open");
+            open().set_len(72 << 20).expect("grow");
             let p = img.0.to_str().unwrap_or("");
             let jdir = std::env::temp_dir().join(format!("xfd-{fs}-{}", std::process::id()));
             let j = jdir.to_str().unwrap_or("");
@@ -2564,7 +2566,7 @@ mod u2_tests {
             let before = places();
             let mut kept = std::collections::BTreeSet::new();
             for at in 0.. {
-                crate::plat::plat_write_at(&f, &raw, 0).expect("write image");
+                crate::plat::plat_write_at(&open(), &raw, 0).expect("write image");
                 install(Run::default());
                 with_run(|r| (r.stop_at_read, r.stop_gently) = (Some(at), true));
                 let args = ["defrag", "-y", "--consolidate", "--journal-dir", j, p];

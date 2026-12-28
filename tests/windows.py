@@ -158,6 +158,11 @@ def one(fs, where):
 
     # a format that is cut can be done again: the drive is still in the list
     engine("format", "-y", "--type", "exfat", DEV, rc=99, XFDEFRAG_CRASH_AFTER="3")
+    time.sleep(1)
+    try:
+        os.listdir(ROOT)
+    except OSError as e:
+        print(f"  format cut on NTFS: {e}", flush=True)
     print(f"  format cut on NTFS: in the list as {volume()['fs']}")
     engine("format", "-y", "--type", "exfat", DEV)
     back()

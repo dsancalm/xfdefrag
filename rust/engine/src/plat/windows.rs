@@ -19,21 +19,21 @@ use std::time::Duration;
 
 use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
-    DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_DISK_FULL,
-    ERROR_FILE_ENCRYPTED, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE,
-    ERROR_INVALID_NAME, ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND,
-    ERROR_SHARING_VIOLATION, ERROR_UNRECOGNIZED_VOLUME, ERROR_WRITE_PROTECT, GENERIC_READ,
-    GENERIC_WRITE, INVALID_HANDLE_VALUE,
+    DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_DISK_CORRUPT,
+    ERROR_DISK_FULL, ERROR_FILE_CORRUPT, ERROR_FILE_ENCRYPTED, ERROR_FILE_NOT_FOUND,
+    ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE, ERROR_INVALID_NAME, ERROR_IO_PENDING,
+    ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_UNRECOGNIZED_VOLUME,
+    ERROR_WRITE_PROTECT, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
 use windows_sys::Win32::Storage::FileSystem::{
     BusType1394, BusTypeMmc, BusTypeNvme, BusTypeSd, BusTypeUsb, FindFirstVolumeW, FindNextVolumeW,
     FindVolumeClose, GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW,
     GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
-    LockFileEx, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, LOCKFILE_EXCLUSIVE_LOCK,
-    LOCKFILE_FAIL_IMMEDIATELY, PARTITION_BASIC_DATA_GUID, PARTITION_MSFT_RECOVERY_GUID,
-    PARTITION_SYSTEM_GUID,
+    LockFileEx, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+    LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, PARTITION_BASIC_DATA_GUID,
+    PARTITION_MSFT_RECOVERY_GUID, PARTITION_SYSTEM_GUID,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::Ioctl::{
@@ -296,7 +296,13 @@ pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
 pub fn plat_open(d: &Disk, mode: i32) -> Result<File> {
     let rw = mode == DISK_RW;
     if !d.is_dev {
-        return OpenOptions::new().read(true).write(rw).open(&d.path);
+        // no other program writes on it meanwhile, such as one that mounts it
+        let share = if rw { 0 } else { FILE_SHARE_WRITE };
+        return OpenOptions::new()
+            .read(true)
+            .write(rw)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE | share)
+            .open(&d.path);
     }
     if rw {
         plat_open_volume(&d.spec)
@@ -628,6 +634,15 @@ struct Info {
     flags: u32,
 }
 
+/// Whether a volume gives the error `e` because Windows does not know its file
+/// system, or finds it too damaged to mount it.
+pub fn plat_is_raw(e: &Error) -> bool {
+    matches!(
+        e.raw_os_error().map(|e| e as u32),
+        Some(ERROR_UNRECOGNIZED_VOLUME | ERROR_FILE_CORRUPT | ERROR_DISK_CORRUPT)
+    )
+}
+
 /// What Windows says of the volume mounted at `root` ("E:\"), None if it cannot
 /// read it. "RAW" is its own word for one without a file system it knows, such as
 /// one whose format was cut.
@@ -647,8 +662,7 @@ fn volume_info(root: &str) -> Option<Info> {
         )
     };
     if ok == 0 {
-        let raw = Error::last_os_error().raw_os_error() == Some(ERROR_UNRECOGNIZED_VOLUME as i32);
-        return raw.then(|| Info {
+        return plat_is_raw(&Error::last_os_error()).then(|| Info {
             label: String::new(),
             fs: "RAW".into(),
             flags: 0,
@@ -793,22 +807,23 @@ fn is_system_partition(p: &PARTITION_INFORMATION_EX) -> bool {
 }
 
 /// Those that Windows formats, so that one of Linux is not taken for a drive to
-/// format again.
+/// format again. A stick without partitions is a volume from its first byte.
 fn is_data_partition(p: &PARTITION_INFORMATION_EX) -> bool {
-    match p.PartitionStyle {
-        PARTITION_STYLE_MBR => {
-            // SAFETY: as in is_system_partition.
-            let m = unsafe { p.Anonymous.Mbr };
-            // FAT12, FAT16 and FAT32, or exFAT and NTFS
-            matches!(m.PartitionType, 1 | 4 | 6 | 7 | 0x0B | 0x0C | 0x0E)
+    p.StartingOffset == 0
+        || match p.PartitionStyle {
+            PARTITION_STYLE_MBR => {
+                // SAFETY: as in is_system_partition.
+                let m = unsafe { p.Anonymous.Mbr };
+                // FAT12, FAT16 and FAT32, or exFAT and NTFS
+                matches!(m.PartitionType, 1 | 4 | 6 | 7 | 0x0B | 0x0C | 0x0E)
+            }
+            PARTITION_STYLE_GPT => {
+                // SAFETY: as above.
+                let g = unsafe { p.Anonymous.Gpt };
+                same_guid(&g.PartitionType, &PARTITION_BASIC_DATA_GUID)
+            }
+            _ => false,
         }
-        PARTITION_STYLE_GPT => {
-            // SAFETY: as above.
-            let g = unsafe { p.Anonymous.Gpt };
-            same_guid(&g.PartitionType, &PARTITION_BASIC_DATA_GUID)
-        }
-        _ => false,
-    }
 }
 
 /// The size of the volume mounted at `root` as its file system counts it.
@@ -865,7 +880,9 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
         let part: Option<PARTITION_INFORMATION_EX> =
             ioctl::<(), _>(&f, IOCTL_DISK_GET_PARTITION_INFO_EX, None).ok();
         if part.as_ref().is_some_and(is_system_partition)
-            || fstype == "RAW" && !part.as_ref().is_some_and(is_data_partition)
+            || fstype == "RAW" && !part.as_ref().is_none_or(is_data_partition)
+            || device_number(&f).is_none()
+        // not a plain partition: see plat_adopt
         {
             continue;
         }

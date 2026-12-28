@@ -19,8 +19,8 @@ use slint::winit_030::winit::window::Window;
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_CANCELLED,
-    ERROR_FILE_ENCRYPTED, ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER, ERROR_UNRECOGNIZED_VOLUME,
-    HWND, LPARAM, LRESULT, WPARAM,
+    ERROR_FILE_ENCRYPTED, ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER, HWND, LPARAM, LRESULT,
+    WPARAM,
 };
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
@@ -43,7 +43,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, WM_ENDSESSION, WNDPROC,
 };
 use xfdefrag_engine::plat::{
-    plat_dev_path, plat_device_of, plat_dismount, plat_errno, plat_open_volume, plat_read_at,
+    plat_dev_path, plat_device_of, plat_dismount, plat_errno, plat_is_raw, plat_open_volume,
+    plat_read_at,
 };
 
 use crate::system::AppState;
@@ -84,7 +85,9 @@ pub fn opener() -> Option<i32> {
 /// Opens `dev` and gives the handle to the process `app`: its number there.
 fn give(dev: &str, app: &str) -> Io<i32> {
     let bad = || Error::from_raw_os_error(ERROR_INVALID_PARAMETER as i32);
-    let app = app.parse().ok().filter(|_| is_device(dev));
+    // only the names that the app uses, never a whole disk
+    let volume = is_device(dev) && !dev.starts_with(r"\\.\");
+    let app = app.parse().ok().filter(|_| volume);
     let app = app.ok_or_else(bad)?;
     let volume = plat_open_volume(dev)?;
     reach_other_users();
@@ -304,10 +307,7 @@ impl Held {
 /// (a format that was cut) is there too.
 fn back(dev: &str) -> bool {
     let found = std::fs::metadata(format!(r"{dev}\"));
-    found.map_or_else(
-        |e| e.raw_os_error() == Some(ERROR_UNRECOGNIZED_VOLUME as i32),
-        |_| true,
-    )
+    found.map_or_else(|e| plat_is_raw(&e), |_| true)
 }
 
 /// Asking for a drive that has been taken out gives an error, instead of a
