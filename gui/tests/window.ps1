@@ -21,6 +21,7 @@ function Wait-For([string] $what, [scriptblock] $cond, [int] $seconds = 30) {
         if ($v) { return $v }
         Start-Sleep -Milliseconds 50
     } while ((Get-Date) -lt $end)
+    if (-not $win) { throw "waited for: $what" }
     Save-Window 'failed'
     $all = $win.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
     $all | ForEach-Object { try { "$($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } catch {} } | Out-Host
@@ -73,9 +74,11 @@ Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $
 function Start-App {
     $script:proc = Start-Process $App -PassThru
     $script:win = $null
-    $same = [System.Windows.Automation.PropertyCondition]::new($UI::ProcessIdProperty, $proc.Id)
+    # by its title too: the event loop has a window of its own
+    $same = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($UI::ProcessIdProperty, $proc.Id),
+        [System.Windows.Automation.PropertyCondition]::new($UI::NameProperty, 'XFDefrag'))
     $script:win = Wait-For 'the window' { $UI::RootElement.FindFirst($Scope::Children, $same) }
-    Wait-For 'the title' { $win.Current.Name -eq 'XFDefrag' } | Out-Null
     # a virtual disk is not a removable one
     $can = [System.Windows.Automation.PropertyCondition]::new($UI::IsTogglePatternAvailableProperty, $true)
     $box = Wait-For 'the switch' { $win.FindAll($Scope::Descendants, $can) | Where-Object { "$($_.Current.Name)".Contains('Also show non-removable disks') } | Select-Object -First 1 }
