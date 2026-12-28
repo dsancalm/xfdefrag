@@ -478,7 +478,9 @@ Consequences: `rust/eq` no lo cubre, porque la v1.3.0 no lo tiene. Lo cubren las
 pasa a bloques de 1024 clústeres (`util::Owners`), porque un volumen NTFS tiene más clústeres que uno exFAT del mismo
 tamaño. No están probados los archivos comprimidos por el sistema (*CompactOS*) ni los volúmenes con deduplicación. Sus
 datos están en flujos normales, que se mueven sin interpretarlos. Como en exFAT, un corte en las primeras o en las últimas
-escrituras, con el diario del ordenador perdido, deja la unidad sucia y sin diario, con los archivos intactos.
+escrituras, con el diario del ordenador perdido, deja la unidad sucia y sin diario, con los archivos intactos. Si el corte
+cae entre las dos copias de la marca de sucio, `check` lo avisa como una ejecución interrumpida y `recover` las iguala,
+porque ntfs-3g no monta un volumen cuyo `$MFTMirr` es distinto. La unidad sigue sucia.
 
 ## ADR-033: `format` también crea NTFS, con código propio
 Status: accepted (2026-12-28)
@@ -491,7 +493,9 @@ quepa. No se ofrecen los de más de 64 KB, que solo lee Windows. La carpeta raí
 unidad se usará en varios equipos. La zona de arranque se escribe al final, como en los demás, y su copia va en el último
 sector. `$MFT` empieza con 256 registros y tiene detrás el espacio libre donde crecer. Si la unidad ya era NTFS, antes de
 nada se borra el primer registro de su `$MFT` y el de su copia: esa tabla puede estar lejos de lo que se escribe, y un
-corte dejaría a la vista los archivos antiguos con parte de sus datos sobrescrita.
+corte dejaría a la vista los archivos antiguos con parte de sus datos sobrescrita. El arranque antiguo pasa a apuntar a
+una tabla sin archivos, en una zona que el formato no escribe, para que el sistema siga viendo un NTFS y la unidad no
+desaparezca de la lista tras un corte.
 Consequences: `chkdsk` revisa en la CI un volumen de cada tamaño de clúster, recién formateado y con archivos.
 
 ## ADR-034: Windows, con el volumen bloqueado y un solo `.exe`

@@ -291,8 +291,8 @@ fn set_chain_mode(v: &mut Vol, ni: u32, nofat: bool) -> i32 {
 
 /// `move_range`: move logical clusters [lidx, lidx+n) of node `ni` to `dst`
 /// as one journaled step, or on NTFS as one per file record that says where
-/// they are, with all the data copied before the first of them. MV_*; MV_NOSPACE only on NTFS, when the new list of runs does not
-/// fit in its record.
+/// they are, with all the data copied before the first of them. MV_*;
+/// MV_NOSPACE only on NTFS, when the new list of runs does not fit in its record.
 pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     if v.fs != FS_NTFS {
         return move_step(v, ni, lidx, n, dst, false);

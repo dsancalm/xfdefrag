@@ -14,11 +14,10 @@
 //! can leave an exFAT the system does not see; its backup region is
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format). An old NTFS, whose table can be
-//! anywhere, loses the first record of that table before anything else is
-//! written.
+//! anywhere, is left without files before anything else is written.
 
-use crate::disk::disk_write_quiet;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
+use crate::disk::{disk_read_quiet, disk_write_quiet};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
 use crate::format_ntfs::{ntfs_plan, ntfs_used};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
@@ -501,21 +500,57 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     p
 }
 
-/// If the old volume is NTFS, its file table can be far from what is written
-/// now: without this, a run cut short would leave every old file listed, with
-/// the clusters of some of them overwritten. Its first record keeps only the mark
-/// by which the system knows that this is NTFS (libblkid looks at it), so that the
-/// drive can be listed and formatted again. A damaged one must not prevent the
-/// format, so what cannot be written is left as it is.
-fn forget_ntfs(d: &mut Disk, old: &Boot) {
-    if old.fs == FS_NTFS {
-        let mut r = vec![0u8; old.rec as usize];
-        r[..4].copy_from_slice(b"FILE");
-        for at in [old.mft, old.mirr] {
-            let _ = disk_write_quiet(d, at, &r);
-        }
-        disk_sync(d);
+/// If the old volume is NTFS, its file table can be far from what `p` writes:
+/// without this, a run cut short would leave every old file listed, with the
+/// clusters of some of them overwritten. And if it is not far, nothing would say
+/// that this is NTFS, and the drive could not be listed to format it again. So
+/// the boot sector is left looking at a table with no files, which has only the
+/// marks that libblkid looks for, where `p` writes nothing. A damaged volume must
+/// not prevent the format, so what cannot be written is left as it is.
+fn forget_ntfs(d: &mut Disk, old: &Boot, p: &Plan) {
+    if old.fs != FS_NTFS {
+        return;
     }
+    let rec = old.rec as usize;
+    let mut table = vec![0u8; 4 * rec];
+    // $MFT itself and $Volume
+    for no in [0, 3] {
+        table[no * rec..][..4].copy_from_slice(b"FILE");
+    }
+    // the copy of the boot sector still looks at the old one
+    for at in [old.mft, old.mirr] {
+        let _ = disk_write_quiet(d, at, &table[..rec]);
+    }
+    disk_sync(d);
+
+    let cs = u64::from(old.cs);
+    let len = table.len() as u64;
+    let data = p.data.iter().map(|(at, b)| (*at, b.len() as u64));
+    let mut used: Vec<(u64, u64)> = p.zero.iter().chain(&p.ones).copied().collect();
+    used.extend(data.chain([(0, p.first.len() as u64)]));
+    let free = |at: u64| {
+        at + len <= u64::from(old.ncl) * cs
+            && used.iter().all(|&(o, l)| at + len <= o || o + l <= at)
+    };
+    let Some(at) = used
+        .iter()
+        .map(|&(o, l)| (o + l).next_multiple_of(cs))
+        .find(|&at| free(at))
+    else {
+        return;
+    };
+    let mut boot = vec![0u8; old.ss as usize];
+    if disk_write_quiet(d, at, &table).is_err()
+        || disk_sync(d) < 0
+        || disk_read_quiet(d, 0, &mut boot).is_err()
+    {
+        return;
+    }
+    for field in [48, 56] {
+        boot[field..field + 8].copy_from_slice(&(at / cs).to_le_bytes());
+    }
+    let _ = disk_write_quiet(d, 0, &boot);
+    disk_sync(d);
 }
 
 /// Writes `p` on `d`: what is filled, then the rest, a barrier, the head, a
@@ -778,7 +813,7 @@ fn format_volume(
         kind.name(),
         unit >> 10
     );
-    forget_ntfs(d, &old);
+    forget_ntfs(d, &old, &plan);
     if write_plan(d, &plan) < 0 {
         return EXIT_ERR;
     }
@@ -1411,18 +1446,51 @@ pub(crate) mod tests {
     fn a_format_that_is_cut_does_not_leave_the_old_ntfs_files_listed() {
         // Their table is not where the new one is written, and by then their
         // clusters may already be overwritten.
-        let l = layout(Kind::Ntfs, 64 << 20, 512, 4096).unwrap();
-        let img = image_of(&ntfs_plan(&l, &[], 1, 0, 1), 64 << 20);
+        let l = layout(Kind::Ntfs, 80 << 20, 512, 4096).unwrap();
+        let img = image_of(&ntfs_plan(&l, &[], 1, 0, 1), 80 << 20);
         let p =
             std::env::temp_dir().join(format!("xfdefrag-format-{}-old.img", std::process::id()));
         std::fs::write(&p, &img).unwrap();
         let dev = p.to_str().unwrap();
         assert_eq!(engine(&["check", dev]).0, 0);
-        let mut d = crate::disk::tests::open(&p, DISK_RW);
-        forget_ntfs(&mut d, &boot_parse(&img[..4096]));
-        disk_close(&mut d);
-        let (rc, evs) = engine(&["check", dev]);
-        assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+        // mkntfs puts the table at the start, where the new ones go
+        let g = boot_parse(&img[..4096]);
+        let mut early = img.clone();
+        early.copy_within(g.mft as usize..g.mft as usize + 64 * 1024, 16 << 10);
+        early[48..56].copy_from_slice(&4u64.to_le_bytes());
+        for img in [&img, &early] {
+            for kind in [Kind::Ntfs, Kind::Exfat, Kind::Fat32] {
+                std::fs::write(&p, img).unwrap();
+                let l = layout(
+                    kind,
+                    80 << 20,
+                    512,
+                    default_unit(kind, 80 << 20, 512).unwrap(),
+                );
+                let l = l.unwrap();
+                let mut plan = match kind {
+                    Kind::Ntfs => ntfs_plan(&l, &[], 2, 0, 1),
+                    Kind::Exfat => exfat_plan(&l, &[], 2, 0),
+                    Kind::Fat32 => fat32_plan(&l, None, 2, 0),
+                };
+                let mut d = crate::disk::tests::open(&p, DISK_RW);
+                forget_ntfs(&mut d, &boot_parse(&img[..4096]), &plan);
+                // all but the head
+                plan.first.clear();
+                assert_eq!(write_plan(&mut d, &plan), 0);
+                disk_close(&mut d);
+                let (rc, evs) = engine(&["check", dev]);
+                assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+                // libblkid looks for these, and the app lists what it knows
+                let now = std::fs::read(&p).unwrap();
+                let g = boot_parse(&now[..4096]);
+                assert_eq!(g.fs, FS_NTFS);
+                for no in [0, 3] {
+                    let at = (g.mft + no * u64::from(g.rec)) as usize;
+                    assert_eq!(&now[at..at + 4], b"FILE", "{kind:?}, record {no}");
+                }
+            }
+        }
         // it can be formatted again
         assert_eq!(engine(&["format", "-y", "--type", "ntfs", dev]).0, 0);
         assert_eq!(engine(&["check", dev]).0, 0);

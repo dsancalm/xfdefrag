@@ -13,8 +13,8 @@ use crate::disk::{
 use crate::exfat::exfat_load_upcase;
 use crate::journal::{
     journal_end, journal_finish, journal_recover, journal_start, journal_status, JD_APPLY_DRIVE,
-    JD_APPLY_HOST, JD_INCOMPLETE, JD_STALE, JD_UNREADABLE, JR_DONE, JR_ERR, JR_NEEDS_FSCK, JR_NONE,
-    JR_UNCONFIRMED,
+    JD_APPLY_HOST, JD_HALF_MARKED, JD_INCOMPLETE, JD_STALE, JD_UNREADABLE, JR_DONE, JR_ERR,
+    JR_NEEDS_FSCK, JR_NONE, JR_UNCONFIRMED,
 };
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_RECOVER, EXIT_STOPPED, EXIT_USAGE};
 use crate::plat::{list_volumes, plat_is_root, plat_list_hint};
@@ -255,7 +255,7 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
                 return false;
             }
         }
-        JD_APPLY_HOST | JD_APPLY_DRIVE => {}
+        JD_APPLY_HOST | JD_APPLY_DRIVE | JD_HALF_MARKED => {}
         _ => return false,
     }
     if st.dirty {
