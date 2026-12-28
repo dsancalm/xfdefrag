@@ -102,7 +102,7 @@ def one(fs, where):
             sys.exit(f"with a file open: {ev}")
     same(want, "refused with a file open")
 
-    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="300", XFDEFRAG_CRASH_TORN="1")
+    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="60", XFDEFRAG_CRASH_TORN="1")
     back()
     engine("recover", "-y", DEV)
     windows_writes(want, "after 1.bin")
@@ -135,7 +135,7 @@ def one(fs, where):
     os.mkdir(f"{ROOT}more")
     fill(f"{ROOT}more", small=20, big=4)
     want = sums(ROOT)
-    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="150")
+    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="30")
     windows_writes(want, "after 3.bin")
     same(want, "killed and then used")
 
