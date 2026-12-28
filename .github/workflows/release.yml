@@ -213,6 +213,8 @@ jobs:
           $dlls = & $dumpbin /dependents $env:FILE | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches.Groups[1].Value }
           $dlls
           if (-not $dlls -or $dlls -match '^(vcruntime|msvcp|api-ms-win-crt)') { throw 'it needs the C library of Microsoft' }
+          # and never from the folder it is in (gui/.cargo/config.toml)
+          if (-not (& $dumpbin /loadconfig $env:FILE | Select-String '^\s+0?800 Dependent Load Flag')) { throw 'it takes libraries from its folder' }
           $dlls | Where-Object { $_ -notlike 'api-ms-win-*' } | ForEach-Object { Get-Item "$env:SystemRoot\System32\$_" } | Out-Null
           $info = (Get-Item $env:FILE).VersionInfo
           if ("$($info.ProductName) $($info.ProductVersion)" -ne "XFDefrag $env:VERSION") { throw "it says $info" }

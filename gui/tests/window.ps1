@@ -67,17 +67,36 @@ function Get-Map {
 }
 
 Get-ChildItem V:\ -Recurse -File | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } | Set-Variable before
-$proc = Start-Process $App -PassThru
-$win = $null
-$same = [System.Windows.Automation.PropertyCondition]::new($UI::ProcessIdProperty, $proc.Id)
-$win = Wait-For 'the window' { $UI::RootElement.FindFirst($Scope::Children, $same) }
-Wait-For 'the title' { $win.Current.Name -eq 'XFDefrag' } | Out-Null
 
-# a virtual disk is not a removable one
-$box = Wait-For 'the switch' { Find 'Also show non-removable disks' }
-$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-Wait-For 'the drive' { Find 'LAB' } | Out-Null
-Start-Sleep 1
+function Start-App {
+    $script:proc = Start-Process $App -PassThru
+    $script:win = $null
+    $same = [System.Windows.Automation.PropertyCondition]::new($UI::ProcessIdProperty, $proc.Id)
+    $script:win = Wait-For 'the window' { $UI::RootElement.FindFirst($Scope::Children, $same) }
+    Wait-For 'the title' { $win.Current.Name -eq 'XFDefrag' } | Out-Null
+    # a virtual disk is not a removable one
+    $box = Wait-For 'the switch' { Find 'Also show non-removable disks' }
+    $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Wait-For 'the drive' { Find 'LAB' } | Out-Null
+    Start-Sleep 1
+}
+
+# The user signs out in the middle of a job: it stops in order, with nothing to
+# repair afterwards.
+Add-Type -Namespace Win -Name Msg -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+Start-App
+Press 'LAB'
+Press 'Defragment…'
+Press 'Defragment now'
+Wait-For 'the job' { Find 'Stop' } | Out-Null
+$end = 0x16    # WM_ENDSESSION
+[Win.Msg]::PostMessageW([IntPtr] $win.Current.NativeWindowHandle, $end, 1, 0) | Out-Null
+if (-not $proc.WaitForExit(20000)) { throw 'the app did not end with the session' }
+if ($proc.ExitCode) { throw "at the end of the session: $($proc.ExitCode)" }
+chkdsk V:
+if ($LASTEXITCODE) { throw "chkdsk after the end of the session: $LASTEXITCODE" }
+
+Start-App
 Save-Window '1-drives'
 if (Find '(C:)') { throw 'the drive of Windows is in the list' }
 Press 'LAB'

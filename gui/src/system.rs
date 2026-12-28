@@ -342,7 +342,7 @@ pub fn unmount_patiently(
 fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     // Windows does not open anything on a drive that is held
     #[cfg(windows)]
-    if device.is_some_and(|d| {
+    if device.filter(|d| drives::is_device(d)).is_some_and(|d| {
         path.get(..d.len())
             .is_some_and(|p| p.eq_ignore_ascii_case(&d))
     }) {

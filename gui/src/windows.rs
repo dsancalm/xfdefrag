@@ -11,13 +11,16 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Error, Result as Io};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use slint::winit_030::winit::window::Window;
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_CANCELLED,
-    ERROR_FILE_ENCRYPTED, ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER,
+    ERROR_FILE_ENCRYPTED, ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER, ERROR_UNRECOGNIZED_VOLUME,
+    HWND, LPARAM, LRESULT, WPARAM,
 };
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, SE_PRIVILEGE_ENABLED,
@@ -26,6 +29,7 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::System::Com::{
     CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, WaitForSingleObject,
     INFINITE, PROCESS_DUP_HANDLE,
@@ -34,12 +38,15 @@ use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, MessageBoxW, SystemParametersInfoW,
-    MB_ICONERROR, SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL,
+    CallWindowProcW, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, MessageBoxW,
+    SetWindowLongPtrW, SystemParametersInfoW, GWLP_WNDPROC, MB_ICONERROR,
+    SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL, WM_ENDSESSION, WNDPROC,
 };
 use xfdefrag_engine::plat::{
     plat_dev_path, plat_device_of, plat_dismount, plat_errno, plat_open_volume, plat_read_at,
 };
+
+use crate::system::AppState;
 
 /// The engine's list, with "E:" instead of "E:\".
 pub fn list(all: bool) -> Result<Vec<crate::engine::Drive>, String> {
@@ -275,7 +282,7 @@ impl Held {
         plat_dismount(&f);
         drop(f);
         let mut tries = 10;
-        while mount_it && std::fs::metadata(format!(r"{dev}\")).is_err() {
+        while mount_it && !back(dev) {
             tries -= 1;
             if tries == 0 {
                 return Err("remount_failed".into());
@@ -291,6 +298,55 @@ impl Held {
             plat_dismount(&f);
         }
     }
+}
+
+/// Whether Windows has the drive again. One without a file system that it knows
+/// (a format that was cut) is there too.
+fn back(dev: &str) -> bool {
+    let found = std::fs::metadata(format!(r"{dev}\"));
+    found.map_or_else(
+        |e| e.raw_os_error() == Some(ERROR_UNRECOGNIZED_VOLUME as i32),
+        |_| true,
+    )
+}
+
+/// Asking for a drive that has been taken out gives an error, instead of a
+/// window of Windows that asks for the disk.
+pub fn no_disk_is_an_error() {
+    // SAFETY: it only changes how the errors of this process are shown.
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS) };
+}
+
+static SESSION: OnceLock<(WNDPROC, Arc<AppState>)> = OnceLock::new();
+
+/// Signing out and shutting down end the app, and winit does not say so: the
+/// work is stopped and the drives are released first, as on macOS.
+pub fn let_go_at_session_end(window: &Window, st: Arc<AppState>) {
+    let Ok(RawWindowHandle::Win32(h)) = window.window_handle().map(|h| h.as_raw()) else {
+        return;
+    };
+    let hwnd = h.hwnd.get() as HWND;
+    // SAFETY: a live window of this thread. What it had is a window procedure,
+    // which is what the type says, and it is kept before any message arrives,
+    // because this thread is the one that receives them.
+    unsafe {
+        let before = std::mem::transmute::<isize, WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+        if SESSION.set((before, st)).is_ok() {
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, on_message as *const () as isize);
+        }
+    }
+}
+
+unsafe extern "system" fn on_message(hwnd: HWND, what: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // INFALLIBLE: it is set before this function is given to Windows
+    let (before, st) = SESSION.get().unwrap();
+    if what == WM_ENDSESSION && w != 0 {
+        st.let_go();
+        // SAFETY: ends the process, with the run over and the drives released.
+        unsafe { libc::_exit(0) }
+    }
+    // SAFETY: the message as it came, to the procedure that would have had it.
+    unsafe { CallWindowProcW(*before, hwnd, what, w, l) }
 }
 
 /// Whether the system asks for less motion.

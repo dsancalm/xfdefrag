@@ -21,8 +21,9 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_DISK_FULL,
     ERROR_FILE_ENCRYPTED, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE,
-    ERROR_INVALID_NAME, ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
-    ERROR_WRITE_PROTECT, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
+    ERROR_INVALID_NAME, ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND,
+    ERROR_SHARING_VIOLATION, ERROR_UNRECOGNIZED_VOLUME, ERROR_WRITE_PROTECT, GENERIC_READ,
+    GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -31,7 +32,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
     LockFileEx, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_SHARE_READ,
     FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, LOCKFILE_EXCLUSIVE_LOCK,
-    LOCKFILE_FAIL_IMMEDIATELY, PARTITION_MSFT_RECOVERY_GUID, PARTITION_SYSTEM_GUID,
+    LOCKFILE_FAIL_IMMEDIATELY, PARTITION_BASIC_DATA_GUID, PARTITION_MSFT_RECOVERY_GUID,
+    PARTITION_SYSTEM_GUID,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::Ioctl::{
@@ -398,7 +400,11 @@ pub fn plat_lock_image(d: &Disk, f: File, mode: i32) -> Result<File> {
     // SAFETY: a handle this File owns, and a live local that the call does not
     // keep, since the file is not open for overlapped use.
     if unsafe { LockFileEx(f.as_raw_handle(), how, 0, 1, 0, &mut at) } == 0 {
-        return Err(Error::last_os_error());
+        let e = Error::last_os_error();
+        // where files cannot be locked, it goes on without it, as with `flock`
+        if let Some(ERROR_LOCK_VIOLATION | ERROR_IO_PENDING) = e.raw_os_error().map(|e| e as u32) {
+            return Err(e);
+        }
     }
     Ok(f)
 }
@@ -424,8 +430,9 @@ pub fn plat_adopt(d: &Disk, _mode: i32) -> Option<File> {
     }
     // SAFETY: a new handle that nothing else owns.
     let f = unsafe { File::from_raw_handle(copy) };
-    let same =
-        d.is_dev && open_to_ask(&d.path).is_ok_and(|p| device_number(&p) == device_number(&f));
+    let same = d.is_dev
+        && device_number(&f)
+            .is_some_and(|n| open_to_ask(&d.path).is_ok_and(|p| device_number(&p) == Some(n)));
     if !same {
         errcode("fd_mismatch");
         errmsg!("--fd {} is not {}\n", given, d.path);
@@ -622,7 +629,8 @@ struct Info {
 }
 
 /// What Windows says of the volume mounted at `root` ("E:\"), None if it cannot
-/// read it.
+/// read it. "RAW" is its own word for one without a file system it knows, such as
+/// one whose format was cut.
 fn volume_info(root: &str) -> Option<Info> {
     let (mut label, mut fs, mut flags) = ([0u16; 64], [0u16; 64], 0);
     // SAFETY: a NUL-terminated path, and live locals of the sizes given.
@@ -638,7 +646,15 @@ fn volume_info(root: &str) -> Option<Info> {
             fs.len() as u32,
         )
     };
-    (ok != 0).then(|| Info {
+    if ok == 0 {
+        let raw = Error::last_os_error().raw_os_error() == Some(ERROR_UNRECOGNIZED_VOLUME as i32);
+        return raw.then(|| Info {
+            label: String::new(),
+            fs: "RAW".into(),
+            flags: 0,
+        });
+    }
+    Some(Info {
         label: text(&label),
         fs: text(&fs),
         flags,
@@ -776,6 +792,25 @@ fn is_system_partition(p: &PARTITION_INFORMATION_EX) -> bool {
     }
 }
 
+/// Those that Windows formats, so that one of Linux is not taken for a drive to
+/// format again.
+fn is_data_partition(p: &PARTITION_INFORMATION_EX) -> bool {
+    match p.PartitionStyle {
+        PARTITION_STYLE_MBR => {
+            // SAFETY: as in is_system_partition.
+            let m = unsafe { p.Anonymous.Mbr };
+            // FAT12, FAT16 and FAT32, or exFAT and NTFS
+            matches!(m.PartitionType, 1 | 4 | 6 | 7 | 0x0B | 0x0C | 0x0E)
+        }
+        PARTITION_STYLE_GPT => {
+            // SAFETY: as above.
+            let g = unsafe { p.Anonymous.Gpt };
+            same_guid(&g.PartitionType, &PARTITION_BASIC_DATA_GUID)
+        }
+        _ => false,
+    }
+}
+
 /// The size of the volume mounted at `root` as its file system counts it.
 fn total_bytes(root: &str) -> u64 {
     let mut n = 0;
@@ -800,8 +835,8 @@ fn windows_root() -> Option<String> {
     root_of(&text(&b))
 }
 
-/// `list_volumes`: the FAT, exFAT and NTFS volumes (removable ones unless
-/// `all`), but never the one Windows runs from.
+/// `list_volumes`: the FAT, exFAT and NTFS volumes, and those whose format was
+/// cut ("RAW") (removable ones unless `all`), but never the one Windows runs from.
 pub fn list_volumes(all: bool) -> Vec<VolInfo> {
     // an empty card reader is an error, not a window asking for a disk
     // SAFETY: it only changes how this thread's errors are shown.
@@ -816,19 +851,22 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
             continue;
         }
         let Some(info) = volume_info(&name) else {
-            continue; // empty, locked or without a file system
+            continue; // empty or locked
         };
         let fstype = match &*info.fs {
             "FAT" | "FAT32" => "FAT",
             "exFAT" => "exFAT",
             "NTFS" => "NTFS",
+            "RAW" => "RAW",
             _ => continue,
         };
         let vol = name.trim_end_matches('\\');
         let Ok(f) = open_to_ask(vol) else { continue };
         let part: Option<PARTITION_INFORMATION_EX> =
             ioctl::<(), _>(&f, IOCTL_DISK_GET_PARTITION_INFO_EX, None).ok();
-        if part.as_ref().is_some_and(is_system_partition) {
+        if part.as_ref().is_some_and(is_system_partition)
+            || fstype == "RAW" && !part.as_ref().is_some_and(is_data_partition)
+        {
             continue;
         }
         let desc: STORAGE_DEVICE_DESCRIPTOR =

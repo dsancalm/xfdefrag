@@ -66,7 +66,7 @@ struct Events {
 
 impl CustomApplicationHandler for Events {
     /// On macOS, the Dock's Quit and logging out only arrive here, when they
-    /// can no longer be refused.
+    /// can no longer be refused. On Windows, see let_go_at_session_end.
     fn exiting(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop) -> EventResult {
         self.st.let_go();
         // The app did not ask for this exit. AppKit calls exit() next, so the
@@ -198,8 +198,11 @@ fn licences(groups: impl Iterator<Item = (String, String)>) -> ModelRc<Licence> 
 
 fn main() {
     #[cfg(windows)]
-    if let Some(code) = windows::opener() {
-        std::process::exit(code);
+    {
+        if let Some(code) = windows::opener() {
+            std::process::exit(code);
+        }
+        windows::no_disk_is_an_error();
     }
     // The AppImage's libraries are for this program (they are already loaded,
     // or found there anyway) and not for the programs it starts, zenity and the
@@ -271,9 +274,15 @@ fn run(st: Arc<AppState>) -> Result<(), slint::PlatformError> {
         state.set_reduced_motion(system::less_motion());
         // the window is not created until the event loop runs
         let w = win.as_weak();
+        #[cfg(windows)]
+        let state = st.clone();
         let _ = slint::spawn_local(async move {
             if let Some(win) = w.upgrade() {
-                let _ = win.window().winit_window().await;
+                let _window = win.window().winit_window().await;
+                #[cfg(windows)]
+                if let Ok(window) = _window {
+                    windows::let_go_at_session_end(&window, state);
+                }
                 paint_title_bar(&win);
             }
             #[cfg(target_os = "macos")]

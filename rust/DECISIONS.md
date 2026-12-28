@@ -511,7 +511,11 @@ La app se ejecuta sin permiso de administrador. Para abrir una unidad, se lanza 
 `--open-volume`. Esa copia solo abre y bloquea el volumen, y entrega el identificador a la primera con `DuplicateHandle`. A
 partir de ahí, todo es como en Linux y en macOS (`--fd`). Se descartó ejecutar la app entera como administrador, porque
 bastaría un fallo en cualquier parte de la ventana para tener ese permiso, y un servicio, porque habría que instalarlo. La
-app no abre la unidad desde la que se ejecuta (`app_on_drive`), que estaría siempre en uso.
+app no abre la unidad desde la que se ejecuta (`app_on_drive`), que estaría siempre en uso. Las bibliotecas de Windows se
+cargan solo de `System32` (`/DEPENDENTLOADFLAG`), porque el `.exe` se ejecuta desde Descargas, donde otra persona podría haber
+dejado una con el mismo nombre. Al cerrar la sesión (`WM_ENDSESSION`), se detiene el trabajo y se suelta la unidad, como en
+macOS. Un volumen que Windows no reconoce sale en la lista como «RAW» si su partición es de las que Windows formatea, para
+poder repetir un formateo interrumpido.
 El `.exe` enlaza dentro la biblioteca de C de Microsoft (`crt-static`), y así no hay que instalar antes Visual C++
 Redistributable. La ventana se dibuja por software, como en Linux (ADR-027).
 Consequences: Windows monta un volumen en cuanto alguien lo usa, por lo que una unidad que se tiene que reparar no se puede
