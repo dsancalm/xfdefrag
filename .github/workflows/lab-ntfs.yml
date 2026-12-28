@@ -34,7 +34,7 @@ jobs:
           sudo modprobe ntfs3 || true; grep ntfs /proc/filesystems || true
           python3 lab-ntfs/ntfslab.py defrag orig.vhd
           D=$(sudo losetup -fP --show orig.vhd); mkdir m
-          sudo mount -t ntfs3 -o ro ${D}p1 m && sudo python3 lab-ntfs/mk.py sums m > now.txt && sudo umount m
+          sudo mount -t ntfs3 -o ro ${D}p1 m && sudo python3 lab-ntfs/mk.py sums m > now.txt && ls -l /lib/modules/$(uname -r)/kernel/fs | grep ntfs; sudo umount m
           tr -d '\r' < want.txt > w.txt; wc -l w.txt now.txt; diff w.txt now.txt | head -20 && echo "=== compared"
           sudo dmesg | grep -i ntfs | tail -20
   mac:

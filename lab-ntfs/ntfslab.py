@@ -215,7 +215,8 @@ class Ntfs:
             inuse, flags = struct.unpack_from("<HH", fix_in(page), r + 12)
             if inuse != 0xFFFF and not flags & 2:
                 raise Refused("$LogFile has work to replay: mount it in Windows first")
-            self.log = f"RSTR in_use={inuse:#x} flags={flags:#x}"
+            minor, major = struct.unpack_from("<HH", page, 26)
+            self.log = f"RSTR {major}.{minor} in_use={inuse:#x} flags={flags:#x}"
         elif page[:4] == b"\xff" * 4:
             self.log = "empty (0xFF)"
         else:

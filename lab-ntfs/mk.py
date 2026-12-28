@@ -18,7 +18,9 @@ def sums(root):
         if "System Volume Information" in d or "$RECYCLE" in d: continue
         for f in fs:
             p = os.path.join(d, f)
-            out[os.path.relpath(p, root).replace("\\", "/")] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+            try: h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+            except OSError as e: h = f"unreadable ({e.strerror})"
+            out[os.path.relpath(p, root).replace("\\", "/")] = h
     return out
 if __name__ == "__main__":
     if sys.argv[1] == "fill": fill(sys.argv[2], *(int(x) for x in sys.argv[3:]))
