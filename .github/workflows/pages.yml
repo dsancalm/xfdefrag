@@ -50,6 +50,8 @@ jobs:
           if-no-files-found: ignore
       # releases/latest/download/* only exists once a release has the files;
       # the site's own absolute URLs only exist once it is deployed.
+      # GitHub counts each visit to a release file as a download, and the README
+      # shows that count, so the files of v1.3.0 are not visited either.
       # On main a link that is down for a while must not hold back the deploy.
       # What the page links to in main is looked for in this copy, so that a
       # pull request can move a document and its link together.
@@ -61,10 +63,12 @@ jobs:
           args: >-
             --no-progress
             --exclude 'releases/latest/download'
+            --exclude 'releases/download/'
             --exclude '^https://xfdefrag\.app'
             --remap 'https://github.com/dsancalm/xfdefrag/blob/main/(.*) file://${{ github.workspace }}/$1'
+            --remap 'https://raw.githubusercontent.com/dsancalm/xfdefrag/main/(.*) file://${{ github.workspace }}/$1'
             --include-fragments
-            web/index.html web/en/index.html
+            web/index.html web/en/index.html web/llms.txt
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Look for UI slop
