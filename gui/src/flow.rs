@@ -424,6 +424,8 @@ pub enum Kind {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum RecoverKind {
     Interrupted,
+    /// interrupted, but Windows needs an NTFS drive as it is
+    Refused,
     Dirty,
     Fsck,
 }
@@ -1872,13 +1874,19 @@ impl<S: System> App<S> {
         let r: Option<RecoverEv> = first(&c.events, "recover");
         if c.exit != 0 {
             self.set(|d| d.fail_from(&c, false));
-            let code = c.errors.last().map(|e| e.code.as_str());
-            if c.exit == 1 && matches!(code, Some("inconsistent" | "journal")) {
+            let code = c.errors.last().map_or("", |e| e.code.as_str());
+            let refused = REFUSED.contains(&code);
+            if c.exit == 1 && (refused || matches!(code, "inconsistent" | "journal")) {
                 // recover cannot fix it (a retry fails the same way). The drive
-                // is released for the system's repair, and the screen stays
-                // busy until then so that no Retry runs meanwhile.
+                // is released for the system's repair, or for Windows, and the
+                // screen stays busy until then so that no Retry runs meanwhile.
                 self.release_for_repair().await;
-                self.set(|d| d.recover_kind = RecoverKind::Fsck);
+                self.set(|d| {
+                    d.recover_kind = match refused {
+                        true => RecoverKind::Refused,
+                        false => RecoverKind::Fsck,
+                    }
+                });
             }
             return self.set(|d| d.busy = false);
         }

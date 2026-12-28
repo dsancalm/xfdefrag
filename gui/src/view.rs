@@ -870,7 +870,8 @@ impl<S: System> View<S> {
 
     fn recover(&self, d: &Data, s: &State) -> Panel {
         // dirty, or a repair that only the system can finish (fsck)
-        let dirty = d.recover_kind != RecoverKind::Interrupted;
+        let dirty = matches!(d.recover_kind, RecoverKind::Dirty | RecoverKind::Fsck);
+        let again = d.recover_kind != RecoverKind::Interrupted;
         let fsck = d.recover_kind == RecoverKind::Fsck;
         let cut = d.problem_during_work;
         let of = |yes: bool, a, b| t(if yes { a } else { b });
@@ -880,7 +881,7 @@ impl<S: System> View<S> {
         let mut p1 = match d.recover_kind {
             RecoverKind::Fsck => t("fsck.p1").to_string(),
             RecoverKind::Dirty => t("dirty.p1").into(),
-            RecoverKind::Interrupted => t("recover.p1").into(),
+            _ => t("recover.p1").into(),
         };
         if !dirty && d.recover_clean {
             p1 = format!("{p1} {}", t("recover.clean"));
@@ -958,8 +959,8 @@ impl<S: System> View<S> {
             }
         }
         p.remarks = remarks([copied.into(), cut_note(d)]);
-        p.go_enabled = dirty || !d.busy;
-        p.go = t(if dirty {
+        p.go_enabled = again || !d.busy;
+        p.go = t(if again {
             "top.reanalyze"
         } else if d.busy {
             "recover.going"

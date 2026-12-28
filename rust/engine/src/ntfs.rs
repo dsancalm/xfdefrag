@@ -366,28 +366,21 @@ fn attr_places(g: &Boot, a: &Attr) -> Option<Places> {
         .collect()
 }
 
-/// The offsets of the volume's flags in record 3: in $MFT and in $MFTMirr.
-fn flag_places(d: &mut Disk, g: &Boot) -> [Option<u64>; 2] {
-    [g.mft, g.mirr].map(|base| {
-        let r = raw_record(
-            d,
-            &[(base, 4 * u64::from(g.rec))],
-            R_VOLUME,
-            g.rec,
-            &mut quiet,
-        )?;
-        let a = attrs(&r)?;
-        let a = a.iter().find(|a| a.ty == AT_VOLINFO && a.resident())?;
-        (a.value()?.len() >= 12).then_some(())?;
-        let at = a.at + usize::from(rd16(&a.b[20..])) + 10;
-        Some(base + R_VOLUME * u64::from(g.rec) + at as u64)
-    })
+/// The offset of the volume's flags in record 3 of the table at `base`: $MFT or
+/// $MFTMirr.
+fn flag_place(d: &mut Disk, g: &Boot, base: u64, read: Reader<'_>) -> Option<u64> {
+    let r = raw_record(d, &[(base, 4 * u64::from(g.rec))], R_VOLUME, g.rec, read)?;
+    let a = attrs(&r)?;
+    let a = a.iter().find(|a| a.ty == AT_VOLINFO && a.resident())?;
+    (a.value()?.len() >= 12).then_some(())?;
+    let at = a.at + usize::from(rd16(&a.b[20..])) + 10;
+    Some(base + R_VOLUME * u64::from(g.rec) + at as u64)
 }
 
 /// Whether the volume is marked dirty; true if that cannot be read.
 pub fn ntfs_dirty(d: &mut Disk, g: &Boot) -> bool {
     let mut b = [0u8; 2];
-    let [Some(at), _] = flag_places(d, g) else {
+    let Some(at) = flag_place(d, g, g.mft, &mut quiet) else {
         return true;
     };
     disk_read_quiet(d, at, &mut b).is_err() || rd16(&b) & VOL_DIRTY != 0
@@ -398,12 +391,16 @@ pub fn ntfs_dirty(d: &mut Disk, g: &Boot) -> bool {
 /// needs no journal. The record in $MFT is the one that counts: it is the
 /// first to say "dirty" and the last to say "clean". 0 or -1 (reported).
 pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
-    let mut at = flag_places(d, g);
-    if at[0].is_none() {
-        errcode("inconsistent");
-        errmsg!("the record with the state of the volume ($Volume) is damaged\n");
-        return -1;
-    }
+    let first = match reported(|read| flag_place(d, g, g.mft, read)) {
+        Ok(Some(at)) => at,
+        Ok(None) => {
+            errcode("inconsistent");
+            errmsg!("the record with the state of the volume ($Volume) is damaged\n");
+            return -1;
+        }
+        Err(()) => return -1,
+    };
+    let mut at = [Some(first), flag_place(d, g, g.mirr, &mut quiet)];
     if !dirty {
         at.reverse();
     }
@@ -2080,9 +2077,16 @@ pub(crate) mod tests {
     #[test]
     fn a_volume_that_cannot_be_read_is_not_taken_for_a_damaged_one() {
         // chkdsk would be the wrong advice for a drive that is failing.
-        let p = save("sector0", &volume(16 << 20, 512, UNIT, &[]));
+        let img = volume(16 << 20, 512, UNIT, &[]);
+        let p = save("sector0", &img);
+        let g = boot_parse(&img[..4096]);
         let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RO);
-        d.fail_read_at = rd64(&std::fs::read(&p).unwrap()[48..]) as i64 * i64::from(UNIT);
+        d.fail_read_at = (g.mft + R_VOLUME * u64::from(g.rec)) as i64;
+        crate::out::install(crate::out::Run::default());
+        assert!(ntfs_set_dirty(&mut d, &g, false) < 0);
+        let evs = crate::out::uninstall().unwrap().events();
+        assert_eq!(codes(&evs), ["io"], "{evs:?}");
+        d.fail_read_at = g.mft as i64;
         crate::out::install(crate::out::Run::default());
         assert!(crate::vol::vol_open(&mut Vol::new(d), true) < 0);
         let evs = crate::out::uninstall().unwrap().events();

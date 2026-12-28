@@ -1079,6 +1079,35 @@ fn a_dirty_ntfs_drive_is_sent_to_windows() {
     }
 }
 
+// Repairing again fails until the drive has been in Windows, which has to be able
+// to open it.
+#[test]
+fn a_repair_that_has_to_wait_for_windows_releases_the_drive() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        if args[0] == "recover" {
+            send(json!({ "event": "error", "code": "hibernated", "message": "x" }));
+            return Ok(1);
+        }
+        send(warning("interrupted_run"));
+        check_ntfs(args, send)
+    });
+    b.choose(usb());
+    let released = Rc::new(Cell::new(0));
+    let n = released.clone();
+    *b.sys().release.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    b.go(|a| async move { a.recover().await });
+    let said = b.screen();
+    says(&said, "elige Reiniciar");
+    says(&said, "Analizar otra vez");
+    never_says(&said, "Probar otra vez");
+    never_says(&said, "chkdsk");
+    assert_eq!(released.get(), 1);
+}
+
 // Between exFAT and NTFS there may be one that does not fit the drive.
 #[test]
 fn the_arrows_skip_a_file_system_that_does_not_fit() {
