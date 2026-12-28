@@ -45,22 +45,22 @@ for fs, f in {"exFAT": "fs=exfat", "FAT": "fs=fat32 unit=4096", "NTFS": "fs=ntfs
                 time.sleep(.5)
             print("  lock", l)
             if dismount: print("  dismount", ctl(h, DISM))
-            # rename HELLO -> JELLO in the directory, by raw writes
+            pats = {"exFAT": b"\x83\x03" + "LAB".encode("utf-16le"), "FAT": b"LAB        \x08", "NTFS": "LAB".encode("utf-16le")}
             done = 0
-            for off in range(0, 400 << 20, 1 << 20):
+            for off in range(0, 200 << 20, 1 << 20):
                 s, b = rd(h, off, 1 << 20)
                 if s != "ok": print("  read", off, s); break
-                for pat, new in ((b"HELLO   TXT", b"JELLO   TXT"), ("HELLO.TXT".encode("utf-16le"), "JELLO.TXT".encode("utf-16le"))):
-                    i = b.find(pat)
-                    if i >= 0 and fs != "NTFS":
-                        a = i & ~4095; q = b[a:a + 4096].replace(pat, new); done += 1
-                        print("  write", off + a, wr(h, off + a, q))
+                i = b.find(pats[fs])
+                while i >= 0:
+                    j = b.find(b"L", i); a = i & ~4095; q = bytearray(b[a:a + 4096]); q[j - a] = 90; done += 1
+                    print("  write", off + a, wr(h, off + a, bytes(q)))
+                    i = b.find(pats[fs], i + 1)
                 if done: break
-            if not done: s, b = rd(h, 0); print("  write same", wr(h, 0, b))
+            print("  written", done)
             print("  flush volume", r(k.FlushFileBuffers(h)))
             n = disk(h)
             for acc in (0x40000000, 0x100004):
-                p = opn(rf"\\.\PhysicalDrive{n}", acc)
+                p = opn(rf"\\.\PhysicalDrive{n}", acc, 0)
                 if p:
                     print("  flush disk", hex(acc), r(k.FlushFileBuffers(p)))
                     if acc != 0x40000000: print("  write disk", wr(p, 300 << 20, b"\0" * 4096), "at 0", wr(p, 0, b"\0" * 4096))
@@ -70,7 +70,6 @@ for fs, f in {"exFAT": "fs=exfat", "FAT": "fs=fat32 unit=4096", "NTFS": "fs=ntfs
             for i in range(20):
                 try: print("  then", os.listdir("V:\\")); break
                 except OSError as e: print("  ", e); time.sleep(.5)
-            for x in ("HELLO.TXT", "JELLO.TXT"):
-                try: os.remove("V:\\" + x)
-                except OSError: pass
+            print("  label", subprocess.run("vol V:", shell=True, capture_output=True, text=True).stdout.split("\n")[0])
+            dp("select volume V", f"format {f} quick label=LAB")
     dp(f"select vdisk file={v}", "detach vdisk")
