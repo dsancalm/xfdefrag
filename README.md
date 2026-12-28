@@ -1,5 +1,5 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="XFDefrag logo. It defragments USB sticks, SD cards and external disks on Linux and macOS (the text in the image is in Spanish)"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark-en.png"><img src=".github/assets/banner-en.png" width="1280" alt="XFDefrag logo. It defragments USB sticks, SD cards and external disks on Linux and macOS"></picture>
 </p>
 
 <h1 align="center">XFDefrag</h1>
