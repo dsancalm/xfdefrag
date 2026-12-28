@@ -357,7 +357,7 @@ fn source_size(path: &str, device: Option<String>) -> Result<u64, String> {
     Ok(m.len())
 }
 
-/// Whether `path` is a file on a mounted FAT, exFAT or NTFS volume. The engine takes
+/// Whether `path` is a file on a mounted FAT or exFAT volume. The engine takes
 /// it for that file on the drive and not for an image (on_mounted_volume in
 /// rust/engine/src/args.rs), so the engine's own plat_volume_of decides it. A
 /// path that cannot be examined is an error ("no_such_file" if it does not

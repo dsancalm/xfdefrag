@@ -69,6 +69,8 @@ pub struct Piece {
     /// logical clusters [first, first+n) of the node
     first: u32,
     n: u32,
+    /// bytes that its list of runs may take in the record
+    room: u32,
 }
 
 /// Places of the volume, in order: (offset, bytes).
@@ -88,6 +90,8 @@ pub struct Nt {
     pub bad: Vec<u32>,
     /// why nothing can be written on this volume: error code and message
     pub refused: Option<(&'static str, &'static str)>,
+    /// files marked NF_STUCK so far
+    pub stuck: u32,
 }
 
 impl Nt {
@@ -601,6 +605,8 @@ struct Frag {
     /// (size, initialized size); only the first part has them
     size: (u64, u64),
     runs: Vec<Run>,
+    /// as in Piece
+    room: u32,
 }
 
 /// What is read from the records of a file.
@@ -619,7 +625,11 @@ struct File {
 
 /// Reads the attributes of record `no` into `f`; None if it makes no sense.
 fn read_attrs(r: &[u8], no: u32, f: &mut File) -> Option<()> {
-    for a in attrs(r)? {
+    let all = attrs(r)?;
+    // what is free in the record is shared by the lists that can grow
+    let lists = all.iter().filter(|a| !a.resident()).count().max(1);
+    let free = (r.len() - rd32(&r[24..]) as usize) / lists / 8 * 8;
+    for a in all {
         if a.resident() {
             let v = a.value()?;
             match a.ty {
@@ -650,6 +660,7 @@ fn read_attrs(r: &[u8], no: u32, f: &mut File) -> Option<()> {
             end,
             size: (rd64(&a.b[48..]), rd64(&a.b[56..])),
             runs: a.runs()?,
+            room: (a.b.len() - usize::from(rd16(&a.b[32..])) + free) as u32,
         });
     }
     Some(())
@@ -978,6 +989,7 @@ fn add_runs(v: &mut Vol, ni: u32, part: &[Frag]) -> Option<()> {
             id: p.id,
             first,
             n: n.nclusters - first,
+            room: p.room,
         });
     }
     let holes = part[0].flags & (AF_COMPRESSED | AF_SPARSE) != 0;
@@ -988,6 +1000,8 @@ fn add_runs(v: &mut Vol, ni: u32, part: &[Frag]) -> Option<()> {
         n.flags |= NF_WHOLE;
     } else if u64::from(n.nclusters) != vcn || n.size.div_ceil(cs) > vcn {
         return None;
+    } else if n.ext.len() > 1 && ntfs_spare(v, ni) < LEAST_SPARE {
+        v.nodes[ni as usize].flags |= NF_WHOLE;
     }
     Some(())
 }
@@ -1188,6 +1202,24 @@ pub fn ntfs_split(v: &Vol, ni: u32, lidx: u32, n: u32) -> Vec<(u32, u32)> {
         .filter(|(a, b)| a < b)
         .map(|(a, b)| (a, b - a))
         .collect()
+}
+
+/// A file whose list of runs cannot take this many more is only moved whole.
+const LEAST_SPARE: u32 = 8;
+
+/// How many more runs surely fit in the records of node `ni`, wherever they
+/// are: moving part of a file can leave it in more pieces for a while.
+pub fn ntfs_spare(v: &Vol, ni: u32) -> u32 {
+    // the bytes of a number, with its sign
+    let bytes = |x: u32| (33 - x.leading_zeros()).div_ceil(8);
+    let ext = &v.nodes[ni as usize].ext;
+    let spare = v.nt.pieces[ni as usize].iter().map(|p| {
+        let from = ext.partition_point(|e| e.lstart + e.len <= p.first);
+        let to = ext.partition_point(|e| e.lstart < p.first + p.n);
+        let run = 1 + bytes(p.n) + bytes(v.ncl);
+        (p.room.saturating_sub(1) / run).saturating_sub((to - from) as u32)
+    });
+    spare.min().unwrap_or(u32::MAX)
 }
 
 /// Prepares the change of [lidx, lidx+n) of node `ni`, inside one of the
@@ -1578,7 +1610,7 @@ pub(crate) mod tests {
     /// Changes record `no` with `f`, which receives it and where its
     /// attributes of type `ty` are.
     fn patch(img: &mut [u8], no: usize, ty: u32, f: impl FnOnce(&mut [u8], &[usize])) {
-        let at = rd64(&img[48..]) as usize * UNIT as usize + no * 1024;
+        let at = boot_parse(&img[..4096]).mft as usize + no * 1024;
         let r = &mut img[at..at + 1024];
         assert!(unprotect(r));
         let all = attrs(r).unwrap();
@@ -1876,5 +1908,119 @@ pub(crate) mod tests {
             assert_eq!(ev(&evs, "info")["files"], 3);
         }
         std::fs::remove_file(&p).unwrap();
+    }
+
+    /// Every file and its pieces, as (LCN, clusters), by its name.
+    fn places_of(p: &std::path::Path) -> Vec<(String, Vec<(u32, u32)>)> {
+        let v = open(p);
+        let mut all: Vec<_> = v.nodes[1..]
+            .iter()
+            .filter(|n| n.ntype == N_FILE)
+            .map(|n| {
+                let ext = n.ext.iter().map(|e| (e.pstart - 2, e.len)).collect();
+                (n.name.clone().unwrap_or_default(), ext)
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_window_whose_file_does_not_fit_elsewhere_is_left_for_another() {
+        // The smallest gap where the file in the way fits is past cluster
+        // 32767, which takes one more byte, and its record is full. There is
+        // also a free gap for the whole target.
+        let one = |l| (Some(l), 1);
+        let file = |name, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let all = [
+            file("target.bin", vec![(Some(38000), 3), (Some(32003), 2000)]),
+            file(
+                "full.bin",
+                vec![one(32000), (None, 5), one(32001), (None, 200), one(32002)],
+            ),
+            file("wall1", vec![(Some(34003), 3997)]),
+            file("wall2", vec![(Some(38003), 997)]),
+            file("wall3", vec![(Some(39003), 7)]),
+        ];
+        let mut img = volume(40 << 20, 512, 1024, &all);
+        patch(&mut img, 33, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
+        let p = save("window", &img);
+        let before = places_of(&p);
+        let mut v = open(&p);
+        let (target, full) = (node(&v, "target.bin"), node(&v, "full.bin"));
+        let mut planner = crate::defrag::Planner::new(v.nnodes());
+        let r = crate::defrag::fix(&mut planner, &mut v, target);
+        assert_eq!((r, v.nt.stuck), (MV_OK, 1));
+        assert_ne!(v.nodes[full as usize].flags & crate::vol::NF_STUCK, 0);
+        drop(v);
+        let after = places_of(&p);
+        assert_eq!(after[0], before[0], "full.bin");
+        assert_eq!(after[1].1.len(), 1, "target.bin");
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn joining_a_file_is_not_left_halfway_for_lack_of_room_in_its_record() {
+        // Drives without a gap for the whole file, and records with room for
+        // a few pieces more. It would end in more pieces than it had.
+        let mut x = 1u64;
+        let mut rnd = |n: u64| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (x >> 33) % n
+        };
+        let mut fixed = 0;
+        for round in 0..12 {
+            let mut all: Vec<TestFile> = Vec::new();
+            let mut at = 1200;
+            let mut big = [Vec::new(), Vec::new(), Vec::new()];
+            while at < 3900 {
+                let n = 1 + rnd(if round % 2 == 0 { 12 } else { 60 });
+                match rnd(8) {
+                    0..3 => big[rnd(3) as usize].push((Some(at), n)),
+                    _ if all.len() < 180 => all.push(TestFile {
+                        name: Box::leak(format!("f{:03}", all.len()).into_boxed_str()),
+                        streams: vec![("", vec![(Some(at), n)])],
+                    }),
+                    _ => {}
+                }
+                at += n + rnd(3);
+            }
+            for (i, runs) in big.into_iter().enumerate().filter(|b| !b.1.is_empty()) {
+                all.push(TestFile {
+                    name: ["big0", "big1", "big2"][i],
+                    streams: vec![("", runs)],
+                });
+            }
+            // all the rest is taken
+            all.push(TestFile {
+                name: "wall",
+                streams: vec![("", vec![(Some(700), 480), (Some(3990), 60)])],
+            });
+            let mut img = volume(16 << 20, 512, UNIT, &all);
+            for no in 32..32 + all.len() {
+                let spare = 8 * rnd(12) as usize;
+                patch(&mut img, no, AT_DATA, |r, _| {
+                    let used = rd32(&r[24..]) as usize;
+                    wr32(&mut r[24..], used.max(1024 - spare) as u32);
+                });
+            }
+            let p = save("pieces", &img);
+            let mut v = open(&p);
+            let o = crate::defrag::DfOpts {
+                consolidate: true,
+                only_selected: false,
+            };
+            assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+            fixed += v.stats.unwrap().files_fixed;
+            for n in v.nodes.iter().filter(|n| n.ext.len() > 1) {
+                let stuck = n.flags & crate::vol::NF_STUCK != 0;
+                assert!(!stuck, "{round}: {:?} {:?}", n.name, n.ext);
+            }
+            std::fs::remove_file(&p).unwrap();
+        }
+        assert!(fixed > 0);
     }
 }

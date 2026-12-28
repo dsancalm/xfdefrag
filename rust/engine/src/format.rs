@@ -14,7 +14,8 @@
 //! can leave an exFAT the system does not see; its backup region is
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
 //! contents are not wiped (a quick format). An old NTFS, whose table can be
-//! anywhere, loses the first record of that table before the rest.
+//! anywhere, loses the first record of that table before anything else is
+//! written.
 
 use crate::disk::disk_write_quiet;
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
@@ -502,12 +503,16 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
 
 /// If the old volume is NTFS, its file table can be far from what is written
 /// now: without this, a run cut short would leave every old file listed, with
-/// the clusters of some of them overwritten. A damaged one must not prevent the
+/// the clusters of some of them overwritten. Its first record keeps only the mark
+/// by which the system knows that this is NTFS (libblkid looks at it), so that the
+/// drive can be listed and formatted again. A damaged one must not prevent the
 /// format, so what cannot be written is left as it is.
 fn forget_ntfs(d: &mut Disk, old: &Boot) {
     if old.fs == FS_NTFS {
+        let mut r = vec![0u8; old.rec as usize];
+        r[..4].copy_from_slice(b"FILE");
         for at in [old.mft, old.mirr] {
-            let _ = disk_write_quiet(d, at, &vec![0u8; old.rec as usize]);
+            let _ = disk_write_quiet(d, at, &r);
         }
         disk_sync(d);
     }

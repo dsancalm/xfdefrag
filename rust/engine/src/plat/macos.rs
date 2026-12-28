@@ -607,12 +607,13 @@ fn statfs_of(path: &str) -> Option<libc::statfs> {
     (unsafe { libc::statfs(c.as_ptr(), &mut sf) } == 0).then_some(sf)
 }
 
-/// `plat_volume_of`: if `path` is on a mounted FAT, exFAT or NTFS volume: its device
-/// node, mount point and the folder of the volume mounted there ("/").
+/// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume (not NTFS, as
+/// on Linux): its device node, mount point and the folder of the volume mounted
+/// there ("/").
 pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
     let sf = statfs_of(path)?;
     let ty = c_bytes(&sf.f_fstypename);
-    if ty != b"exfat" && ty != b"msdos" && ty != b"ntfs" {
+    if ty != b"exfat" && ty != b"msdos" {
         return None;
     }
     let from = c_bytes(&sf.f_mntfromname);

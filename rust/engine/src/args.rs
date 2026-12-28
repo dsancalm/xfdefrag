@@ -53,7 +53,7 @@ fn stat(p: &str) -> Option<std::fs::Metadata> {
     std::fs::metadata(p).ok()
 }
 
-/// "/Volumes/MYDRIVE/a/b.img" (or a relative path) on a mounted FAT/exFAT/NTFS
+/// "/Volumes/MYDRIVE/a/b.img" (or a relative path) on a mounted FAT/exFAT
 /// volume -> its device node and "/a/b.img". With `may_not_exist` the last
 /// component need not exist yet (copy destinations).
 fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)> {
@@ -128,7 +128,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
     Some((dev, cut(rel, PATH_MAX)))
 }
 
-/// A path that exists on this computer but not on a FAT/exFAT/NTFS volume, and is
+/// A path that exists on this computer but not on a FAT/exFAT volume, and is
 /// not a disk image either. It is explained here instead of failing later with
 /// an unclear error.
 fn not_fat_hint(path: &str) -> bool {
@@ -151,7 +151,9 @@ fn not_fat_hint(path: &str) -> bool {
         return false;
     };
     let fst = cut(fst.as_bytes(), 64);
-    let fat = matches!(&*fst, "vfat" | "msdos" | "exfat" | "ntfs" | "ntfs3");
+    // a file on NTFS can only be meant as an image (plat_volume_of)
+    let fat = matches!(&*fst, "vfat" | "msdos" | "exfat")
+        || (matches!(&*fst, "ntfs" | "ntfs3") && !st.is_file());
     errcode(if fat { "usage" } else { "not_fat" }); // on FAT, the fix is to give its DEVICE
     if fat {
         errmsg!(

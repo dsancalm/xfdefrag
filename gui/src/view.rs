@@ -1736,7 +1736,12 @@ fn result(d: &Data, s: &State) -> Panel {
         warn(&f.name, format!("\n{}", why.unwrap_or_default()));
     }
     if w.failed > 0 {
-        warn("", tn(w.failed, "result.failed1", "result.failed"));
+        let (one, many) = if d.fs() == "NTFS" {
+            ("result.failedNtfs1", "result.failedNtfs")
+        } else {
+            ("result.failed1", "result.failed")
+        };
+        warn("", tn(w.failed, one, many));
     }
     if let Some(u) = &w.unread {
         warn("", format!("{} {}", t("result.unread"), d.problem_text(u)));

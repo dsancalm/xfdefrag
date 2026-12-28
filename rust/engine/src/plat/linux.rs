@@ -607,17 +607,17 @@ fn fuseblk_type(m: &MInfo) -> Option<Vec<u8>> {
     }
 }
 
-/// `plat_volume_of`: if `path` is on a mounted FAT, exFAT or NTFS volume: its device
+/// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
 /// node, mount point and the folder of the volume mounted there ("/" unless
-/// a folder is bind-mounted).
+/// a folder is bind-mounted). Not on NTFS: it takes no copies, and an image that
+/// is there has always been opened as an image.
 pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
     let m = mount_of(path)?;
     if !m.src.starts_with(b"/dev/") {
         return None;
     }
     let t = m.ty.as_slice();
-    // ntfs3: the driver of the kernel since Linux 5.15
-    let fat = |t: &[u8]| [&b"vfat"[..], b"exfat", b"ntfs", b"ntfs3"].contains(&t);
+    let fat = |t: &[u8]| t == b"vfat" || t == b"exfat";
     if !fat(t) && t != b"msdos" && (t != b"fuseblk" || !fuseblk_type(&m).is_some_and(|x| fat(&x))) {
         return None;
     }

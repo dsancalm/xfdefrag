@@ -2,7 +2,7 @@
 
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
-use crate::ntfs::{ntfs_prepare, ntfs_split};
+use crate::ntfs::{ntfs_prepare, ntfs_spare, ntfs_split};
 use crate::out::{self, Event};
 use crate::report::{
     ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Step, Target, EV_DONE, EV_READ,
@@ -304,7 +304,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         for &(l, k) in &parts {
             let r = ntfs_prepare(v, ni, l, k, dst + (l - lidx), &mut Commit::default());
             if r == MV_NOSPACE {
-                v.nodes[ni as usize].flags |= NF_WHOLE | NF_STUCK;
+                stuck(v, ni);
             }
             if r != MV_OK {
                 return r;
@@ -316,7 +316,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     for (l, k) in parts {
         r = move_step(v, ni, l, k, dst + (l - lidx));
         if r == MV_NOSPACE {
-            v.nodes[ni as usize].flags |= NF_WHOLE | NF_STUCK;
+            stuck(v, ni);
         }
         if r != MV_OK {
             break;
@@ -326,6 +326,13 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     }
     v.hold_stop = false;
     r
+}
+
+/// The new list of runs of node `ni` did not fit in its record.
+fn stuck(v: &mut Vol, ni: u32) {
+    let f = &mut v.nodes[ni as usize].flags;
+    v.nt.stuck += u32::from(*f & NF_STUCK == 0);
+    *f |= NF_WHOLE | NF_STUCK;
 }
 
 /// One step of `move_range`.
@@ -488,7 +495,7 @@ const INF: u64 = u64::MAX;
 const PENALTY: u64 = 1 << 20;
 
 #[derive(Debug, Default)]
-struct Planner {
+pub(crate) struct Planner {
     /// per node: generation mark used while costing a window
     seen: Vec<u32>,
     gen: u32,
@@ -498,6 +505,17 @@ struct Planner {
     relax: bool,
     /// contiguous files larger than this cannot be moved whole
     whole_limit: u32,
+    /// how many more pieces the file being placed can be in (NTFS)
+    spare: u32,
+}
+
+impl Planner {
+    pub fn new(nnodes: u32) -> Planner {
+        Planner {
+            seen: vec![0u32; nnodes as usize + 1],
+            ..Planner::default()
+        }
+    }
 }
 
 /// `self_shift`: does piece e, when moved to target t, overlap its own
@@ -559,7 +577,14 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
     let end = s + n;
     let mut c = s;
     p.gen = p.gen.wrapping_add(1);
+    let mut stretches = 0u32;
     while c < end {
+        // what goes to each stretch of the window can leave a piece before it
+        // and another one after it
+        stretches += 1;
+        if stretches > p.spare / 2 {
+            return INF;
+        }
         if !cl_busy(v, c) {
             c = find_bit(&v.busy, c - 2, end - 2, true) + 2;
             continue;
@@ -620,6 +645,11 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     // largest piece of f that will be vacated
     let piece = f.ext.iter().map(|e| e.len).max().unwrap_or(0);
     p.whole_limit = largest_free_run(v).wrapping_add(piece);
+    p.spare = if v.fs == FS_NTFS {
+        ntfs_spare(v, ni)
+    } else {
+        u32::MAX
+    };
     let mut bs = 0u32;
     let mut bfit = u32::MAX;
     let eval = |p: &mut Planner, s: u32, best: &mut u64, bs: &mut u32, bfit: &mut u32| {
@@ -1018,14 +1048,21 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
 }
 
 /// Makes file ni contiguous in the cheapest window, if there is one.
-fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
-    let Some(start) = best_window(p, v, ni) else {
-        return MV_NOSPACE;
-    };
-    ui_target(Some(Target { ni, start }));
-    let rc = place(p, v, ni, start, &mut move_range);
-    ui_target(None);
-    rc
+pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
+    loop {
+        let Some(start) = best_window(p, v, ni) else {
+            return MV_NOSPACE;
+        };
+        let before = v.nt.stuck;
+        ui_target(Some(Target { ni, start }));
+        let rc = place(p, v, ni, start, &mut move_range);
+        ui_target(None);
+        // NTFS: a file turned out not to be movable, so there may be a better
+        // window without it
+        if rc != MV_NOSPACE || v.nt.stuck == before {
+            return rc;
+        }
+    }
 }
 
 /// `consolidate`: move contiguous files down into gaps until nothing more
@@ -1131,10 +1168,7 @@ fn pin(v: &mut Vol, target: &mut [u8], ni: u32) {
 pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
     v.stats = Some(DfStats::default());
     let nnodes = v.nnodes();
-    let mut p = Planner {
-        seen: vec![0u32; nnodes as usize + 1],
-        ..Planner::default()
-    };
+    let mut p = Planner::new(nnodes);
 
     let mut q: Vec<u32> = Vec::new();
     let mut tries = vec![0u8; nnodes as usize + 1];
@@ -1259,15 +1293,28 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             let nfree = u64::from(vol_free_count(v)) * cs;
             count(v, |t| &mut t.files_failed);
             out::errcode("not_defragmented");
-            warnmsg!(
-                "could not defragment {}: it needs {} in one piece, but the largest free \
-                 piece is {}\n         ({} free in all). Free up some space, or copy the \
-                 file off the drive and back with 'Copy a file in one piece'.\n",
-                path,
-                human_size(need),
-                human_size(big),
-                human_size(nfree)
-            );
+            if v.fs == FS_NTFS && big >= need {
+                warnmsg!(
+                    "could not defragment {}: its file record has no room for the new list of \
+                     clusters.\n         Copy the file off the drive and back.\n",
+                    path
+                );
+            } else {
+                warnmsg!(
+                    "could not defragment {}: it needs {} in one piece, but the largest free \
+                     piece is {}\n         ({} free in all). Free up some space, or copy the \
+                     file off the drive and back{}.\n",
+                    path,
+                    human_size(need),
+                    human_size(big),
+                    human_size(nfree),
+                    if v.fs == FS_NTFS {
+                        "" // it takes no copies
+                    } else {
+                        " with 'Copy a file in one piece'"
+                    }
+                );
+            }
             Event::new("not_defragmented")
                 .str("path", &path)
                 .u64("needs", need)

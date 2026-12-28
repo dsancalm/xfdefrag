@@ -458,8 +458,9 @@ Decision: `ntfs.rs` lee `$MFT` entera y llena el mismo modelo (`Vol`) que FAT y 
 diario, el mapa y la ventana son los mismos. El clúster `c` del motor es el `c - 2` de NTFS. Cada flujo o atributo con
 clústeres propios es un nodo, porque se mueve por separado. Los huecos de los archivos dispersos y comprimidos se
 conservan en la lista de trozos, pero no se cuentan. El *commit* cambia la lista de trozos de un registro, y se
-divide para que cada paso cambie uno solo. Si la lista nueva no cabe en su registro (un destino más lejano ocupa más
-bytes), el archivo solo se mueve entero (`NF_WHOLE`) o se queda donde está. No se crean registros, para no tocar la
+divide para que cada paso cambie uno solo. Un archivo con poco sitio en su registro para una lista más larga solo se mueve
+entero (`NF_WHOLE`), a un hueco libre donde quepa. Si aun así la lista nueva no cabe (un destino más lejano ocupa más
+bytes), se queda donde está (`NF_STUCK`) y se busca otra ventana sin contar con él. No se crean registros, para no tocar la
 estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
 `$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
 pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
