@@ -29,7 +29,7 @@ use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_set
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
 use crate::disk::{disk_read, disk_sync, disk_write, Disk};
 use crate::exfat::exfat_set_checksum;
-use crate::ntfs::{ntfs_dirty, ntfs_disk_journal, ntfs_in_use, ntfs_set_dirty};
+use crate::ntfs::{ntfs_dirty, ntfs_disk_journal, ntfs_half_marked, ntfs_in_use, ntfs_set_dirty};
 use crate::out::{self, errcode, json_text};
 use crate::plat;
 use crate::util::{
@@ -118,6 +118,8 @@ pub const JD_INCOMPLETE: i32 = 4;
 pub const JD_INCOMPLETE_CLEAN: i32 = 5;
 pub const JD_APPLY_HOST: i32 = 6;
 pub const JD_APPLY_DRIVE: i32 = 7;
+/// NTFS: no journal, but a cut left the dirty mark in only one of its places
+pub const JD_HALF_MARKED: i32 = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JStatus {
@@ -1497,7 +1499,10 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
         drive_unreadable,
         dirty,
     };
-    let (act, older_host) = journal_decide(&f);
+    let (mut act, older_host) = journal_decide(&f);
+    if act == JD_NONE && fs == FS_NTFS && dirty && ntfs_half_marked(d, &g) {
+        act = JD_HALF_MARKED;
+    }
     if older_host && !dry {
         warnmsg!("the journal on this computer is from an older run; using the one on the drive\n");
     }
@@ -1548,6 +1553,22 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
             return JR_NEEDS_FSCK;
         }
         JD_NONE => return JR_NONE,
+        JD_HALF_MARKED if !dry && !ask => {
+            // which of the two it was is not known, so the mark stays
+            if ntfs_set_dirty(d, &g, true) < 0 {
+                return JR_ERR;
+            }
+            msg!(
+                "An interrupted XFDefrag run was found for this volume. The copy of the first \
+                 file records\n($MFTMirr) matches them again; the volume is still marked dirty.\n"
+            );
+            out::Event::new("recover")
+                .bool("found", true)
+                .bool("resynced", true)
+                .bool("dirty", true)
+                .emit();
+            return JR_DONE;
+        }
         _ => {}
     }
     if dry {

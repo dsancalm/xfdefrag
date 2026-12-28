@@ -418,6 +418,20 @@ pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
     0
 }
 
+/// Whether the dirty mark is only in $MFT, as a cut between the two writes of
+/// `ntfs_set_dirty` leaves it, and Windows is not using the volume. ntfs-3g
+/// does not mount a volume whose $MFTMirr is not equal.
+pub fn ntfs_half_marked(d: &mut Disk, g: &Boot) -> bool {
+    let [first, copy] = [g.mft, g.mirr].map(|at| {
+        let at = flag_place(d, g, at, &mut quiet)?;
+        let mut b = [0u8; 2];
+        disk_read_quiet(d, at, &mut b).ok()?;
+        Some(rd16(&b))
+    });
+    first.is_some_and(|f| f & VOL_DIRTY != 0 && copy == Some(f & !VOL_DIRTY))
+        && matches!(ntfs_in_use(d, g), Ok(None))
+}
+
 // ------------------------------------------------------------------
 // $LogFile
 // ------------------------------------------------------------------
@@ -2438,6 +2452,35 @@ pub(crate) mod tests {
             std::fs::remove_file(&p).unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_dirty_mark_that_was_half_written_is_completed_without_a_journal() {
+        // The other computer has it, and ntfs-3g does not mount a volume whose
+        // two copies of the mark are not equal.
+        use crate::journal::{journal_recover, JR_DONE, JR_NONE};
+        let img = volume(16 << 20, 512, UNIT, &files()[..1]);
+        let p = save("half", &img);
+        let dir = p.with_extension("d");
+        let g = boot_parse(&img[..4096]);
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+        let first = flag_place(&mut d, &g, g.mft, &mut quiet).unwrap();
+        assert_eq!(disk_write(&mut d, first, &VOL_DIRTY.to_le_bytes()), 0);
+        assert!(ntfs_half_marked(&mut d, &g));
+        crate::disk::disk_close(&mut d);
+        let (_, evs) = engine(&["check", p.to_str().unwrap()]);
+        let said = |c: &str| evs.iter().any(|e| e["code"] == c);
+        assert!(said("interrupted_run"), "{evs:?}");
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+        assert_eq!(journal_recover(&mut d, dir.to_str(), false), JR_DONE);
+        let now = std::fs::read(&p).unwrap();
+        let four = |at: u64| &now[at as usize..][..4 * 1024];
+        assert!(four(g.mft) == four(g.mirr));
+        assert!(ntfs_dirty(&mut d, &g));
+        // it is only another dirty volume now
+        assert_eq!(journal_recover(&mut d, dir.to_str(), false), JR_NONE);
+        std::fs::remove_file(&p).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
