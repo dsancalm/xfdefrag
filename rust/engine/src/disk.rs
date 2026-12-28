@@ -891,6 +891,20 @@ fn collect_partitions(d: &mut Disk, ioerr: &mut i32, ext: &mut bool) -> Vec<Part
     p
 }
 
+/// Whether sector 0 has a partition table, whatever the partitions hold. In an
+/// NTFS boot sector there may be code or text in its place.
+fn has_table(d: &mut Disk) -> bool {
+    let mut b = AlignedBuf::new(4096);
+    if read_abs(d, 0, b.as_mut_slice(), &mut 0) < 0 {
+        return false;
+    }
+    let states = [446, 462, 478, 494].map(|at| b.as_slice()[at]);
+    let mut ext = false;
+    let parts = collect_partitions(d, &mut 0, &mut ext);
+    let inside = |p: &Part| p.off.saturating_add(p.size) <= d.size;
+    states.iter().all(|s| matches!(s, 0 | 0x80)) && (ext || parts.iter().any(inside))
+}
+
 fn fs_name(fs: i32) -> &'static str {
     match fs {
         FS_FAT12 => "FAT12",
@@ -913,11 +927,7 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
         d.fs = probe_at(d, 0, &mut ioerr).0;
         // The tools that make partitions can leave there the start of an NTFS
         // volume that took the whole disk before.
-        let old = d.fs == FS_NTFS
-            && collect_partitions(d, &mut 0, &mut false)
-                .iter()
-                .any(|p| p.fs != FS_UNKNOWN);
-        if d.fs != FS_UNKNOWN && !old {
+        if d.fs != FS_UNKNOWN && !(d.fs == FS_NTFS && has_table(d)) {
             return 0;
         }
     }
@@ -1362,9 +1372,24 @@ pub(crate) mod tests {
         let table = img[446..512].to_vec();
         img[..446].copy_from_slice(&ntfs[..446]);
         assert_eq!(select(&img, 0).1, 100 * 512);
-        // without partitions, it is still the volume
-        img[446..510].fill(0);
-        assert_eq!(select(&img, 0).1, 0);
+        // also if what they hold is not known here
+        let boots = [100, 12000].map(|at| img[at * 512..][..512].to_vec());
+        for at in [100, 12000] {
+            img[at * 512..][..512].fill(0);
+        }
+        assert_eq!(select(&img, 0).0, -1);
+        for (at, b) in [100, 12000].into_iter().zip(boots) {
+            img[at * 512..][..512].copy_from_slice(&b);
+        }
+        // without partitions, or with a text there, it is still the volume
+        for x in [0, b'e'] {
+            img[446..510].fill(0);
+            if x != 0 {
+                mbr_entry(&mut img, 0, x, 100, 1000);
+                img[446] = x;
+            }
+            assert_eq!(select(&img, 0), (0, 0, img.len() as u64, vec![]));
+        }
         img[..446].fill(0);
         img[446..512].copy_from_slice(&table);
         // and the NTFS one, if it is alone

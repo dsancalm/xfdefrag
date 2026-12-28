@@ -37,7 +37,7 @@ The journal is kept in two places, in the same format as in v1.3:
   takes the same space inside the log of Windows (`$LogFile`), which is empty during the job.
 
 If the drive is unplugged during the job and connected to another computer, **Repair now** uses the copy on
-the drive. This copy is no longer valid if another system opens the NTFS drive first, because it starts the log again.
+the drive. This copy is no longer valid if Windows opens the NTFS drive first, because it starts the log again.
 It is not created if there is not enough free space, or if the root folder already has a
 file of the user's with that name, which is not touched. In those cases there is only the journal on the
 computer.

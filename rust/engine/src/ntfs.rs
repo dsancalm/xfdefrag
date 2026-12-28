@@ -186,7 +186,7 @@ impl<'a> Attr<'a> {
 }
 
 fn utf16(b: &[u8]) -> String {
-    let u: Vec<u16> = b.chunks(2).map(rd16).collect();
+    let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| rd16(c)).collect();
     utf16_to_utf8(&u, 1024)
 }
 
@@ -430,8 +430,10 @@ pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
 // 0xFF, which is how a log that has not been used yet looks: what it said is
 // about files that will no longer be in the same place. During the run, our
 // journal goes in the second half of that space, so the volume needs no file
-// for it. Whoever opens the volume before 'recover' does writes a log again,
-// and that is how it is known that the journal is no longer valid.
+// for it. If Windows opens the volume before 'recover' does, it writes a log
+// again, and that is how it is known that the journal is no longer there.
+// ntfs-3g leaves an empty log as it is, so then 'recover' goes by what the
+// records say, as on exFAT.
 
 /// The state of the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1051,7 +1053,7 @@ fn add_runs(v: &mut Vol, ni: u32, part: &[Frag]) -> Option<()> {
         // the engine counts what holds data in clusters that exist
         n.valid = u64::from(n.nclusters) * cs;
         n.flags |= NF_WHOLE;
-    } else if u64::from(n.nclusters) != vcn || n.size.div_ceil(cs) > vcn {
+    } else if u64::from(n.nclusters) != vcn || n.size.div_ceil(cs) > vcn || n.valid > n.size {
         return None;
     } else if n.ext.len() > 1 && ntfs_spare(v, ni) < LEAST_SPARE {
         v.nodes[ni as usize].flags |= NF_WHOLE;
@@ -1212,13 +1214,14 @@ const UNFINISHED: Refusal = (
 );
 
 /// Whether the file that Windows hibernates in, which is at `off`, is in use.
+/// Once Windows has started from it, it says something else.
 /// Err: it cannot be read (reported).
 fn hibernated(d: &mut Disk, off: u64) -> Result<bool, ()> {
     let mut b = [0u8; 4];
     if disk_read(d, off, &mut b) < 0 {
         return Err(());
     }
-    Ok([b"hibr", b"HIBR", b"rstr", b"RSTR"].contains(&&b))
+    Ok(b.eq_ignore_ascii_case(b"hibr"))
 }
 
 /// Whether the file with this name keeps a restore point.
@@ -2130,6 +2133,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn damaged_values_are_reported_before_anything_is_moved() {
+        // With a data size like this one, a file would be moved without its data.
+        let img = volume(16 << 20, 512, UNIT, &files()[..1]);
+        for (no, ty, at, value) in [(32, AT_DATA, 56, u64::MAX), (32, AT_DATA, 56, 40961)] {
+            let mut img = img.clone();
+            patch(&mut img, no, ty, |r, a| {
+                r[a[0] + at..][..8].copy_from_slice(&value.to_le_bytes());
+            });
+            let p = save("damaged", &img);
+            let (rc, evs) = engine(&["check", p.to_str().unwrap()]);
+            assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+            std::fs::remove_file(&p).unwrap();
+        }
+        // half a letter in the label is left out
+        assert_eq!(utf16(b"A\0B\0C"), "AB");
+    }
+
+    #[test]
+    fn a_windows_that_has_started_since_it_hibernated_is_not_hibernated() {
+        // Otherwise the drive could never be defragmented.
+        let hiber = [TestFile {
+            name: "hiberfil.sys",
+            streams: vec![("", vec![(Some(2000), 2)])],
+        }];
+        let mut img = volume(16 << 20, 512, UNIT, &hiber);
+        for (b, refused) in [
+            (b"RSTR", None),
+            (b"wake", None),
+            (b"hibr", Some("hibernated")),
+        ] {
+            img[2000 * UNIT as usize..][..4].copy_from_slice(b);
+            let p = save("started", &img);
+            assert_eq!(open(&p).nt.refused.map(|r| r.0), refused);
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
     fn the_file_table_may_be_in_pieces_itself() {
         // On an old and full drive, its list of runs needs more records. They
         // say that they belong to record 0, which is also the number that the
@@ -2217,7 +2258,7 @@ pub(crate) mod tests {
             let mut now = img.clone();
             // after that one, attributes that say nothing of $MFT
             let at = 1000 * UNIT as usize;
-            for e in now[at..][..30 << 20].chunks_exact_mut(32) {
+            for e in now[at..][..30 << 20].as_chunks_mut::<32>().0 {
                 e.fill(0);
                 e[4] = 32;
             }

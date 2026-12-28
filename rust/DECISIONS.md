@@ -465,8 +465,8 @@ bytes), se queda donde está (`NF_STUCK`) y se busca otra ventana sin contar con
 estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
 `$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
 pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
-copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Quien la abra antes que
-`recover` escribe en el registro, y de ese modo se sabe que esa copia ya no vale. El diario del ordenador sí se aplica, si
+copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Si Windows la abre antes que
+`recover`, escribe en el registro, y de ese modo se sabe que esa copia ya no vale. El diario del ordenador sí se aplica, si
 los registros del último paso siguen como él dice, pero la unidad sigue marcada como sucia, porque la marca puede ser de
 algo posterior. La marca de sucio son dos bytes de
 un sector, en `$MFT` y en `$MFTMirr`, y no necesita diario. No se escribe si Windows está hibernado (`hibernated`), si el

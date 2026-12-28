@@ -1004,6 +1004,16 @@ fn a_drive_windows_has_not_finished_with_says_so_and_is_not_defragmented() {
         says(&said, "Formatear…");
         never_says(&said, "Desfragmentar…");
     }
+    // and chkdsk would change what it expects to find
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        send(warning("hibernated"));
+        check_ntfs(args, send)
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "elige Reiniciar");
+    never_says(&said, "chkdsk");
 }
 
 // fsck does not know NTFS, and First Aid does not repair it.

@@ -1470,7 +1470,8 @@ impl<S: System> App<S> {
         if c.failed_with("inconsistent") {
             // released, or the system's repair says that it is in use
             self.release_for_repair().await;
-        } else if c.warned("dirty") || c.failed_with("dirty") {
+        } else if (c.warned("dirty") || c.failed_with("dirty")) && !c.warned("hibernated") {
+            // (a repair would change what a hibernated Windows expects to find)
             return self.to_dirty().await;
         }
         let a = analysis_from(&c.events).filter(|_| c.exit == 0);

@@ -38,7 +38,7 @@ El diario se guarda en dos sitios, con el mismo formato que en la v1.3:
   que está vacío durante el trabajo.
 
 Si la unidad se desconecta durante el trabajo y se conecta a otro ordenador, **Reparar ahora** usa la
-copia de la unidad. Esta copia deja de valer si otro sistema abre antes la unidad NTFS, porque
+copia de la unidad. Esta copia deja de valer si Windows abre antes la unidad NTFS, porque
 vuelve a iniciar el registro. No se crea si no hay espacio libre suficiente ni si en la raíz ya existe
 un archivo del usuario con ese nombre, que no se modifica. En esos casos solo queda el diario del
 ordenador.
