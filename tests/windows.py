@@ -29,7 +29,7 @@ FORMATS = {"exFAT": "fs=exfat", "FAT": "fs=fat32 unit=4096", "NTFS": "fs=ntfs"}
 
 def diskpart(*lines):
     p = subprocess.run(["diskpart"], input="\n".join(lines) + "\nexit\n",
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     if p.returncode:
         sys.exit(f"diskpart {lines}:\n{p.stdout}")
 
@@ -50,7 +50,7 @@ def back():
 
 
 def chkdsk(when):
-    p = subprocess.run(["chkdsk", DEV, "/f", "/x"], capture_output=True, text=True, input="")
+    p = subprocess.run(["chkdsk", DEV, "/f", "/x"], capture_output=True, text=True, errors="replace", input="")
     print(f"  chkdsk {when}: {p.returncode}")
     if p.returncode:
         sys.exit(p.stdout)
@@ -144,7 +144,7 @@ def one(fs, where):
 
     for to in FORMATS:
         kind = "fat32" if to == "FAT" else to.lower()
-        label = LABEL.upper() if to == "FAT" else LABEL
+        label = "XFDEFRAG" if to == "FAT" else LABEL    # only ASCII on FAT32
         engine("format", "-y", "--type", kind, "--label", label, DEV)
         back()
         v = volume()

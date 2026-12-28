@@ -103,7 +103,7 @@
 
   // --------------------------------------------------------------- download
 
-  // Resolves to mac, linux-x64, linux-arm64, linux-other (no build for that
+  // Resolves to windows, mac, linux-x64, linux-arm64, linux-other (no build for that
   // processor) or other. Firefox names the architecture in the user agent;
   // Chromium's reduced user agent always says x86_64, and only User-Agent
   // Client Hints tell the real one. `sure` is false when a Linux machine
@@ -118,6 +118,7 @@
     if (/iPhone|iPad|iPod/.test(ua)) return result('other');
     if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return result('other'); // iPad asking for the desktop site
     if (/CrOS/.test(ua) || /Chrome ?OS/i.test(platform)) return result('other');
+    if (/Win/.test(platform)) return result('windows');
     if (/Mac/.test(platform) || /Macintosh/.test(ua)) return result('mac');
     if (!/Linux/i.test(platform) && !/Linux/.test(ua)) return result('other');
 
@@ -153,7 +154,7 @@
     primary.replaceChildren(...button.cloneNode(true).childNodes);
     if (row) primary.href = button.href;
     if (hint) note.append(...hint.content.cloneNode(true).querySelector('p').childNodes);
-    // Neither system opens the file as it comes: say so once it is on its way.
+    // No system opens the file as it comes: say so once it is on its way.
     if (row) {
       primary.addEventListener('click', () => {
         note.replaceChildren(document.getElementById('get-' + found.os.split('-')[0] + '-first').content.cloneNode(true));

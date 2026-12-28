@@ -159,10 +159,10 @@ const WINDOWS_RUNTIME: &str = "
 ## Solo en la aplicación de Windows
 
 El programa incluye la biblioteca de C de Microsoft (`libcmt`, `libvcruntime` y `libucrt`, de Visual Studio), que el
-compilador enlaza dentro para que no haya que instalar nada antes. No es software libre. Los términos de Visual
-Studio permiten distribuirla dentro de un programa, como *código distribuible*
-([lista de Visual Studio 2022](https://learn.microsoft.com/es-es/visualstudio/releases/2022/redistribution)).
-El resto de lo que usa la aplicación es parte de Windows y no se distribuye con ella.
+compilador enlaza dentro para que no haya que instalar nada antes. No es software libre: se rige por los términos de
+licencia de Visual Studio. Microsoft describe este enlace estático como una de las tres formas de
+[distribuir sus bibliotecas con una aplicación](https://learn.microsoft.com/es-es/cpp/windows/deployment-in-visual-cpp).
+Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
 ";
 
 const LGPL: &str = "

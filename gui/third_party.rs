@@ -197,7 +197,7 @@ pub fn crates(targets: &[&str]) -> Vec<Crate> {
         // "(*)" (already listed) and the folder of our own crates
         let from = words.find(|w| *w != "(*)");
         match from {
-            Some(w) if w.starts_with("(/") => continue,
+            Some(w) if Path::new(&w[1..]).is_absolute() => continue,
             Some(_) => panic!("notices: crate from an unexpected source: {line}"),
             None => names.insert((name, version)),
         };

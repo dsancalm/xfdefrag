@@ -493,3 +493,30 @@ sector. `$MFT` empieza con 256 registros y tiene detrás el espacio libre donde 
 nada se borra el primer registro de su `$MFT` y el de su copia: esa tabla puede estar lejos de lo que se escribe, y un
 corte dejaría a la vista los archivos antiguos con parte de sus datos sobrescrita.
 Consequences: `chkdsk` revisa en la CI un volumen de cada tamaño de clúster, recién formateado y con archivos.
+
+## ADR-034: Windows, con el volumen bloqueado y un solo `.exe`
+Status: accepted (2026-12-28)
+Context: Dioni pidió que la app funcione también en Windows, en un único archivo portable que lo contenga todo. Windows no
+desmonta una unidad como Linux o macOS, y escribir en un volumen exige permiso de administrador y tenerlo bloqueado
+(https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile).
+Decision: `plat/windows.rs` abre el volumen (`\\.\E:` o `\\?\Volume{guid}`) y lo bloquea con `FSCTL_LOCK_VOLUME`, que falla si
+hay archivos abiertos
+(https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_lock_volume). Se intenta durante 5 segundos y
+nunca se fuerza, porque desmontar una unidad en uso puede hacer perder datos a otros programas. El volumen se desmonta al
+final, con `FSCTL_DISMOUNT_VOLUME`, y no antes: en un volumen FAT o exFAT ya desmontado, `FlushFileBuffers` falla con el error
+21 (comprobado en la CI), y sin esa barrera no hay *commit* seguro. Al soltarlo, Windows lo vuelve a leer. La lectura y la
+escritura son sin caché y alineadas al sector. No se admiten los volúmenes de BitLocker (`encrypted`), y la unidad de Windows
+no sale en la lista.
+La app se ejecuta sin permiso de administrador. Para abrir una unidad, se lanza a sí misma con `runas` y el argumento
+`--open-volume`. Esa copia solo abre y bloquea el volumen, y entrega el identificador a la primera con `DuplicateHandle`. A
+partir de ahí, todo es como en Linux y en macOS (`--fd`). Se descartó ejecutar la app entera como administrador, porque
+bastaría un fallo en cualquier parte de la ventana para tener ese permiso, y un servicio, porque habría que instalarlo. La
+app no abre la unidad desde la que se ejecuta (`app_on_drive`), que estaría siempre en uso.
+El `.exe` enlaza dentro la biblioteca de C de Microsoft (`crt-static`), y así no hay que instalar antes Visual C++
+Redistributable. La ventana se dibuja por software, como en Linux (ADR-027).
+Consequences: Windows monta un volumen en cuanto alguien lo usa, por lo que una unidad que se tiene que reparar no se puede
+dejar sin montar, a diferencia de los otros sistemas. Tras un corte Windows puede escribir en ella antes de repararla, y
+`recover` ya tiene en cuenta ese caso. El `.exe` no está firmado y SmartScreen muestra un aviso. Solo hay versión
+para x86_64. Lo cubren `tests/windows.py`, con volúmenes montados de los tres sistemas de archivos y `chkdsk`, y
+`gui/tests/window.ps1`, que maneja la app real. En la CI el usuario ya es administrador, de modo que la ventana de permiso no
+se prueba allí. Tampoco están probadas las unidades físicas ni los discos con sectores de 4 KB.

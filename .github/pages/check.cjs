@@ -36,6 +36,8 @@ const WEB = path.resolve(__dirname, '..', '..', 'web');
 const SHOTS = process.argv[2];
 const REL = 'https://github.com/dsancalm/xfdefrag/releases/latest/download/';
 // v1.3.0 is the last release with the CLI: its links stay pinned to it.
+// shortcut: the program for Windows is only in a pre-release; use REL for it too once v1.9.0 is final
+const appUrl = (f) => (f.endsWith('.exe') ? 'https://github.com/dsancalm/xfdefrag/releases/download/v1.9.0/' : REL) + f;
 const CLI_REL = 'https://github.com/dsancalm/xfdefrag/releases/download/v1.3.0/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.webp': 'image/webp', '.avif': 'image/avif', '.woff2': 'font/woff2', '.json': 'application/json',
@@ -108,7 +110,7 @@ const CASES = [
   { name: 'Linux 32-bit ARM (Firefox)', ua: UA.linuxFirefoxArm32, uad: null, platform: 'Linux armv7l', file: null, note: 'linux-other' },
   { name: 'Linux RISC-V (Firefox)', ua: UA.linuxFirefox.replace('x86_64', 'riscv64'), uad: null, platform: 'Linux riscv64', file: null, note: 'linux-other' },
   { name: 'Safari on a Mac', ua: UA.ipad, uad: null, platform: 'MacIntel', file: 'xfdefrag-gui-macos-universal.dmg' },
-  { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: null },
+  { name: 'Windows', ua: UA.windows, uad: { platform: 'Windows', arch: 'x86', bits: '64' }, platform: 'Win32', file: 'xfdefrag-gui-windows-x86_64.exe', hint: false },
   { name: 'Android', ua: UA.android, uad: { platform: 'Android', arch: 'arm', bits: '64' }, platform: 'Linux armv81', file: null },
   { name: 'iPhone', ua: UA.iphone, uad: null, platform: 'iPhone', file: null, touch: 5 },
   { name: 'iPad (desktop site)', ua: UA.ipad, uad: null, platform: 'MacIntel', file: null, touch: 5 },
@@ -139,8 +141,8 @@ async function downloads(browser, base) {
       mine: Array.from(document.querySelectorAll('#archivos tr.mine')).map((r) => r.dataset.os),
       note: (document.querySelector('[data-get] [data-note]') || {}).dataset?.note,
     }));
-    const want = c.file ? REL + c.file : '#archivos';
-    const system = !c.file ? 'Ver las descargas' : c.file.endsWith('.dmg') ? 'Descargar para macOS' : 'Descargar para Linux';
+    const want = c.file ? appUrl(c.file) : '#archivos';
+    const system = !c.file ? 'Ver las descargas' : c.file.endsWith('.dmg') ? 'Descargar para macOS' : c.file.endsWith('.exe') ? 'Descargar para Windows' : 'Descargar para Linux';
     if (got.href !== want) fail(`download for ${c.name}: ${got.href}, expected ${want}`);
     else if (got.cover !== (c.file ? want : '#descargar')) fail(`download for ${c.name} on the cover: ${got.cover}`);
     else if (!got.words.startsWith(system)) fail(`download for ${c.name} on the cover: says "${got.words}", expected "${system}"`);
@@ -342,7 +344,7 @@ async function main() {
       const links = (sel) => Array.from(document.querySelectorAll(sel)).filter((a) => a.offsetParent).map((a) => a.href);
       return { hero: document.querySelector('.hero [data-get] .btn').getAttribute('href'), app: links('#archivos a'), cli: links('#cli-archivos a') };
     });
-    const app = ['xfdefrag-gui-macos-universal.dmg', 'xfdefrag-gui-linux-x86_64.AppImage', 'xfdefrag-gui-linux-arm64.AppImage'].map((f) => REL + f);
+    const app = ['xfdefrag-gui-windows-x86_64.exe', 'xfdefrag-gui-macos-universal.dmg', 'xfdefrag-gui-linux-x86_64.AppImage', 'xfdefrag-gui-linux-arm64.AppImage'].map(appUrl);
     const cli = ['xfdefrag-macos-universal.tar.gz', 'xfdefrag-linux-x86_64.tar.gz', 'xfdefrag-linux-arm64.tar.gz'].map((f) => CLI_REL + f);
     if (got.hero !== '#descargar' || app.some((u) => !got.app.includes(u)) || cli.some((u) => !got.cli.includes(u))) {
       fail(`${lang} without JavaScript: ${JSON.stringify(got)}`);

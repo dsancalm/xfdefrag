@@ -11,7 +11,7 @@ desconecta la unidad o se cierra la aplicación a la fuerza, al volver a abrir l
 3. Se vuelven a sincronizar las copias de la FAT y se marca la unidad como limpia.
 
 El diario se aplica aunque el sistema haya marcado la unidad como limpia después del corte. Esto ocurre
-en macOS, que la monta al volver a conectarla. En ese caso, el último paso solo se deshace si sigue tal
+en macOS y en Windows, que la montan al volver a conectarla. En ese caso, el último paso solo se deshace si sigue tal
 como lo dejó el trabajo. Si el sistema ya lo ha cambiado, se deja como está y se comprueba la unidad
 entera. Durante la reparación la unidad vuelve a estar marcada como sucia, por si se produce otro corte.
 
@@ -26,7 +26,8 @@ dos casos nada queda a medias.
 
 El diario se guarda en dos sitios, con el mismo formato que en la v1.3:
 
-- **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS. Las versiones anteriores a la
+- **En el ordenador**: en `~/.xfdefrag`, tanto en Linux como en macOS, y en
+  `%USERPROFILE%\.xfdefrag` en Windows. Las versiones anteriores a la
   1.2 lo guardaban en `~/.local/state/xfdefrag` (o `$XDG_STATE_HOME/xfdefrag`) en Linux y en
   `~/Library/Application Support/xfdefrag` en macOS. Si una de esas versiones dejó allí un diario tras
   un corte, **Reparar ahora** también lo encuentra y lo borra al terminar.
@@ -54,5 +55,5 @@ diario, y deja la unidad marcada como sucia. Después se debe revisar con `chkds
 ## Unidades que la aplicación no puede reparar
 
 Si la unidad está marcada como sucia y no hay ningún diario, la tiene que reparar el sistema, con `fsck` en
-Linux o con Primeros auxilios en macOS. Ninguno de los dos repara NTFS por completo, por lo que una unidad
+Linux, con Primeros auxilios en macOS o con `chkdsk` en Windows. Los dos primeros no reparan NTFS por completo, por lo que una unidad
 NTFS se debe conectar a un ordenador con Windows y revisar con `chkdsk`.

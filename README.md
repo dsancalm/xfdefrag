@@ -1,12 +1,12 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark-en.png"><img src=".github/assets/banner-en.png" width="1280" alt="XFDefrag logo. It defragments USB sticks, SD cards and external disks on Linux and macOS"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark-en.png"><img src=".github/assets/banner-en.png" width="1280" alt="XFDefrag logo. It defragments USB sticks, SD cards and external disks on Windows, macOS and Linux"></picture>
 </p>
 
 <h1 align="center">XFDefrag</h1>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-<p align="center">XFDefrag is an app that defragments <b>exFAT</b>, <b>FAT32</b> and <b>NTFS</b> drives on <b>macOS</b> and <b>Linux</b>.</p>
+<p align="center">XFDefrag is an app that defragments <b>exFAT</b>, <b>FAT32</b> and <b>NTFS</b> drives on <b>Windows</b>, <b>macOS</b> and <b>Linux</b>.</p>
 
 <p align="center">
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="CI status"></a>
@@ -29,7 +29,7 @@ XFDefrag puts the files on USB sticks, SD cards, external disks and disk images 
 is most useful when a large file, such as an `.img` or `.iso` image or a virtual disk, has to be in a
 single piece.
 
-- **exFAT, FAT32 and NTFS**: the three file systems are supported, on macOS and on Linux, without
+- **exFAT, FAT32 and NTFS**: the three file systems are supported, on Windows, macOS and Linux, without
   installing any other driver. NTFS is supported since v1.8, except for copying files. Since v1.5, FAT12 and
   FAT16 drives are no longer defragmented. The app says why and can format them.
   [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) still supports them.
@@ -56,9 +56,9 @@ single piece.
   while it works. The screen can turn off (on Xfce it stays on), and closing the lid still suspends the
   computer. On some Linux desktops, the Suspend option asks for confirmation or does nothing until the
   job ends.
-- **Care with Windows**: an NTFS drive is analyzed but not changed if Windows is hibernated on it, was
+- **Care with drives from Windows**: an NTFS drive is analyzed but not changed if Windows is hibernated on it, was
   shut down with fast startup, or left changes unfinished or restore points on it. The app explains what
-  to do in each case.
+  to do in each case. Drives encrypted with BitLocker are not supported.
 - **Folders**: exFAT and NTFS folders are defragmented too. FAT32 folders are left where they are, because
   moving them would mean rewriting the `..` entries of their subfolders.
 - ***NoFatChain* flag**: on exFAT, contiguous files are marked with this flag.
@@ -76,11 +76,23 @@ ready to use. The following table shows the file for each system.
 
 | System                                    | File                                 |
 |-------------------------------------------|--------------------------------------|
+| Windows 10 or 11, 64-bit (x86_64)         | `xfdefrag-gui-windows-x86_64.exe`    |
 | Linux x86_64                              | `xfdefrag-gui-linux-x86_64.AppImage` |
 | Linux 64-bit ARM (aarch64)                | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 or later (Apple Silicon, Intel)  | `xfdefrag-gui-macos-universal.dmg`   |
 
 <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/made-with-slint-dark.svg"><img src=".github/assets/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
+
+### Windows
+
+The app is a single portable `.exe` file. It is not installed, it needs no other program and it can be
+kept in any folder. It is not signed with a certificate, so the first time Windows may show the message
+"Windows protected your PC". To open it, click **More info** and then **Run anyway**.
+
+When you choose a drive, Windows asks for administrator permission to open it. The rest of the app runs
+without that permission. While the drive is open no other program can use it, so first close the files and
+windows you have open on it. The app cannot work on the drive where Windows is installed, which is not in
+the list, or on the drive the app itself is running from.
 
 ### macOS
 
@@ -122,6 +134,12 @@ Every version also includes a `SHA256SUMS` file to check the downloads with:
 curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
+
+On Windows, the following PowerShell command shows the checksum, to compare with the one in that file:
+
+```powershell
+Get-FileHash xfdefrag-gui-windows-x86_64.exe
 ```
 
 ### Terminal program (deprecated)

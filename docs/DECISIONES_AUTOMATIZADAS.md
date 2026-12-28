@@ -91,3 +91,48 @@ con su motivo, su impacto y la alternativa.
 - **Motivo**: Windows escribiría lo pendiente sobre archivos que ya no están en el mismo sitio.
 - **Impacto**: un disco con Windows necesita que se reinicie el sistema antes de desfragmentarlo desde Linux.
 - **Alternativa**: vaciar el registro de Windows de todas formas, con riesgo de perder datos.
+
+### La aplicación de Windows pide permiso solo para abrir la unidad
+
+- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
+- **Decisión**: la aplicación se ejecuta sin permiso de administrador. Una segunda copia de sí misma, que sí lo pide,
+  abre la unidad y se la entrega.
+- **Motivo**: en Linux y en macOS ya funciona así, y es lo más seguro.
+- **Impacto**: Windows pide permiso cada vez que se elige una unidad.
+- **Alternativa**: ejecutar la aplicación entera como administrador, que pediría permiso una sola vez, al abrirla.
+
+### Una unidad en uso no se abre a la fuerza en Windows
+
+- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
+- **Decisión**: si otro programa usa la unidad, la aplicación lo intenta durante 5 segundos y, si no puede, avisa.
+- **Motivo**: desmontarla a la fuerza puede hacer perder datos a ese programa.
+- **Impacto**: a veces es necesario cerrar ventanas o archivos antes de empezar.
+- **Alternativa**: forzarlo tras una confirmación.
+
+### La versión de Windows es solo para x86_64 y no está firmada
+
+- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
+- **Decisión**: se publica un solo `.exe` de 64 bits para Windows 10 y 11, sin firmar.
+- **Motivo**: se pidió un único archivo. Un certificado para firmarlo es de pago.
+- **Impacto**: Windows muestra un aviso la primera vez. El README y la web explican cómo continuar.
+- **Alternativa**: comprar un certificado, y publicar otro `.exe` para ARM.
+
+### El .exe incluye la biblioteca de C de Microsoft
+
+- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
+- **Decisión**: la biblioteca se enlaza dentro del `.exe`, y se anota en `THIRD-PARTY-NOTICES.md` con los términos de
+  Visual Studio.
+- **Motivo**: es la forma de que el archivo lo contenga todo. Microsoft la describe como una de las tres formas de
+  distribuir sus bibliotecas, pero su lista de archivos redistribuibles no nombra las versiones estáticas.
+- **Impacto**: no es software libre, aunque el código de XFDefrag sigue con licencia MIT.
+- **Alternativa**: no incluirla, y que cada usuario instale antes Visual C++ Redistributable, o compilar con MinGW.
+
+### La web enlaza la versión preliminar para Windows
+
+- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
+- **Decisión**: el botón de Windows descarga la v1.9.0 y dice que es preliminar. Los de macOS y Linux siguen con la
+  última versión final.
+- **Motivo**: la versión final anterior no tiene `.exe`, y el enlace a la última no funcionaría.
+- **Impacto**: el enlace falla durante unos 40 minutos, desde que se fusiona hasta que se publica la versión. Cuando la
+  v1.9.0 sea final, hay que cambiarlo al de la última versión.
+- **Alternativa**: no mostrar la descarga hasta que sea final.

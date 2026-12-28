@@ -3,7 +3,7 @@
 //! (System::run_engine) and turns its JSON events into state (Data); the
 //! screens only read it (view.rs).
 //!
-//! Real devices (Linux and macOS): the analysis opens the device once
+//! Real devices (Linux, macOS and Windows): the analysis opens the device once
 //! (System::open_drive: unmounts it and the system asks for the password) and
 //! the app keeps it open through plan, work, repair and re-analysis. It lets
 //! go, and mounts it again, only when the user goes back to the drive list or

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
-<title>XFDefrag: exFAT and FAT32 defragmenter for macOS and Linux</title>
-<meta name="description" content="Defragment exFAT and FAT32 USB drives, SD cards and external disks on macOS and Linux with a free, open-source app.">
+<title>XFDefrag: exFAT and FAT32 defragmenter for Windows, macOS and Linux</title>
+<meta name="description" content="Defragment exFAT and FAT32 USB drives, SD cards and external disks on Windows, macOS and Linux with a free, open-source app.">
 <link rel="canonical" href="https://xfdefrag.app/en/">
 <link rel="alternate" hreflang="es" href="https://xfdefrag.app/">
 <link rel="alternate" hreflang="en" href="https://xfdefrag.app/en/">
@@ -16,7 +16,7 @@
 <meta property="og:site_name" content="XFDefrag">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="es_ES">
-<meta property="og:title" content="XFDefrag: exFAT and FAT32 defragmenter for macOS and Linux">
+<meta property="og:title" content="XFDefrag: exFAT and FAT32 defragmenter for Windows, macOS and Linux">
 <meta property="og:description" content="Puts every file on your USB drive, SD card or external disk back in one piece, without putting it at risk if the power goes.">
 <meta property="og:url" content="https://xfdefrag.app/en/">
 <meta property="og:image" content="https://xfdefrag.app/img/og-en.png">
@@ -42,9 +42,9 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "Desktop app that defragments exFAT and FAT32 volumes on macOS and Linux.",
+  "description": "Desktop app that defragments exFAT and FAT32 volumes on Windows, macOS and Linux.",
   "applicationCategory": "UtilitiesApplication",
-  "operatingSystem": "macOS, Linux",
+  "operatingSystem": "Windows, macOS, Linux",
   "url": "https://xfdefrag.app/en/",
   "downloadUrl": "https://github.com/dsancalm/xfdefrag/releases/latest",
   "license": "https://opensource.org/license/mit",
@@ -90,7 +90,7 @@
   <div class="wrap intro">
     <div class="pitch">
       <h1 id="titulo">Defragment<br><em>your drives.</em></h1>
-      <p>Keep files in one piece on <strong>exFAT</strong> and <strong>FAT32</strong> USB drives, SD cards and external disks on <strong>macOS</strong> and <strong>Linux</strong>.</p>
+      <p>Keep files in one piece on <strong>exFAT</strong> and <strong>FAT32</strong> USB drives, SD cards and external disks on <strong>Windows</strong>, <strong>macOS</strong> and <strong>Linux</strong>.</p>
       <div class="actions" data-get>
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Download XFDefrag</a>
         <a class="btn btn-outline" href="#como-funciona">How it works</a>
@@ -195,7 +195,7 @@
           <h3>Writes it down first</h3>
           <p>Every move is recorded in a journal:</p>
           <dl>
-            <div><dt>On the computer</dt><dd><code>~/.xfdefrag</code>, on Linux and macOS</dd></div>
+            <div><dt>On the computer</dt><dd>the <code>.xfdefrag</code> folder of your user</dd></div>
             <div><dt>On the drive itself</dt><dd><code>XFDEFRAG.JNL</code>, a hidden file that is deleted at the end. If it doesn’t fit, there’s only the one on the computer</dd></div>
           </dl>
         </li>
@@ -280,7 +280,7 @@
       </details>
       <details>
         <summary>Does it run on Windows?</summary>
-        <p>No. XFDefrag runs on macOS and on 64-bit Linux (x86_64 and ARM).</p>
+        <p>Yes, since version 1.9, on 64-bit Windows 10 and 11. It’s a single <code>.exe</code> file that isn’t installed. When you choose a drive, Windows asks you for administrator permission to open it. It also runs on macOS and on 64-bit Linux (x86_64 and ARM).</p>
       </details>
       <details>
         <summary>Why does it ask for the administrator password?</summary>
@@ -306,7 +306,7 @@
   <div class="wrap">
     <div class="closing-top">
       <div class="closing-head">
-        <h2 id="descargar-titulo">The app, for macOS and Linux</h2>
+        <h2 id="descargar-titulo">The app, for Windows, macOS and Linux</h2>
         <p>Free and open source, under the MIT License. The links always point to the latest release.</p>
         <div class="dl-primary get" data-get></div>
         <p class="backup">
@@ -321,6 +321,7 @@
       <caption>All downloads</caption>
       <thead><tr><th scope="col">System</th><th scope="col">File</th><th scope="col">Needs</th></tr></thead>
       <tbody>
+        <tr data-os="windows"><th scope="row"><span data-mine="Your system">Windows</span><small>x86_64, pre-release 1.9.0</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/download/v1.9.0/xfdefrag-gui-windows-x86_64.exe"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-windows-x86_64.exe</a></td><td data-label="Needs">64-bit Windows 10 or 11</td></tr>
         <tr data-os="mac"><th scope="row"><span data-mine="Your system">macOS</span><small>Apple Silicon and Intel</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-macos-universal.dmg</a></td><td data-label="Needs">macOS 11 or later</td></tr>
         <tr data-os="linux-x64"><th scope="row"><span data-mine="Your system">Linux</span><small>x86_64 (Intel and AMD)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-x86_64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-x86_64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
         <tr data-os="linux-arm64"><th scope="row"><span data-mine="Your system">Linux</span><small>64-bit ARM (aarch64)</small></th><td data-label="File"><a href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-linux-arm64.AppImage"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>xfdefrag-gui-linux-arm64.AppImage</a></td><td data-label="Needs">glibc 2.35 or later (Ubuntu 22.04, Debian&nbsp;12)</td></tr>
@@ -334,6 +335,7 @@
     <div class="first-run" id="primera-vez">
       <h3>Opening the app the first time</h3>
       <dl>
+        <div><dt>Windows</dt><dd>Open the <code>.exe</code>, which isn’t installed. The app isn’t signed with a certificate, so Windows may show the message “Windows protected your PC”. Click “More info” and then “Run anyway”.</dd></div>
         <div><dt>macOS</dt><dd>Open the <code>.dmg</code> and drag XFDefrag to Applications. The app isn’t signed with an Apple certificate, so macOS won’t open it the first time. Close the warning, go to System Settings, Privacy &amp; Security, click “Open Anyway” and confirm.</dd></div>
         <div><dt>Linux</dt><dd>Make it executable (<code>chmod +x</code> or from the file’s properties) and open it. It needs FUSE, included in almost every desktop. If it doesn’t start and says <code>No suitable fusermount binary found</code>, install the <code>fuse3</code> package or run it with <code>--appimage-extract-and-run</code>.</dd></div>
         <div><dt>Linux, permissions</dt><dd>The app uses udisks2 and a polkit agent to open drives, and <code>xdg-desktop-portal</code> (or <code>zenity</code>) to pick files. Common desktops such as GNOME or KDE already include them.</dd></div>
@@ -414,6 +416,14 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
   </div>
 </footer>
 
+<template id="get-windows">
+  <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/download/v1.9.0/xfdefrag-gui-windows-x86_64.exe">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+    <span>Download for Windows<small>App for x86_64 (.exe), pre-release</small></span>
+  </a>
+  <p class="get-links"><a href="#archivos">All downloads</a></p>
+</template>
+<template id="get-windows-first">If Windows shows a warning when you open it, see <a href="#primera-vez">how to continue</a>.</template>
 <template id="get-mac">
   <a class="btn btn-primary" href="https://github.com/dsancalm/xfdefrag/releases/latest/download/xfdefrag-gui-macos-universal.dmg">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
@@ -443,16 +453,16 @@ sudo install -m 755 xfdefrag-macos-universal/xfdefrag /usr/local/bin/</code></pr
 <template id="get-linux-other">
   <a class="btn btn-primary" href="#archivos">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-    <span>See the downloads<small>App for macOS and Linux</small></span>
+    <span>See the downloads<small>App for Windows, macOS and Linux</small></span>
   </a>
-  <p class="get-note" data-note="linux-other">There’s no build for this processor. XFDefrag runs on 64-bit Linux (x86_64 and ARM) and on macOS.</p>
+  <p class="get-note" data-note="linux-other">There’s no build for this processor. XFDefrag runs on 64-bit Linux (x86_64 and ARM), on Windows and on macOS.</p>
 </template>
 <template id="get-other">
   <a class="btn btn-primary" href="#archivos">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-    <span>See the downloads<small>App for macOS and Linux</small></span>
+    <span>See the downloads<small>App for Windows, macOS and Linux</small></span>
   </a>
-  <p class="get-note">The app runs on macOS and Linux, not on this device. To download and use it, open this page on a Mac or a Linux computer.</p>
+  <p class="get-note">The app runs on Windows, macOS and Linux, not on this device. To download and use it, open this page on a computer.</p>
 </template>
 
 <dialog class="viewer" id="viewer" aria-label="Enlarged screenshot">

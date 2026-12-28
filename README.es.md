@@ -1,12 +1,12 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="Logo de XFDefrag. Desfragmenta pendrives, tarjetas SD y discos externos en Linux y macOS"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png"><img src=".github/assets/banner.png" width="1280" alt="Logo de XFDefrag. Desfragmenta pendrives, tarjetas SD y discos externos en Windows, macOS y Linux"></picture>
 </p>
 
 <h1 align="center">XFDefrag</h1>
 
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
-<p align="center">XFDefrag es una aplicación para desfragmentar unidades <b>exFAT</b>, <b>FAT32</b> y <b>NTFS</b> en <b>macOS</b> y <b>Linux</b>.</p>
+<p align="center">XFDefrag es una aplicación para desfragmentar unidades <b>exFAT</b>, <b>FAT32</b> y <b>NTFS</b> en <b>Windows</b>, <b>macOS</b> y <b>Linux</b>.</p>
 
 <p align="center">
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="Estado de CI"></a>
@@ -29,8 +29,8 @@ XFDefrag deja en una sola pieza los archivos de pendrives, tarjetas SD, discos e
 de disco. Resulta útil sobre todo cuando un archivo grande, como una imagen `.img` o `.iso` o un
 disco virtual, tiene que quedar en una sola pieza.
 
-- **exFAT, FAT32 y NTFS**: se admiten los tres sistemas de archivos, en macOS y en Linux, sin instalar
-  ningún otro controlador. NTFS se admite desde la v1.8, salvo para copiar archivos. Desde la v1.5 no
+- **exFAT, FAT32 y NTFS**: se admiten los tres sistemas de archivos, en Windows, en macOS y en Linux, sin
+  instalar ningún otro controlador. NTFS se admite desde la v1.8, salvo para copiar archivos. Desde la v1.5 no
   se desfragmentan las unidades FAT12 ni FAT16. La aplicación indica el motivo y permite
   formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las
   admite.
@@ -60,9 +60,9 @@ disco virtual, tiene que quedar en una sola pieza.
   La pantalla puede apagarse (en Xfce permanece encendida) y cerrar la tapa sigue suspendiendo el
   equipo. En algunos escritorios de Linux, la opción Suspender pide confirmación o no actúa hasta que
   termina el trabajo.
-- **Precaución con Windows**: una unidad NTFS se analiza, pero no se modifica, si Windows está hibernado
+- **Precaución con las unidades de Windows**: una unidad NTFS se analiza, pero no se modifica, si Windows está hibernado
   en ella, se apagó con el inicio rápido o dejó en ella cambios a medias o puntos de restauración. La
-  aplicación explica qué hacer en cada caso.
+  aplicación explica qué hacer en cada caso. Las unidades cifradas con BitLocker no se admiten.
 - **Carpetas**: las de exFAT y NTFS también se desfragmentan. Las de FAT32 se dejan en su sitio, porque
   moverlas obligaría a reescribir las entradas `..` de sus subcarpetas.
 - **Indicador *NoFatChain***: en exFAT, los archivos contiguos se marcan con este indicador.
@@ -80,11 +80,25 @@ aplicación lista para usar. A continuación se indica el archivo que correspond
 
 | Sistema                                      | Archivo                              |
 |----------------------------------------------|--------------------------------------|
+| Windows 10 u 11 de 64 bits (x86_64)          | `xfdefrag-gui-windows-x86_64.exe`    |
 | Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
 
 <a href="https://slint.dev"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/made-with-slint-dark.svg"><img src=".github/assets/made-with-slint-light.svg" alt="#MadeWithSlint" height="64"></picture></a>
+
+### Windows
+
+La aplicación es un único archivo `.exe` portable. No se instala, no necesita ningún otro programa y se
+puede guardar en cualquier carpeta. No está firmada con un certificado, por lo que la primera vez
+Windows puede mostrar el aviso «Windows protegió su PC». Para abrirla hay que pulsar **Más información**
+y después **Ejecutar de todas formas**.
+
+Al elegir una unidad, Windows pide permiso de administrador para abrirla. El resto de la aplicación se
+ejecuta sin ese permiso. Mientras la unidad está abierta, ningún otro programa puede usarla, por lo que
+antes se deben cerrar los archivos y las ventanas que se tengan abiertos en ella. No se puede trabajar
+con la unidad en la que está instalado Windows, que no aparece en la lista, ni con la unidad desde la que
+se ejecuta la aplicación.
 
 ### macOS
 
@@ -128,6 +142,12 @@ Cada versión incluye también el archivo `SHA256SUMS`, con el que se pueden com
 curl -LO https://github.com/dsancalm/xfdefrag/releases/latest/download/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
+```
+
+En Windows, el siguiente comando de PowerShell muestra la suma, que se debe comparar con la de ese archivo:
+
+```powershell
+Get-FileHash xfdefrag-gui-windows-x86_64.exe
 ```
 
 ### Programa de terminal (obsoleto)

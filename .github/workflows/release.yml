@@ -112,6 +112,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Write the version
+        shell: bash
         run: python3 .github/release/version.py set "$VERSION"
       - name: Linux libraries
         if: runner.os == 'Linux'
