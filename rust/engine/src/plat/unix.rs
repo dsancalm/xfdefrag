@@ -117,6 +117,9 @@ pub fn plat_mounted_read_only(at: &str) -> bool {
     known && s.f_flag & libc::ST_RDONLY != 0
 }
 
+/// Called before `d.fd` closes.
+pub fn plat_close(_d: &Disk) {}
+
 /// Opens a file to copy, without blocking on a FIFO.
 pub fn plat_open_source(path: &str) -> std::io::Result<File> {
     OpenOptions::new()

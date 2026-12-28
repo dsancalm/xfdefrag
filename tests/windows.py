@@ -62,6 +62,15 @@ def same(want, when):
         sys.exit(1)
 
 
+def windows_writes(want, name):
+    """Windows writes on the volume. If it remembered the free space from before
+    the engine ran, it would write over the files that were moved."""
+    back()
+    with open(f"{ROOT}{name}", "wb") as f:
+        f.write(random.Random(name).randbytes(20_000_000))
+    want[name] = sums(ROOT)[name]
+
+
 def pieces():
     ev = engine("check", DEV)
     return next(e for e in ev if e["event"] == "fragmentation")["files"]
@@ -96,10 +105,12 @@ def one(fs, where):
     engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="300", XFDEFRAG_CRASH_TORN="1")
     back()
     engine("recover", "-y", DEV)
+    windows_writes(want, "after 1.bin")
     same(want, "cut and recovered")
     chkdsk("after the recovery")
 
     engine("defrag", "-y", "-c", DEV)
+    windows_writes(want, "after 2.bin")
     same(want, "defragmented")
     if pieces():
         sys.exit("there are still files in pieces")
@@ -119,6 +130,14 @@ def one(fs, where):
         if abs(os.path.getmtime(src) - os.path.getmtime(f"{ROOT}carpeta con ñ/nueva.bin")) > 2:
             sys.exit("the date of the copy is another")
         chkdsk("after the copy")
+
+    # killed, with nobody to tell Windows that the volume has changed
+    os.mkdir(f"{ROOT}more")
+    fill(f"{ROOT}more", small=20, big=4)
+    want = sums(ROOT)
+    engine("defrag", "-y", DEV, rc=99, XFDEFRAG_CRASH_AFTER="150")
+    windows_writes(want, "after 3.bin")
+    same(want, "killed and then used")
 
     for to in FORMATS:
         kind = "fat32" if to == "FAT" else to.lower()

@@ -1,9 +1,0 @@
-name: tmp probe
-on: {push: {branches: [claude/project-thread-hkr6ni]}}
-permissions: {contents: read}
-jobs:
-  probe:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: python -X utf8 tmp-probe/probe.py

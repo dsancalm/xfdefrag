@@ -298,6 +298,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
 
 /// `disk_close`: release the device (the rest of `d` stays as it was).
 pub fn disk_close(d: &mut Disk) {
+    plat::plat_close(d);
     d.fd = None;
     d.bounce = AlignedBuf::default();
 }

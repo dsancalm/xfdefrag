@@ -1,8 +1,7 @@
 //! What differs on Windows. A drive is named by its letter ("E:"), or by its
 //! volume name if it has none, and is opened as a volume (\\.\E:). To write on
-//! it, the handle locks and dismounts the volume: from then on nobody else can
-//! use it, and Windows mounts it again by itself once the handle is closed
-//! (ADR-034).
+//! it, the handle locks the volume: from then on nobody else can use it, and
+//! Windows mounts it again by itself once the handle is closed (ADR-034).
 //!
 //! Errors are errno, as in the rest of the engine: `errno_of` translates the
 //! ones the engine tells apart, and any other is its Win32 code, negative.
@@ -275,7 +274,7 @@ pub fn plat_same_node(a: &str, b: &str) -> bool {
 }
 
 /// `plat_mountpoint`: where the volume is mounted, if it is going to be read
-/// while Windows uses it. Not when the handle has dismounted it, or is about to
+/// while Windows uses it. Not when the handle has locked it, or is about to
 /// (`plat_open`).
 pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
     if !d.is_dev || d.writable || out::fd() >= 0 {
@@ -291,7 +290,7 @@ pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
     }
 }
 
-/// `plat_open`: open `d.path`. A volume to write on is locked and dismounted.
+/// `plat_open`: open `d.path`. A volume to write on is locked.
 pub fn plat_open(d: &Disk, mode: i32) -> Result<File> {
     let rw = mode == DISK_RW;
     if !d.is_dev {
@@ -316,9 +315,11 @@ fn open_raw(path: &str, write: bool) -> Result<File> {
     Ok(f)
 }
 
-/// Opens the volume `dev` to write on it: locked, so that nobody else is using
-/// it, and dismounted, so that Windows keeps nothing of it in memory.
-/// Refused with ERROR_FILE_ENCRYPTED if it is encrypted.
+/// Opens the volume `dev` to write on it, locked, so that nobody else is using
+/// it. It is not dismounted until the end (`plat_dismount`), because with FAT
+/// and exFAT a dismounted volume takes writes but refuses to empty the drive's
+/// cache (ERROR_NOT_READY). Refused with ERROR_FILE_ENCRYPTED if it is
+/// encrypted.
 pub fn plat_open_volume(dev: &str) -> Result<File> {
     let f = open_raw(&device_path(dev), true)?;
     control(&f, IOCTL_DISK_IS_WRITABLE)?;
@@ -338,8 +339,23 @@ pub fn plat_open_volume(dev: &str) -> Result<File> {
     if encrypted(&f)? {
         return Err(win32(ERROR_FILE_ENCRYPTED));
     }
-    control(&f, FSCTL_DISMOUNT_VOLUME)?;
     Ok(f)
+}
+
+/// Makes Windows forget what it knows of the volume `f`, which is about to be
+/// closed after being written on. Without this (the process was killed) Windows
+/// notices the writes when the handle closes; this does not depend on it.
+pub fn plat_dismount(f: &File) {
+    let _ = control(f, FSCTL_DISMOUNT_VOLUME);
+}
+
+/// Called before `d.fd` closes. The volume of --fd stays with whoever opened it.
+pub fn plat_close(d: &Disk) {
+    if let Some(f) = d.fd.as_ref() {
+        if d.is_dev && d.writable && out::fd() < 0 {
+            plat_dismount(f);
+        }
+    }
 }
 
 /// Whether the volume `f` is encrypted (BitLocker): its first sectors are not
