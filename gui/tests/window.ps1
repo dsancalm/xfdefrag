@@ -140,7 +140,8 @@ if (Compare-Object $before $after) { throw 'the files are not the same' }
 # closed from its title bar, with a drive open
 Press 'LAB'
 Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
-$win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+$sysCommand, $close = 0x112, 0xF060    # what its button sends
+[Win.Msg]::PostMessageW([IntPtr] $win.Current.NativeWindowHandle, $sysCommand, $close, 0) | Out-Null
 if (-not $proc.WaitForExit(20000)) { throw 'the app did not close' }
 if ($proc.ExitCode) { throw "the app ended with $($proc.ExitCode)" }
 if (-not (Free)) { throw 'the drive did not go back to Windows' }
