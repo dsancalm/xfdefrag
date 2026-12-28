@@ -18,7 +18,7 @@ use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandl
 use slint::winit_030::winit::window::Window;
 use windows_sys::core::w;
 use windows_sys::Win32::Foundation::{
-    DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_CANCELLED,
+    DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_CANCELLED,
     ERROR_FILE_ENCRYPTED, ERROR_GEN_FAILURE, ERROR_INVALID_PARAMETER, HWND, LPARAM, LRESULT,
     WPARAM,
 };
@@ -89,7 +89,18 @@ fn give(dev: &str, app: &str) -> Io<i32> {
     let volume = is_device(dev) && !dev.starts_with(r"\\.\");
     let app = app.parse().ok().filter(|_| volume);
     let app = app.ok_or_else(bad)?;
-    let volume = plat_open_volume(dev)?;
+    // to an administrator, Windows only denies a drive that another program has
+    // locked, such as chkdsk
+    let denied = |e: &Error| e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+    let mut tries = 10;
+    let volume = loop {
+        match plat_open_volume(dev) {
+            Err(e) if denied(&e) && tries > 0 => tries -= 1,
+            Err(e) if denied(&e) => return Err(Error::from_raw_os_error(ERROR_BUSY as i32)),
+            r => break r?,
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
     reach_other_users();
     let mut theirs: RawHandle = std::ptr::null_mut();
     // SAFETY: OpenProcess gives a new handle or null, which is checked; the
