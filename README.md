@@ -58,7 +58,8 @@ single piece.
   job ends.
 - **Care with drives from Windows**: an NTFS drive is analyzed but not changed if Windows is hibernated on it, was
   shut down with fast startup, or left changes unfinished or restore points on it. The app explains what
-  to do in each case. Drives encrypted with BitLocker are not supported.
+  to do in each case. Drives encrypted with BitLocker and the
+  dynamic disks of Windows are not supported.
 - **Folders**: exFAT and NTFS folders are defragmented too. FAT32 folders are left where they are, because
   moving them would mean rewriting the `..` entries of their subfolders.
 - ***NoFatChain* flag**: on exFAT, contiguous files are marked with this flag.

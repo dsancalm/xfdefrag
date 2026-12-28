@@ -62,7 +62,8 @@ disco virtual, tiene que quedar en una sola pieza.
   termina el trabajo.
 - **Precaución con las unidades de Windows**: una unidad NTFS se analiza, pero no se modifica, si Windows está hibernado
   en ella, se apagó con el inicio rápido o dejó en ella cambios a medias o puntos de restauración. La
-  aplicación explica qué hacer en cada caso. Las unidades cifradas con BitLocker no se admiten.
+  aplicación explica qué hacer en cada caso. Las unidades cifradas con BitLocker y los
+  discos dinámicos de Windows no se admiten.
 - **Carpetas**: las de exFAT y NTFS también se desfragmentan. Las de FAT32 se dejan en su sitio, porque
   moverlas obligaría a reescribir las entradas `..` de sus subcarpetas.
 - **Indicador *NoFatChain***: en exFAT, los archivos contiguos se marcan con este indicador.
