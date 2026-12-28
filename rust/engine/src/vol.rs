@@ -313,8 +313,6 @@ pub struct Vol {
     pub verify: bool,
     /// exFAT: never set NoFatChain (--keep-chains)
     pub keep_chains: bool,
-    /// a stop waits until the file being moved is whole again
-    pub hold_stop: bool,
 }
 
 impl Vol {

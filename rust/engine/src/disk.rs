@@ -66,7 +66,7 @@ pub struct Disk {
     /// Testing: data read back differs from what was written.
     corrupt_readback: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
-    fail_read_at: i64,
+    pub(crate) fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
     fail_write_at: i64,
     /// A stop interrupts the reads. It is set only while the volume is read for

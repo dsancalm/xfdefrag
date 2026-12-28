@@ -161,7 +161,7 @@ fn copy_data(
         let mut dc = dst.wrapping_add(l.wrapping_sub(lidx));
         let mut left = u64::from(e.len).min(valid_cl - u64::from(l)) as u32;
         while left != 0 {
-            if out::stopped() && !v.hold_stop {
+            if out::stopped() {
                 return MV_STOPPED;
             }
             let k = ((chunk / v.cs as usize) as u32).min(left);
@@ -206,7 +206,7 @@ pub fn vchunk_add(vc: &mut Vec<VChunk>, off: u64, buf: &[u8]) {
 pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
     chunk_buf(v);
     for c in vc {
-        if out::stopped() && !v.hold_stop {
+        if out::stopped() {
             return MV_STOPPED; // the step is rolled back; nothing changes
         }
         let cl = 2 + ((c.off - v.heap_off) / u64::from(v.cs)) as u32;
@@ -291,14 +291,15 @@ fn set_chain_mode(v: &mut Vol, ni: u32, nofat: bool) -> i32 {
 
 /// `move_range`: move logical clusters [lidx, lidx+n) of node `ni` to `dst`
 /// as one journaled step, or on NTFS as one per file record that says where
-/// they are. MV_*; MV_NOSPACE only on NTFS, when the new list of runs does not
+/// they are, with all the data copied before the first of them. MV_*; MV_NOSPACE only on NTFS, when the new list of runs does not
 /// fit in its record.
 pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     if v.fs != FS_NTFS {
-        return move_step(v, ni, lidx, n, dst);
+        return move_step(v, ni, lidx, n, dst, false);
     }
     let parts = ntfs_split(v, ni, lidx, n);
-    if parts.len() > 1 && !v.d.dry_run {
+    let copied = parts.len() > 1 && !v.d.dry_run;
+    if copied {
         // all or none: with only some of them moved, the file would be in more
         // pieces than before
         for &(l, k) in &parts {
@@ -310,21 +311,36 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
                 return r;
             }
         }
+        // the copy is what takes long: a stop leaves the file where it was
+        if !range_free(v, dst, n) {
+            return MV_ERR;
+        }
+        ui_step(v, ni, lidx, n, dst);
+        let old = pieces(&v.nodes[ni as usize], lidx, n);
+        let mut vc = Vec::new();
+        let mut r = copy_data(v, ni, &old, lidx, dst, &mut vc);
+        if r == MV_OK && !vc.is_empty() {
+            r = if disk_sync(&mut v.d) < 0 {
+                MV_ERR
+            } else {
+                verify_chunks(v, &vc)
+            };
+        }
+        if r != MV_OK {
+            ui_cells(v, EV_DONE, dst, n);
+            return r;
+        }
     }
-    let together = v.nodes[ni as usize].ext.len() == 1;
     let mut r = MV_OK;
     for (l, k) in parts {
-        r = move_step(v, ni, l, k, dst + (l - lidx));
+        r = move_step(v, ni, l, k, dst + (l - lidx), copied);
         if r == MV_NOSPACE {
             stuck(v, ni);
         }
         if r != MV_OK {
             break;
         }
-        // a file in one piece is not left in two because of a stop
-        v.hold_stop = together;
     }
-    v.hold_stop = false;
     r
 }
 
@@ -335,8 +351,42 @@ fn stuck(v: &mut Vol, ni: u32) {
     *f |= NF_WHOLE | NF_STUCK;
 }
 
-/// One step of `move_range`.
-fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
+/// Whether nothing is using [dst, dst+n) (reported if not).
+fn range_free(v: &Vol, dst: u32, n: u32) -> bool {
+    for k in 0..n {
+        let c = dst.wrapping_add(k);
+        if !cl_valid(v, c) || cl_busy(v, c) {
+            errmsg!("internal error: destination cluster {} is not free\n", c);
+            return false;
+        }
+    }
+    true
+}
+
+/// The physical pieces with the clusters [lidx, lidx+n) of `f`, in logical
+/// order.
+fn pieces(f: &Node, lidx: u32, n: u32) -> Vec<Extent> {
+    let mut old: Vec<Extent> = Vec::with_capacity(f.ext.len() + 1);
+    let mut i = node_find_extent(f, lidx);
+    let mut l = lidx;
+    let end = lidx.wrapping_add(n);
+    while l < end && i >= 0 && (i as usize) < f.ext.len() {
+        let e = &f.ext[i as usize];
+        let o = l - e.lstart;
+        let len = (e.len - o).min(end - l);
+        old.push(Extent {
+            lstart: l,
+            pstart: e.pstart.wrapping_add(o),
+            len,
+        });
+        l += len;
+        i += 1;
+    }
+    old
+}
+
+/// One step of `move_range`; copied: the data are already in `dst`.
+fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32, copied: bool) -> i32 {
     let f = &v.nodes[ni as usize];
     if n == 0 || lidx.wrapping_add(n) > f.nclusters || f.flags & NF_MOVABLE == 0 {
         errmsg!(
@@ -347,12 +397,8 @@ fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         );
         return MV_ERR;
     }
-    for k in 0..n {
-        let c = dst.wrapping_add(k);
-        if !cl_valid(v, c) || cl_busy(v, c) {
-            errmsg!("internal error: destination cluster {} is not free\n", c);
-            return MV_ERR;
-        }
+    if !range_free(v, dst, n) {
+        return MV_ERR;
     }
     let whole = lidx == 0 && n == f.nclusters;
     if out::verbose() >= 2 {
@@ -373,26 +419,8 @@ fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         }
     }
 
-    // the physical pieces being moved, in logical order
     let f = &v.nodes[ni as usize];
-    let mut old: Vec<Extent> = Vec::with_capacity(f.ext.len() + 1);
-    {
-        let mut i = node_find_extent(f, lidx);
-        let mut l = lidx;
-        let end = lidx.wrapping_add(n);
-        while l < end && i >= 0 && (i as usize) < f.ext.len() {
-            let e = &f.ext[i as usize];
-            let o = l - e.lstart;
-            let len = (e.len - o).min(end - l);
-            old.push(Extent {
-                lstart: l,
-                pstart: e.pstart.wrapping_add(o),
-                len,
-            });
-            l += len;
-            i += 1;
-        }
-    }
+    let old = pieces(f, lidx, n);
     let next = if lidx.wrapping_add(n) < f.nclusters {
         node_cluster_at(f, lidx + n)
     } else {
@@ -433,9 +461,11 @@ fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
             if v.j.is_some() && journal_log(v, &c, dst, n, &old) < 0 {
                 break 'step true;
             }
-            rc = copy_data(v, ni, &old, lidx, dst, &mut vc);
-            if rc != MV_OK {
-                break 'step true;
+            if !copied {
+                rc = copy_data(v, ni, &old, lidx, dst, &mut vc);
+                if rc != MV_OK {
+                    break 'step true;
+                }
             }
             rc = step_commit(v, &c, &vc);
             if rc == MV_FATAL {

@@ -1456,7 +1456,7 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     // the same steps: it lets any computer finish the recovery).
     let path = find_journal(&id, dir);
     // each journal with its header's (generation, flags)
-    let host = read_journal(dir, &path).and_then(|b| {
+    let mut host = read_journal(dir, &path).and_then(|b| {
         let h = check_header(&b, &id);
         if h.is_none() && !dry {
             warnmsg!(
@@ -1471,13 +1471,21 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     let mut drive_unreadable = false;
     let drive = read_disk_journal(d, &g, fs, &mut drive_unreadable)
         .and_then(|b| check_header(&b, &id).map(|h| (b, h)));
-    let (hgen, mut hflags) = host.as_ref().map_or((0, 0), |x| x.1);
-    if fs == FS_NTFS && !drive_unreadable {
-        // Any system that opens the volume writes its log over the drive's
-        // copy, so its absence does not mean that the run was recovered
-        // elsewhere. The images of the last step say whether it still applies.
-        hflags &= !JH_FLAG_HAD_DISK;
+    if let Some((_, (_, flags))) = &mut host {
+        if fs == FS_NTFS
+            && drive.is_none()
+            && !drive_unreadable
+            && dirty
+            && *flags & JH_FLAG_HAD_DISK != 0
+        {
+            // Any system that opens the volume writes its log over the drive's
+            // copy, so its absence does not mean that the run was recovered
+            // elsewhere. The images of the last step say whether it still
+            // applies. The dirty mark stays: it may not be from that run.
+            *flags = *flags & !JH_FLAG_HAD_DISK | JH_FLAG_KEEP_DIRTY;
+        }
     }
+    let (hgen, hflags) = host.as_ref().map_or((0, 0), |x| x.1);
     let (dgen, dflags) = drive.as_ref().map_or((0, 0), |x| x.1);
     let f = JFacts {
         host: host.is_some(),

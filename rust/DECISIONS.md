@@ -458,7 +458,8 @@ Decision: `ntfs.rs` lee `$MFT` entera y llena el mismo modelo (`Vol`) que FAT y 
 diario, el mapa y la ventana son los mismos. El clúster `c` del motor es el `c - 2` de NTFS. Cada flujo o atributo con
 clústeres propios es un nodo, porque se mueve por separado. Los huecos de los archivos dispersos y comprimidos se
 conservan en la lista de trozos, pero no se cuentan. El *commit* cambia la lista de trozos de un registro, y se
-divide para que cada paso cambie uno solo. Un archivo con poco sitio en su registro para una lista más larga solo se mueve
+divide para que cada paso cambie uno solo, con todos los datos ya copiados antes del primero, para que parar no lo deje
+repartido entre dos sitios. Un archivo con poco sitio en su registro para una lista más larga solo se mueve
 entero (`NF_WHOLE`), a un hueco libre donde quepa. Si aun así la lista nueva no cabe (un destino más lejano ocupa más
 bytes), se queda donde está (`NF_STUCK`) y se busca otra ventana sin contar con él. No se crean registros, para no tocar la
 estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
@@ -466,7 +467,8 @@ estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las in
 pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
 copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Quien la abra antes que
 `recover` escribe en el registro, y de ese modo se sabe que esa copia ya no vale. El diario del ordenador sí se aplica, si
-los registros del último paso siguen como él dice. La marca de sucio son dos bytes de
+los registros del último paso siguen como él dice, pero la unidad sigue marcada como sucia, porque la marca puede ser de
+algo posterior. La marca de sucio son dos bytes de
 un sector, en `$MFT` y en `$MFTMirr`, y no necesita diario. No se escribe si Windows está hibernado (`hibernated`), si el
 registro tiene algo pendiente o es de una versión que solo Windows termina (`ntfs_log`), si hay instantáneas
 (`snapshots`) o si no es NTFS 3.x (`unsupported`). `copy` no admite NTFS (`ntfs_copy`), porque crear un archivo obliga a

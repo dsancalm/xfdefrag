@@ -47,6 +47,10 @@ Puede ocurrir que un trabajo con esta copia se recupere en otro ordenador y que 
 de nuevo después. Entonces, el diario que quedó en el primer ordenador es antiguo. **Reparar ahora** no
 lo aplica y pide reparar la unidad, o recuperarla en el ordenador del último trabajo.
 
+En una unidad NTFS marcada como sucia, esa situación no se distingue de que otro sistema haya abierto la
+unidad. Entonces, **Reparar ahora** usa el diario del ordenador, solo si el último cambio está como dice el
+diario, y deja la unidad marcada como sucia. Después se debe revisar con `chkdsk`.
+
 ## Unidades que la aplicación no puede reparar
 
 Si la unidad está marcada como sucia y no hay ningún diario, la tiene que reparar el sistema, con `fsck` en

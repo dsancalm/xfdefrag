@@ -46,6 +46,10 @@ A job with this copy may be recovered on another computer and the drive interrup
 journal left on the first computer is then out of date. **Repair now** does not apply it and asks for the
 drive to be repaired, or recovered on the computer that ran the last job.
 
+On an NTFS drive marked as dirty, that situation cannot be told from another system having opened the drive.
+**Repair now** then uses the journal on the computer, only if the last change is as the journal says, and leaves
+the drive marked as dirty. Afterwards, it has to be checked with `chkdsk`.
+
 ## Drives that the app cannot repair
 
 If the drive is marked as dirty and there is no journal, the system has to repair it: with `fsck` on Linux
