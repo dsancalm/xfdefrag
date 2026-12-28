@@ -12,3 +12,4 @@ Quien quiera modificar el código dispone además de los siguientes documentos:
 - [Aplicación](../gui/README.md): compilación y funcionamiento interno.
 - [Decisiones de diseño](../rust/DECISIONS.md) (ADR), con su [glosario](../rust/GLOSSARY.md).
 - [Banco de equivalencia](../rust/eq/README.md) con la v1.3.0.
+- [Decisiones automatizadas](DECISIONES_AUTOMATIZADAS.md): las que tomó Claude mientras Dioni no estaba.
