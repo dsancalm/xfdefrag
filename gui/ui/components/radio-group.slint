@@ -85,8 +85,14 @@ export component RadioGroup inherits Rectangle {
         root.selected(index);
     }
 
+    function at(delta: int) -> int {
+        Math.mod(root.current-index + delta + 2 * root.options.length, root.options.length)
+    }
+
+    // to the next option, or to the one after it if that one does not fit the
+    // drive (there are three)
     function step(delta: int) {
-        root.select(Math.mod(root.current-index + delta + root.options.length, root.options.length));
+        root.select(root.options[root.at(delta)].enabled ? root.at(delta) : root.at(2 * delta));
     }
 
     accessible-role: radio-group;

@@ -465,7 +465,8 @@ estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las in
 `$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
 pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
 copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Quien la abra antes que
-`recover` escribe en el registro, y de ese modo se sabe que el diario ya no vale. La marca de sucio son dos bytes de
+`recover` escribe en el registro, y de ese modo se sabe que esa copia ya no vale. El diario del ordenador sí se aplica, si
+los registros del último paso siguen como él dice. La marca de sucio son dos bytes de
 un sector, en `$MFT` y en `$MFTMirr`, y no necesita diario. No se escribe si Windows está hibernado (`hibernated`), si el
 registro tiene algo pendiente o es de una versión que solo Windows termina (`ntfs_log`), si hay instantáneas
 (`snapshots`) o si no es NTFS 3.x (`unsupported`). `copy` no admite NTFS (`ntfs_copy`), porque crear un archivo obliga a

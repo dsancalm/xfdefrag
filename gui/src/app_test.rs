@@ -1022,6 +1022,65 @@ fn a_dirty_ntfs_drive_is_sent_to_windows() {
     says(&said, "chkdsk D: /f");
     never_says(&said, "fsck");
     never_says(&said, "Primeros auxilios");
+
+    // the file system of an image is not known until it is read
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        check_ntfs(args, send)
+    });
+    b.choose(Drive {
+        device: "disco.img".into(),
+        fs: String::new(),
+        image: true,
+        ..usb()
+    });
+    says(&b.screen(), "chkdsk D: /f");
+}
+
+// Between exFAT and NTFS there may be one that does not fit the drive.
+#[test]
+fn the_arrows_skip_a_file_system_that_does_not_fit() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        if args[0] != "format" {
+            return check(args, send);
+        }
+        for (fs, ok) in [("FAT32", false), ("exFAT", true), ("NTFS", true)] {
+            send(
+                json!({ "event": "format_sizes", "fs": fs, "volume_bytes": 10_000,
+                "default": if ok { json!(4096) } else { json!(null) },
+                "sizes": [{ "unit": 4096, "ok": ok, "reason": "too_big" }] }),
+            );
+        }
+        Ok(0)
+    });
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    b.screen();
+    b.app.set_format_fs(crate::flow::FormatFs::ExFat);
+    b.settle();
+    let of = |t: &str| ElementHandle::find_by_accessible_label(&b.win, t).next();
+    let window = b.win.window();
+    let press = |key: slint::platform::Key| {
+        let text: slint::SharedString = key.into();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+        b.settle();
+        b.app.data().format_fs
+    };
+    of("Tamaño de clúster").expect("the format screen");
+    for _ in 0..12 {
+        if press(slint::platform::Key::DownArrow) == crate::flow::FormatFs::Ntfs {
+            break;
+        }
+        press(slint::platform::Key::Tab);
+    }
+    assert_eq!(b.app.data().format_fs, crate::flow::FormatFs::Ntfs);
+    assert_eq!(
+        press(slint::platform::Key::UpArrow),
+        crate::flow::FormatFs::ExFat
+    );
 }
 
 #[test]

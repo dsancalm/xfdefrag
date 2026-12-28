@@ -89,7 +89,7 @@ pub struct Nt {
     /// clusters marked bad, sorted
     pub bad: Vec<u32>,
     /// why nothing can be written on this volume: error code and message
-    pub refused: Option<(&'static str, &'static str)>,
+    pub refused: Option<Refusal>,
     /// files marked NF_STUCK so far
     pub stuck: u32,
 }
@@ -409,7 +409,7 @@ enum Log {
     /// in use, or in a version that only Windows can finish
     Open,
     Damaged,
-    /// a read failed
+    /// a read failed (reported)
     Unreadable,
 }
 
@@ -420,8 +420,12 @@ const LOG_PAGE: usize = 4096;
 
 /// Where $LogFile is, from its record.
 fn log_places(d: &mut Disk, g: &Boot) -> Option<Places> {
-    let r = first_record(d, g, R_LOG)?;
-    let a = attrs(&r)?;
+    log_in(g, &first_record(d, g, R_LOG)?)
+}
+
+/// Where record `r` says that $LogFile is.
+fn log_in(g: &Boot, r: &[u8]) -> Option<Places> {
+    let a = attrs(r)?;
     let a = a.iter().find(|a| a.ty == AT_DATA && a.b[9] == 0)?;
     if a.resident() || a.span().0 != 0 || a.span().1 * u64::from(g.cs) < rd64(&a.b[48..]) {
         return None;
@@ -435,7 +439,7 @@ fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> (Log, u64) {
     let mut b = vec![0u8; LOG_HEAD as usize];
     let mut at = 0;
     for (o, l) in places(p, 0, LOG_HEAD).unwrap_or_default() {
-        if disk_read_quiet(d, o, &mut b[at..at + l as usize]).is_err() {
+        if disk_read(d, o, &mut b[at..at + l as usize]) < 0 {
             return (Log::Unreadable, 0);
         }
         at += l as usize;
@@ -471,6 +475,23 @@ fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> (Log, u64) {
             (Log::Empty, 0)
         }
         None => (Log::Damaged, 0),
+    }
+}
+
+/// Where the log is, and its state. Err: a read failed (reported).
+fn log_now(d: &mut Disk, g: &Boot) -> Result<(Places, Log), ()> {
+    // log_places does not tell a record that cannot be read from a damaged one
+    let ok = |r: &mut [u8]| r.starts_with(b"FILE") && unprotect(r);
+    let mut r = vec![0u8; g.rec as usize];
+    if disk_read(d, g.mft + R_LOG * u64::from(g.rec), &mut r) < 0 {
+        return Err(());
+    }
+    let Some(p) = ok(&mut r).then(|| log_in(g, &r)).flatten() else {
+        return Ok((Vec::new(), Log::Damaged));
+    };
+    match log_state(d, &p).0 {
+        Log::Unreadable => Err(()),
+        s => Ok((p, s)),
     }
 }
 
@@ -561,22 +582,13 @@ pub fn ntfs_journal_remove(d: &mut Disk, g: &Boot, all: bool) -> i32 {
     }
 }
 
-/// Whether nobody has opened the volume since a run emptied its log.
-pub fn ntfs_untouched(d: &mut Disk, g: &Boot) -> bool {
-    log_places(d, g).is_some_and(|p| log_state(d, &p).0 == Log::Empty)
-}
-
 /// The bytes of the journal kept in the log, if nobody has opened the volume
 /// since. `rerr`: they could not be read.
 pub fn ntfs_disk_journal(d: &mut Disk, g: &Boot, rerr: &mut bool) -> Option<Vec<u8>> {
-    let mut r = vec![0u8; g.rec as usize];
-    if disk_read(d, g.mft + R_LOG * u64::from(g.rec), &mut r) < 0 {
+    let Ok((p, state)) = log_now(d, g) else {
         *rerr = true;
         return None;
-    }
-    let p = log_places(d, g)?;
-    let state = log_state(d, &p).0;
-    *rerr = state == Log::Unreadable;
+    };
     if state != Log::Empty {
         return None;
     }
@@ -616,6 +628,8 @@ struct File {
     dir: bool,
     /// parent folder's record and name
     name: Option<(u32, String)>,
+    /// that name is the short one for DOS
+    dos: bool,
     /// its attributes are in other records too
     list: bool,
     /// size of the data kept in the record itself
@@ -640,6 +654,7 @@ fn read_attrs(r: &[u8], no: u32, f: &mut File) -> Option<()> {
                     // the short DOS name, only if there is no other
                     if v[65] != 2 || f.name.is_none() {
                         f.name = Some((rd32(v), utf16(n)));
+                        f.dos = v[65] == 2;
                     }
                 }
                 _ => {}
@@ -817,7 +832,9 @@ pub fn ntfs_load(v: &mut Vol, b: &[u8]) -> i32 {
             return -1;
         };
         b.frags.extend(f.frags);
-        b.name = b.name.take().or(f.name);
+        if f.name.is_some() && (b.name.is_none() || b.dos && !f.dos) {
+            (b.name, b.dos) = (f.name, f.dos);
+        }
         b.small = b.small.max(f.small);
     }
     let mut spread: Vec<(u32, File)> = spread.into_iter().collect();
@@ -839,7 +856,10 @@ pub fn ntfs_load(v: &mut Vol, b: &[u8]) -> i32 {
         }
         n.map_or(0, |n| (n.size / u64::from(g.rec)) as u32)
     };
-    v.nt.refused = refusal(v);
+    match refusal(v) {
+        Ok(r) => v.nt.refused = r,
+        Err(()) => return -1,
+    }
     0
 }
 
@@ -1136,10 +1156,87 @@ pub fn ntfs_check_use(v: &mut Vol) -> i32 {
     0
 }
 
-/// Why nothing may be written on this volume, even if it can be read.
-fn refusal(v: &mut Vol) -> Option<(&'static str, &'static str)> {
+/// An error code and its message.
+pub type Refusal = (&'static str, &'static str);
+
+const HIBERNATED: Refusal = (
+    "hibernated",
+    "Windows is hibernated on this drive, or it was turned off with fast startup, and it expects \
+     to find everything as it left it. Start Windows and turn it off with the option Restart, or \
+     hold Shift while choosing Shut down\n",
+);
+const UNFINISHED: Refusal = (
+    "ntfs_log",
+    "Windows did not finish with this drive: it was disconnected without ejecting it, or it is a \
+     drive Windows starts from. Connect it to Windows and eject it, or turn that Windows off \
+     completely\n",
+);
+
+/// Whether the file that Windows hibernates in, which is at `off`, is in use.
+/// Err: it cannot be read (reported).
+fn hibernated(d: &mut Disk, off: u64) -> Result<bool, ()> {
+    let mut b = [0u8; 4];
+    if disk_read(d, off, &mut b) < 0 {
+        return Err(());
+    }
+    Ok([b"hibr", b"HIBR", b"rstr", b"RSTR"].contains(&&b))
+}
+
+fn is_hiberfil(parent: u32, name: &str) -> bool {
+    parent == R_ROOT && name.eq_ignore_ascii_case("hiberfil.sys")
+}
+
+/// Whether Windows is using the volume, for 'recover': as `refusal`, but a
+/// record can be half written, so they are not all loaded. Err: a read failed
+/// (reported).
+pub(crate) fn ntfs_in_use(d: &mut Disk, g: &Boot) -> Result<Option<Refusal>, ()> {
+    match log_now(d, g)?.1 {
+        // nobody has opened it since the run emptied it
+        Log::Empty => return Ok(None),
+        Log::Closed => {}
+        _ => return Ok(Some(UNFINISHED)),
+    }
+    let Some((mft, bytes)) = load_mft(d, g) else {
+        return Ok(None);
+    };
+    let rs = g.rec as usize;
+    let (mut no, size) = (0, bytes / u64::from(g.rec) * u64::from(g.rec));
+    let mut buf = vec![0u8; 1 << 20];
+    while no * u64::from(g.rec) < size {
+        let from = no * u64::from(g.rec);
+        let n = (size - from).min(buf.len() as u64) as usize;
+        let mut at = 0;
+        // INFALLIBLE: load_mft checked that the places cover all the records
+        for (o, l) in places(&mft, from, n as u64).unwrap_or_default() {
+            if disk_read(d, o, &mut buf[at..at + l as usize]) < 0 {
+                return Err(());
+            }
+            at += l as usize;
+        }
+        for r in buf[..n].chunks_exact_mut(rs) {
+            no += 1;
+            let mut f = File::default();
+            let used = r.starts_with(b"FILE") && rd16(&r[22..]) & 1 != 0 && unprotect(r);
+            if !used || read_attrs(r, 0, &mut f).is_none() {
+                continue;
+            }
+            let run = f.frags.iter().find(|a| a.ty == AT_DATA);
+            let run = run.and_then(|a| a.runs.first()?.0);
+            if let (Some((p, name)), Some(lcn)) = (&f.name, run) {
+                if is_hiberfil(*p, name) && hibernated(d, lcn * u64::from(g.cs))? {
+                    return Ok(Some(HIBERNATED));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Why nothing may be written on this volume, even if it can be read. Err: a
+/// read failed (reported) or was stopped.
+fn refusal(v: &mut Vol) -> Result<Option<Refusal>, ()> {
     if v.nt.refused.is_some() {
-        return v.nt.refused;
+        return Ok(v.nt.refused);
     }
     let mut snapshots = false;
     let mut hiber = None;
@@ -1150,42 +1247,25 @@ fn refusal(v: &mut Vol) -> Option<(&'static str, &'static str)> {
         snapshots |= n.nclusters != 0
             && name.len() > SNAPSHOT.len()
             && name.to_ascii_lowercase().ends_with(SNAPSHOT);
-        if n.parent == 0 && name.eq_ignore_ascii_case("hiberfil.sys") {
+        if n.parent == 0 && is_hiberfil(R_ROOT, name) {
             hiber = n.ext.first().copied();
         }
     }
     if let Some(e) = hiber {
-        let mut b = [0u8; 4];
         let off = cl_off(v, e.pstart);
-        if disk_read_quiet(&mut v.d, off, &mut b).is_err()
-            || [b"hibr", b"HIBR", b"rstr", b"RSTR"].contains(&&b)
-        {
-            return Some((
-                "hibernated",
-                "Windows is hibernated on this drive, or it was turned off with fast startup, and \
-                 it expects to find everything as it left it. Start Windows and turn it off with \
-                 the option Restart, or hold Shift while choosing Shut down\n",
-            ));
+        if hibernated(&mut v.d, off)? {
+            return Ok(Some(HIBERNATED));
         }
     }
     let g = v.nt.g;
-    let log = log_places(&mut v.d, &g).map_or(Log::Damaged, |p| log_state(&mut v.d, &p).0);
-    match log {
-        Log::Closed | Log::Empty => {}
-        Log::Open | Log::Damaged | Log::Unreadable => {
-            return Some((
-                "ntfs_log",
-                "Windows did not finish with this drive: it was disconnected without ejecting it, \
-                 or it is a drive Windows starts from. Connect it to Windows and eject it, or \
-                 turn that Windows off completely\n",
-            ))
-        }
+    if !matches!(log_now(&mut v.d, &g)?.1, Log::Closed | Log::Empty) {
+        return Ok(Some(UNFINISHED));
     }
-    snapshots.then_some((
+    Ok(snapshots.then_some((
         "snapshots",
         "this drive has restore points or previous versions of files made by Windows, and moving \
          files would damage them. Delete them in Windows (System Protection) first\n",
-    ))
+    )))
 }
 
 // ------------------------------------------------------------------
@@ -2022,5 +2102,109 @@ pub(crate) mod tests {
             std::fs::remove_file(&p).unwrap();
         }
         assert!(fixed > 0);
+    }
+
+    #[test]
+    fn a_half_written_record_is_put_back_after_windows_opened_the_drive() {
+        // Windows writes its log over the drive's copy of the journal, but the
+        // one on this computer still has what the record said.
+        let img = volume(16 << 20, 512, UNIT, &files()[..1]);
+        let p = save("torn", &img);
+        let dir = p.with_extension("d");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut v = open(&p);
+        assert_eq!(
+            crate::journal::journal_start(&mut v, dir.to_str(), true, 0),
+            MV_OK
+        );
+        let (ni, mut c) = (node(&v, "whole.bin"), Commit::default());
+        assert_eq!(ntfs_prepare(&mut v, ni, 0, 10, 3502, &mut c), MV_OK);
+        let old = v.nodes[ni as usize].ext.clone();
+        assert_eq!(crate::journal::journal_log(&mut v, &c, 3502, 10, &old), 0);
+        let g = v.nt.g;
+        drop(v);
+        // only its first sector was written
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+        assert_eq!(disk_write(&mut d, c.s[0].off, &c.s[0].after[..512]), 0);
+        let log = log_places(&mut d, &g).unwrap();
+        assert_eq!(disk_write(&mut d, log[0].0, &restart_page(2)), 0);
+        assert_eq!(
+            crate::journal::journal_recover(&mut d, dir.to_str(), false),
+            crate::journal::JR_DONE
+        );
+        crate::disk::disk_close(&mut d);
+        let now = std::fs::read(&p).unwrap();
+        assert_eq!(runs(&now, 32), [[(Some(3000), 10)]]);
+        assert_eq!(engine(&["check", p.to_str().unwrap()]).0, 0);
+        std::fs::remove_file(&p).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_long_name_counts_even_if_it_is_in_another_record() {
+        // Snapshots are known by their long name, and moving what they
+        // describe would damage them.
+        let long = "{a}{3808876b-c176-4e48-b7ae-04046e6cc752}";
+        let runs = |l| vec![("", vec![(Some(l), 2)])];
+        let all = [
+            TestFile {
+                name: "{38088~1",
+                streams: runs(2000),
+            },
+            TestFile {
+                name: long,
+                streams: runs(2010),
+            },
+        ];
+        let mut img = volume(16 << 20, 512, UNIT, &all);
+        // the first one keeps the short name and a list; the second becomes
+        // its other record, with the data
+        let seq = rd16(&record(&img, 32)[16..]);
+        patch(&mut img, 33, AT_NAME, |r, _| {
+            let base = 32 | u64::from(seq) << 48;
+            r[32..40].copy_from_slice(&base.to_le_bytes());
+        });
+        patch(&mut img, 32, AT_NAME, |r, at| {
+            let v = at[0] + usize::from(rd16(&r[at[0] + 20..]));
+            r[v + 65] = 2;
+        });
+        patch(&mut img, 32, AT_DATA, |r, at| {
+            // an empty list, in the place of the data
+            let len = rd32(&r[at[0] + 4..]);
+            r[at[0]..at[0] + len as usize].fill(0);
+            for (o, x) in [(0, AT_LIST), (4, len), (20, 24)] {
+                wr32(&mut r[at[0] + o..], x);
+            }
+        });
+        let p = save("snapshot", &img);
+        let v = open(&p);
+        assert_eq!(v.nt.refused.map(|r| r.0), Some("snapshots"));
+        assert_eq!(v.nodes[node(&v, long) as usize].flags & NF_MOVABLE, 0);
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_stop_while_it_is_read_says_nothing_of_windows() {
+        let hiber = [TestFile {
+            name: "hiberfil.sys",
+            streams: vec![("", vec![(Some(2000), 2)])],
+        }];
+        let img = volume(16 << 20, 512, UNIT, &hiber);
+        let p = save("cut", &img);
+        let args = ["check".to_string(), p.to_str().unwrap().to_string()];
+        for at in 0.. {
+            crate::out::install(crate::out::Run::default());
+            crate::out::with_run(|r| (r.stop_at_read, r.stop_reading) = (Some(at), true));
+            let rc = crate::commands::main_cmd(&args);
+            let evs = crate::out::uninstall().unwrap_or_default().events();
+            let said = |e: &str| evs.iter().any(|v| v["event"] == e);
+            assert!(!said("error") && !said("warning"), "read {at}: {evs:?}");
+            if rc == 0 {
+                assert!(at > 5);
+                break; // all of it was read
+            }
+            assert_eq!(rc, 3, "read {at}: {evs:?}");
+        }
+        std::fs::remove_file(&p).unwrap();
     }
 }

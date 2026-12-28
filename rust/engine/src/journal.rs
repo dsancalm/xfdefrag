@@ -29,7 +29,7 @@ use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_set
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
 use crate::disk::{disk_read, disk_sync, disk_write, Disk};
 use crate::exfat::exfat_set_checksum;
-use crate::ntfs::{ntfs_dirty, ntfs_disk_journal, ntfs_set_dirty, ntfs_untouched};
+use crate::ntfs::{ntfs_dirty, ntfs_disk_journal, ntfs_in_use, ntfs_set_dirty};
 use crate::out::{self, errcode, json_text};
 use crate::plat;
 use crate::util::{
@@ -1407,30 +1407,6 @@ pub fn journal_decide(f: &JFacts) -> (i32, bool) {
     (act, older_host)
 }
 
-/// Opens the volume for `recover`. Err: what it returns (reported).
-fn recover_open(v: &mut Vol, rolled_back: bool) -> Result<(), i32> {
-    if vol_open(v, true) < 0 {
-        errcode("inconsistent");
-        errmsg!(
-            "the volume could not be read{}.\n       Repair it ({REPAIR_HINT}).\n",
-            if rolled_back {
-                " after rolling back the last step"
-            } else {
-                ""
-            }
-        );
-        return Err(JR_NEEDS_FSCK);
-    }
-    if let Some((code, why)) = v.nt.refused {
-        // Windows has used it since, and has not finished
-        errcode(code);
-        errmsg!("{}", why);
-        vol_close(v);
-        return Err(JR_NEEDS_FSCK);
-    }
-    Ok(())
-}
-
 /// journal_recover; ask: it would ask first (no --yes), and is refused after
 /// saying what it found; dry: only decides, without a message or a write. `st` gets
 /// journal_decide's answer and whether the volume is marked dirty (it stays
@@ -1495,7 +1471,13 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     let mut drive_unreadable = false;
     let drive = read_disk_journal(d, &g, fs, &mut drive_unreadable)
         .and_then(|b| check_header(&b, &id).map(|h| (b, h)));
-    let (hgen, hflags) = host.as_ref().map_or((0, 0), |x| x.1);
+    let (hgen, mut hflags) = host.as_ref().map_or((0, 0), |x| x.1);
+    if fs == FS_NTFS && !drive_unreadable {
+        // Any system that opens the volume writes its log over the drive's
+        // copy, so its absence does not mean that the run was recovered
+        // elsewhere. The images of the last step say whether it still applies.
+        hflags &= !JH_FLAG_HAD_DISK;
+    }
     let (dgen, dflags) = drive.as_ref().map_or((0, 0), |x| x.1);
     let f = JFacts {
         host: host.is_some(),
@@ -1588,16 +1570,17 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
         return JR_UNCONFIRMED;
     }
 
-    // NTFS: someone has opened it since, or the run was cut before it moved
-    // anything. Either way the volume can be read, and if Windows has not
-    // finished with it, nothing may be written.
-    if fs == FS_NTFS && !ntfs_untouched(d, &g) {
-        let mut v = Vol::new(std::mem::take(d));
-        let r = recover_open(&mut v, false);
-        vol_close(&mut v);
-        *d = v.d;
-        if let Err(rc) = r {
-            return rc;
+    // Windows may have used it since. If it has not finished, nothing may be
+    // written.
+    if fs == FS_NTFS {
+        match ntfs_in_use(d, &g) {
+            Err(()) => return JR_ERR,
+            Ok(Some((code, why))) => {
+                errcode(code);
+                errmsg!("{}", why);
+                return JR_NEEDS_FSCK;
+            }
+            Ok(None) => {}
         }
     }
 
@@ -1760,8 +1743,23 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     // owns its disk (U0): it is lent to it and given back.
     let mut v = Vol::new(std::mem::take(d));
     let rc = 'apply: {
-        if let Err(rc) = recover_open(&mut v, rolled_back) {
-            break 'apply rc;
+        if vol_open(&mut v, true) < 0 {
+            errcode("inconsistent");
+            errmsg!(
+                "the volume could not be read{}.\n       Repair it ({REPAIR_HINT}).\n",
+                if rolled_back {
+                    " after rolling back the last step"
+                } else {
+                    ""
+                }
+            );
+            break 'apply JR_NEEDS_FSCK;
+        }
+        if let Some((code, why)) = v.nt.refused {
+            errcode(code);
+            errmsg!("{}", why);
+            vol_close(&mut v);
+            break 'apply JR_NEEDS_FSCK;
         }
         // FAT mirrors may be one write behind the active FAT: compared
         // first, while the FAT in memory still equals the active copy
