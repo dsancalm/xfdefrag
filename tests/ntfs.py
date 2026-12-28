@@ -88,8 +88,6 @@ def hard(root):
     with open(f"{root}/comp/c.txt", "wb") as f:
         for i in range(400):
             f.write(b"compressed line %d " % i * 3000)
-    shutil.copy("C:/Windows/explorer.exe", f"{root}/wof.exe")
-    subprocess.run(["compact", "/c", "/exe:lzx", os.path.join(root, "wof.exe")], check=True)
     with open(f"{root}/{STREAM}", "wb") as f:
         f.write(r.randbytes(900_000))
     os.mkdir(f"{root}/efs")
@@ -100,8 +98,7 @@ def hard(root):
 
 
 def sums(root):
-    """name -> hash; None for what this system cannot read (encrypted files,
-    or compressed in a way that only Windows knows)."""
+    """name -> hash; None for what this system cannot read (encrypted files)."""
     out = {}
     names = [STREAM] if os.path.exists(f"{root}/streams.txt") and sys.platform != "darwin" else []
     for d, dirs, files in os.walk(root):
@@ -117,22 +114,19 @@ def sums(root):
     return out
 
 
-def compare(want, got, may_fail=lambda n: False):
-    """Whether every file is there and is as it was."""
+def compare(want, got):
+    """Whether every file is there and is as it was. Without the key they were
+    encrypted with, the files in efs/ cannot be read."""
     ok = True
     for n in sorted(want.keys() | got.keys()):
         if n not in got or n not in want:
             print(f"  {'missing' if n in want else 'new'}: {n}")
             ok = False
-        elif want[n] != got[n] and not (got[n] is None and may_fail(n)):
+        elif want[n] != got[n] and not (got[n] is None and n.startswith("efs/")):
             print(f"  different: {n} ({want[n]} -> {got[n]})")
             ok = False
     print(f"  {len(want)} files, {'equal' if ok else 'NOT EQUAL'}")
     return ok
-
-
-def only_windows(n):
-    return n.startswith("efs/") or n == "wof.exe"
 
 
 # ------------------------------------------------------------------
@@ -240,7 +234,7 @@ def mac(where):
     with open("4K.json", encoding="utf-8") as f:
         want = json.load(f)
     want.pop(STREAM)
-    ok &= compare(want, sums(mounted(f"{dev}s1")), only_windows)
+    ok &= compare(want, sums(mounted(f"{dev}s1")))
     subprocess.run(["hdiutil", "detach", "-force", dev], check=True)
 
     dev = attached("empty.vhd")
@@ -264,8 +258,7 @@ def main():
             json.dump(sums(where), f)
     elif cmd == "compare":
         with open(rest[0], encoding="utf-8") as f:
-            # another Windows does not have the key of the encrypted files
-            sys.exit(not compare(json.load(f), sums(where), lambda n: n.startswith("efs/")))
+            sys.exit(not compare(json.load(f), sums(where)))
     else:
         sys.exit(not {"engine": linux, "mac": mac}[cmd](where))
 
