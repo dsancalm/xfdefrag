@@ -6,7 +6,7 @@ use crate::journal::JOURNAL_FILE_SFN;
 use crate::out::errcode;
 use crate::util::{
     bit_set, rd16, rd32, sanitize_display, strerror, until_nul, utf16_to_utf8, wr16, wr32,
-    AlignedBuf,
+    AlignedBuf, Owners,
 };
 use crate::vol::{
     boot_parse, fat1_dirty, fat_flush, fat_flush_mirrors_first, fat_get, fat_read_copy, fat_set,
@@ -340,7 +340,7 @@ pub fn fat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     v.busy = vec![0u64; (v.ncl as usize).div_ceil(64)];
-    v.owner = vec![OWNER_NONE; v.ncl as usize];
+    v.owner = Owners::new(v.ncl as usize, OWNER_NONE);
     for c in 2..v.ncl + 2 {
         if fat_get(v, c) != 0 {
             bit_set(&mut v.busy, u64::from(c - 2));

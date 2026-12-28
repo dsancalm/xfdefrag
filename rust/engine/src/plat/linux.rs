@@ -12,7 +12,7 @@ use super::VolInfo;
 use crate::disk::{Disk, DISK_RW, MEDIA_HDD, MEDIA_SOLID, MEDIA_UNKNOWN};
 use crate::out::json_text;
 use crate::util::{sanitize_display, until_nul, utf8_decode, AlignedBuf};
-use crate::vol::{vol_probe, FS_EXFAT, FS_UNKNOWN};
+use crate::vol::{vol_probe, FS_EXFAT, FS_NTFS, FS_UNKNOWN};
 
 /// `_IOR(0x12, 114, size_t)` from <linux/fs.h> (libc does not have it);
 /// the same number on x86_64 and arm64.
@@ -602,11 +602,12 @@ fn fuseblk_type(m: &MInfo) -> Option<Vec<u8>> {
     match probe_fs(path_of(&m.src)) {
         FS_UNKNOWN => None,
         FS_EXFAT => Some(b"exfat".to_vec()),
+        FS_NTFS => Some(b"ntfs".to_vec()),
         _ => Some(b"vfat".to_vec()),
     }
 }
 
-/// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
+/// `plat_volume_of`: if `path` is on a mounted FAT, exFAT or NTFS volume: its device
 /// node, mount point and the folder of the volume mounted there ("/" unless
 /// a folder is bind-mounted).
 pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
@@ -615,7 +616,8 @@ pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
         return None;
     }
     let t = m.ty.as_slice();
-    let fat = |t: &[u8]| t == b"vfat" || t == b"exfat";
+    // ntfs3: the driver of the kernel since Linux 5.15
+    let fat = |t: &[u8]| [&b"vfat"[..], b"exfat", b"ntfs", b"ntfs3"].contains(&t);
     if !fat(t) && t != b"msdos" && (t != b"fuseblk" || !fuseblk_type(&m).is_some_and(|x| fat(&x))) {
         return None;
     }
@@ -826,7 +828,7 @@ const VI_DEV: usize = 128;
 const VI_LABEL: usize = 128;
 const VI_MOUNT: usize = 512;
 
-/// `list_volumes`: the FAT/exFAT volumes (removable ones unless `all`), in
+/// `list_volumes`: the FAT, exFAT and NTFS volumes (removable ones unless `all`), in
 /// the order sysfs lists them.
 pub fn list_volumes(all: bool) -> Vec<VolInfo> {
     let mut arr = Vec::new();
@@ -878,7 +880,12 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
         if fs == FS_UNKNOWN || is_esp(name) {
             continue;
         }
-        vi.fstype = if fs == FS_EXFAT { "exFAT" } else { "FAT" }.to_string();
+        vi.fstype = match fs {
+            FS_EXFAT => "exFAT",
+            FS_NTFS => "NTFS",
+            _ => "FAT",
+        }
+        .to_string();
         vi.label = label_for(name, VI_LABEL);
         mountpoint_of(path_of(&devp), &mut vi.mount, VI_MOUNT);
         if all || vi.removable {
@@ -1068,7 +1075,7 @@ mod tests {
         assert_eq!(plat_fstype_of("/no/such/path"), None);
         // every volume listed is FAT or exFAT
         for v in list_volumes(true) {
-            assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");
+            assert!(["FAT", "exFAT", "NTFS"].contains(&&*v.fstype), "{v:?}");
             assert!(v.dev.starts_with("/dev/") && v.size > 0, "{v:?}");
         }
         assert_eq!(

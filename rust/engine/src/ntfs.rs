@@ -1,0 +1,1534 @@
+//! NTFS (ADR-032): the master file table, the streams of each file as nodes,
+//! the changes to their lists of runs, the dirty mark and the log.
+//!
+//! What the rest of the engine sees is the same as with exFAT. Cluster `c` of
+//! the engine is cluster `c - 2` of NTFS. Every stream or attribute that has
+//! clusters of its own is a node, because each one moves by itself, and its
+//! logical clusters are only those that exist: the holes of sparse and
+//! compressed files are kept in the list of runs, but they are not counted.
+//!
+//! Written from the public documentation of the format (Windows Internals, the
+//! documentation of the Linux drivers) and from volumes made by Windows; there
+//! is no code from ntfs-3g or mkntfs here, since their licence does not allow
+//! it.
+
+use std::collections::HashMap;
+
+use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK};
+use crate::disk::{disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
+use crate::errmsg;
+use crate::out::errcode;
+use crate::util::{bit_set, rd16, rd32, rd64, sanitize_display, utf16_to_utf8, wr16, wr32, Owners};
+use crate::vol::{
+    boot_parse, cl_busy, cl_off, commit_add_span, node_append, node_new, node_path, vol_free_count,
+    Boot, Commit, Extent, Node, Vol, FS_NTFS, NF_MOVABLE, NF_WHOLE, N_DIR, N_FILE, N_ROOT, N_SYS,
+    OWNER_NONE,
+};
+
+/// Attribute types.
+const AT_LIST: u32 = 0x20;
+const AT_NAME: u32 = 0x30;
+const AT_LABEL: u32 = 0x60;
+const AT_VOLINFO: u32 = 0x70;
+const AT_DATA: u32 = 0x80;
+const AT_INDEX: u32 = 0xA0;
+const AT_END: u32 = 0xFFFF_FFFF;
+
+/// Attribute flags: compressed, sparse.
+const AF_COMPRESSED: u16 = 0x00FF;
+const AF_SPARSE: u16 = 0x8000;
+
+/// File records with a fixed number.
+const R_MIRROR: u64 = 1;
+const R_LOG: u64 = 2;
+const R_VOLUME: u64 = 3;
+const R_ROOT: u32 = 5;
+const R_BITMAP: u32 = 6;
+const R_BADCLUS: u32 = 8;
+const R_EXTEND: u32 = 11;
+/// The first record that is not the system's. Windows only uses 16 to 23 for
+/// files it makes while checking a volume.
+const R_USER: u32 = 16;
+
+/// $VOLUME_INFORMATION: the volume must be checked.
+const VOL_DIRTY: u16 = 0x0001;
+/// What Windows still has to do on the volume: check it, change the size of
+/// the log, upgrade it, delete the change journal, finish a check.
+const VOL_PENDING: u16 = 0x4017;
+
+/// Files with the copies of a volume that Windows keeps ("previous versions")
+/// have this at the end of their names, after the identifier of the copy.
+const SNAPSHOT: &str = "{3808876b-c176-4e48-b7ae-04046e6cc752}";
+
+/// The stretch of a stream's list of runs that one file record keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Piece {
+    /// the file record, and the number of the attribute in it
+    rec: u32,
+    id: u16,
+    /// logical clusters [first, first+n) of the node
+    first: u32,
+    n: u32,
+}
+
+/// Places of the volume, in order: (offset, bytes).
+type Places = Vec<(u64, u64)>;
+
+/// What `Vol` keeps of an NTFS volume.
+#[derive(Debug, Default)]
+pub struct Nt {
+    g: Boot,
+    /// where $MFT is
+    mft: Places,
+    /// how many of its first records are repeated in $MFTMirr
+    mirrored: u32,
+    /// per node, in logical order
+    pieces: Vec<Vec<Piece>>,
+    /// clusters marked bad, sorted
+    pub bad: Vec<u32>,
+    /// why nothing can be written on this volume: error code and message
+    pub refused: Option<(&'static str, &'static str)>,
+}
+
+impl Nt {
+    pub fn g(&self) -> Boot {
+        self.g
+    }
+}
+
+// ------------------------------------------------------------------
+// Records and attributes
+// ------------------------------------------------------------------
+
+/// The numbers at the end of each 512 bytes of a record tell whether all of
+/// it was written. Puts back the bytes they replace; false if they do not
+/// match.
+fn unprotect(r: &mut [u8]) -> bool {
+    let at = usize::from(rd16(&r[4..]));
+    let n = usize::from(rd16(&r[6..]));
+    if n < 2 || at % 2 != 0 || at + 2 * n > 510 || (n - 1) * 512 > r.len() {
+        return false;
+    }
+    let usn = [r[at], r[at + 1]];
+    for k in 1..n {
+        let e = k * 512 - 2;
+        if r[e..e + 2] != usn {
+            return false;
+        }
+        r[e] = r[at + 2 * k];
+        r[e + 1] = r[at + 2 * k + 1];
+    }
+    true
+}
+
+/// The opposite of `unprotect`, with the next number.
+pub fn protect(r: &mut [u8]) {
+    let at = usize::from(rd16(&r[4..]));
+    let n = usize::from(rd16(&r[6..]));
+    let usn = match rd16(&r[at..]) {
+        0xFFFE.. => 1,
+        u => u + 1,
+    };
+    wr16(&mut r[at..], usn);
+    for k in 1..n {
+        let e = k * 512 - 2;
+        r[at + 2 * k] = r[e];
+        r[at + 2 * k + 1] = r[e + 1];
+        wr16(&mut r[e..], usn);
+    }
+}
+
+/// A run of the list: clusters of NTFS from `lcn` on (None: a hole).
+pub type Run = (Option<u64>, u64);
+
+/// An attribute inside a record.
+struct Attr<'a> {
+    /// where it starts in the record
+    at: usize,
+    ty: u32,
+    b: &'a [u8],
+}
+
+impl<'a> Attr<'a> {
+    fn resident(&self) -> bool {
+        self.b[8] == 0
+    }
+    fn id(&self) -> u16 {
+        rd16(&self.b[14..])
+    }
+    fn flags(&self) -> u16 {
+        rd16(&self.b[12..])
+    }
+    fn name(&self) -> Option<String> {
+        let at = usize::from(rd16(&self.b[10..]));
+        Some(utf16(self.b.get(at..at + 2 * usize::from(self.b[9]))?))
+    }
+    fn value(&self) -> Option<&'a [u8]> {
+        let at = usize::from(rd16(&self.b[20..]));
+        self.b
+            .get(at..at.checked_add(rd32(&self.b[16..]) as usize)?)
+    }
+    /// The virtual clusters a non-resident one covers: [first, end).
+    fn span(&self) -> (u64, u64) {
+        (rd64(&self.b[16..]), rd64(&self.b[24..]).wrapping_add(1))
+    }
+    fn runs(&self) -> Option<Vec<Run>> {
+        let (lo, end) = self.span();
+        decode_runs(
+            self.b.get(usize::from(rd16(&self.b[32..]))..)?,
+            end.checked_sub(lo)?,
+        )
+    }
+}
+
+fn utf16(b: &[u8]) -> String {
+    let u: Vec<u16> = b.chunks(2).map(rd16).collect();
+    utf16_to_utf8(&u, 1024)
+}
+
+/// The attributes of a record; None if it makes no sense.
+fn attrs(r: &[u8]) -> Option<Vec<Attr<'_>>> {
+    let mut at = usize::from(rd16(&r[20..]));
+    let used = rd32(&r[24..]) as usize;
+    if used > r.len() || at < 42 || !at.is_multiple_of(8) {
+        return None;
+    }
+    let mut out = Vec::new();
+    loop {
+        if at + 4 > used {
+            return None;
+        }
+        let ty = rd32(&r[at..]);
+        if ty == AT_END {
+            return Some(out);
+        }
+        if at + 24 > used {
+            return None;
+        }
+        let len = rd32(&r[at + 4..]) as usize;
+        if len < 24 || !len.is_multiple_of(8) || len > used - at {
+            return None;
+        }
+        let b = &r[at..at + len];
+        if b[8] != 0 && len < 64 {
+            return None;
+        }
+        out.push(Attr { at, ty, b });
+        at += len;
+    }
+}
+
+/// The list of runs in `b`, which has to cover `n` clusters. None if it does
+/// not.
+fn decode_runs(b: &[u8], n: u64) -> Option<Vec<Run>> {
+    let mut out = Vec::new();
+    let (mut at, mut lcn, mut total) = (0usize, 0i64, 0u64);
+    loop {
+        let h = *b.get(at)?;
+        if h == 0 {
+            return (total == n).then_some(out);
+        }
+        let (nl, no) = (usize::from(h & 15), usize::from(h >> 4));
+        if nl == 0 || nl > 8 || no > 8 {
+            return None;
+        }
+        let num = |b: &[u8]| {
+            let mut x = [if b[b.len() - 1] & 0x80 != 0 { 0xFF } else { 0 }; 8];
+            x[..b.len()].copy_from_slice(b);
+            i64::from_le_bytes(x)
+        };
+        let len = num(b.get(at + 1..at + 1 + nl)?);
+        if len <= 0 {
+            return None;
+        }
+        total = total.checked_add(len as u64)?;
+        if no == 0 {
+            out.push((None, len as u64));
+        } else {
+            lcn = lcn.checked_add(num(b.get(at + 1 + nl..at + 1 + nl + no)?))?;
+            out.push((Some(u64::try_from(lcn).ok()?), len as u64));
+        }
+        at += 1 + nl + no;
+    }
+}
+
+/// The opposite of `decode_runs`.
+pub fn encode_runs(runs: &[Run]) -> Vec<u8> {
+    fn num(out: &mut Vec<u8>, x: i64) -> u8 {
+        let b = x.to_le_bytes();
+        let n = (1..8).find(|&n| {
+            let sh = 64 - 8 * n as u32;
+            x << sh >> sh == x
+        });
+        let n = n.unwrap_or(8);
+        out.extend_from_slice(&b[..n]);
+        n as u8
+    }
+    let mut out = Vec::new();
+    let mut last = 0i64;
+    for &(lcn, len) in runs {
+        let h = out.len();
+        out.push(0);
+        let nl = num(&mut out, len as i64);
+        let no = lcn.map_or(0, |l| {
+            let d = l as i64 - last;
+            last = l as i64;
+            num(&mut out, d)
+        });
+        out[h] = no << 4 | nl;
+    }
+    out.push(0);
+    out
+}
+
+// ------------------------------------------------------------------
+// Straight from the disk (boot sector and records 0 to 3)
+// ------------------------------------------------------------------
+
+/// The parts of [off, off+len) of a stream that is at `p`; None past its end.
+fn places(p: &[(u64, u64)], mut off: u64, mut len: u64) -> Option<Places> {
+    let mut out = Vec::new();
+    for &(at, n) in p {
+        if off >= n {
+            off -= n;
+            continue;
+        }
+        let l = (n - off).min(len);
+        out.push((at + off, l));
+        len -= l;
+        off = 0;
+        if len == 0 {
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// A record from the disk, checked; None if it cannot be read or was not
+/// completely written.
+fn raw_record(d: &mut Disk, p: &[(u64, u64)], no: u64, rec: u32) -> Option<Vec<u8>> {
+    let mut r = vec![0u8; rec as usize];
+    let mut at = 0;
+    for (o, l) in places(p, no * u64::from(rec), u64::from(rec))? {
+        disk_read_quiet(d, o, &mut r[at..at + l as usize]).ok()?;
+        at += l as usize;
+    }
+    (r.starts_with(b"FILE") && unprotect(&mut r)).then_some(r)
+}
+
+/// One of the first records: $MFT always begins with 16 of them together
+/// (`load_mft` checks it).
+fn first_record(d: &mut Disk, g: &Boot, no: u64) -> Option<Vec<u8>> {
+    raw_record(d, &[(g.mft, 16 * u64::from(g.rec))], no, g.rec)
+}
+
+/// Where the runs of a non-resident attribute are.
+fn attr_places(g: &Boot, a: &Attr) -> Option<Places> {
+    let cs = u64::from(g.cs);
+    a.runs()?
+        .iter()
+        .map(|&(lcn, n)| {
+            let l = lcn?;
+            (l.checked_add(n)? <= u64::from(g.ncl)).then_some((l * cs, n * cs))
+        })
+        .collect()
+}
+
+/// The offsets of the volume's flags in record 3: in $MFT and in $MFTMirr.
+fn flag_places(d: &mut Disk, g: &Boot) -> [Option<u64>; 2] {
+    [g.mft, g.mirr].map(|base| {
+        let r = raw_record(d, &[(base, 4 * u64::from(g.rec))], R_VOLUME, g.rec)?;
+        let a = attrs(&r)?;
+        let a = a.iter().find(|a| a.ty == AT_VOLINFO && a.resident())?;
+        (a.value()?.len() >= 12).then_some(())?;
+        let at = a.at + usize::from(rd16(&a.b[20..])) + 10;
+        Some(base + R_VOLUME * u64::from(g.rec) + at as u64)
+    })
+}
+
+/// Whether the volume is marked dirty; true if that cannot be read.
+pub fn ntfs_dirty(d: &mut Disk, g: &Boot) -> bool {
+    let mut b = [0u8; 2];
+    let [Some(at), _] = flag_places(d, g) else {
+        return true;
+    };
+    disk_read_quiet(d, at, &mut b).is_err() || rd16(&b) & VOL_DIRTY != 0
+}
+
+/// Sets or clears the dirty mark. Only two bytes change, always in the same
+/// sector, so a cut cannot leave the record half written, and that is why it
+/// needs no journal. The record in $MFT is the one that counts: it is the
+/// first to say "dirty" and the last to say "clean". 0 or -1 (reported).
+pub fn ntfs_set_dirty(d: &mut Disk, g: &Boot, dirty: bool) -> i32 {
+    let mut at = flag_places(d, g);
+    if at[0].is_none() {
+        errcode("inconsistent");
+        errmsg!("the record with the state of the volume ($Volume) is damaged\n");
+        return -1;
+    }
+    if !dirty {
+        at.reverse();
+    }
+    for at in at.into_iter().flatten() {
+        let mut b = [0u8; 2];
+        if disk_read(d, at, &mut b) < 0 {
+            return -1;
+        }
+        let f = rd16(&b);
+        wr16(&mut b, if dirty { f | VOL_DIRTY } else { f & !VOL_DIRTY });
+        if disk_write(d, at, &b) < 0 || disk_sync(d) < 0 {
+            return -1;
+        }
+    }
+    0
+}
+
+// ------------------------------------------------------------------
+// $LogFile
+// ------------------------------------------------------------------
+//
+// Windows writes there what it is about to change, as our journal does. Before
+// a run, once it is known that nothing is pending in it, it is filled with
+// 0xFF, which is how a log that has not been used yet looks: what it said is
+// about files that will no longer be in the same place. During the run, our
+// journal goes in the second half of that space, so the volume needs no file
+// for it. Whoever opens the volume before 'recover' does writes a log again,
+// and that is how it is known that the journal is no longer valid.
+
+/// The state of the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Log {
+    /// closed by Windows, with nothing pending
+    Closed,
+    /// filled with 0xFF
+    Empty,
+    /// in use, or in a version that only Windows can finish
+    Open,
+    Damaged,
+}
+
+/// The first bytes of the log have both of its restart pages.
+const LOG_HEAD: u64 = 64 << 10;
+
+/// Where $LogFile is, from its record.
+fn log_places(d: &mut Disk, g: &Boot) -> Option<Places> {
+    let r = first_record(d, g, R_LOG)?;
+    let a = attrs(&r)?;
+    let a = a.iter().find(|a| a.ty == AT_DATA && a.b[9] == 0)?;
+    if a.resident() || a.span().0 != 0 || a.span().1 * u64::from(g.cs) < rd64(&a.b[48..]) {
+        return None;
+    }
+    let p = attr_places(g, a)?;
+    (p.iter().map(|x| x.1).sum::<u64>() >= 2 * LOG_HEAD).then_some(p)
+}
+
+fn log_state(d: &mut Disk, p: &[(u64, u64)]) -> Log {
+    let mut b = vec![0u8; LOG_HEAD as usize];
+    let mut at = 0;
+    for (o, l) in places(p, 0, LOG_HEAD).unwrap_or_default() {
+        if disk_read_quiet(d, o, &mut b[at..at + l as usize]).is_err() {
+            return Log::Damaged;
+        }
+        at += l as usize;
+    }
+    if b[..8192].iter().all(|&x| x == 0xFF) {
+        return Log::Empty;
+    }
+    // the most recent of the two restart pages; the second one comes after
+    // the first, whose size is in its header
+    let mut best: Option<(u64, bool)> = None;
+    for at in [0, 4096, 8192, 16384, 32768] {
+        let page = &mut b[at..at + 4096];
+        if !(page.starts_with(b"RSTR") || page.starts_with(b"CHKD")) || !unprotect(page) {
+            continue;
+        }
+        let area = usize::from(rd16(&page[24..]));
+        let version = (rd16(&page[28..]), rd16(&page[26..]));
+        let Some(a) = page.get(area..area + 16) else {
+            continue;
+        };
+        let closed = rd16(&a[12..]) == 0xFFFF || rd16(&a[14..]) & 0x0002 != 0;
+        let lsn = rd64(a);
+        if best.is_none_or(|(l, _)| lsn > l) {
+            best = Some((lsn, closed && version == (1, 1)));
+        }
+    }
+    match best {
+        Some((_, true)) => Log::Closed,
+        Some((_, false)) => Log::Open,
+        None => Log::Damaged,
+    }
+}
+
+/// Fills [from, to) of the log with 0xFF. 0 or -1.
+fn log_fill(d: &mut Disk, p: &[(u64, u64)], from: u64, to: u64) -> i32 {
+    let ff = vec![0xFFu8; 1 << 20];
+    for (mut o, mut l) in places(p, from, to - from).unwrap_or_default() {
+        while l != 0 {
+            let k = l.min(1 << 20);
+            if disk_write(d, o, &ff[..k as usize]) < 0 {
+                return -1;
+            }
+            o += k;
+            l -= k;
+        }
+    }
+    disk_sync(d)
+}
+
+/// The place for the journal: the largest piece of the log that is together
+/// on the disk and leaves free the places where a driver looks for the start
+/// of a log (its beginning and every power of two). (offset in the log, bytes)
+fn log_room(p: &[(u64, u64)], want: u64) -> Option<(u64, u64)> {
+    let size: u64 = p.iter().map(|x| x.1).sum();
+    let mut best = (0, 0);
+    let mut lo = LOG_HEAD;
+    while lo < size {
+        let (from, to) = (lo + LOG_HEAD, (2 * lo).min(size));
+        let mut at = 0;
+        for &(_, n) in p {
+            let (a, b) = (from.max(at), to.min(at + n));
+            at += n;
+            if a < b && b - a > best.1 {
+                best = (a, b - a);
+            }
+        }
+        lo *= 2;
+    }
+    (best.1 >= 64 << 10).then_some((best.0, best.1.min(want)))
+}
+
+/// The bytes the journal takes on a volume of this size, as on exFAT.
+fn journal_bytes(vol_bytes: u64) -> u64 {
+    (vol_bytes / 128 / 4096 * 4096).clamp(256 << 10, 4 << 20)
+}
+
+/// Empties the log and says where our journal goes: offset in the volume and
+/// bytes; (0, 0) if there is no room for it. None: it could not be written.
+pub fn ntfs_journal_setup(d: &mut Disk, g: &Boot) -> Option<(u64, u32)> {
+    let p = log_places(d, g)?;
+    let size = p.iter().map(|x| x.1).sum();
+    // its beginning last: until then, it still says that nothing is pending
+    if log_fill(d, &p, LOG_HEAD, size) < 0 || log_fill(d, &p, 0, LOG_HEAD) < 0 {
+        return None;
+    }
+    Some(journal_place(&p, g).unwrap_or_default())
+}
+
+fn journal_place(p: &[(u64, u64)], g: &Boot) -> Option<(u64, u32)> {
+    let (at, len) = log_room(p, journal_bytes(g.vol_bytes))?;
+    Some((places(p, at, len)?[0].0, len as u32))
+}
+
+/// Removes our journal from the log: `all`, the whole log is emptied again,
+/// because the run may have been cut while doing it. 0 or -1.
+pub fn ntfs_journal_remove(d: &mut Disk, g: &Boot, all: bool) -> i32 {
+    let Some(p) = log_places(d, g) else {
+        return -1;
+    };
+    if all {
+        let size = p.iter().map(|x| x.1).sum();
+        return log_fill(d, &p, 0, size);
+    }
+    match log_room(&p, journal_bytes(g.vol_bytes)) {
+        Some((at, len)) => log_fill(d, &p, at, at + len),
+        None => 0,
+    }
+}
+
+/// The bytes of the journal kept in the log, if nobody has opened the volume
+/// since. `rerr`: they could not be read.
+pub fn ntfs_disk_journal(d: &mut Disk, g: &Boot, rerr: &mut bool) -> Option<Vec<u8>> {
+    let p = log_places(d, g)?;
+    if log_state(d, &p) != Log::Empty {
+        return None;
+    }
+    let (at, len) = journal_place(&p, g)?;
+    let mut b = vec![0u8; len as usize];
+    if disk_read(d, at, &mut b) < 0 {
+        *rerr = true;
+        return None;
+    }
+    Some(b)
+}
+
+// ------------------------------------------------------------------
+// Loading
+// ------------------------------------------------------------------
+
+/// The part of an attribute with clusters that one record keeps.
+struct Frag {
+    ty: u32,
+    name: String,
+    rec: u32,
+    id: u16,
+    flags: u16,
+    lo: u64,
+    end: u64,
+    /// (size, initialized size); only the first part has them
+    size: (u64, u64),
+    runs: Vec<Run>,
+}
+
+/// What is read from the records of a file.
+#[derive(Default)]
+struct File {
+    seq: u16,
+    dir: bool,
+    /// parent folder's record and name
+    name: Option<(u32, String)>,
+    /// its attributes are in other records too
+    list: bool,
+    /// size of the data kept in the record itself
+    small: u64,
+    frags: Vec<Frag>,
+}
+
+/// Reads the attributes of record `no` into `f`; None if it makes no sense.
+fn read_attrs(r: &[u8], no: u32, f: &mut File) -> Option<()> {
+    for a in attrs(r)? {
+        if a.resident() {
+            let v = a.value()?;
+            match a.ty {
+                AT_LIST => f.list = true,
+                AT_DATA if a.b[9] == 0 => f.small = v.len() as u64,
+                AT_NAME => {
+                    let n = v.get(66..66 + 2 * usize::from(*v.get(64)?))?;
+                    // the short DOS name, only if there is no other
+                    if v[65] != 2 || f.name.is_none() {
+                        f.name = Some((rd32(v), utf16(n)));
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if a.ty == AT_LIST {
+            f.list = true;
+        }
+        let (lo, end) = a.span();
+        f.frags.push(Frag {
+            ty: a.ty,
+            name: a.name()?,
+            rec: no,
+            id: a.id(),
+            flags: a.flags(),
+            lo,
+            end,
+            size: (rd64(&a.b[48..]), rd64(&a.b[56..])),
+            runs: a.runs()?,
+        });
+    }
+    Some(())
+}
+
+/// Where $MFT is: its list of runs may be in several records of $MFT itself,
+/// each one in the part that the previous ones tell. None if it makes no
+/// sense.
+fn load_mft(d: &mut Disk, g: &Boot) -> Option<(Places, u64)> {
+    let r = first_record(d, g, 0)?;
+    let all = attrs(&r)?;
+    let a = all.iter().find(|a| a.ty == AT_DATA && !a.resident())?;
+    if a.span().0 != 0 || a.b[9] != 0 {
+        return None;
+    }
+    let mut p = attr_places(g, a)?;
+    let size = rd64(&a.b[56..]);
+    let mut next = a.span().1;
+    if p.first()?.0 != g.mft || places(&p, 0, 16 * u64::from(g.rec))?.len() != 1 {
+        return None;
+    }
+    if let Some(l) = all.iter().find(|a| a.ty == AT_LIST) {
+        let list = if l.resident() {
+            l.value()?.to_vec()
+        } else {
+            let mut b = Vec::new();
+            for (at, n) in attr_places(g, l)? {
+                let o = b.len();
+                b.resize(o + n as usize, 0);
+                disk_read_quiet(d, at, &mut b[o..]).ok()?;
+            }
+            b.truncate(rd64(&l.b[48..]) as usize);
+            b
+        };
+        let mut e = &list[..];
+        while e.len() >= 26 {
+            let len = usize::from(rd16(&e[4..]));
+            if len < 26 || len > e.len() {
+                return None;
+            }
+            if rd32(e) == AT_DATA && e[6] == 0 && rd64(&e[8..]) != 0 {
+                let no = rd64(&e[16..]) & 0xFFFF_FFFF_FFFF;
+                let r = raw_record(d, &p, no, g.rec)?;
+                let id = rd16(&e[24..]);
+                let all = attrs(&r)?;
+                let a = all.iter().find(|a| a.ty == AT_DATA && a.id() == id)?;
+                if a.resident() || a.span().0 != next || rd64(&r[32..]) & 0xFFFF_FFFF_FFFF != 0 {
+                    return None;
+                }
+                p.extend(attr_places(g, a)?);
+                next = a.span().1;
+            }
+            e = &e[len..];
+        }
+    }
+    (p.iter().map(|x| x.1).sum::<u64>() >= size).then_some((p, size))
+}
+
+/// `ntfs_load`: the volume whose boot sector is `b` into the model. 0 or -1
+/// (reported).
+pub fn ntfs_load(v: &mut Vol, b: &[u8]) -> i32 {
+    let g = boot_parse(b);
+    if g.fs != FS_NTFS {
+        errcode("unsupported");
+        errmsg!("the NTFS boot sector has values that are not supported\n");
+        return -1;
+    }
+    if g.vol_bytes - u64::from(g.ss) > v.d.size {
+        errmsg!("the NTFS file system is larger than its partition\n");
+        return -1;
+    }
+    v.fs = FS_NTFS;
+    v.fsname = "NTFS";
+    (v.ss, v.cs, v.ncl, v.serial, v.vol_bytes) = (g.ss, g.cs, g.ncl, g.serial, g.vol_bytes);
+    v.nfats = 1;
+    v.nt.g = g;
+    let Some((mft, bytes)) = load_mft(&mut v.d, &g) else {
+        if !v.d.cut {
+            errmsg!("the master file table ($MFT) is damaged\n");
+        }
+        return -1;
+    };
+    v.nt.mft = mft;
+    let nrec = bytes / u64::from(g.rec);
+    if nrec > u64::from(u32::MAX) || nrec < u64::from(R_USER) {
+        errmsg!("the master file table ($MFT) has a size that makes no sense\n");
+        return -1;
+    }
+    v.busy = vec![0u64; (g.ncl as usize).div_ceil(64)];
+    v.owner = Owners::new(g.ncl as usize, OWNER_NONE);
+    node_new(v, 0, N_ROOT, None);
+    v.nt.pieces.push(Vec::new());
+
+    // record number -> node; the parent of each node is a record number
+    // until all are read
+    let mut node_of = vec![OWNER_NONE; nrec as usize];
+    // files with attributes in several records
+    let mut spread: HashMap<u32, File> = HashMap::new();
+    let mut extra: Vec<(u32, u16, File)> = Vec::new();
+    let rs = g.rec as usize;
+    let chunk = (4 << 20) / rs;
+    let mut buf = Vec::new();
+    let mut no = 0u32;
+    while u64::from(no) < nrec {
+        let n = chunk.min(nrec as usize - no as usize);
+        buf.resize(n * rs, 0);
+        let mut at = 0;
+        let all = places(&v.nt.mft, u64::from(no) * rs as u64, (n * rs) as u64);
+        // INFALLIBLE: load_mft checked that the places cover all the records
+        for (o, l) in all.unwrap_or_default() {
+            if disk_read(&mut v.d, o, &mut buf[at..at + l as usize]) < 0 {
+                return -1;
+            }
+            at += l as usize;
+        }
+        for r in buf.chunks_exact_mut(rs) {
+            let me = no;
+            no += 1;
+            let file = r.starts_with(b"FILE");
+            if !r.starts_with(b"BAAD") && (!file || rd16(&r[22..]) & 1 == 0) {
+                continue;
+            }
+            let mut f = File {
+                seq: rd16(&r[16..]),
+                dir: rd16(&r[22..]) & 2 != 0,
+                ..File::default()
+            };
+            if !file || !unprotect(r) || read_attrs(r, me, &mut f).is_none() {
+                errmsg!("file record {} of the $MFT is damaged\n", me);
+                return -1;
+            }
+            let base = rd64(&r[32..]);
+            if base & 0xFFFF_FFFF_FFFF != 0 {
+                extra.push((base as u32, (base >> 48) as u16, f));
+            } else if f.list {
+                spread.insert(me, f);
+            } else if add_file(v, me, f, &mut node_of) < 0 {
+                return -1;
+            }
+            if u64::from(me) == R_VOLUME && read_volume(v, r).is_none() {
+                errmsg!("the record with the state of the volume ($Volume) is damaged\n");
+                return -1;
+            }
+        }
+    }
+    for (base, seq, f) in extra {
+        let Some(b) = spread.get_mut(&base).filter(|b| b.seq == seq) else {
+            errmsg!(
+                "a file record belongs to another one that does not exist ({})\n",
+                base
+            );
+            return -1;
+        };
+        b.frags.extend(f.frags);
+        b.name = b.name.take().or(f.name);
+        b.small = b.small.max(f.small);
+    }
+    let mut spread: Vec<(u32, File)> = spread.into_iter().collect();
+    spread.sort_unstable_by_key(|x| x.0);
+    for (no, f) in spread {
+        if add_file(v, no, f, &mut node_of) < 0 {
+            return -1;
+        }
+    }
+    if set_parents(v, &node_of) < 0 || load_bitmap(v, &node_of) < 0 {
+        return -1;
+    }
+    v.nt.mirrored = {
+        let m = node_of[R_MIRROR as usize];
+        let n = v.nodes.get(m as usize);
+        if n.and_then(|n| n.ext.first()).map(|e| cl_off(v, e.pstart)) != Some(g.mirr) {
+            errmsg!("the copy of the first file records ($MFTMirr) is not where it should be\n");
+            return -1;
+        }
+        n.map_or(0, |n| (n.size / u64::from(g.rec)) as u32)
+    };
+    v.nt.refused = refusal(v);
+    0
+}
+
+/// Label, version and flags, from record 3.
+fn read_volume(v: &mut Vol, r: &[u8]) -> Option<()> {
+    let all = attrs(r)?;
+    let value = |ty| all.iter().find(|a| a.ty == ty).and_then(Attr::value);
+    v.label = utf16(value(AT_LABEL).unwrap_or(&[]));
+    sanitize_display(&mut v.label);
+    let i = value(AT_VOLINFO).filter(|i| i.len() >= 12)?;
+    v.was_dirty = rd16(&i[10..]) & VOL_PENDING != 0;
+    if i[8] != 3 {
+        v.nt.refused = Some((
+            "unsupported",
+            "this NTFS volume is from a version of Windows older than 2000; only NTFS 3.x can be \
+             changed\n",
+        ));
+    }
+    Some(())
+}
+
+/// The nodes of file `no`: its data (or the index of a folder) and every other
+/// attribute with clusters. 0 or -1 (reported).
+fn add_file(v: &mut Vol, no: u32, mut f: File, node_of: &mut [u32]) -> i32 {
+    let system = no < R_USER && no != R_ROOT;
+    let unnamed = f.name.is_none();
+    let (parent, name) = f.name.unwrap_or((R_ROOT, format!("#{no}")));
+    // what a file is called when it has no name, or a system one with DOS's
+    let main_name = |ty: u32, n: &str| {
+        if f.dir {
+            ty == AT_INDEX && n == "$I30"
+        } else {
+            ty == AT_DATA && n.is_empty()
+        }
+    };
+    let ni = if no == R_ROOT {
+        0
+    } else {
+        let ty = if system || unnamed {
+            N_SYS
+        } else if f.dir {
+            v.ndirs += 1;
+            N_DIR
+        } else {
+            v.nfiles += 1;
+            N_FILE
+        };
+        let ni = node_new(v, parent, ty, Some(&name));
+        v.nt.pieces.push(Vec::new());
+        ni
+    };
+    node_of[no as usize] = ni;
+    v.nodes[ni as usize].size = f.small;
+    v.nodes[ni as usize].valid = f.small;
+    let movable = no >= R_USER && !unnamed && !name.to_ascii_lowercase().ends_with(SNAPSHOT);
+    let ntype = v.nodes[ni as usize].ntype;
+    if movable {
+        v.nodes[ni as usize].flags |= NF_MOVABLE;
+    }
+
+    f.frags
+        .sort_by(|a, b| (a.ty, &a.name, a.lo).cmp(&(b.ty, &b.name, b.lo)));
+    for part in f.frags.chunk_by(|a, b| (a.ty, &a.name) == (b.ty, &b.name)) {
+        let first = &part[0];
+        let (ty, stream) = (first.ty, first.name.as_str());
+        if no == R_BADCLUS && ty == AT_DATA {
+            if stream == "$Bad" {
+                bad_clusters(v, part);
+            }
+            continue;
+        }
+        let target = if main_name(ty, stream) {
+            ni
+        } else {
+            let full = if ty == AT_DATA {
+                format!("{name}:{stream}")
+            } else {
+                format!("{name}:{stream}:{}", type_name(ty))
+            };
+            let ntype = match ntype {
+                N_ROOT | N_SYS => N_SYS,
+                _ => N_FILE,
+            };
+            let x = node_new(v, if ni == 0 { R_ROOT } else { parent }, ntype, Some(&full));
+            v.nt.pieces.push(Vec::new());
+            if movable {
+                v.nodes[x as usize].flags |= NF_MOVABLE;
+            }
+            x
+        };
+        if add_runs(v, target, part).is_none() {
+            let p = v.nodes[target as usize].name.clone().unwrap_or_default();
+            errmsg!(
+                "{}: its list of clusters is damaged (file record {})\n",
+                p,
+                no
+            );
+            return -1;
+        }
+    }
+    0
+}
+
+fn type_name(ty: u32) -> &'static str {
+    match ty {
+        AT_LIST => "$ATTRIBUTE_LIST",
+        0x50 => "$SECURITY_DESCRIPTOR",
+        AT_INDEX => "$INDEX_ALLOCATION",
+        0xB0 => "$BITMAP",
+        0xC0 => "$REPARSE_POINT",
+        0xE0 => "$EA",
+        0x100 => "$LOGGED_UTILITY_STREAM",
+        _ => "$ATTRIBUTE",
+    }
+}
+
+fn bad_clusters(v: &mut Vol, part: &[Frag]) {
+    let ncl = u64::from(v.ncl);
+    for &(lcn, n) in part.iter().flat_map(|p| &p.runs) {
+        let Some(l) = lcn else { continue };
+        v.nt.bad
+            .extend((l.min(ncl)..(l + n).min(ncl)).map(|c| c as u32 + 2));
+    }
+    v.nt.bad.sort_unstable();
+}
+
+/// The clusters of one attribute into node `ni`; None if its parts do not
+/// follow each other or are not inside the volume.
+fn add_runs(v: &mut Vol, ni: u32, part: &[Frag]) -> Option<()> {
+    let ncl = u64::from(v.ncl);
+    let cs = u64::from(v.cs);
+    let n = &mut v.nodes[ni as usize];
+    let mut vcn = 0;
+    for p in part {
+        if p.lo != vcn {
+            return None;
+        }
+        vcn = p.end;
+        let first = n.nclusters;
+        for &(lcn, len) in &p.runs {
+            let Some(l) = lcn else { continue };
+            if l.checked_add(len)? > ncl || u64::from(n.nclusters) + len > ncl {
+                return None;
+            }
+            node_append(n, l as u32 + 2, len as u32);
+        }
+        v.nt.pieces[ni as usize].push(Piece {
+            rec: p.rec,
+            id: p.id,
+            first,
+            n: n.nclusters - first,
+        });
+    }
+    let holes = part[0].flags & (AF_COMPRESSED | AF_SPARSE) != 0;
+    (n.size, n.valid) = part[0].size;
+    if holes {
+        // the engine counts what holds data in clusters that exist
+        n.valid = u64::from(n.nclusters) * cs;
+        n.flags |= NF_WHOLE;
+    } else if u64::from(n.nclusters) != vcn || n.size.div_ceil(cs) > vcn {
+        return None;
+    }
+    Some(())
+}
+
+/// Node numbers instead of record numbers as parents. What is under $Extend is
+/// the system's. 0 or -1 (reported).
+fn set_parents(v: &mut Vol, node_of: &[u32]) -> i32 {
+    for i in 1..v.nodes.len() {
+        let p = v.nodes[i].parent;
+        let pn = node_of.get(p as usize).copied().unwrap_or(OWNER_NONE);
+        let folder = pn == 0
+            || v.nodes
+                .get(pn as usize)
+                .is_some_and(|n| n.ntype == N_DIR || p == R_EXTEND);
+        if !folder {
+            let name = v.nodes[i].name.clone().unwrap_or_default();
+            errmsg!("{}: the folder it says it is in does not exist\n", name);
+            return -1;
+        }
+        v.nodes[i].parent = pn;
+    }
+    // 0: not known yet; 1: the user's; 2: the system's; 3: being looked at
+    let mut kind = vec![0u8; v.nodes.len()];
+    kind[0] = 1;
+    let ext = node_of[R_EXTEND as usize];
+    if let Some(k) = kind.get_mut(ext as usize) {
+        *k = 2;
+    }
+    let mut path = Vec::new();
+    for i in 1..v.nodes.len() {
+        let mut cur = i;
+        while kind[cur] == 0 {
+            kind[cur] = 3;
+            path.push(cur);
+            cur = v.nodes[cur].parent as usize;
+        }
+        if kind[cur] == 3 {
+            errmsg!(
+                "{}: this folder is inside itself\n",
+                node_path(v, cur as u32)
+            );
+            return -1;
+        }
+        let k = kind[cur];
+        for x in path.drain(..) {
+            kind[x] = k;
+            let n = &mut v.nodes[x];
+            if k != 2 || n.ntype == N_SYS {
+                continue;
+            }
+            match n.ntype {
+                N_DIR => v.ndirs -= 1,
+                _ => v.nfiles -= 1,
+            }
+            n.ntype = N_SYS;
+            n.flags &= !NF_MOVABLE;
+        }
+    }
+    0
+}
+
+/// $Bitmap, one bit per cluster. 0 or -1 (reported).
+fn load_bitmap(v: &mut Vol, node_of: &[u32]) -> i32 {
+    let ni = node_of[R_BITMAP as usize];
+    let need = u64::from(v.ncl).div_ceil(8);
+    let ok = v
+        .nodes
+        .get(ni as usize)
+        .is_some_and(|n| n.nclusters != 0 && n.size >= need);
+    if !ok {
+        errmsg!("the map of clusters in use ($Bitmap) is damaged\n");
+        return -1;
+    }
+    v.bmp_node = ni;
+    v.bmp_mem = (need.div_ceil(u64::from(v.ss)) * u64::from(v.ss)) as u32;
+    v.bmp = vec![0u8; v.bmp_mem as usize];
+    v.bmp_dirty = vec![0u8; (v.bmp_mem / v.ss) as usize];
+    let ext = v.nodes[ni as usize].ext.clone();
+    for e in &ext {
+        let at = u64::from(e.lstart) * u64::from(v.cs);
+        let end = (at + u64::from(e.len) * u64::from(v.cs)).min(u64::from(v.bmp_mem));
+        let off = cl_off(v, e.pstart);
+        if at < end && disk_read(&mut v.d, off, &mut v.bmp[at as usize..end as usize]) < 0 {
+            return -1;
+        }
+    }
+    for (w, b) in v.busy.iter_mut().zip(v.bmp.chunks(8)) {
+        let mut x = [0u8; 8];
+        x[..b.len()].copy_from_slice(b);
+        *w = u64::from_le_bytes(x);
+    }
+    if !v.ncl.is_multiple_of(64) {
+        // the bits after the last cluster are set on the volume
+        if let Some(w) = v.busy.last_mut() {
+            *w &= (1u64 << (v.ncl % 64)) - 1;
+        }
+    }
+    for i in 0..v.nt.bad.len() {
+        bit_set(&mut v.busy, u64::from(v.nt.bad[i] - 2));
+    }
+    0
+}
+
+/// As fat_check_use, but only the clusters of each node are looked at: an NTFS
+/// volume can have thousands of millions. 0 or -1 (reported).
+pub fn ntfs_check_use(v: &mut Vol) -> i32 {
+    let mut owned = 0u32;
+    for (i, n) in v.nodes.iter().enumerate() {
+        for e in &n.ext {
+            owned += e.len;
+            if let Some(c) = (e.pstart..e.pstart + e.len).find(|&c| !cl_busy(v, c)) {
+                let p = node_path(v, i as u32);
+                errmsg!("{} uses cluster {}, which is marked free\n", p, c);
+                return -1;
+            }
+        }
+    }
+    for &c in &v.nt.bad {
+        let o = v.owner[c as usize - 2];
+        if o != OWNER_NONE {
+            let p = node_path(v, o);
+            errmsg!("{} uses cluster {}, which is marked bad\n", p, c);
+            return -1;
+        }
+    }
+    v.nbad = v.nt.bad.len() as u32;
+    v.nlost = v.ncl - vol_free_count(v) - owned - v.nbad;
+    0
+}
+
+/// Why nothing may be written on this volume, even if it can be read.
+fn refusal(v: &mut Vol) -> Option<(&'static str, &'static str)> {
+    if v.nt.refused.is_some() {
+        return v.nt.refused;
+    }
+    let mut snapshots = false;
+    let mut hiber = None;
+    for n in v.nodes.iter().filter(|n| n.ntype == N_FILE) {
+        let Some(name) = n.name.as_deref() else {
+            continue;
+        };
+        snapshots |= n.nclusters != 0
+            && name.len() > SNAPSHOT.len()
+            && name.to_ascii_lowercase().ends_with(SNAPSHOT);
+        if n.parent == 0 && name.eq_ignore_ascii_case("hiberfil.sys") {
+            hiber = n.ext.first().copied();
+        }
+    }
+    if let Some(e) = hiber {
+        let mut b = [0u8; 4];
+        let off = cl_off(v, e.pstart);
+        if disk_read_quiet(&mut v.d, off, &mut b).is_err()
+            || [b"hibr", b"HIBR", b"rstr", b"RSTR"].contains(&&b)
+        {
+            return Some((
+                "hibernated",
+                "Windows is hibernated on this drive, or it was turned off with fast startup, and \
+                 it expects to find everything as it left it. Start Windows and turn it off with \
+                 the option Restart, or hold Shift while choosing Shut down\n",
+            ));
+        }
+    }
+    let g = v.nt.g;
+    let log = log_places(&mut v.d, &g).map_or(Log::Damaged, |p| log_state(&mut v.d, &p));
+    match log {
+        Log::Closed | Log::Empty => {}
+        Log::Open | Log::Damaged => {
+            return Some((
+                "ntfs_log",
+                "Windows did not finish with this drive: it was disconnected without ejecting it, \
+                 or it is a drive Windows starts from. Connect it to Windows and eject it, or \
+                 turn that Windows off completely\n",
+            ))
+        }
+    }
+    snapshots.then_some((
+        "snapshots",
+        "this drive has restore points or previous versions of files made by Windows, and moving \
+         files would damage them. Delete them in Windows (System Protection) first\n",
+    ))
+}
+
+// ------------------------------------------------------------------
+// Moving
+// ------------------------------------------------------------------
+
+/// Logical clusters [lidx, lidx+n) of node `ni`, by the record that keeps
+/// their place: each step changes one record.
+pub fn ntfs_split(v: &Vol, ni: u32, lidx: u32, n: u32) -> Vec<(u32, u32)> {
+    let end = lidx + n;
+    v.nt.pieces[ni as usize]
+        .iter()
+        .map(|p| (lidx.max(p.first), end.min(p.first + p.n)))
+        .filter(|(a, b)| a < b)
+        .map(|(a, b)| (a, b - a))
+        .collect()
+}
+
+/// Prepares the change of [lidx, lidx+n) of node `ni`, inside one of the
+/// parts of `ntfs_split`, to the clusters from `dst` on: the new list of runs,
+/// in its record. MV_OK; MV_NOSPACE if the list does not fit there any more;
+/// MV_ERR (reported).
+pub fn ntfs_prepare(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32, c: &mut Commit) -> i32 {
+    // INFALLIBLE: move_range only asks for parts that ntfs_split gave
+    let p = v.nt.pieces[ni as usize]
+        .iter()
+        .find(|p| (p.first..p.first + p.n).contains(&lidx))
+        .copied()
+        .expect("a piece of the list of runs");
+    let g = v.nt.g;
+    let rs = u64::from(g.rec);
+    let at = u64::from(p.rec) * rs;
+    let mut old = vec![0u8; rs as usize];
+    let mut to = places(&v.nt.mft, at, rs).unwrap_or_default();
+    let mut o = 0;
+    for &(off, l) in &to {
+        if disk_read(&mut v.d, off, &mut old[o..o + l as usize]) < 0 {
+            return MV_ERR;
+        }
+        o += l as usize;
+    }
+    let mut new = old.clone();
+    let node = &v.nodes[ni as usize];
+    let done = new.starts_with(b"FILE") && unprotect(&mut new);
+    let r = done
+        .then(|| patch_runs(&mut new, &p, node, lidx, n, dst))
+        .flatten();
+    let Some(fits) = r else {
+        let p = node_path(v, ni);
+        errcode("inconsistent");
+        errmsg!("{}: its file record changed unexpectedly; aborting\n", p);
+        return MV_ERR;
+    };
+    if !fits {
+        return MV_NOSPACE;
+    }
+    protect(&mut new);
+    if p.rec < v.nt.mirrored {
+        to.push((g.mirr + at, rs));
+    }
+    let mut o = 0;
+    for (off, l) in to {
+        let r = o..o + l as usize;
+        if commit_add_span(c, off, &old[r.clone()], &new[r]) < 0 {
+            return MV_ERR;
+        }
+        o = (o + l as usize) % rs as usize;
+    }
+    MV_OK
+}
+
+/// Changes the list of runs of piece `p` in record `r`. Some(false) if it does
+/// not fit; None if the record is not as it was read.
+fn patch_runs(r: &mut [u8], p: &Piece, node: &Node, lidx: u32, n: u32, dst: u32) -> Option<bool> {
+    let all = attrs(r)?;
+    let a = all.iter().find(|a| a.id() == p.id && !a.resident())?;
+    let (at, len) = (a.at, a.b.len());
+    let mp = usize::from(rd16(&a.b[32..]));
+    let mut now = Vec::new();
+    let mut new: Vec<Run> = Vec::new();
+    let mut put = |lcn: Option<u64>, k: u64| match new.last_mut() {
+        Some((None, x)) if lcn.is_none() => *x += k,
+        Some((Some(l), x)) if lcn == Some(*l + *x) => *x += k,
+        _ => new.push((lcn, k)),
+    };
+    let mut l = p.first;
+    for (lcn, k) in a.runs()? {
+        let Some(lcn) = lcn else {
+            put(None, k);
+            continue;
+        };
+        let end = l + k as u32;
+        push_extent(&mut now, l, lcn as u32 + 2, k as u32);
+        // before, inside and after what moves
+        for (s, e, moved) in [
+            (l, end.min(lidx), false),
+            (l.max(lidx), end.min(lidx + n), true),
+            (l.max(lidx + n), end, false),
+        ] {
+            if s < e {
+                let from = if moved {
+                    u64::from(dst - 2) + u64::from(s - lidx)
+                } else {
+                    lcn + u64::from(s - l)
+                };
+                put(Some(from), u64::from(e - s));
+            }
+        }
+        l = end;
+    }
+    let mut known = Vec::new();
+    for e in &node.ext {
+        let (s, t) = (e.lstart.max(p.first), (e.lstart + e.len).min(p.first + p.n));
+        if s < t {
+            push_extent(&mut known, s, e.pstart + (s - e.lstart), t - s);
+        }
+    }
+    if now != known {
+        return None;
+    }
+    let list = encode_runs(&new);
+    let newlen = (mp + list.len()).next_multiple_of(8);
+    let used = rd32(&r[24..]) as usize;
+    if used - len + newlen > r.len() {
+        return Some(false);
+    }
+    r.copy_within(at + len..used, at + newlen);
+    r[at + mp..at + newlen].fill(0);
+    r[at + mp..at + mp + list.len()].copy_from_slice(&list);
+    let end = used - len + newlen;
+    if end < used {
+        r[end..used].fill(0);
+    }
+    wr32(&mut r[at + 4..], newlen as u32);
+    wr32(&mut r[24..], end as u32);
+    Some(true)
+}
+
+/// Adds an extent, together with the previous one if it follows it.
+fn push_extent(a: &mut Vec<Extent>, lstart: u32, pstart: u32, len: u32) {
+    match a.last_mut() {
+        Some(e) if e.lstart + e.len == lstart && e.pstart + e.len == pstart => e.len += len,
+        _ => a.push(Extent {
+            lstart,
+            pstart,
+            len,
+        }),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::format::tests::{codes, engine, ev};
+    use crate::format_ntfs::tests::{content, volume, TestFile};
+    use std::path::PathBuf;
+
+    /// Marks all the attributes with holes of a record as sparse.
+    pub fn mark_sparse(r: &mut [u8]) {
+        assert!(unprotect(r));
+        let holes: Vec<usize> = attrs(r)
+            .unwrap()
+            .iter()
+            .filter(|a| !a.resident() && a.runs().unwrap().iter().any(|x| x.0.is_none()))
+            .map(|a| a.at)
+            .collect();
+        for at in holes {
+            wr16(&mut r[at + 12..], AF_SPARSE);
+        }
+        protect(r);
+    }
+
+    const UNIT: u32 = 4096;
+
+    fn save(tag: &str, img: &[u8]) -> PathBuf {
+        let p =
+            std::env::temp_dir().join(format!("xfdefrag-ntfs-{}-{tag}.img", std::process::id()));
+        std::fs::write(&p, img).unwrap();
+        p
+    }
+
+    fn record(img: &[u8], no: usize) -> Vec<u8> {
+        let mft = rd64(&img[48..]) as usize * UNIT as usize;
+        let mut r = img[mft + no * 1024..][..1024].to_vec();
+        assert!(unprotect(&mut r));
+        r
+    }
+
+    /// The runs of every stream of record `no`.
+    fn runs(img: &[u8], no: usize) -> Vec<Vec<Run>> {
+        attrs(&record(img, no))
+            .unwrap()
+            .iter()
+            .filter(|a| !a.resident())
+            .map(|a| a.runs().unwrap())
+            .collect()
+    }
+
+    /// The bytes of a stream; None in its holes.
+    fn read(img: &[u8], runs: &[Run]) -> Vec<Option<Vec<u8>>> {
+        let u = UNIT as usize;
+        let one = |l: u64| img[l as usize * u..][..u].to_vec();
+        runs.iter()
+            .flat_map(|&(l, n)| (0..n).map(move |i| l.map(|l| one(l + i))))
+            .collect()
+    }
+
+    #[test]
+    fn lists_of_runs_are_read_and_written_as_windows_does() {
+        // The first two are from the Linux documentation of NTFS (data runs).
+        for (b, runs) in [
+            (&[0x21, 0x18, 0x34, 0x56, 0][..], vec![(Some(0x5634), 0x18)]),
+            (
+                &[
+                    0x31, 0x38, 0x73, 0x25, 0x34, 0x32, 0x14, 0x01, 0xE5, 0x11, 0x02, 0x31, 0x42,
+                    0xAA, 0x00, 0x03, 0,
+                ],
+                vec![
+                    (Some(0x34_2573), 0x38),
+                    (Some(0x36_3758), 0x114),
+                    (Some(0x39_3802), 0x42),
+                ],
+            ),
+            // backwards, with a hole, and a length that needs a zero in front
+            (
+                &[0x11, 0x08, 0x40, 0x01, 0x10, 0x12, 0x80, 0x00, 0xE0, 0][..],
+                vec![(Some(0x40), 8), (None, 0x10), (Some(0x20), 0x80)],
+            ),
+        ] {
+            let n = runs.iter().map(|r| r.1).sum();
+            assert_eq!(decode_runs(b, n), Some(runs.clone()));
+            assert_eq!(encode_runs(&runs), b);
+            // a list that covers more or less than it should is damaged
+            assert_eq!(decode_runs(b, n + 1), None);
+            assert_eq!(decode_runs(&b[..b.len() - 1], n), None);
+        }
+    }
+
+    #[test]
+    fn a_record_that_was_half_written_is_not_used() {
+        let mut r = volume(16 << 20, 512, UNIT, &[]);
+        let at = rd64(&r[48..]) as usize * UNIT as usize;
+        let old = r[at..at + 1024].to_vec();
+        let r = &mut r[at..at + 1024];
+        assert!(unprotect(r));
+        protect(r);
+        assert_ne!(r, &old[..], "each write has a number of its own");
+        // its second half is still the previous one
+        r[512..].copy_from_slice(&old[512..]);
+        assert!(!unprotect(r));
+    }
+
+    fn files() -> Vec<TestFile> {
+        let one = |l| (Some(l), 1);
+        vec![
+            TestFile {
+                name: "whole.bin",
+                streams: vec![("", vec![(Some(3000), 10)])],
+            },
+            TestFile {
+                name: "pieces.bin",
+                streams: vec![
+                    ("", vec![one(2000), one(2002), one(2004), one(1998)]),
+                    ("more", vec![one(2010), one(2020)]),
+                ],
+            },
+            TestFile {
+                name: "holes.bin",
+                streams: vec![(
+                    "",
+                    vec![one(2200), (None, 16), one(2100), (None, 5), one(2300)],
+                )],
+            },
+        ]
+    }
+
+    #[test]
+    fn a_run_joins_the_pieces_and_keeps_what_they_hold() {
+        let before = volume(32 << 20, 512, UNIT, &files());
+        let p = save("run", &before);
+        let img = p.to_str().unwrap();
+        let (rc, evs) = engine(&["check", img]);
+        assert_eq!(rc, 0, "{evs:?}");
+        assert_eq!(ev(&evs, "info")["files"], 3);
+        // the extra stream is one more, because it moves on its own
+        assert_eq!(ev(&evs, "fragmentation")["files"], 3);
+
+        let (rc, evs) = engine(&["defrag", "-y", img]);
+        assert_eq!(rc, 0, "{evs:?}");
+        let after = std::fs::read(&p).unwrap();
+        for no in 32..35 {
+            for (old, new) in runs(&before, no).iter().zip(runs(&after, no)) {
+                assert_eq!(read(&before, old), read(&after, &new), "record {no}");
+                let used: Vec<Run> = new.iter().filter(|r| r.0.is_some()).copied().collect();
+                assert!(
+                    used.windows(2)
+                        .all(|w| w[0].0.map(|l| l + w[0].1) == w[1].0),
+                    "record {no}: {new:?}"
+                );
+            }
+        }
+        assert_eq!(
+            read(&after, &[(Some(3000), 1)])[0],
+            Some(content(3000, UNIT))
+        );
+        // the records that Windows uses if the first ones are damaged
+        let (mft, mirr) = (rd64(&after[48..]) as usize, rd64(&after[56..]) as usize);
+        let u = UNIT as usize;
+        assert_eq!(after[mft * u..][..4096], after[mirr * u..][..4096]);
+        // left clean, and with the log empty
+        let (rc, evs) = engine(&["check", img]);
+        assert_eq!(rc, 0, "{evs:?}");
+        assert_eq!(ev(&evs, "fragmentation")["files"], 0);
+        assert!(!evs.iter().any(|e| e["event"] == "warning"), "{evs:?}");
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+        let g = boot_parse(&after[..4096]);
+        assert!(!ntfs_dirty(&mut d, &g));
+        let log = log_places(&mut d, &g).unwrap();
+        assert_eq!(log_state(&mut d, &log), Log::Empty);
+        assert_eq!(
+            ntfs_disk_journal(&mut d, &g, &mut false).map(|b| b[0]),
+            Some(0xFF)
+        );
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_volume_that_windows_has_not_finished_with_is_left_alone() {
+        // Windows would write what it had pending over the moved files.
+        let hibernated = [TestFile {
+            name: "hiberfil.sys",
+            streams: vec![("", vec![(Some(2000), 2)])],
+        }];
+        let mut img = volume(16 << 20, 512, UNIT, &hibernated);
+        img[2000 * UNIT as usize..][..4].copy_from_slice(b"HIBR");
+        let mut log = volume(16 << 20, 512, UNIT, &files()[1..2]);
+        let g = boot_parse(&log[..4096]);
+        let r = record(&log, R_LOG as usize);
+        let at = attr_places(&g, attrs(&r).unwrap().last().unwrap()).unwrap()[0].0 as usize;
+        log[at..at + 4096].copy_from_slice(&restart_page(0));
+        for (img, code) in [(img, "hibernated"), (log, "ntfs_log")] {
+            let p = save(code, &img);
+            let (rc, evs) = engine(&["defrag", "-y", p.to_str().unwrap()]);
+            assert_eq!((rc, codes(&evs)), (1, vec![code.to_string()]), "{evs:?}");
+            assert!(std::fs::read(&p).unwrap() == img, "{code}: it was changed");
+            // it can still be looked at
+            assert_eq!(engine(&["check", p.to_str().unwrap()]).0, 0);
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    /// A restart page of a log in use, or closed if `flags` is 2.
+    fn restart_page(flags: u16) -> Vec<u8> {
+        let mut b = vec![0u8; 4096];
+        b[..4].copy_from_slice(b"RSTR");
+        for (at, x) in [(4, 30), (6, 9), (24, 48), (26, 1), (28, 1), (62, flags)] {
+            wr16(&mut b[at..], x);
+        }
+        protect(&mut b);
+        b
+    }
+
+    #[test]
+    fn the_journal_leaves_free_the_places_where_a_log_may_start() {
+        // ntfs-3g and Windows look for a restart page at every power of two
+        for size in [2u64 << 20, 4 << 20, 64 << 20] {
+            let (at, len) = log_room(&[(1 << 30, size)], 4 << 20).unwrap();
+            assert!(at >= 2 * LOG_HEAD && at + len <= size);
+            let mut p = LOG_HEAD;
+            while p < size {
+                assert!(
+                    p + LOG_HEAD <= at || p >= at + len,
+                    "{size}: {at} {len} {p}"
+                );
+                p *= 2;
+            }
+        }
+        assert_eq!(log_room(&[(1 << 30, 128 << 10)], 4 << 20), None);
+    }
+
+    #[test]
+    fn the_dirty_mark_is_in_both_copies() {
+        let img = volume(16 << 20, 512, UNIT, &[]);
+        let p = save("dirty", &img);
+        let g = boot_parse(&img[..4096]);
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
+        assert!(!ntfs_dirty(&mut d, &g));
+        assert_eq!(ntfs_set_dirty(&mut d, &g, true), 0);
+        assert!(ntfs_dirty(&mut d, &g));
+        let now = std::fs::read(&p).unwrap();
+        // one byte in $MFT and one in $MFTMirr
+        assert_eq!(now.iter().zip(&img).filter(|(a, b)| a != b).count(), 2);
+        assert_eq!(ntfs_set_dirty(&mut d, &g, false), 0);
+        assert!(std::fs::read(&p).unwrap() == img);
+        std::fs::remove_file(&p).unwrap();
+    }
+}

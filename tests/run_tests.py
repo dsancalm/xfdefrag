@@ -1698,7 +1698,7 @@ def case_mbr4k(ctx):
     assert picked_old(r, 2, "FAT16", 16384 * 512), r.out
     r = ctx.xfdefrag("check", disk, "--partition", "1", check=False)
     assert r.returncode != 0 and codes(r.events) == ["not_fat"] and "partition 1 of" in \
-        messages(r.events) and "is not a FAT/exFAT filesystem" in messages(r.events), r.out
+        messages(r.events) and "is not a FAT/exFAT/NTFS filesystem" in messages(r.events), r.out
     # 4Kn: partition 1 at LBA 256 (7 MiB), partition 2 at LBA 2048.  At
     # 512-byte LBAs partition 2 starts at 1 MiB, where partition 1's FAT is:
     # that FAT is larger than partition 2's 512-byte length, so it does not
@@ -1735,7 +1735,7 @@ def case_mbr4k(ctx):
         assert picked_old(r, fatno, "FAT12", 1 << 20), r.out
         r = ctx.xfdefrag("check", disk, "--partition", str(3 - fatno), check=False)
         assert r.returncode != 0 and codes(r.events) == ["not_fat"] and \
-            "is not a FAT/exFAT filesystem" in messages(r.events), r.out
+            "is not a FAT/exFAT/NTFS filesystem" in messages(r.events), r.out
     # an unreadable partition boot sector is a failing drive, not "no FAT"
     rc, ev, _ = xjson(ctx, "check", disk, env=ctx.env(XFDEFRAG_FAIL_READ_AT=1 << 20))
     assert rc == 1 and codes(ev)[-1:] == ["io"], ev
@@ -1853,7 +1853,7 @@ def case_gpt(ctx):
         make_gpt(path, 512, 2048, 2847, "ALIAS", first, last, table_lba)
         r = ctx.xfdefrag("check", path, check=False)
         assert r.returncode != 0 and codes(r.events) == ["not_fat"] and \
-            "does not contain a FAT or exFAT filesystem" in messages(r.events), r.out
+            "does not contain a FAT, exFAT or NTFS filesystem" in messages(r.events), r.out
         os.remove(path)
     return "512-byte and 4Kn GPTs selected, also outside the usable range; " \
         "wrapped table and partition LBAs refused"

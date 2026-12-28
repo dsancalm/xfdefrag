@@ -53,7 +53,7 @@ fn stat(p: &str) -> Option<std::fs::Metadata> {
     std::fs::metadata(p).ok()
 }
 
-/// "/Volumes/MYDRIVE/a/b.img" (or a relative path) on a mounted FAT/exFAT
+/// "/Volumes/MYDRIVE/a/b.img" (or a relative path) on a mounted FAT/exFAT/NTFS
 /// volume -> its device node and "/a/b.img". With `may_not_exist` the last
 /// component need not exist yet (copy destinations).
 fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)> {
@@ -128,7 +128,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
     Some((dev, cut(rel, PATH_MAX)))
 }
 
-/// A path that exists on this computer but not on a FAT/exFAT volume, and is
+/// A path that exists on this computer but not on a FAT/exFAT/NTFS volume, and is
 /// not a disk image either. It is explained here instead of failing later with
 /// an unclear error.
 fn not_fat_hint(path: &str) -> bool {
@@ -151,22 +151,22 @@ fn not_fat_hint(path: &str) -> bool {
         return false;
     };
     let fst = cut(fst.as_bytes(), 64);
-    let fat = fst == "vfat" || fst == "msdos" || fst == "exfat";
+    let fat = matches!(&*fst, "vfat" | "msdos" | "exfat" | "ntfs" | "ntfs3");
     errcode(if fat { "usage" } else { "not_fat" }); // on FAT, the fix is to give its DEVICE
     if fat {
         errmsg!(
-            "{path} is on a FAT/exFAT drive mounted in a way XFDefrag cannot use; choose \
+            "{path} is on a FAT/exFAT/NTFS drive mounted in a way XFDefrag cannot use; choose \
              the drive itself instead\n"
         );
     } else if st.is_file() {
         errmsg!(
-            "{path} is not a FAT/exFAT disk image, and the drive it is on is formatted \
-             \"{fst}\".\n       XFDefrag works only on FAT and exFAT drives.\n"
+            "{path} is not a FAT/exFAT/NTFS disk image, and the drive it is on is formatted \
+             \"{fst}\".\n       XFDefrag works only on FAT, exFAT and NTFS drives.\n"
         );
     } else {
         errmsg!(
-            "{path} is on a drive formatted \"{fst}\"; XFDefrag works only on FAT and exFAT \
-             drives.\n"
+            "{path} is on a drive formatted \"{fst}\"; XFDefrag works only on FAT, exFAT and \
+             NTFS drives.\n"
         );
     }
     true
@@ -277,7 +277,7 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
                          in one piece\n"
                     );
                 } else {
-                    // defrag -f takes only FAT/exFAT
+                    // defrag -f takes only FAT/exFAT/NTFS
                     errmsg!(
                         "{a0} is on another partition of the destination drive, which is \
                          unmounted before the copy; copy it to another drive first\n"
@@ -610,8 +610,8 @@ mod tests {
             &resolve("check", &[&tr.p("home")], &[]),
             "not_fat",
             &format!(
-                "{} is on a drive formatted \"ext4\"; XFDefrag works only on FAT and exFAT \
-                 drives.",
+                "{} is on a drive formatted \"ext4\"; XFDefrag works only on FAT, exFAT and \
+             NTFS drives.",
                 tr.p("home")
             ),
         );
@@ -619,8 +619,8 @@ mod tests {
         refused(
             &resolve("check", &[&tr.p("home/src.bin")], &[]),
             "not_fat",
-            "is not a FAT/exFAT disk image, and the drive it is on is formatted \"ext4\".\n       \
-             XFDefrag works only on FAT and exFAT drives.",
+            "is not a FAT/exFAT/NTFS disk image, and the drive it is on is formatted \"ext4\".\n       \
+             XFDefrag works only on FAT, exFAT and NTFS drives.",
         );
         // -f with an absolute path that exists off any FAT drive, no DEVICE
         refused(
@@ -740,7 +740,7 @@ mod tests {
         refused(
             &resolve("check", &[&tr.p("home/src.bin")], &[]),
             "not_fat",
-            "is not a FAT/exFAT disk image",
+            "is not a FAT/exFAT/NTFS disk image",
         );
         // an image is at least its first 4096 bytes: one byte short, with
         // the boot signature, is still no image
@@ -749,7 +749,7 @@ mod tests {
         refused(
             &resolve("check", &[&short], &[]),
             "not_fat",
-            "is not a FAT/exFAT disk image",
+            "is not a FAT/exFAT/NTFS disk image",
         );
     }
 }

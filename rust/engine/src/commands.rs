@@ -340,6 +340,17 @@ fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     0
 }
 
+/// NTFS: Windows left something on the volume that a change would damage
+/// (ntfs.rs). True if so, reported.
+fn refused(v: &Vol) -> bool {
+    let Some((code, why)) = v.nt.refused else {
+        return false;
+    };
+    errcode(code);
+    errmsg!("{}: {}", v.d.spec, why);
+    true
+}
+
 /// `count_work`: movable items to defragment and contiguous files to
 /// flag, among the selected ones with -f.
 fn count_work(v: &Vol, o: &Opts) -> (u32, u32) {
@@ -430,6 +441,10 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
             );
         }
     }
+    if let (Some((code, why)), true) = (v.nt.refused, v.d.mountpoint.is_empty()) {
+        errcode(code);
+        warnmsg!("{}", why);
+    }
     report_volume(&v);
     if !map_only {
         if !o.files.is_empty() {
@@ -505,6 +520,9 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
             stopped_unwritten(rc, o);
         }
         return false;
+    }
+    if !live && refused(v) {
+        return true;
     }
     v.verify = !o.no_verify;
     v.keep_chains = o.keep_chains;
@@ -798,13 +816,13 @@ fn cmd_copy(o: &Opts) -> i32 {
     rc
 }
 
-/// `cmd_list`: a `volume` event per FAT/exFAT volume, then the list as
+/// `cmd_list`: a `volume` event per FAT, exFAT or NTFS volume, then the list as
 /// text.
 fn cmd_list(o: &Opts) -> i32 {
     let mut vi = list_volumes(o.all);
     if vi.is_empty() {
         msg!(
-            "No {}FAT or exFAT volumes found.\n",
+            "No {}FAT, exFAT or NTFS volumes found.\n",
             if o.all { "" } else { "removable " }
         );
         if !plat_is_root() {
@@ -1205,7 +1223,9 @@ pub fn main_cmd(argv: &[String]) -> i32 {
         // one DEVICE (or image), nothing else: never a file on a drive
         if cmd_args.len() != 1 || !o.files.is_empty() {
             errcode("usage");
-            errmsg!("usage: format -y --type exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE\n");
+            errmsg!(
+                "usage: format -y --type exfat|fat32|ntfs [--unit BYTES] [--label TEXT] DEVICE\n"
+            );
             return EXIT_USAGE;
         }
         return crate::format::cmd_format(&cmd_args[0], o.partition, o.dry_run, o.yes, &o.format);

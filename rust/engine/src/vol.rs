@@ -1,4 +1,4 @@
-//! vol.c: in-memory filesystem model shared by FAT32 and exFAT: FAT
+//! vol.c: in-memory filesystem model shared by FAT32, exFAT and NTFS: FAT
 //! and allocation bitmap caches, files as extent lists, cluster ownership
 //! and the commits that make each change atomic.
 //!
@@ -11,11 +11,12 @@ use crate::errmsg;
 use crate::exfat::{exfat_load, exfat_patch_first, exfat_set_dirty};
 use crate::fat::{fat_load, fat_patch_first, fat_set_dirty, fat_update_fsinfo};
 use crate::journal::{Journal, JOURNAL_FILE_NAME};
+use crate::ntfs::{ntfs_check_use, ntfs_dirty, ntfs_load, ntfs_set_dirty, Nt};
 use crate::out::{errcode, errcode_scope};
 use crate::plat;
 use crate::util::{
     bit_clr, bit_get, bit_set, rd16, rd32, rd64, sanitize_display, until_nul, utf8_to_utf16, wr32,
-    AlignedBuf,
+    AlignedBuf, Owners,
 };
 
 // ------------------------------------------------------------------
@@ -28,6 +29,7 @@ pub const FS_FAT12: i32 = 1;
 pub const FS_FAT16: i32 = 2;
 pub const FS_FAT32: i32 = 3;
 pub const FS_EXFAT: i32 = 4;
+pub const FS_NTFS: i32 = 5;
 
 /// FAT[1]: set = clean (FAT32).
 pub const FAT32_CLEAN_BIT: u32 = 0x0800_0000;
@@ -69,6 +71,9 @@ pub const N_SYS: u8 = 3;
 pub const NF_MOVABLE: u8 = 0x01;
 /// exFAT: contiguous, FAT chain not used.
 pub const NF_NOFATCHAIN: u8 = 0x02;
+/// NTFS: only moved whole, to a place that is entirely free: a sparse or
+/// compressed file, or one whose list of runs has no room to grow.
+pub const NF_WHOLE: u8 = 0x04;
 /// Chosen for processing (--file).
 pub const NF_SELECTED: u8 = 0x08;
 /// defrag: defragmented in this run; do not disturb.
@@ -85,7 +90,7 @@ pub const MAX_SPANS: usize = 8;
 
 macro_rules! repair_hint {
     () => {
-        "macOS: Disk Utility > First Aid; Linux: fsck"
+        "macOS: Disk Utility > First Aid; Linux: fsck; NTFS: chkdsk in Windows"
     };
 }
 
@@ -211,6 +216,10 @@ pub struct Boot {
     pub serial: u32,
     /// exFAT VolumeFlags, or the FAT state byte Linux sets
     pub marked_dirty: bool,
+    /// NTFS: offsets of $MFT and of its copy, $MFTMirr, and bytes per record
+    pub mft: u64,
+    pub mirr: u64,
+    pub rec: u32,
 }
 
 /// `vol_t`: the volume in memory, owner of its disk, journal and defrag
@@ -255,7 +264,7 @@ pub struct Vol {
     /// how many of those are free, only held for a file (copy --start)
     pub held: u32,
 
-    // exFAT allocation bitmap
+    // allocation bitmap (exFAT and NTFS)
     pub bmp: Vec<u8>,
     pub bmp_dirty: Vec<u8>,
     pub bmp_mem: u32,
@@ -272,13 +281,16 @@ pub struct Vol {
     /// FAT32 FSInfo sector (0 = none)
     pub fsinfo_sec: u32,
 
+    /// NTFS: its file records
+    pub nt: Nt,
+
     // dirty-flag handling
     pub was_dirty: bool,
 
     /// the tree; node 0 is the root
     pub nodes: Vec<Node>,
     /// per cluster: node index or OWNER_NONE
-    pub owner: Vec<u32>,
+    pub owner: Owners,
 
     // statistics
     pub nfiles: u32,
@@ -346,7 +358,7 @@ pub fn vol_probe(b: &[u8]) -> i32 {
         return FS_UNKNOWN;
     }
     if &b[3..11] == b"NTFS    " {
-        return FS_UNKNOWN;
+        return FS_NTFS;
     }
     match fat_heap(b) {
         None => FS_UNKNOWN,
@@ -413,8 +425,8 @@ pub fn old_fat_refused(spec: &str, b: &[u8]) -> bool {
     }
     errcode("old_fat");
     errmsg!(
-        "{}: this is a {} volume; XFDefrag handles only FAT32 and exFAT since version 1.5 \
-         (XFDefrag 1.4 still handles FAT12 and FAT16)\n",
+        "{}: this is a {} volume; XFDefrag does not handle FAT12 or FAT16 since version 1.5 \
+         (XFDefrag 1.4 still does)\n",
         spec,
         if fs == FS_FAT12 { "FAT12" } else { "FAT16" }
     );
@@ -444,7 +456,52 @@ pub fn vol_probe_bytes(b: &[u8], fs: i32) -> u64 {
             len << sh
         };
     }
+    if fs == FS_NTFS {
+        // the last sector, with the copy of the boot sector, is not counted
+        return (rd64(&b[40..]).saturating_add(1)).saturating_mul(u64::from(rd16(&b[11..])));
+    }
     u64::from(bpb_count(b, 19, 32)) * u64::from(rd16(&b[11..]))
+}
+
+/// The NTFS part of `boot_parse`; None if a value makes no sense or is not
+/// supported.
+fn ntfs_boot(b: &[u8]) -> Option<Boot> {
+    let ss = u32::from(rd16(&b[11..]));
+    // up to 128 sectors, or a power of two as a negative number
+    let spc = match b[13] {
+        n @ 1..=0x80 => u32::from(n),
+        n @ 0xF4.. => 1 << (256 - u32::from(n)),
+        _ => return None,
+    };
+    let sectors = rd64(&b[40..]);
+    if !(512..=4096).contains(&ss) || !ss.is_power_of_two() || !spc.is_power_of_two() {
+        return None;
+    }
+    let cs = ss.checked_mul(spc).filter(|&cs| cs <= 2 << 20)?;
+    let rec = match b[64] as i8 {
+        n @ -12..=-9 => 1u32 << -n,
+        n @ 1.. => cs.checked_mul(n as u32)?,
+        _ => return None,
+    };
+    let ncl = u32::try_from(sectors / u64::from(spc)).ok()?;
+    let (mft, mirr) = (rd64(&b[48..]), rd64(&b[56..]));
+    let inside = |l: u64| l != 0 && l < u64::from(ncl);
+    if !(1024..=4096).contains(&rec) || !rec.is_power_of_two() || ncl > u32::MAX - 16 {
+        return None;
+    }
+    (inside(mft) && inside(mirr)).then(|| Boot {
+        fs: FS_NTFS,
+        ss,
+        cs,
+        ncl,
+        nfats: 1,
+        vol_bytes: vol_probe_bytes(b, FS_NTFS),
+        serial: rd32(&b[72..]),
+        mft: mft * u64::from(cs),
+        mirr: mirr * u64::from(cs),
+        rec,
+        ..Boot::default()
+    })
 }
 
 /// `boot_parse`: pure: reads nothing but the sector (4096 bytes). The
@@ -460,6 +517,13 @@ pub fn boot_parse(b: &[u8]) -> Boot {
     }
     if g.fs == FS_UNKNOWN || g.fs == FS_FAT12 || g.fs == FS_FAT16 {
         return g; // FAT12/16: old_fat_refused
+    }
+    if g.fs == FS_NTFS {
+        // ntfs_load says that something is wrong
+        return ntfs_boot(b).unwrap_or(Boot {
+            fs: FS_UNKNOWN,
+            ..g
+        });
     }
     if g.fs == FS_EXFAT {
         g.ss = 1u32 << b[108];
@@ -510,12 +574,14 @@ pub fn fat1_dirty(fs: i32, f1: u32) -> bool {
 // FAT access
 // ------------------------------------------------------------------
 
-/// `fat_get`: FAT entry of cluster `c` (in memory).
+/// `fat_get`: FAT entry of cluster `c` (in memory). NTFS has no FAT: it only
+/// tells the clusters marked bad.
 pub fn fat_get(v: &Vol, c: u32) -> u32 {
     let f = &v.fat;
     match v.fs {
         FS_EXFAT => rd32(&f[c as usize * 4..]),
         FS_FAT32 => rd32(&f[c as usize * 4..]) & 0x0FFF_FFFF,
+        FS_NTFS if v.nt.bad.binary_search(&c).is_ok() => fat_bad(v),
         _ => 0,
     }
 }
@@ -523,6 +589,9 @@ pub fn fat_get(v: &Vol, c: u32) -> u32 {
 /// `fat_mark`: the FAT sector holding entry `c` is (not) dirty. Entries are
 /// 4 bytes at a multiple of 4: none straddles two sectors.
 fn fat_mark(v: &mut Vol, c: u32, dirty: u8) {
+    if v.fs == FS_NTFS {
+        return; // no FAT
+    }
     v.fat_dirty[c as usize * 4 / v.ss as usize] = dirty;
 }
 
@@ -533,8 +602,11 @@ pub fn fat_entry_clean(v: &mut Vol, c: u32) {
 }
 
 /// `fat_set`: set FAT entry `c` to `val` in memory and mark its sector
-/// dirty.
+/// dirty. Nothing on NTFS, which has no FAT.
 pub fn fat_set(v: &mut Vol, c: u32, val: u32) {
+    if v.fs == FS_NTFS {
+        return;
+    }
     let off = c as usize * 4;
     let f = &mut v.fat;
     match v.fs {
@@ -647,10 +719,15 @@ fn bmp_mark(v: &mut Vol, idx: u32) {
     v.bmp_dirty[((idx / 8) / v.ss) as usize] = 1;
 }
 
-/// `vol_alloc`: mark cluster `c` allocated (busy, and the exFAT bitmap).
+/// Whether the volume has a map of the clusters in use (`bmp`).
+fn has_bitmap(v: &Vol) -> bool {
+    v.fs == FS_EXFAT || v.fs == FS_NTFS
+}
+
+/// `vol_alloc`: mark cluster `c` allocated (busy, and the volume's bitmap).
 pub fn vol_alloc(v: &mut Vol, c: u32) {
     bit_set(&mut v.busy, u64::from(c - 2));
-    if v.fs == FS_EXFAT {
+    if has_bitmap(v) {
         let i = c - 2;
         v.bmp[(i / 8) as usize] |= 1u8 << (i % 8);
         bmp_mark(v, i);
@@ -662,7 +739,7 @@ pub fn vol_alloc(v: &mut Vol, c: u32) {
 pub fn vol_release(v: &mut Vol, c: u32) {
     bit_clr(&mut v.busy, u64::from(c - 2));
     fat_set(v, c, 0);
-    if v.fs == FS_EXFAT {
+    if has_bitmap(v) {
         let i = c - 2;
         v.bmp[(i / 8) as usize] &= !(1u8 << (i % 8));
         bmp_mark(v, i);
@@ -680,14 +757,15 @@ pub fn fat_link_run(v: &mut Vol, first: u32, n: u32, next: u32) {
 /// `vol_free_extents`: release the clusters of extents no file owns any more.
 pub fn vol_free_extents(v: &mut Vol, e: &[Extent]) {
     for x in e {
+        v.owner
+            .fill(x.pstart as usize - 2, x.len as usize, OWNER_NONE);
         for k in 0..x.len {
-            v.owner[(x.pstart + k - 2) as usize] = OWNER_NONE;
             vol_release(v, x.pstart + k);
         }
     }
 }
 
-/// `bmp_flush`: write the dirty sectors of the exFAT allocation bitmap,
+/// `bmp_flush`: write the dirty sectors of the allocation bitmap,
 /// coalescing those adjacent on disk.
 fn bmp_flush(v: &mut Vol) -> i32 {
     let nsec = v.bmp_mem / v.ss;
@@ -722,12 +800,12 @@ fn bmp_flush(v: &mut Vol) -> i32 {
     0
 }
 
-/// `vol_flush`: the FAT and (exFAT) the bitmap to disk. 0 or -1.
+/// `vol_flush`: the FAT and the bitmap, whichever the volume has, to disk. 0 or -1.
 pub fn vol_flush(v: &mut Vol) -> i32 {
     if fat_flush(v) < 0 {
         return -1;
     }
-    if v.fs == FS_EXFAT && bmp_flush(v) < 0 {
+    if has_bitmap(v) && bmp_flush(v) < 0 {
         return -1;
     }
     0
@@ -735,7 +813,10 @@ pub fn vol_flush(v: &mut Vol) -> i32 {
 
 /// `vol_set_dirty`: set or clear the volume's dirty mark. 0 or -1.
 pub fn vol_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
-    if v.fs == FS_EXFAT {
+    if v.fs == FS_NTFS {
+        let g = v.nt.g();
+        ntfs_set_dirty(&mut v.d, &g, dirty)
+    } else if v.fs == FS_EXFAT {
         exfat_set_dirty(v, dirty)
     } else {
         fat_set_dirty(v, dirty)
@@ -745,6 +826,10 @@ pub fn vol_set_dirty(v: &mut Vol, dirty: bool) -> i32 {
 /// `vol_dirty_mark_written`: did the mark vol_set_dirty(v, true) writes
 /// reach the disk? Only that mark; true if it cannot be read.
 pub fn vol_dirty_mark_written(v: &mut Vol) -> bool {
+    if v.fs == FS_NTFS {
+        let g = v.nt.g();
+        return ntfs_dirty(&mut v.d, &g);
+    }
     let mut b = AlignedBuf::new(v.ss as usize);
     let b = b.as_mut_slice();
     let mut dirty = true;
@@ -767,7 +852,7 @@ pub fn vol_mark_clean(v: &mut Vol, was_dirty: bool) -> i32 {
     if !was_dirty {
         return vol_set_dirty(v, false);
     }
-    if v.fs != FS_EXFAT {
+    if v.fs == FS_FAT32 {
         fat_update_fsinfo(v); // free count still matters
     }
     0
@@ -1145,8 +1230,8 @@ fn vol_claim(v: &mut Vol, ni: u32) -> i32 {
                 );
                 return -1;
             }
-            v.owner[(c - 2) as usize] = ni;
         }
+        v.owner.fill(e.pstart as usize - 2, e.len as usize, ni);
     }
     0
 }
@@ -1202,11 +1287,13 @@ fn vol_load(v: &mut Vol, force: bool) -> i32 {
         exfat_load(v, b)
     } else if fs == FS_FAT32 {
         fat_load(v, b)
+    } else if fs == FS_NTFS {
+        ntfs_load(v, b)
     } else if old_fat_refused(&v.d.spec, b) {
         -1
     } else {
         errcode("not_fat");
-        errmsg!("{}: no FAT or exFAT filesystem found\n", v.d.spec);
+        errmsg!("{}: no FAT, exFAT or NTFS filesystem found\n", v.d.spec);
         -1
     };
     if r < 0 || vol_check(v, force) < 0 {
@@ -1225,11 +1312,29 @@ fn vol_check(v: &mut Vol, force: bool) -> i32 {
         }
     }
     // ...and every owned cluster must be marked allocated.
+    if v.fs == FS_NTFS {
+        if ntfs_check_use(v) < 0 {
+            return -1;
+        }
+    } else if fat_check_use(v) < 0 {
+        return -1;
+    }
+    if v.was_dirty && !force {
+        errcode("dirty");
+        crate::out::errmsg_str(DIRTY_REFUSED);
+        return -1;
+    }
+    0
+}
+
+/// Every cluster of a FAT32 or exFAT volume: marked as its owner needs, lost
+/// or bad. 0 or -1 (reported).
+fn fat_check_use(v: &mut Vol) -> i32 {
     let bad = fat_bad(v);
     for c in 2..v.ncl.wrapping_add(2) {
         let o = v.owner[(c - 2) as usize];
         let busy = cl_busy(v, c);
-        let allocated = if v.fs == FS_EXFAT {
+        let allocated = if has_bitmap(v) {
             (v.bmp[((c - 2) / 8) as usize] >> ((c - 2) % 8)) & 1 != 0
         } else {
             fat_get(v, c) != 0
@@ -1252,11 +1357,6 @@ fn vol_check(v: &mut Vol, force: bool) -> i32 {
                 v.nlost += 1;
             }
         }
-    }
-    if v.was_dirty && !force {
-        errcode("dirty");
-        crate::out::errmsg_str(DIRTY_REFUSED);
-        return -1;
     }
     0
 }
@@ -1471,7 +1571,7 @@ mod tests {
         assert_eq!(vol_probe(&fat_boot(1, 512, 30, 1)), FS_UNKNOWN);
         let mut ntfs = fat_boot(1, 512, 10000, 1);
         ntfs[3..11].copy_from_slice(b"NTFS    ");
-        assert_eq!(vol_probe(&ntfs), FS_UNKNOWN);
+        assert_eq!(vol_probe(&ntfs), FS_NTFS);
     }
 
     #[test]
@@ -1720,7 +1820,7 @@ mod u2_tests {
         v.busy = vec![0u64; 2];
         v.bmp = vec![0u8; 512];
         v.bmp_dirty = vec![0u8; 1];
-        v.owner = vec![OWNER_NONE; 100];
+        v.owner = Owners::new(100, OWNER_NONE);
         assert_eq!(vol_free_count(&v), 100);
         vol_alloc(&mut v, 11); // bit 9
         assert!(cl_busy(&v, 11));
@@ -2252,7 +2352,10 @@ mod u2_tests {
         assert_eq!(ev[0]["code"], "not_fat");
         assert_eq!(
             ev[0]["message"],
-            format!("{}: no FAT or exFAT filesystem found", img.0.display())
+            format!(
+                "{}: no FAT, exFAT or NTFS filesystem found",
+                img.0.display()
+            )
         );
     }
 

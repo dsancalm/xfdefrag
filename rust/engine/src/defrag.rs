@@ -2,6 +2,7 @@
 
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
+use crate::ntfs::{ntfs_prepare, ntfs_split};
 use crate::out::{self, Event};
 use crate::report::{
     ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Step, Target, EV_DONE, EV_READ,
@@ -12,7 +13,7 @@ use crate::vol::{
     cl_busy, cl_off, cl_valid, dirent_prepare, fat_entry_clean, fat_eoc, fat_link_run, fat_set,
     fatlink_prepare, node_cluster_at, node_find_extent, node_path, node_replace, step_commit,
     vol_alloc, vol_flush, vol_free_count, vol_free_extents, vol_release, Commit, Extent, Node, Vol,
-    FS_EXFAT, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, OWNER_NONE,
+    FS_EXFAT, FS_NTFS, NF_MOVABLE, NF_NOFATCHAIN, NF_PINNED, NF_SELECTED, NF_WHOLE, OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
 use std::time::{Duration, Instant};
@@ -40,7 +41,8 @@ pub const MV_OK: i32 = 0;
 /// Asked to stop: stopped between steps.
 pub const MV_STOPPED: i32 = 1;
 pub const MV_ERR: i32 = -1;
-/// No room to make the file contiguous (only `place` returns it).
+/// No room to make the file contiguous (only `place` returns it), or, on
+/// NTFS, for its list of runs (`move_range`).
 pub const MV_NOSPACE: i32 = -2;
 /// A step may be half done: the volume needs recovery.
 pub const MV_FATAL: i32 = -9;
@@ -78,7 +80,7 @@ pub struct FreeRun {
 
 /// `find_bit`: first index in [from, limit) whose bit equals `want` (or
 /// limit).
-fn find_bit(b: &[u64], mut from: u32, limit: u32, want: bool) -> u32 {
+pub fn find_bit(b: &[u64], mut from: u32, limit: u32, want: bool) -> u32 {
     while from < limit {
         let mut w = b[(from >> 6) as usize];
         if !want {
@@ -287,8 +289,27 @@ fn set_chain_mode(v: &mut Vol, ni: u32, nofat: bool) -> i32 {
 }
 
 /// `move_range`: move logical clusters [lidx, lidx+n) of node `ni` to `dst`
-/// as one journaled step. MV_*.
+/// as one journaled step, or on NTFS as one per file record that says where
+/// they are. MV_*; MV_NOSPACE only on NTFS, when the new list of runs does not
+/// fit in its record.
 pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
+    if v.fs != FS_NTFS {
+        return move_step(v, ni, lidx, n, dst);
+    }
+    for (l, k) in ntfs_split(v, ni, lidx, n) {
+        let r = move_step(v, ni, l, k, dst + (l - lidx));
+        if r == MV_NOSPACE {
+            v.nodes[ni as usize].flags |= NF_WHOLE;
+        }
+        if r != MV_OK {
+            return r;
+        }
+    }
+    MV_OK
+}
+
+/// One step of `move_range`.
+fn move_step(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     let f = &v.nodes[ni as usize];
     if n == 0 || lidx.wrapping_add(n) > f.nclusters || f.flags & NF_MOVABLE == 0 {
         errmsg!(
@@ -370,7 +391,10 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     // true: roll the step back
     let rollback = 'step: {
         if !v.d.dry_run {
-            let pr = if lidx == 0 {
+            let pr = if v.fs == FS_NTFS {
+                rc = ntfs_prepare(v, ni, lidx, n, dst, &mut c);
+                rc
+            } else if lidx == 0 {
                 dirent_prepare(v, ni, dst, nofat, &mut c)
             } else {
                 fatlink_prepare(v, prev, dst, &mut c)
@@ -378,6 +402,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
             if pr < 0 {
                 break 'step true;
             }
+            rc = MV_ERR;
             if v.j.is_some() && journal_log(v, &c, dst, n, &old) < 0 {
                 break 'step true;
             }
@@ -423,9 +448,7 @@ pub fn move_range(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
         }
     }
     node_replace(&mut v.nodes[ni as usize], lidx, n, dst);
-    for k in 0..n {
-        v.owner[(dst.wrapping_add(k) - 2) as usize] = ni;
-    }
+    v.owner.fill(dst as usize - 2, n as usize, ni);
     vol_free_extents(v, &old);
     ui_cells(v, EV_DONE, dst, n);
     count(v, |t| &mut t.moves);
@@ -536,6 +559,9 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
         if g.flags & NF_MOVABLE == 0 || (pinned && (!p.relax || g.ext.len() != 1)) {
             return INF;
         }
+        if g.ext.len() > 1 && g.flags & NF_WHOLE != 0 {
+            return INF;
+        }
         if g.ext.len() == 1 {
             // a file in one piece is only ever moved whole, so there must
             // plausibly be room for it somewhere
@@ -586,7 +612,8 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     };
 
     // windows that keep one of the pieces where it is
-    for e in &f.ext {
+    let whole = f.flags & NF_WHOLE != 0;
+    for e in f.ext.iter().filter(|_| !whole) {
         if e.pstart >= e.lstart.wrapping_add(2) {
             eval(p, e.pstart - e.lstart, &mut best, &mut bs, &mut bfit);
         }
@@ -601,6 +628,9 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
             bs = r.start;
             bfit = r.len;
         }
+    }
+    if whole {
+        return (best != INF).then_some(bs);
     }
     // windows starting or ending at a gap, overlapping other files
     for r in &fr {
@@ -874,16 +904,20 @@ fn rehearse_move(v: &mut Vol, ni: u32, lidx: u32, n: u32, dst: u32) -> i32 {
     }
     let f = &mut v.nodes[ni as usize];
     for e in &f.ext {
-        for l in e.lstart.max(lidx)..(e.lstart + e.len).min(lidx + n) {
-            let i = e.pstart + (l - e.lstart) - 2;
-            bit_clr(&mut v.busy, u64::from(i));
-            v.owner[i as usize] = OWNER_NONE;
+        let (a, b) = (e.lstart.max(lidx), (e.lstart + e.len).min(lidx + n));
+        if a >= b {
+            continue;
         }
+        let i = e.pstart + (a - e.lstart) - 2;
+        for k in i..i + (b - a) {
+            bit_clr(&mut v.busy, u64::from(k));
+        }
+        v.owner.fill(i as usize, (b - a) as usize, OWNER_NONE);
     }
     for i in dst - 2..dst - 2 + n {
         bit_set(&mut v.busy, u64::from(i));
-        v.owner[i as usize] = ni;
     }
+    v.owner.fill(dst as usize - 2, n as usize, ni);
     node_replace(f, lidx, n, dst);
     MV_OK
 }
@@ -1024,6 +1058,12 @@ fn consolidate(v: &mut Vol) -> i32 {
                 ui_phase("consolidate", Some(&p), 0, 0);
                 ui_redraw(v);
                 rc = move_range(v, gi, 0, gn, pos);
+                if rc == MV_NOSPACE {
+                    // NTFS: it stays where it is
+                    used[pick] = true;
+                    rc = MV_OK;
+                    continue;
+                }
                 if rc != MV_OK {
                     break;
                 }
@@ -1270,7 +1310,7 @@ mod tests {
     use crate::disk::Disk;
     use crate::out::{Out, Run};
     use crate::report::ui_live_begin;
-    use crate::util::{bit_get, bit_set, rd32, wr32};
+    use crate::util::{bit_get, bit_set, rd32, wr32, Owners};
     use crate::vol::{FS_FAT32, N_FILE, N_ROOT};
     use std::fmt::Write as _;
     use std::sync::atomic::Ordering;
@@ -1281,7 +1321,7 @@ mod tests {
         v.ncl = ncl;
         v.cs = 4096;
         v.busy = vec![0; ncl.div_ceil(64) as usize];
-        v.owner = vec![OWNER_NONE; ncl as usize];
+        v.owner = Owners::new(ncl as usize, OWNER_NONE);
         for &c in busy {
             bit_set(&mut v.busy, u64::from(c - 2));
         }
@@ -1460,7 +1500,7 @@ mod tests {
         v.ncl = 40 + r.rnd(220);
         v.cs = 1 << (9 + r.rnd(13));
         v.busy = vec![0; v.ncl.div_ceil(64) as usize];
-        v.owner = vec![OWNER_NONE; v.ncl as usize];
+        v.owner = Owners::new(v.ncl as usize, OWNER_NONE);
         v.fat_mem = ((v.ncl + 2) * 4).div_ceil(v.ss) * v.ss;
         v.fat = vec![0; v.fat_mem as usize];
         v.fat_dirty = vec![0; (v.fat_mem / v.ss) as usize];
@@ -1706,7 +1746,7 @@ mod tests {
         let (mut v, _) = gen(1, FS_FAT32, true);
         v.ncl = 40;
         v.busy = vec![0; 1];
-        v.owner = vec![OWNER_NONE; 40];
+        v.owner = Owners::new(40, OWNER_NONE);
         v.fat = vec![0; v.fat.len().max(42 * 4)];
         let ext = |lstart, pstart| Extent {
             lstart,
@@ -1762,7 +1802,7 @@ mod tests {
         let (mut v, _) = gen(1, FS_FAT32, true);
         v.ncl = ncl;
         v.busy = vec![0; ncl.div_ceil(64) as usize];
-        v.owner = vec![OWNER_NONE; ncl as usize];
+        v.owner = Owners::new(ncl as usize, OWNER_NONE);
         v.fat = vec![0; ncl as usize * 4 + 8];
         v.fat_dirty = vec![0; v.fat.len().div_ceil(v.ss as usize)];
         v.nodes.truncate(1);
