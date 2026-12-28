@@ -66,8 +66,9 @@ jobs:
             --exclude 'releases/download/'
             --exclude '^https://xfdefrag\.app'
             --remap 'https://github.com/dsancalm/xfdefrag/blob/main/(.*) file://${{ github.workspace }}/$1'
+            --remap 'https://raw.githubusercontent.com/dsancalm/xfdefrag/main/(.*) file://${{ github.workspace }}/$1'
             --include-fragments
-            web/index.html web/en/index.html
+            web/index.html web/en/index.html web/llms.txt
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Look for UI slop

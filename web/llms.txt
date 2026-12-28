@@ -1,0 +1,30 @@
+# XFDefrag
+
+> XFDefrag is a free desktop app that defragments exFAT and FAT32 drives on macOS and Linux. It is open source, under the MIT License.
+
+XFDefrag puts the files on USB sticks, SD cards, external disks and disk images into one piece each. It can also copy files to a drive in one piece, gather the free space and format a drive as exFAT or FAT32.
+
+- It does not work with NTFS, APFS, Mac OS Extended or ext4. FAT12 and FAT16 drives can only be formatted.
+- It does not run on Windows.
+- It is a desktop app. The terminal program is deprecated, and v1.3.0 is the last version that includes it.
+- On SSDs and SD cards, defragmenting does not make reading faster. It only helps when a file has to be in one piece.
+- Every move is written to a journal before it is made. If the job is interrupted, the files stay intact and the app can repair the drive. A backup is still recommended before using it.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/README.md): features, requirements, installation and usage
+- [How it works](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/docs/en/how-it-works.md): how files are moved without losing data, and how this is tested
+- [Recovery after an interruption](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/docs/en/recovery.md): what **Repair now** does and where the journal is kept
+
+## Website and downloads
+
+- [Website in English](https://xfdefrag.app/en/): presentation, downloads and FAQ
+- [Website in Spanish](https://xfdefrag.app/): the same content in Spanish
+- [Latest version](https://github.com/dsancalm/xfdefrag/releases/latest): AppImage for Linux (x86_64 and ARM) and `.dmg` for macOS 11 or later
+- [Issues](https://github.com/dsancalm/xfdefrag/issues): questions and bug reports
+
+## Documentation in Spanish
+
+- [README](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/README.es.md): features, requirements, installation and usage
+- [How it works](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/docs/como-funciona.md): how files are moved without losing data
+- [Recovery after an interruption](https://raw.githubusercontent.com/dsancalm/xfdefrag/main/docs/recuperacion.md): repair and journal
