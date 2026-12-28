@@ -1,7 +1,7 @@
 # NTFS: desfragmentar desde Linux y macOS
 
 En este documento se recoge la investigación del 28 dic 2026 sobre la posibilidad de añadir NTFS a XFDefrag.
-Incluye una prueba con código desechable (330 líneas de Python, sin bibliotecas) que mueve archivos en volúmenes
+Incluye una prueba con código desechable (unas 430 líneas de Python, sin bibliotecas) que mueve archivos en volúmenes
 NTFS creados por Windows. Ningún archivo del motor ni de la app ha cambiado.
 
 ## Respuesta
@@ -11,6 +11,8 @@ crudo y se editan las estructuras de NTFS con código propio.
 
 - El controlador del sistema no sirve. Ni los de Linux ni el de macOS ofrecen una operación para mover clústeres.
 - Tampoco hace falta un controlador de terceros ni una biblioteca.
+- En macOS falta la prueba. Se espera que funcione, porque la app ya abre así las unidades exFAT y el programa no usa
+  nada propio de Linux.
 - Windows aceptó el resultado. Tras mover los archivos, `chkdsk /f` terminó con código 0 y sin problemas, y
   coincidió el SHA-256 de los 3322 archivos.
 
@@ -47,7 +49,6 @@ alternativos, enlaces duros y el diario USN activo. El programa trabajó despué
 | SHA-256 leído desde Windows | Los 3322 archivos iguales |
 | Clústeres de 512 bytes, 16 KB y 64 KB, moviendo todo | `chkdsk` con código 0 y archivos iguales en los tres |
 | SHA-256 leído con `ntfs3` (Linux 7.0) | Iguales los 3321 que puede leer. No admite el archivo cifrado con EFS |
-| macOS | Pendiente. GitHub no tenía máquinas Mac libres |
 
 El 1 % restante es un archivo en 5 trozos que el programa no cuenta como fragmentado. No se ha identificado; lo más
 probable es que sea un archivo del sistema, que la prueba no mueve.
@@ -98,8 +99,8 @@ reparar la unidad, pero **Reparar ahora** no funcionaría desde otro equipo.
 
 - **Marcadas como sucias, o con operaciones pendientes en `$LogFile`**: primero las debe reparar Windows. La marca y
   el registro se comprueban por separado.
-- **Con Windows hibernado o con el inicio rápido activo**: Windows guarda en memoria una versión del disco y la
-  escribe al arrancar. `ntfs-3g` también rechaza la escritura en este caso
+- **Con Windows hibernado o con el inicio rápido activo**: al arrancar, Windows recupera el estado que
+  tenía en memoria y puede escribir sobre los cambios. `ntfs-3g` también rechaza la escritura en este caso
   ([volume.c](https://github.com/tuxera/ntfs-3g/blob/02314e9497e4144da4b6625046f04d37e8f9f8ee/libntfs-3g/volume.c)).
 - **Extraídas de Windows sin expulsar**: dejan pendiente `$LogFile`. Es probable que sea el rechazo más habitual,
   por lo que la app debe explicar que basta con conectar la unidad a Windows y expulsarla.
@@ -140,6 +141,7 @@ Cuando no encuentra unidades, la v1.7.3 explica que NTFS no se admite, así que 
 
 ## Sin comprobar
 
+- macOS. La prueba estaba preparada para macOS 15 y 26, pero GitHub canceló los cuatro intentos por falta de máquinas.
 - Una unidad física. Todo se ha probado con imágenes de disco.
 - `authopen` en macOS con NTFS. El permiso depende de la ruta del dispositivo y no del formato
   ([authopen](https://keith.github.io/xcode-man-pages/authopen.1.html)), por lo que se espera que funcione igual.
@@ -155,4 +157,6 @@ Cuando no encuentra unidades, la v1.7.3 explica que NTFS no se admite, así que 
 ## Repetir la prueba
 
 El programa y el workflow están en el commit `afacdcd` de este PR (`lab-ntfs/` y `.github/workflows/lab-ntfs.yml`), y
-sus resultados, en la [ejecución de GitHub Actions](https://github.com/dsancalm/xfdefrag/actions/runs/52330059733). Se retiraron después porque es código desechable.
+sus resultados, en la
+[ejecución de GitHub Actions](https://github.com/dsancalm/xfdefrag/actions/runs/52330059733). Se retiraron después
+porque es código desechable.
