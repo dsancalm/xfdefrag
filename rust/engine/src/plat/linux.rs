@@ -262,6 +262,11 @@ pub fn plat_access_hint() -> &'static str {
     "Allow access when the system asks for it, or add yourself to the 'disk' group."
 }
 
+/// What reads and writes of an image are aligned to. The system takes any.
+pub fn plat_image_align(_f: &File) -> u32 {
+    512
+}
+
 /// `plat_geometry`: block size and device size from the device.
 pub fn plat_geometry(d: &mut Disk) {
     let Some(f) = d.fd.as_ref() else { return };

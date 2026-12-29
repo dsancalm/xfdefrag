@@ -149,20 +149,24 @@ fn number(h: RawHandle) -> i32 {
 }
 
 /// The path of the program for the administrator, who does not have the letters
-/// the user gave to folders of the network. `real` is `exe` without them.
-fn without_network_letter(exe: &str, real: &str) -> String {
-    real.strip_prefix(r"\\?\UNC\")
-        .map_or_else(|| exe.into(), |r| format!(r"\\{r}"))
+/// the user gave to folders of the network or of a disk (subst). `real` is `exe`
+/// without them, as `canonicalize` gives it.
+fn for_the_administrator(exe: &str, real: &str) -> String {
+    match real.strip_prefix(r"\\?\") {
+        Some(r) if r.get(1..3) == Some(r":\") => r.into(),
+        Some(r) => r
+            .strip_prefix(r"UNC\")
+            .map_or_else(|| exe.into(), |r| format!(r"\\{r}")),
+        None => exe.into(),
+    }
 }
 
-/// Starts `exe` (this program) as an administrator, which Windows asks the user
+/// Starts `program` (this one) as an administrator, which Windows asks the user
 /// about, to open `dev`.
-fn open_as_admin(exe: &str, dev: &str) -> Io<File> {
-    let real = std::fs::canonicalize(exe).unwrap_or_default();
-    let program = without_network_letter(exe, &real.to_string_lossy());
+fn open_as_admin(program: &str, dev: &str) -> Io<File> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (exe, args) = (
-        wide(&program),
+        wide(program),
         wide(&format!("{OPEN_VOLUME} \"{dev}\" {}", std::process::id())),
     );
     let mut i = SHELLEXECUTEINFOW {
@@ -199,7 +203,7 @@ fn open_as_admin(exe: &str, dev: &str) -> Io<File> {
             // SAFETY: the other process has just created it for this one.
             Ok(unsafe { File::from_raw_handle(h as isize as RawHandle) })
         }
-        e if e > 0 => Err(Error::from_raw_os_error(e >> 2)),
+        e if e > 1 && e % 4 == 1 => Err(Error::from_raw_os_error(e >> 2)),
         _ => Err(Error::from_raw_os_error(ERROR_GEN_FAILURE as i32)),
     }
 }
@@ -259,7 +263,8 @@ impl Held {
             held.remove(dev);
         }
         let exe = std::env::current_exe().map_err(|e| said(&e))?;
-        let exe = exe.to_string_lossy();
+        let real = std::fs::canonicalize(&exe).unwrap_or_default();
+        let exe = for_the_administrator(&exe.to_string_lossy(), &real.to_string_lossy());
         // Windows does not lock a drive with a program running from it
         if plat_device_of(&exe).is_some_and(|d| d.eq_ignore_ascii_case(dev)) {
             return Err("app_on_drive".into());
@@ -422,17 +427,19 @@ mod tests {
         assert_eq!(h.release("Q:", true), Ok("none"));
     }
 
-    /// An administrator would not find the program at Z:, and it is the only
-    /// path that has to change.
+    /// An administrator would not find the program at a letter that only the
+    /// user has.
     #[test]
-    fn the_administrator_gets_the_network_path_of_the_program() {
-        let path = without_network_letter;
+    fn the_administrator_gets_a_path_of_the_program_without_the_letters_of_the_user() {
+        let path = for_the_administrator;
         let (z, c) = (r"Z:\Tools\xfdefrag.exe", r"C:\Tools\xfdefrag.exe");
         assert_eq!(
             path(z, r"\\?\UNC\nas\t\xfdefrag.exe"),
             r"\\nas\t\xfdefrag.exe"
         );
-        assert_eq!(path(c, r"\\?\C:\Tools\xfdefrag.exe"), c);
+        assert_eq!(path(r"X:\xfdefrag.exe", r"\\?\C:\Tools\xfdefrag.exe"), c);
+        // a disk without a letter, in a folder
+        assert_eq!(path(c, r"\\?\Volume{0}\xfdefrag.exe"), c);
         assert_eq!(path(c, ""), c);
     }
 

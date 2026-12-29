@@ -509,7 +509,8 @@ hay archivos abiertos
 nunca se fuerza, porque desmontar una unidad en uso puede hacer perder datos a otros programas. El volumen se desmonta al
 final, con `FSCTL_DISMOUNT_VOLUME`, y no antes: en un volumen FAT o exFAT ya desmontado, `FlushFileBuffers` falla con el error
 21 (comprobado en la CI), y sin esa barrera no hay *commit* seguro. Al soltarlo, Windows lo vuelve a leer. La lectura y la
-escritura son sin caché y alineadas al sector. No se admiten los volúmenes de BitLocker (`encrypted`), y la unidad de Windows
+escritura son sin caché y alineadas al sector, también en las imágenes que se modifican: con caché, la comprobación de lo
+copiado no leería del disco. La excepción es una imagen cuyo tamaño no sea múltiplo del sector del disco que la guarda. No se admiten los volúmenes de BitLocker (`encrypted`), y la unidad de Windows
 no sale en la lista.
 La app se ejecuta sin permiso de administrador. Para abrir una unidad, se lanza a sí misma con `runas` y el argumento
 `--open-volume`. Esa copia solo abre y bloquea el volumen, y entrega el identificador a la primera con `DuplicateHandle`. A

@@ -81,7 +81,7 @@ aplicación lista para usar. A continuación se indica el archivo que correspond
 
 | Sistema                                      | Archivo                              |
 |----------------------------------------------|--------------------------------------|
-| Windows 10 u 11 de 64 bits (x86_64)          | `xfdefrag-gui-windows-x86_64.exe`    |
+| Windows 10 u 11 de 64 bits, desde la v1.9.0  | `xfdefrag-gui-windows-x86_64.exe`    |
 | Linux x86_64                                 | `xfdefrag-gui-linux-x86_64.AppImage` |
 | Linux ARM de 64 bits (aarch64)               | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 o posterior (Apple Silicon e Intel) | `xfdefrag-gui-macos-universal.dmg`   |
@@ -145,7 +145,8 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-En Windows, el siguiente comando de PowerShell muestra la suma, que se debe comparar con la de ese archivo:
+En Windows, el siguiente comando de PowerShell muestra la suma, que se debe comparar con la del
+archivo `SHA256SUMS` de la misma versión:
 
 ```powershell
 Get-FileHash xfdefrag-gui-windows-x86_64.exe

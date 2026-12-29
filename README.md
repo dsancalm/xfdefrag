@@ -77,7 +77,7 @@ ready to use. The following table shows the file for each system.
 
 | System                                    | File                                 |
 |-------------------------------------------|--------------------------------------|
-| Windows 10 or 11, 64-bit (x86_64)         | `xfdefrag-gui-windows-x86_64.exe`    |
+| Windows 10 or 11, 64-bit, since v1.9.0    | `xfdefrag-gui-windows-x86_64.exe`    |
 | Linux x86_64                              | `xfdefrag-gui-linux-x86_64.AppImage` |
 | Linux 64-bit ARM (aarch64)                | `xfdefrag-gui-linux-arm64.AppImage`  |
 | macOS 11 or later (Apple Silicon, Intel)  | `xfdefrag-gui-macos-universal.dmg`   |
@@ -137,7 +137,8 @@ sha256sum -c --ignore-missing SHA256SUMS         # Linux
 shasum -a 256 -c --ignore-missing SHA256SUMS     # macOS
 ```
 
-On Windows, the following PowerShell command shows the checksum, to compare with the one in that file:
+On Windows, the following PowerShell command shows the checksum, to compare with the one in the
+`SHA256SUMS` file of the same version:
 
 ```powershell
 Get-FileHash xfdefrag-gui-windows-x86_64.exe
