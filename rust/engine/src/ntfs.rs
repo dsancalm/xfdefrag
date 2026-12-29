@@ -2350,6 +2350,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_sparse_file_gets_the_only_gap_before_a_larger_file_that_can_do_without_it() {
+        // "big" can also grow where it is, once the piece of "holes" that is next
+        // to it leaves. If it went first, there would be no place for "holes".
+        let wall = |name, from, to| TestFile {
+            name,
+            streams: vec![("", vec![(Some(from), to - from)])],
+        };
+        let all = [
+            wall("wall0", 680, 1200),
+            TestFile {
+                name: "big",
+                streams: vec![("", vec![(Some(1200), 5), (Some(2000), 5)])],
+            },
+            TestFile {
+                name: "holes",
+                streams: vec![("", vec![(Some(1205), 4), (None, 3), (Some(3000), 4)])],
+            },
+            wall("wall1", 1210, 2000),
+            wall("wall2", 2005, 3000),
+            wall("wall3", 3004, 3500),
+            wall("wall4", 3510, 4095),
+        ];
+        let p = save("order", &volume(16 << 20, 512, UNIT, &all));
+        let mut v = open(&p);
+        let o = crate::defrag::DfOpts {
+            consolidate: false,
+            only_selected: false,
+        };
+        assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+        let left: Vec<_> = v.nodes.iter().filter(|n| n.ext.len() > 1).collect();
+        assert!(left.is_empty(), "{left:?}");
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
     fn joining_a_file_is_not_left_halfway_for_lack_of_room_in_its_record() {
         // Drives without a gap for the whole file, and records with room for
         // a few pieces more. It would end in more pieces than it had.
