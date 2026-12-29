@@ -111,7 +111,8 @@ Start-App
 Save-Window '1-drives'
 if (Find '(C:)') { throw 'the drive of Windows is in the list' }
 Press 'LAB'
-Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+# not by its title, because the list says "files in pieces" too
+Wait-For 'the analysis' { Find 'Defragment…' } | Out-Null
 Start-Sleep 1
 Save-Window '2-analysis'
 if (Free) { throw 'the drive is open and others can use it' }
@@ -141,7 +142,7 @@ if (Compare-Object $before $after) { throw 'the files are not the same' }
 
 # closed from its title bar, with a drive open
 Press 'LAB'
-Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+Wait-For 'the analysis' { Find 'Defragment…' } | Out-Null
 $sysCommand, $close = 0x112, 0xF060    # what its button sends
 [Win.Msg]::PostMessageW([IntPtr] $win.Current.NativeWindowHandle, $sysCommand, $close, 0) | Out-Null
 if (-not $proc.WaitForExit(20000)) { throw 'the app did not close' }
