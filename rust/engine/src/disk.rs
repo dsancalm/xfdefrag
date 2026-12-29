@@ -249,8 +249,8 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
         }
     } else {
         let open = plat::plat_open(d, mode).and_then(|f| plat::plat_lock_image(d, f, mode));
-        match open.and_then(|f| Ok((f, plat::plat_open_media(d)?))) {
-            Ok((f, media)) => (d.fd, d.media) = (Some(f), media),
+        match open {
+            Ok(f) => (d.fd, d.media) = (Some(f), plat::plat_open_media(d)),
             Err(e) => {
                 let e = errno_of(&e);
                 errcode(if e == libc::EACCES || e == libc::EPERM {

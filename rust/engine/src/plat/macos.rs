@@ -504,8 +504,8 @@ pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> std::io::Result<()> {
 }
 
 /// The image opened again to read it from the media: not needed.
-pub fn plat_open_media(_d: &Disk) -> std::io::Result<Option<File>> {
-    Ok(None)
+pub fn plat_open_media(_d: &Disk) -> Option<File> {
+    None
 }
 
 /// Reads from the media. None, for the usual read: nothing is cached.

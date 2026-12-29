@@ -336,8 +336,8 @@ pub fn plat_drop_cache(d: &Disk, off: u64, len: u64) {
 }
 
 /// The image opened again to read it from the media: not needed.
-pub fn plat_open_media(_d: &Disk) -> std::io::Result<Option<File>> {
-    Ok(None)
+pub fn plat_open_media(_d: &Disk) -> Option<File> {
+    None
 }
 
 /// Reads from the media. None, for the usual read: plat_drop_cache has dropped

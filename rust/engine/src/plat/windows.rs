@@ -556,24 +556,22 @@ pub fn plat_drop_cache(_d: &Disk, _off: u64, _len: u64) {}
 
 /// The image to write on, opened again to read back what was written. It is not
 /// opened later, because its path may be another file by then. None: a volume, or
-/// a file system that has no unbuffered files.
-pub fn plat_open_media(d: &Disk) -> Result<Option<File>> {
+/// a file system that has no unbuffered files, which says so with any error: the
+/// same file has just been opened with the cache.
+pub fn plat_open_media(d: &Disk) -> Option<File> {
     if d.is_dev || !d.writable {
-        return Ok(None);
+        return None;
     }
-    let f = OpenOptions::new()
+    OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_NO_BUFFERING)
-        .open(&d.path);
-    match f {
-        Err(e) if no_unbuffered(&e) => Ok(None),
-        f => f.map(Some),
-    }
+        .open(&d.path)
+        .ok()
 }
 
-/// What a file system says if it has no unbuffered files, or none for sectors of
-/// up to ALIGN bytes.
+/// What a file system says to a read if it has no unbuffered files, or none for
+/// sectors of up to ALIGN bytes.
 fn no_unbuffered(e: &Error) -> bool {
     let e = e.raw_os_error().unwrap_or(0) as u32;
     [
@@ -1060,7 +1058,7 @@ mod tests {
         d.path = p.to_string_lossy().into();
         d.writable = true;
         let f = plat_open(&d, DISK_RW).unwrap();
-        d.media = plat_open_media(&d).unwrap();
+        d.media = plat_open_media(&d);
         plat_write_at(&f, &[9; 1024], 9216).unwrap(); // in the cache
                                                       // it is the same file, whatever is now at its path
         std::fs::rename(&p, p.with_extension("old")).unwrap();
