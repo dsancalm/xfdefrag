@@ -28,14 +28,13 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
 use windows_sys::Win32::Storage::FileSystem::{
-    BusType1394, BusTypeMmc, BusTypeNvme, BusTypeSd, BusTypeUsb, FileStorageInfo, FindFirstVolumeW,
-    FindNextVolumeW, FindVolumeClose, GetDiskFreeSpaceExW, GetDriveTypeW,
-    GetFileInformationByHandleEx, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW,
-    GetVolumePathNameW, GetVolumePathNamesForVolumeNameW, LockFileEx, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_NO_BUFFERING, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    FILE_STORAGE_INFO, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, LOCKFILE_EXCLUSIVE_LOCK,
-    LOCKFILE_FAIL_IMMEDIATELY, PARTITION_BASIC_DATA_GUID, PARTITION_MSFT_RECOVERY_GUID,
-    PARTITION_SYSTEM_GUID,
+    BusType1394, BusTypeMmc, BusTypeNvme, BusTypeSd, BusTypeUsb, FindFirstVolumeW, FindNextVolumeW,
+    FindVolumeClose, GetDiskFreeSpaceExW, GetDriveTypeW, GetVolumeInformationW,
+    GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
+    LockFileEx, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+    LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, PARTITION_BASIC_DATA_GUID,
+    PARTITION_MSFT_RECOVERY_GUID, PARTITION_SYSTEM_GUID,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::Ioctl::{
@@ -298,50 +297,19 @@ pub fn plat_mountpoint(d: &Disk, mnt: &mut String) -> i32 {
 pub fn plat_open(d: &Disk, mode: i32) -> Result<File> {
     let rw = mode == DISK_RW;
     if !d.is_dev {
-        let all = FILE_SHARE_READ | FILE_SHARE_DELETE | FILE_SHARE_WRITE;
-        let mut how = OpenOptions::new();
-        let f = how.read(true).share_mode(all).open(&d.path)?;
-        if !rw {
-            return Ok(f);
-        }
-        // uncached, because read-back verification reads the file
-        if unbuffered_unit(&f).is_some() {
-            how.custom_flags(FILE_FLAG_NO_BUFFERING);
-        }
-        drop(f);
         // no other program writes on it meanwhile, such as one that mounts it
-        let share = FILE_SHARE_READ | FILE_SHARE_DELETE;
-        return how.write(true).share_mode(share).open(&d.path);
+        let share = if rw { 0 } else { FILE_SHARE_WRITE };
+        return OpenOptions::new()
+            .read(true)
+            .write(rw)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE | share)
+            .open(&d.path);
     }
     if rw {
         plat_open_volume(&d.spec)
     } else {
         open_raw(&d.path, false)
     }
-}
-
-/// What unbuffered reads and writes of the file `f` have to be a multiple of:
-/// the sector of its disk. None if the file does not end at one, because its end
-/// could not be written.
-fn unbuffered_unit(f: &File) -> Option<u32> {
-    let mut i = FILE_STORAGE_INFO::default();
-    let (to, size) = (std::ptr::from_mut(&mut i), size_of_val(&i) as u32);
-    // SAFETY: a handle this File owns, and a live local of the size it is given.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(f.as_raw_handle(), FileStorageInfo, to.cast(), size)
-    };
-    // a file system that does not say it (the network): the largest there is
-    let unit = match i.LogicalBytesPerSector {
-        n if ok != 0 && n.is_power_of_two() && n >= 512 => n,
-        _ => ALIGN as u32,
-    };
-    let fits = |len: u64| unit as usize <= ALIGN && len.is_multiple_of(unit.into());
-    f.metadata().is_ok_and(|m| fits(m.len())).then_some(unit)
-}
-
-/// What reads and writes of an image are aligned to.
-pub fn plat_image_align(f: &File) -> u32 {
-    unbuffered_unit(f).unwrap_or(512)
 }
 
 fn open_raw(path: &str, write: bool) -> Result<File> {
@@ -577,16 +545,44 @@ pub fn plat_sync(d: &Disk) -> Result<()> {
     )
 }
 
-/// `plat_write_out`: they are written unbuffered, so nothing is waiting.
+/// `plat_write_out`: volumes are written unbuffered, so nothing is waiting.
 pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> Result<()> {
     Ok(())
 }
 
-/// `plat_drop_cache`: volumes and images are read unbuffered, so nothing is
-/// cached.
-// shortcut: an image whose size is not a whole number of sectors is read from
-// the cache; read its verification from a second handle if one ever appears.
+/// `plat_drop_cache`: volumes are read unbuffered, so nothing is cached. For
+/// images, see plat_read_media.
 pub fn plat_drop_cache(_d: &Disk, _off: u64, _len: u64) {}
+
+/// Reads part of an image from the disk that holds it. Windows writes there
+/// first what it still has in its cache. None, for the usual read: a volume, or
+/// a file system that has no unbuffered files.
+pub fn plat_read_media(d: &Disk, buf: &mut [u8], off: u64) -> Option<Result<()>> {
+    if d.is_dev {
+        return None;
+    }
+    let f = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_NO_BUFFERING)
+        .open(&d.path)
+        .ok()?;
+    // whole sectors, whatever their size; the last read may end with the file
+    let from = off / ALIGN as u64 * ALIGN as u64;
+    let skip = (off - from) as usize;
+    let need = skip + buf.len();
+    let mut b = AlignedBuf::new(need.next_multiple_of(ALIGN));
+    let mut n = 0;
+    while n < need {
+        match f.seek_read(&mut b.as_mut_slice()[n..], from + n as u64) {
+            Ok(0) => return Some(Err(ErrorKind::UnexpectedEof.into())),
+            Ok(r) => n += r,
+            Err(e) => return Some(Err(e)),
+        }
+    }
+    buf.copy_from_slice(&b.as_slice()[skip..need]);
+    Some(Ok(()))
+}
 
 /// `plat_fsync_file`: durable fsync (the journal).
 pub fn plat_fsync_file(f: &File) -> Result<()> {
@@ -1025,38 +1021,30 @@ mod tests {
         std::fs::remove_file(&p).unwrap();
     }
 
-    // FileModeInformation, and FILE_NO_INTERMEDIATE_BUFFERING in what it gives
-    const MODE: i32 = 16;
-    const UNBUFFERED: u32 = 8;
-    #[link(name = "ntdll")]
-    extern "system" {
-        fn NtQueryInformationFile(
-            file: RawHandle,
-            status: *mut [usize; 2],
-            to: *mut u32,
-            size: u32,
-            what: i32,
-        ) -> i32;
-    }
-
     /// Read-back verification of an image has to come from the disk that holds
-    /// it: from the cache it would always be right.
+    /// it, because from the cache it would always be right. The image does not
+    /// have to be made of whole sectors.
     #[test]
-    fn an_image_to_write_on_is_read_from_its_disk() {
-        let p = std::env::temp_dir().join(format!("xfd-image-{}", std::process::id()));
-        for (len, uncached) in [(1 << 20, true), ((1 << 20) + 1, false)] {
-            std::fs::write(&p, vec![7u8; len]).unwrap();
-            let mut d = Disk::default();
-            d.path = p.to_string_lossy().into();
-            let f = plat_open(&d, DISK_RW).unwrap();
-            let (mut status, mut mode) = ([0usize; 2], 0u32);
-            // SAFETY: an open handle, and two live locals of the size it takes.
-            let e = unsafe {
-                NtQueryInformationFile(f.as_raw_handle(), &mut status, &mut mode, 4, MODE)
-            };
-            assert_eq!((e, mode & UNBUFFERED != 0), (0, uncached), "{len}");
-            assert!(len % plat_image_align(&f) as usize == 0 || !uncached);
+    fn what_was_written_on_an_image_is_read_from_its_disk() {
+        let p = std::env::temp_dir().join(format!("xfd-media-{}", std::process::id()));
+        let mut want: Vec<u8> = (0..10240u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&p, &want).unwrap();
+        let mut d = Disk::default();
+        d.path = p.to_string_lossy().into();
+        let f = plat_open(&d, DISK_RW).unwrap();
+        plat_write_at(&f, &[9; 1024], 9216).unwrap(); // in the cache
+        want[9216..].fill(9);
+        for (off, len) in [(0, 4096), (512, 9728), (9728, 512)] {
+            let mut got = vec![0; len];
+            plat_read_media(&d, &mut got, off as u64).unwrap().unwrap();
+            assert!(got == want[off..off + len], "{off} {len}");
         }
+        let past = plat_read_media(&d, &mut [0; 1024], 9728).unwrap();
+        assert_eq!(past.unwrap_err().kind(), ErrorKind::UnexpectedEof);
+        drop(f);
         std::fs::remove_file(&p).unwrap();
+        d.path = "E:".into();
+        d.is_dev = true;
+        assert!(plat_read_media(&d, &mut [0; 512], 0).is_none());
     }
 }

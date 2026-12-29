@@ -54,11 +54,8 @@ pub struct Disk {
     pub fs: i32,
     /// Size of the device/file in bytes (0: unknown).
     pub size: u64,
-    /// Device logical block size.
+    /// Device logical block size (I/O alignment).
     pub blksz: u32,
-    /// What reads and writes are aligned to: `blksz`, or for an image what the
-    /// disk that holds it needs.
-    align: u32,
     /// Testing: simulate power loss after N writes (-1: off).
     crash_after: i64,
     nwrites: i64,
@@ -66,6 +63,8 @@ pub struct Disk {
     crash_torn: bool,
     /// Testing: data read back differs from what was written.
     corrupt_readback: bool,
+    /// The read in progress has to come from the media (disk_read_back).
+    from_media: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
     pub(crate) fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
@@ -95,11 +94,11 @@ impl Default for Disk {
             fs: FS_UNKNOWN,
             size: 0,
             blksz: 512,
-            align: 512,
             crash_after: -1,
             nwrites: 0,
             crash_torn: false,
             corrupt_readback: false,
+            from_media: false,
             fail_read_at: -1,
             fail_write_at: -1,
             stoppable: false,
@@ -297,10 +296,6 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
     if d.blksz < 512 || d.blksz > 65536 || (d.blksz & (d.blksz - 1)) != 0 {
         d.blksz = 512;
     }
-    d.align = d.blksz;
-    if !d.is_dev && mode == DISK_RW {
-        d.align = d.fd.as_ref().map_or(512, plat::plat_image_align);
-    }
     0
 }
 
@@ -340,6 +335,8 @@ pub fn disk_media(d: &Disk) -> i32 {
 /// pread until `buf` is full (EINTR retried); hitting the end is EIO, as
 /// the C (std's end-of-file error carries no errno).
 fn full_pread(f: &File, buf: &mut [u8], off: u64) -> Result<(), i32> {
+    #[cfg(test)]
+    out::note_read(buf.len());
     plat::plat_read_at(f, buf, off).map_err(|e| errno_of(&e))
 }
 
@@ -384,9 +381,14 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     if d.fail_read_at >= 0 && abs == d.fail_read_at as u64 {
         return Err((-1, libc::EIO)); // simulated bad sector (testing)
     }
+    if d.from_media {
+        if let Some(r) = plat::plat_read_media(d, buf, abs) {
+            return r.map_err(|e| (-1, errno_of(&e)));
+        }
+    }
     // a closed disk: EBADF, as C's pread on fd -1
     let f = d.fd.as_ref().ok_or((-1, libc::EBADF))?;
-    let bs = u64::from(d.align);
+    let bs = u64::from(d.blksz);
     let len = buf.len() as u64;
     if abs.is_multiple_of(bs) && len.is_multiple_of(bs) {
         let part = if d.stoppable { READ_PART } else { buf.len() };
@@ -395,8 +397,6 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
             if d.cut {
                 return Err((-1, libc::ECANCELED));
             }
-            #[cfg(test)]
-            out::note_read(b.len());
             full_pread(f, b, abs + (i * part) as u64).map_err(|e| (-1, e))?;
         }
         Ok(())
@@ -404,8 +404,6 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
         let a0 = abs / bs * bs;
         let a1 = (abs + len).div_ceil(bs) * bs;
         let b = bounce(&mut d.bounce, (a1 - a0) as usize);
-        #[cfg(test)]
-        out::note_read(buf.len());
         full_pread(f, b, a0).map_err(|e| (-1, e))?;
         let s = (abs - a0) as usize;
         buf.copy_from_slice(&b[s..s + buf.len()]);
@@ -460,7 +458,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
     let Some(abs) = abs_in_range(d, off, buf.len()) else {
         return Err((-2, libc::EIO));
     };
-    let bs = u64::from(d.align);
+    let bs = u64::from(d.blksz);
     let len = buf.len() as u64;
 
     if d.crash_after >= 0 {
@@ -469,7 +467,7 @@ fn write_quiet(d: &mut Disk, off: u64, buf: &[u8]) -> Result<(), (i32, i32)> {
             // Simulated power loss for crash-recovery testing.
             if let Some(f) = d.fd.as_ref() {
                 if d.crash_torn && len > bs && abs.is_multiple_of(bs) {
-                    let _ = full_pwrite(f, &buf[..bs as usize], abs);
+                    let _ = full_pwrite(f, &buf[..d.blksz as usize], abs);
                 }
             }
             out::log(&format!(
@@ -542,16 +540,26 @@ pub fn disk_sync(d: &mut Disk) -> i32 {
     0
 }
 
+/// Reads back what was written at `off`, from the media (verification). As
+/// disk_read.
+pub fn disk_read_back(d: &mut Disk, off: u64, buf: &mut [u8]) -> i32 {
+    disk_drop_cache(d, off, buf.len() as u64);
+    d.from_media = true;
+    let r = disk_read(d, off, buf);
+    d.from_media = false;
+    r
+}
+
 /// `disk_drop_cache`: make sure a later read of [off, off+len) comes from
 /// the media (verification). Testing (XFDEFRAG_CORRUPT_READBACK): the
 /// first byte there is flipped on the media, a drive that did not keep it.
-pub fn disk_drop_cache(d: &mut Disk, off: u64, len: u64) {
+fn disk_drop_cache(d: &mut Disk, off: u64, len: u64) {
     if d.corrupt_readback && len != 0 && !d.dry_run {
-        let bs = u64::from(d.align);
+        let bs = u64::from(d.blksz);
         let abs = d.base.wrapping_add(off);
         let a0 = abs / bs * bs;
         if let Some(f) = d.fd.as_ref() {
-            let b = bounce(&mut d.bounce, bs as usize);
+            let b = bounce(&mut d.bounce, d.blksz as usize);
             if full_pread(f, b, a0).is_ok() {
                 b[(abs - a0) as usize] ^= 0xFF;
                 let _ = full_pwrite(f, b, a0);
@@ -1362,26 +1370,5 @@ pub(crate) mod tests {
         assert_eq!((r, base, size), (0, 12000 * 512, 22000 * 512));
         let (r, base, _, _) = select(&img, 1);
         assert_eq!((r, base), (0, 100 * 512));
-    }
-
-    /// An image on a disk of 4096-byte sectors, written uncached: a sector of
-    /// 512 bytes changes alone, and the image does not grow.
-    #[test]
-    fn a_small_write_keeps_what_shares_its_sector_on_the_disk() {
-        let before: Vec<u8> = (0..16384u32).map(|i| (i % 251) as u8).collect();
-        let img = temp_img("align", &before);
-        let mut d = Disk::default();
-        assert_eq!(disk_open(&mut d, &img.0.to_string_lossy(), DISK_RW), 0);
-        d.align = 4096;
-        assert_eq!(disk_write(&mut d, 15872, &[9; 512]), 0);
-        assert_eq!(disk_write(&mut d, 512, &[9; 512]), 0);
-        let mut got = [0; 512];
-        assert_eq!(disk_read(&mut d, 15872, &mut got), 0);
-        assert_eq!(got, [9; 512]);
-        disk_close(&mut d);
-        let mut want = before;
-        want[512..1024].fill(9);
-        want[15872..].fill(9);
-        assert!(std::fs::read(&img.0).unwrap() == want);
     }
 }

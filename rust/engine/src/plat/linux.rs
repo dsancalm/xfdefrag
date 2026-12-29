@@ -262,11 +262,6 @@ pub fn plat_access_hint() -> &'static str {
     "Allow access when the system asks for it, or add yourself to the 'disk' group."
 }
 
-/// What reads and writes of an image are aligned to. The system takes any.
-pub fn plat_image_align(_f: &File) -> u32 {
-    512
-}
-
 /// `plat_geometry`: block size and device size from the device.
 pub fn plat_geometry(d: &mut Disk) {
     let Some(f) = d.fd.as_ref() else { return };
@@ -338,6 +333,11 @@ pub fn plat_drop_cache(d: &Disk, off: u64, len: u64) {
             libc::POSIX_FADV_DONTNEED,
         )
     };
+}
+
+/// Reads from the media. None, for the usual read: plat_drop_cache has dropped what was cached.
+pub fn plat_read_media(_d: &Disk, _buf: &mut [u8], _off: u64) -> Option<std::io::Result<()>> {
+    None
 }
 
 /// `plat_fsync_file`: durable fsync (the journal).

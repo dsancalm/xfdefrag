@@ -1,6 +1,6 @@
 //! defrag.c: the defragmentation engine (U5).
 
-use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
+use crate::disk::{disk_read, disk_read_back, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
 use crate::ntfs::{ntfs_all_fit, ntfs_prepare, ntfs_spare, ntfs_split};
 use crate::out::{self, Event};
@@ -211,11 +211,10 @@ pub fn verify_chunks(v: &mut Vol, vc: &[VChunk]) -> i32 {
         }
         let cl = 2 + ((c.off - v.heap_off) / u64::from(v.cs)) as u32;
         ui_cells(v, EV_READ, cl, (c.len as u32).div_ceil(v.cs));
-        disk_drop_cache(&mut v.d, c.off, c.len as u64);
         // INFALLIBLE: pieces are at most io_chunk bytes (copy_data, copy_into
         // and grow_dir cut them so), and the buffer is at least that
         let b = &mut v.iobuf.as_mut_slice()[..c.len];
-        if disk_read(&mut v.d, c.off, b) < 0 {
+        if disk_read_back(&mut v.d, c.off, b) < 0 {
             return MV_ERR;
         }
         if hash64(b, 0) != c.h {

@@ -441,11 +441,6 @@ pub fn plat_access_hint() -> &'static str {
     "Try again and allow access when the system asks for it."
 }
 
-/// What reads and writes of an image are aligned to. The system takes any.
-pub fn plat_image_align(_f: &File) -> u32 {
-    512
-}
-
 /// `plat_geometry`: block size and device size from the device.
 pub fn plat_geometry(d: &mut Disk) {
     let Some(f) = d.fd.as_ref() else { return };
@@ -506,6 +501,11 @@ pub fn plat_drop_cache(_d: &Disk, _off: u64, _len: u64) {}
 /// `plat_write_out`: nothing to do, the raw device has no cache.
 pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> std::io::Result<()> {
     Ok(())
+}
+
+/// Reads from the media. None, for the usual read: nothing is cached.
+pub fn plat_read_media(_d: &Disk, _buf: &mut [u8], _off: u64) -> Option<std::io::Result<()>> {
+    None
 }
 
 /// `plat_fsync_file`: durable fsync (F_FULLFSYNC, else fsync).
