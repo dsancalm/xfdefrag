@@ -11,7 +11,7 @@ again. It does the following:
 3. It synchronizes the copies of the FAT again and marks the drive as clean.
 
 The journal is applied even if the system marked the drive as clean after the interruption. This happens
-on macOS, which mounts the drive when it is plugged in again. In that case, the last step is only undone
+on macOS and Windows, which mount the drive when it is plugged in again. In that case, the last step is only undone
 if it is still as the job left it. If the system has already changed it, it is left as it is and the whole
 drive is checked. During the repair the drive is marked as dirty again, in case there is another
 interruption.
@@ -26,7 +26,8 @@ written, in which case it is completed. Either way, nothing is left unfinished.
 
 The journal is kept in two places, in the same format as in v1.3:
 
-- **On the computer**: in `~/.xfdefrag`, on both Linux and macOS. Versions before 1.2 kept it in
+- **On the computer**: in `~/.xfdefrag` on both Linux and macOS, and in `%USERPROFILE%\.xfdefrag`
+  on Windows. Versions before 1.2 kept it in
   `~/.local/state/xfdefrag` (or `$XDG_STATE_HOME/xfdefrag`) on Linux and in
   `~/Library/Application Support/xfdefrag` on macOS. If one of those versions left a journal there after an
   interruption, **Repair now** finds it too and deletes it when it finishes.
@@ -52,6 +53,6 @@ the drive marked as dirty. Afterwards, it has to be checked with `chkdsk`.
 
 ## Drives that the app cannot repair
 
-If the drive is marked as dirty and there is no journal, the system has to repair it: with `fsck` on Linux
-or with First Aid on macOS. Neither of them can fully repair NTFS, so an NTFS drive has to be plugged into a
+If the drive is marked as dirty and there is no journal, the system has to repair it: with `fsck` on Linux,
+with First Aid on macOS or with `chkdsk` on Windows. The first two cannot fully repair NTFS, so an NTFS drive has to be plugged into a
 Windows computer and checked with `chkdsk`.

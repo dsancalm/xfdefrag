@@ -32,7 +32,7 @@ incluir los siguientes datos:
 - Sistema de archivos (exFAT, FAT32 o NTFS), tamaño del volumen y tamaño de clúster.
 - Pasos realizados en la aplicación y mensaje que se mostró, con **Detalles** abierto si lo tiene.
 - Si el volumen quedó dañado, la salida de `fsck` (`fsck.exfat` o `fsck.vfat` en Linux, *Primeros
-  auxilios*, `fsck_exfat` o `fsck_msdos` en macOS, `chkdsk` en Windows si es NTFS) y si **Reparar ahora** lo arregló.
+  auxilios*, `fsck_exfat` o `fsck_msdos` en macOS, `chkdsk` en Windows) y si **Reparar ahora** lo arregló.
 
 Lo más útil es que el error se pueda reproducir con una imagen pequeña (`dd`, `mkfs` y unos cuantos
 archivos). En ese caso se deben adjuntar los pasos. **No se deben subir imágenes con datos personales.**
@@ -60,6 +60,7 @@ tests/
   run_tests.py        pruebas de extremo a extremo con los controladores reales del SO
   stress_full.py      prueba de estrés con un volumen casi lleno
   ntfs.py, ntfs.ps1   NTFS de extremo a extremo, con chkdsk en Windows
+  windows.py          el motor en Windows, sobre volúmenes montados
   fsinspect.py        lector FAT/exFAT independiente usado por las pruebas
 web/                  la web (GitHub Pages)
 ```
@@ -69,8 +70,8 @@ como dependencia.
 
 ## Preparar el entorno
 
-La aplicación debe compilar y funcionar en **Linux y macOS**. Si solo se dispone de uno de los dos
-sistemas, se debe indicar en el PR para que otra persona lo pruebe en el otro.
+La aplicación debe compilar y funcionar en **Linux, macOS y Windows**. Si no se dispone de los tres
+sistemas, se debe indicar en el PR para que otra persona lo pruebe en los demás.
 
 Es necesario Rust (stable) y, en Linux, las cabeceras de fontconfig para compilar la aplicación
 ([gui/README.md](../gui/README.md)). Las pruebas de Linux necesitan además los siguientes paquetes:
@@ -82,7 +83,9 @@ sudo apt install git python3 exfatprogs dosfstools
 sudo dnf install git python3 exfatprogs dosfstools
 ```
 
-En macOS, `hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` se incluyen con el sistema.
+En macOS, `hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` se incluyen con el sistema. En
+Windows se incluyen `diskpart` y `chkdsk`, y se compila con MinGW-w64
+([cómo prepararlo](../gui/README.md#compilar)).
 
 ### Compilar
 
@@ -97,7 +100,7 @@ cargo build --release --manifest-path rust/Cargo.toml -p xfdefrag-json
 La aplicación se compila desde `gui/`, como se explica en [gui/README.md](../gui/README.md).
 
 **El código no debe producir avisos.** La integración continua ejecuta `cargo fmt --check` y
-`cargo clippy --all-targets -- -D warnings`, en Linux y para los dos destinos de macOS.
+`cargo clippy --all-targets -- -D warnings`, en Linux, en Windows y para los dos destinos de macOS.
 
 ## Ejecutar las pruebas
 
@@ -130,6 +133,8 @@ sudo python3 tests/stress_full.py exfat fat32    # volumen casi lleno, el peor c
 
 - **Linux**: es necesario ser root (`losetup`, `mount`).
 - **macOS**: se ejecutan como usuario normal, sin `sudo`, y usan `hdiutil` y `diskutil`.
+- **Windows**: se usa `python tests/windows.py CARPETA`, desde un terminal con permiso de administrador y con
+  la letra `V:` libre. Crea en CARPETA un disco virtual por cada sistema de archivos.
 
 El banco `rust/eq` compara el motor con el C de la v1.3.0. Los eventos, el código de salida y la imagen
 byte a byte tienen que ser iguales en unos 300 escenarios (`eq.py`) y unos 4200 más (`eq_more.py`), como
@@ -144,9 +149,9 @@ formatea en Linux y en macOS (`tests/ntfs.py`), y Windows revisa el resultado co
 los archivos. Se ejecuta en los PR que cambian el motor.
 
 Antes de abrir un PR se debe pasar como mínimo `--quick` en el sistema disponible. En cada PR, GitHub Actions
-ejecuta las pruebas del motor, el banco 1:1, `--quick` en Linux y `--short` en macOS
+ejecuta las pruebas del motor, el banco 1:1, `--quick` en Linux, `--short` en macOS y `windows.py` en Windows
 (`.github/workflows/ci.yml`), además de las pruebas de la aplicación (`.github/workflows/gui.yml`), por lo que
-también se comprueba el otro sistema.
+también se comprueban los otros sistemas.
 En macOS se ejecuta `--short` también en `main` y al publicar, para no superar unos 30 minutos. Si se
 modifica el planificador, el diario, `fat.rs`, `exfat.rs`, `ntfs.rs` o `copy.rs`, se debe ejecutar la batería
 completa y `stress_full.py`.
@@ -174,7 +179,7 @@ Se debe seguir el estilo del código existente y las reglas de [rust/RULES.md](.
 - Antes de `errmsg!` o `warnmsg!` se fija el código con `errcode("...")`, que es el `code` que traduce la
   aplicación. Cada código nuevo se añade a los textos de la aplicación (`gui/src/i18n.rs`).
 - Los comentarios explican el **porqué**, no el qué.
-- El código específico de un sistema operativo está en `rust/engine/src/plat/` (`linux.rs`, `macos.rs`),
+- El código específico de un sistema operativo está en `rust/engine/src/plat/` (`linux.rs`, `macos.rs`, `windows.rs`),
   detrás de una función `plat_*`.
 
 ## Reglas de seguridad de los datos
@@ -213,7 +218,7 @@ plan y en el que no se escribe nada.
    `feat`, `fix`, `docs`, `refactor`, `test`, `ci` o `chore`, seguido de `!` si el cambio obliga a hacer algo a
    quien ya usa la aplicación. En la descripción se explica:
    - qué problema se resuelve y cómo, con un enlace al *issue* si existe,
-   - en qué sistemas se ha probado (Linux, macOS o ambos) y con qué sistemas de archivos,
+   - en qué sistemas se ha probado (Linux, macOS o Windows) y con qué sistemas de archivos,
    - qué pruebas se han ejecutado y cuál ha sido su resultado.
 
 El PR se revisará lo antes posible. Se pueden pedir cambios o más pruebas, sobre todo en el código que
@@ -233,10 +238,10 @@ de ello se hace a mano. El proceso es el siguiente:
 2. Las notas de la versión se forman con el título de esos PR. Por este motivo, el título lo tiene que entender
    quien usa la aplicación. Si alguno no tiene la forma `tipo: resumen`, el workflow se detiene hasta que se
    cambie en GitHub y se relance la última ejecución.
-3. El workflow compila la aplicación (AppImage de x86_64 y arm64, `.dmg` universal), revisa el contenido de cada
+3. El workflow compila la aplicación (AppImage de x86_64 y arm64, `.dmg` universal, `.exe` de Windows), revisa el contenido de cada
    paquete, la abre y pasa las pruebas del motor y de la aplicación. Si algo falla, no se publica nada. Si todo
-   es correcto, se crea la etiqueta y una *pre-release* con las dos AppImage, el `.dmg`, `SHA256SUMS` y las
-   notas.
+   es correcto, se crea la etiqueta y una *pre-release* con las dos AppImage, el `.dmg`, el `.exe`,
+   `SHA256SUMS` y las notas.
 4. Los paquetes de la *pre-release* se prueban desde *Releases*. Para convertirla en la versión final se pulsa
    *Edit*, se desmarca *Set as a pre-release* y se marca *Set as the latest release*.
 

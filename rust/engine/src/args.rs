@@ -8,12 +8,14 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 use crate::errmsg;
 use crate::out::{cut, errcode, json_text, EXIT_USAGE};
+use crate::plat::{
+    plat_dev_colon, plat_dev_path, plat_host_path, plat_realpath, plat_same_node, plat_slashes,
+    PATH_MAX,
+};
 #[cfg(not(test))]
 use crate::plat::{plat_device_of, plat_fstype_of, plat_partition_of, plat_volume_of};
 use crate::vol::{vol_probe, FS_UNKNOWN};
@@ -34,36 +36,26 @@ pub struct Targets {
     pub files: Vec<String>,
 }
 
-/// `PATH_MAX` (<limits.h>): the size of C's path buffers.
-const PATH_MAX: usize = libc::PATH_MAX as usize;
 /// The size of C's device buffers (`dev`, `tdev`, `sdev`, `pre`).
 const DEV_SIZE: usize = 1024;
 
-/// `realpath(p, buf)` into a buffer of PATH_MAX bytes: the path, or errno.
-fn realpath(p: &[u8]) -> Result<Vec<u8>, i32> {
-    match std::fs::canonicalize(Path::new(std::ffi::OsStr::from_bytes(p))) {
-        Ok(r) if r.as_os_str().len() < PATH_MAX => Ok(r.into_os_string().into_vec()),
-        Ok(_) => Err(libc::ENAMETOOLONG),
-        Err(e) => Err(e.raw_os_error().unwrap_or(libc::EIO)),
-    }
-}
-
 /// `stat(p, &st) == 0`
 fn stat(p: &str) -> Option<std::fs::Metadata> {
-    std::fs::metadata(p).ok()
+    std::fs::metadata(p).ok().filter(|_| plat_host_path(p))
 }
 
 /// "/Volumes/MYDRIVE/a/b.img" (or a relative path) on a mounted FAT/exFAT
 /// volume -> its device node and "/a/b.img". With `may_not_exist` the last
 /// component need not exist yet (copy destinations).
 fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)> {
-    if path.starts_with("/dev/") {
+    if plat_dev_path(path) || !plat_host_path(path) {
         return None;
     }
+    let path = plat_slashes(path);
     let pb = path.as_bytes();
     let real: Vec<u8>;
     let probe: Vec<u8>; // the nearest existing ancestor
-    match realpath(pb) {
+    match plat_realpath(pb) {
         Ok(r) => {
             probe = r.clone();
             real = r;
@@ -83,7 +75,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
                     Some(s) => parent.truncate(s),
                     None => parent = b".".to_vec(),
                 }
-                match realpath(&parent) {
+                match plat_realpath(&parent) {
                     Ok(rp) => break (rp, rest),
                     Err(e) => {
                         if e != libc::ENOENT || slash.is_none() || slash == Some(0) {
@@ -132,7 +124,7 @@ fn on_mounted_volume(path: &str, may_not_exist: bool) -> Option<(String, String)
 /// not a disk image either. It is explained here instead of failing later with
 /// an unclear error.
 fn not_fat_hint(path: &str) -> bool {
-    if path.starts_with("/dev/") {
+    if plat_dev_path(path) {
         return false;
     }
     let Some(st) = stat(path) else {
@@ -177,7 +169,7 @@ fn not_fat_hint(path: &str) -> bool {
 /// Could this argument be the DEVICE (a device node, an image file, or a
 /// macOS name like disk4s1)? Otherwise it is a path inside the volume.
 fn device_like(a: &str) -> bool {
-    if a.starts_with("/dev/") || stat(a).is_some() {
+    if plat_dev_path(a) || stat(a).is_some() {
         return true;
     }
     let a = a.strip_prefix('r').unwrap_or(a).as_bytes();
@@ -187,15 +179,8 @@ fn device_like(a: &str) -> bool {
 /// "/dev/rdisk4s1", "/dev/disk4s1" and "disk4s1" name the same device, and
 /// so do two nodes of one device (/dev/disk/by-label/USB and /dev/sdb1)
 fn same_device(a: &str, b: &str) -> bool {
-    if let (Some(sa), Some(sb)) = (stat(a), stat(b)) {
-        let (ta, tb) = (sa.file_type(), sb.file_type());
-        if ((ta.is_block_device() && tb.is_block_device())
-            || (ta.is_char_device() && tb.is_char_device()))
-            && std::os::unix::fs::MetadataExt::rdev(&sa)
-                == std::os::unix::fs::MetadataExt::rdev(&sb)
-        {
-            return true;
-        }
+    if plat_same_node(a, b) {
+        return true;
     }
     let bare = |s: &str| -> String {
         let s = s.strip_prefix("/dev/").unwrap_or(s);
@@ -234,7 +219,7 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
             return EXIT_USAGE;
         }
         let a1 = args[1].as_str();
-        let colon = a1.find(":/");
+        let colon = plat_dev_colon(a1);
         // DEVICE:/PATH first: "disk4s1:/x" or "a.img:/x" is not a path that
         // does not exist yet in the current folder
         let mut dev_form = colon.is_some_and(|c| c < DEV_SIZE);
@@ -354,7 +339,11 @@ pub fn resolve_targets(cmd: &str, args: &[String], t: &mut Targets) -> i32 {
             Some((tdev, rel)) if !dev_given || same_device(&dev, &tdev) => (tdev, rel),
             _ => {
                 let f = fi.as_str();
-                if !dev_given && f.starts_with('/') && Path::new(f).exists() && not_fat_hint(f) {
+                if !dev_given
+                    && Path::new(f).is_absolute()
+                    && Path::new(f).exists()
+                    && not_fat_hint(f)
+                {
                     return EXIT_USAGE;
                 }
                 continue; // a path within the volume
@@ -422,9 +411,7 @@ mod fake {
     }
 
     fn real(path: &str) -> Option<String> {
-        std::fs::canonicalize(path)
-            .ok()
-            .and_then(|p| p.into_os_string().into_string().ok())
+        String::from_utf8(crate::plat::plat_realpath(path.as_bytes()).ok()?).ok()
     }
 
     pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
@@ -492,8 +479,9 @@ mod tests {
             for f in ["usb/dir/a.txt", "usb2/b.txt", "home/src.bin", "other/f.bin"] {
                 std::fs::write(base.join(f), b"").expect("touch");
             }
-            let t = std::fs::canonicalize(&base).expect("realpath");
-            Tree(t.into_os_string().into_string().expect("utf-8 temp dir"))
+            let base = base.into_os_string().into_encoded_bytes();
+            let t = plat_realpath(&base).expect("realpath");
+            Tree(String::from_utf8(t).expect("utf-8 temp dir"))
         }
 
         fn p(&self, rel: &str) -> String {
@@ -501,6 +489,7 @@ mod tests {
         }
 
         /// tests/unit/args.c's fake mounts
+        #[cfg(unix)]
         fn mount(&self) {
             fake_clear();
             fake_mount(&self.p("usb"), "/dev/sdb1", "vfat");
@@ -547,6 +536,7 @@ mod tests {
         &got.1
     }
 
+    #[cfg(unix)]
     #[test]
     fn every_way_of_naming_a_drive_gives_one_device_and_volume_paths() {
         let tr = Tree::new("defrag");
@@ -639,6 +629,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn copy_needs_a_destination_on_a_drive_other_than_the_source() {
         let tr = Tree::new("copy");
@@ -710,6 +701,37 @@ mod tests {
             "usage",
             "usage: copy FILE DEVICE:/PATH   or   copy FILE /Volumes/MYDRIVE/PATH\n       \
              (Linux: /media/USER/MYDRIVE/PATH)",
+        );
+    }
+
+    /// On Windows a drive is its letter, whose colon is not the one before the
+    /// path in the volume, and paths may have either slash.
+    #[cfg(windows)]
+    #[test]
+    fn drive_letters_are_devices() {
+        let tr = Tree::new("letters");
+        fake_mount(&tr.p("usb"), "E:", "vfat");
+        fake_mount(&tr.p("home"), "C:", "ntfs");
+        let a = tr.p("usb/dir/a.txt").replace('/', r"\");
+        let g = resolve("defrag", &["e:", &a], &["/Windows/x"]);
+        assert_eq!(ok(&g).dev, "E:");
+        // a folder of this computer with that name is not what it means
+        assert_eq!(g.1.files, ["/Windows/x", "/dir/a.txt"]);
+
+        let src = tr.p("home/src.bin");
+        for (to, dev, dst) in [
+            ("E::/x/y.bin".to_string(), "E:", "/x/y.bin"),
+            (format!("{src}:/x"), &*src, "/x"),
+            (tr.p(r"usb\new.bin"), "E:", "/new.bin"),
+        ] {
+            let g = resolve("copy", &[&src, &to], &[]);
+            let t = ok(&g);
+            assert_eq!((t.dev.as_str(), t.dst.as_str()), (dev, dst), "{to}");
+        }
+        refused(
+            &resolve("copy", &[&a, "E::/a2.txt"], &[]),
+            "source_on_dest",
+            "is on the destination drive",
         );
     }
 

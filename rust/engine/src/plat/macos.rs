@@ -7,7 +7,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString, OsStr};
 use std::fs::{File, OpenOptions};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
-use std::os::unix::io::{AsRawFd, RawFd};
+use std::os::unix::io::AsRawFd;
 use std::process::{Command, Stdio};
 
 use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetTypeID, CFArrayGetValueAtIndex};
@@ -469,11 +469,14 @@ pub fn plat_read_only(_: &File) -> bool {
 
 /// `plat_sync`: write barrier including the drive's cache.
 pub fn plat_sync(d: &Disk) -> std::io::Result<()> {
-    let fd = d.fd.as_ref().map_or(-1, |f| f.as_raw_fd());
+    let Some(f) = d.fd.as_ref() else {
+        return Err(std::io::Error::from_raw_os_error(libc::EBADF));
+    };
     if !d.is_dev {
-        return plat_fsync_file(fd);
+        return plat_fsync_file(f);
     }
-    // SAFETY: fsync on a descriptor number; an invalid one gives EBADF.
+    let fd = f.as_raw_fd();
+    // SAFETY: fsync on a descriptor this File owns.
     if unsafe { libc::fsync(fd) } < 0 {
         let e = errno();
         if e != libc::ENOTSUP && e != libc::EINVAL && e != libc::ENOTTY {
@@ -500,9 +503,20 @@ pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The image opened again to read it from the media: not needed.
+pub fn plat_open_media(_d: &Disk) -> Option<File> {
+    None
+}
+
+/// Reads from the media. None, for the usual read: nothing is cached.
+pub fn plat_read_media(_d: &Disk, _buf: &mut [u8], _off: u64) -> Option<std::io::Result<()>> {
+    None
+}
+
 /// `plat_fsync_file`: durable fsync (F_FULLFSYNC, else fsync).
-pub fn plat_fsync_file(fd: RawFd) -> std::io::Result<()> {
-    // SAFETY: F_FULLFSYNC on a descriptor number; an invalid one fails.
+pub fn plat_fsync_file(f: &File) -> std::io::Result<()> {
+    let fd = f.as_raw_fd();
+    // SAFETY: F_FULLFSYNC on a descriptor this File owns.
     if unsafe { libc::fcntl(fd, libc::F_FULLFSYNC) } == 0 {
         return Ok(());
     }

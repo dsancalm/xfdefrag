@@ -11,7 +11,7 @@ use std::fmt::Write;
 #[allow(dead_code)] // build.rs uses the rest
 #[path = "../third_party.rs"]
 mod third_party;
-use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, SKIA};
+use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, MINGW, SKIA, WINDOWS};
 
 const FILE: &str = "../THIRD-PARTY-NOTICES.md";
 
@@ -155,6 +155,12 @@ GPL-3.0 ni la comercial.
   XFDefrag con Slint también debe cumplirlos.
 ";
 
+const GCC: &str = "
+De libgcc se usa solo lo que GCC añade a cualquier programa que compila. Su licencia es la GPL-3.0 con la *GCC Runtime
+Library Exception*, que permite distribuir el programa con la licencia que se quiera, por lo que el código de XFDefrag
+sigue siendo MIT. Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
+";
+
 const LGPL: &str = "
 ### libfuse, con licencia LGPL-2.1
 
@@ -241,8 +247,12 @@ fn id(c: &Crate) -> String {
 
 fn document() -> String {
     let on = |targets: &[&str]| -> BTreeSet<String> { crates(targets).iter().map(id).collect() };
-    let (linux, macos) = (on(&LINUX), on(&MACOS));
-    let every = [LINUX, MACOS].concat();
+    let systems = [
+        ("Linux", on(&LINUX)),
+        ("macOS", on(&MACOS)),
+        ("Windows", on(&WINDOWS)),
+    ];
+    let every = [&LINUX[..], &MACOS, &WINDOWS].concat();
     let linked = crates(&every);
 
     let mut texts = Texts::default();
@@ -281,11 +291,8 @@ líneas de copyright, que están en las tablas.
             | --- | --- | --- | --- | --- |\n";
     for c in &linked {
         let id = id(c);
-        let system = match (linux.contains(&id), macos.contains(&id)) {
-            (true, true) => "Linux, macOS",
-            (true, false) => "Linux",
-            _ => "macOS",
-        };
+        let on = systems.iter().filter(|(_, all)| all.contains(&id));
+        let system = on.map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
         let first = format!("[{id}]({}) | {system}", c.url);
         // Cargo takes "/" as OR
         let license = c.license.replace('/', " OR ");
@@ -296,13 +303,28 @@ líneas de copyright, que están en las tablas.
         out += &texts.row(&first, &license, &c.texts, &authors);
     }
 
-    out += "\n## Solo en la aplicación de macOS\n\nLa ventana se dibuja con Skia.\n\n\
-            | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n";
-    for [name, license, url, file] in SKIA {
-        let first = format!("[{name}]({url})");
-        let authors = format!("Autores de {name}");
-        out += &texts.row(&first, license, &[read(file)], &authors);
+    for (intro, components) in [
+        (
+            "macOS\n\nLa ventana se dibuja con Skia.",
+            &SKIA[..],
+        ),
+        (
+            "Windows\n\nEl compilador, MinGW-w64, enlaza dentro su propia biblioteca de C, para que no haya que instalar nada antes.",
+            &MINGW,
+        ),
+    ] {
+        out += &format!(
+            "\n## Solo en la aplicación de {intro}\n\n\
+             | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n"
+        );
+        for [name, license, url, file] in components {
+            let first = format!("[{name}]({url})");
+            let authors = format!("Autores de {name}");
+            out += &texts.row(&first, license, &[read(file)], &authors);
+        }
     }
+
+    out += GCC;
 
     out += "\n## Solo en la AppImage de Linux\n\nLas bibliotecas del sistema son las de Ubuntu 22.04, con la \
             versión exacta y la dirección de su código fuente en la aplicación.\n\n\

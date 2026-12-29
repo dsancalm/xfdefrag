@@ -2742,7 +2742,9 @@ pub(crate) mod tests {
         assert_eq!(journal_recover(&mut d, dir.to_str(), false), JR_NONE);
         // Linux writes the whole record 3 with another sequence number, and its
         // files may not be intact: that is not a run of XFDefrag
+        crate::disk::disk_close(&mut d);
         std::fs::write(&p, &img).unwrap();
+        let mut d = crate::disk::tests::open(&p, crate::disk::DISK_RW);
         let rec = g.mft + 3 * u64::from(g.rec);
         let usa = rec + u64::from(rd16(&img[rec as usize + 4..]));
         let usn = rd16(&img[usa as usize..]).wrapping_add(1).to_le_bytes();

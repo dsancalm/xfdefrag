@@ -51,6 +51,35 @@ impl Drop for Awake {
     }
 }
 
+/// The request ends when the handle closes.
+#[cfg(windows)]
+pub type Awake = std::os::windows::io::OwnedHandle;
+
+#[cfg(windows)]
+pub fn stay_awake() -> Option<Awake> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle};
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Power::*;
+    use windows_sys::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
+    use windows_sys::Win32::System::Threading::*;
+    let why = REASON_CONTEXT {
+        Version: POWER_REQUEST_CONTEXT_VERSION,
+        Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
+        Reason: REASON_CONTEXT_0 {
+            SimpleReasonString: windows_sys::core::w!("XFDefrag").cast_mut(),
+        },
+    };
+    // SAFETY: a live local with a constant text, and a new handle that is ours.
+    unsafe {
+        let h = PowerCreateRequest(&why);
+        if h == INVALID_HANDLE_VALUE || h.is_null() {
+            return None;
+        }
+        let h = Awake::from_raw_handle(h);
+        (PowerSetRequest(h.as_raw_handle(), PowerRequestSystemRequired) != 0).then_some(h)
+    }
+}
+
 #[cfg(target_os = "linux")]
 use zbus::{block_on, connection::Builder, Connection};
 
@@ -149,6 +178,31 @@ mod tests {
         assert!(held, "no assertion");
         drop(awake);
         assert!(!listed(pid), "still held after the run");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// Windows itself lists the request while it is held. Only an administrator
+    /// can see the list, as in the CI.
+    #[test]
+    #[ignore]
+    fn windows_does_not_idle_sleep_while_held() {
+        let listed = || {
+            let out = std::process::Command::new("powercfg")
+                .arg("/requests")
+                .output()
+                .unwrap();
+            let me = std::env::current_exe().unwrap();
+            let me = me.file_name().unwrap().to_string_lossy().into_owned();
+            String::from_utf8_lossy(&out.stdout).contains(&me)
+        };
+        let awake = stay_awake().unwrap();
+        assert!(listed(), "no request");
+        drop(awake);
+        assert!(!listed(), "still held after the run");
     }
 }
 

@@ -5,7 +5,7 @@ use std::ffi::{CString, OsStr};
 use std::fs::{File, OpenOptions};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt, OpenOptionsExt};
-use std::os::unix::io::{AsRawFd, RawFd};
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use super::VolInfo;
@@ -292,8 +292,10 @@ pub fn plat_read_only(f: &File) -> bool {
 /// `plat_sync`: write barrier including the device's cache (fsync does it
 /// for block devices).
 pub fn plat_sync(d: &Disk) -> std::io::Result<()> {
-    let fd = d.fd.as_ref().map_or(-1, |f| f.as_raw_fd());
-    plat_fsync_file(fd)
+    d.fd.as_ref().map_or_else(
+        || Err(std::io::Error::from_raw_os_error(libc::EBADF)),
+        plat_fsync_file,
+    )
 }
 
 /// `plat_write_out`: wait until [abs, abs+len) of `f` has been written from
@@ -333,10 +335,21 @@ pub fn plat_drop_cache(d: &Disk, off: u64, len: u64) {
     };
 }
 
+/// The image opened again to read it from the media: not needed.
+pub fn plat_open_media(_d: &Disk) -> Option<File> {
+    None
+}
+
+/// Reads from the media. None, for the usual read: plat_drop_cache has dropped
+/// what was cached.
+pub fn plat_read_media(_d: &Disk, _buf: &mut [u8], _off: u64) -> Option<std::io::Result<()>> {
+    None
+}
+
 /// `plat_fsync_file`: durable fsync (the journal).
-pub fn plat_fsync_file(fd: RawFd) -> std::io::Result<()> {
-    // SAFETY: fsync on a descriptor number; an invalid one gives EBADF.
-    if unsafe { libc::fsync(fd) } < 0 {
+pub fn plat_fsync_file(f: &File) -> std::io::Result<()> {
+    // SAFETY: fsync on a descriptor this File owns.
+    if unsafe { libc::fsync(f.as_raw_fd()) } < 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())

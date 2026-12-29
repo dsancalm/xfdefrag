@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Checks of the app (gui/), on every pull request, and on main when it or the
 # engine inside it (rust/engine, a path dependency) changes.  The packages to try it
-# (AppImage, disk image) come from the Release workflow, which builds them
+# (AppImage, disk image, .exe) come from the Release workflow, which builds them
 # on every pull request that touches gui/ or rust/engine/.
 name: GUI
 
@@ -48,9 +48,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-latest]
+        os: [ubuntu-22.04, macos-latest, windows-latest]
     defaults:
       run:
+        shell: bash
         working-directory: gui
     steps:
       - uses: actions/checkout@v7
@@ -63,7 +64,7 @@ jobs:
           sudo apt-get install -y libfontconfig1-dev
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
-          toolchain: stable
+          toolchain: ${{ runner.os == 'Windows' && 'stable-x86_64-pc-windows-gnu' || 'stable' }}    # the free compiler (ADR-034)
           components: rustfmt, clippy
           targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
@@ -138,3 +139,22 @@ jobs:
             sudo security authorizationdb remove sys.openfile.readwrite.$raw || true
           done
           for dev in $devs; do hdiutil detach $dev; done
+      # The runner is an administrator, so Windows asks for nothing.  The app's
+      # way to open a drive for a user who is not one is tried from there too:
+      # it starts itself again and takes the handle from the other process.
+      - name: The window, from the list of drives to a finished job, on Windows
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked
+          python -X utf8 ../tests/windows.py window 'D:\xfdefrag'
+          pwsh tests/window.ps1 -App target/debug/xfdefrag-gui.exe -Out 'D:\window'
+          XFDEFRAG_TEST_DEVICE=V: XFDEFRAG_TEST_APP="$(cygpath -w "$PWD/target/debug/xfdefrag-gui.exe")" \
+            cargo test --locked -- --ignored the_app_opens_a_drive windows_does_not_idle |
+            tee "$RUNNER_TEMP/ran.txt"
+          grep 'test result: ok\. 2 passed' "$RUNNER_TEMP/ran.txt"
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Windows'
+        with:
+          name: window-windows
+          path: D:\window
+          if-no-files-found: ignore

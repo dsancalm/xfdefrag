@@ -5,9 +5,6 @@
 //! free clusters first, then a single commit (the new directory entry, or
 //! the existing entry when overwriting) makes it visible.
 
-use std::fs::OpenOptions;
-use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
-
 use crate::defrag::{
     free_runs, io_chunk, largest_free_run, vchunk_add, FreeRun, VChunk, MV_ERR, MV_FATAL, MV_OK,
     MV_STOPPED,
@@ -22,6 +19,9 @@ use crate::journal::{
 };
 use crate::ntfs::{ntfs_journal_remove, ntfs_journal_setup};
 use crate::out::{errcode, stopped as stop_requested, Event};
+use crate::plat::{
+    plat_errno, plat_file_name, plat_local_time, plat_open_source, plat_read_at, LocalTime,
+};
 use crate::report::{ui_copy_begin, ui_copy_end, ui_copy_wrote};
 use crate::util::{
     bit_clr, bit_set, human_size, strerror, utf16_to_utf8, utf8_to_utf16, wr16, wr32, wr64,
@@ -59,44 +59,11 @@ fn do_commit(
 // Timestamps
 // ------------------------------------------------------------------
 
-/// The fields of `struct tm` that dos_stamp reads.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Tm {
-    year: i32,
-    mon: i32,
-    mday: i32,
-    hour: i32,
-    min: i32,
-    sec: i32,
-    gmtoff: i64,
-}
-
 /// `time(NULL)`; a clock before 1970 reads as 1970 (DOS dates start in 1980).
 fn time_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
-}
-
-/// `localtime_r(&t, &tm)`; on failure the fields stay zero (C left them
-/// undefined).
-// tm_gmtoff is a C long (i64 on the 64-bit targets we build for)
-#[allow(clippy::useless_conversion)]
-fn local_tm(t: i64) -> Tm {
-    let tt = t as libc::time_t;
-    // SAFETY: an all-zero struct tm is valid (integers and a null tm_zone).
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are to live locals; localtime_r is thread-safe.
-    unsafe { libc::localtime_r(&tt, &mut tm) };
-    Tm {
-        year: tm.tm_year,
-        mon: tm.tm_mon,
-        mday: tm.tm_mday,
-        hour: tm.tm_hour,
-        min: tm.tm_min,
-        sec: tm.tm_sec,
-        gmtoff: i64::from(tm.tm_gmtoff),
-    }
 }
 
 /// A DOS date and time (date << 16 | time), its 10 ms part and the UTC
@@ -110,7 +77,7 @@ struct DosTime {
 
 /// `dos_stamp`: `t` in local time.
 fn dos_stamp(t: i64) -> DosTime {
-    dos_stamp_tm(local_tm(t))
+    dos_stamp_tm(plat_local_time(t))
 }
 
 /// The DOS date and time now (format: the FAT32 label's entry).
@@ -119,7 +86,7 @@ pub(crate) fn dos_now() -> u32 {
 }
 
 /// dos_stamp after localtime_r.
-fn dos_stamp_tm(mut tm: Tm) -> DosTime {
+fn dos_stamp_tm(mut tm: LocalTime) -> DosTime {
     if tm.year < 80 {
         tm.year = 80;
         tm.mon = 0;
@@ -1295,14 +1262,10 @@ pub fn copy_into(
         errmsg!("copying files onto an NTFS volume is not supported\n");
         return MV_ERR;
     }
-    let sfd = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(src)
-    {
+    let sfd = match plat_open_source(src) {
         Ok(f) => f,
         Err(e) => {
-            let errno = e.raw_os_error().unwrap_or(0);
+            let errno = plat_errno(&e).unwrap_or(0);
             errcode(if errno == libc::ENOENT || errno == libc::ENOTDIR {
                 "no_such_file"
             } else if errno == libc::EACCES || errno == libc::EPERM {
@@ -1318,7 +1281,7 @@ pub fn copy_into(
         Ok(m) => m,
         Err(e) => {
             errcode("source_io");
-            errmsg!("{}: {}\n", src, strerror(e.raw_os_error().unwrap_or(0)));
+            errmsg!("{}: {}\n", src, strerror(plat_errno(&e).unwrap_or(0)));
             return MV_ERR;
         }
     };
@@ -1328,7 +1291,12 @@ pub fn copy_into(
         return MV_ERR;
     }
     let size = st.len();
-    let mtime = st.mtime();
+    // a date before 1970 reads as 1970 (DOS dates start in 1980)
+    let mtime = st
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
     if v.fs != FS_EXFAT && size > 0xFFFF_FFFF {
         errcode("too_large");
         errmsg!(
@@ -1358,10 +1326,7 @@ pub fn copy_into(
     }
     if folder {
         let pl = path.len();
-        let base = match src.rfind('/') {
-            Some(i) => &src[i + 1..],
-            None => src,
-        };
+        let base = plat_file_name(src);
         let sep = if pl > 1 { "/" } else { "" };
         too_long |= sep.len() + base.len() >= 2048 - pl;
         let (p, _) = fit_path(&format!("{path}{sep}{base}"));
@@ -1585,29 +1550,21 @@ pub fn copy_into(
                 }
                 let want = (size - done).min(chunk as u64) as usize;
                 let b = buf.as_mut_slice();
-                let mut got = 0usize;
-                while got < want {
-                    match sfd.read_at(&mut b[got..want], done + got as u64) {
-                        Ok(0) => {
-                            errcode("source_io");
-                            errmsg!("reading {}: the file shrank during the copy\n", src);
-                            break 'out MV_ERR;
-                        }
-                        Ok(r) => got += r,
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(e) => {
-                            errcode("source_io");
-                            errmsg!(
-                                "reading {}: {}\n",
-                                src,
-                                strerror(e.raw_os_error().unwrap_or(0))
-                            );
-                            break 'out MV_ERR;
-                        }
+                if let Err(e) = plat_read_at(&sfd, &mut b[..want], done) {
+                    errcode("source_io");
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                        errmsg!("reading {}: the file shrank during the copy\n", src);
+                    } else {
+                        errmsg!(
+                            "reading {}: {}\n",
+                            src,
+                            strerror(plat_errno(&e).unwrap_or(0))
+                        );
                     }
+                    break 'out MV_ERR;
                 }
-                let wl = ((got as u64).div_ceil(cs) * cs) as usize;
-                b[got..wl].fill(0);
+                let wl = ((want as u64).div_ceil(cs) * cs) as usize;
+                b[want..wl].fill(0);
                 let off = cl_off(v, first) + done;
                 if disk_write(&mut v.d, off, &b[..wl]) < 0 {
                     break 'out MV_ERR;
@@ -1616,14 +1573,13 @@ pub fn copy_into(
                     vchunk_add(&mut vc, off, &b[..wl]);
                 }
                 let cl = first + (done / cs) as u32;
-                done += got as u64;
+                done += want as u64;
                 ui_copy_wrote(v, cl, (wl as u64 / cs) as u32, done);
             }
             drop(buf);
             // still being downloaded, or saved meanwhile: a mix of versions
-            let same = |m: std::fs::Metadata| {
-                (m.len(), m.mtime(), m.mtime_nsec()) == (size, mtime, st.mtime_nsec())
-            };
+            let same =
+                |m: std::fs::Metadata| m.len() == size && m.modified().ok() == st.modified().ok();
             if !sfd.metadata().is_ok_and(same) {
                 errcode("source_io");
                 errmsg!("reading {}: the file changed during the copy\n", src);
@@ -1698,8 +1654,8 @@ mod tests {
             .collect()
     }
 
-    fn tm(year: i32, mon: i32, mday: i32, hour: i32, min: i32, sec: i32, gmtoff: i64) -> Tm {
-        Tm {
+    fn tm(year: i32, mon: i32, mday: i32, hour: i32, min: i32, sec: i32, gmtoff: i64) -> LocalTime {
+        LocalTime {
             year: year - 1900,
             mon: mon - 1,
             mday,

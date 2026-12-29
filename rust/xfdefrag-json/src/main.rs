@@ -14,14 +14,13 @@
 //! fd 0-2, as main() did in C.
 
 use std::io::{self, BufRead, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::io::RawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::Serialize as _;
 use serde_json::ser::{CharEscape, Formatter, Serializer};
 use serde_json::Value;
+#[cfg(unix)]
 use xfdefrag_engine::out::json_text;
 use xfdefrag_engine::util::strerror;
 use xfdefrag_engine::{run, RunOpts};
@@ -80,7 +79,8 @@ fn line(v: &Value) -> Vec<u8> {
 
 /// Wait until `fd` can be read (POLLIN) or written (POLLOUT): json.c's
 /// answer to EAGAIN on a non-blocking stdin or stdout.
-fn wait_fd(fd: RawFd, events: libc::c_short) -> io::Result<()> {
+#[cfg(unix)]
+fn wait_fd(fd: i32, events: i16) -> io::Result<()> {
     let mut p = libc::pollfd {
         fd,
         events,
@@ -96,16 +96,37 @@ fn wait_fd(fd: RawFd, events: libc::c_short) -> io::Result<()> {
     Ok(())
 }
 
+/// Windows has no non-blocking stdin or stdout.
+#[cfg(windows)]
+fn wait_fd(_fd: i32, _events: i16) -> io::Result<()> {
+    Ok(())
+}
+#[cfg(unix)]
+use libc::{POLLIN, POLLOUT};
+#[cfg(windows)]
+const POLLIN: i16 = 0;
+#[cfg(windows)]
+const POLLOUT: i16 = 0;
+
+/// `a` as the engine takes it: bytes that are not UTF-8 become U+FFFD, as
+/// json.c prints them (std::env::args would panic on them).
+fn arg(a: std::ffi::OsString) -> String {
+    #[cfg(unix)]
+    return json_text(std::os::unix::ffi::OsStrExt::as_bytes(&*a));
+    #[cfg(windows)]
+    a.to_string_lossy().into_owned()
+}
+
 /// json.c's stdin_watch: returns at the line "stop" (or "stop\r") on `r`
 /// (read from `fd`), or at its end (whoever launched it is gone) or a read
 /// error.
-fn wait_for_stop(mut r: impl BufRead, fd: RawFd) {
+fn wait_for_stop(mut r: impl BufRead, fd: i32) {
     let mut l = Vec::new();
     loop {
         // read_until retries on EINTR and keeps what it read before an error
         match r.read_until(b'\n', &mut l) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                let _ = wait_fd(fd, libc::POLLIN); // as json.c, whatever poll says
+                let _ = wait_fd(fd, POLLIN); // as json.c, whatever poll says
             }
             Ok(_) if l.ends_with(b"\n") && l != b"stop\n" && l != b"stop\r\n" => l.clear(),
             _ => break,
@@ -114,11 +135,11 @@ fn wait_for_stop(mut r: impl BufRead, fd: RawFd) {
 }
 
 /// json.c's json_end: the whole line on `w` (writing to `fd`), then a flush.
-fn write_line(w: &mut impl Write, fd: RawFd, mut b: &[u8]) -> io::Result<()> {
+fn write_line(w: &mut impl Write, fd: i32, mut b: &[u8]) -> io::Result<()> {
     // stdout_retry: EINTR again, EAGAIN once it can be written
     let retry = |e: io::Error| match e.kind() {
         io::ErrorKind::Interrupted => Ok(()),
-        io::ErrorKind::WouldBlock => wait_fd(fd, libc::POLLOUT),
+        io::ErrorKind::WouldBlock => wait_fd(fd, POLLOUT),
         _ => Err(e),
     };
     while !b.is_empty() {
@@ -135,12 +156,7 @@ fn write_line(w: &mut impl Write, fd: RawFd, mut b: &[u8]) -> io::Result<()> {
 }
 
 fn main() {
-    // the engine takes text: bytes that are not UTF-8 become U+FFFD, as json.c
-    // prints them (std::env::args would panic on them)
-    let mut args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|a| json_text(a.as_bytes()))
-        .collect();
+    let mut args: Vec<String> = std::env::args_os().skip(1).map(arg).collect();
     if !args.iter().any(|a| a == "--json") {
         args.push("--json".into());
     }
@@ -150,7 +166,7 @@ fn main() {
         if std::thread::Builder::new()
             .name("stdin-watch".into())
             .spawn(move || {
-                wait_for_stop(io::stdin().lock(), libc::STDIN_FILENO);
+                wait_for_stop(io::stdin().lock(), 0);
                 stop.store(true, Ordering::SeqCst);
             })
             .is_err()
@@ -179,7 +195,7 @@ fn main() {
             return;
         }
         let mut out = io::stdout().lock();
-        if let Err(e) = write_line(&mut out, libc::STDOUT_FILENO, &line(&v)) {
+        if let Err(e) = write_line(&mut out, 1, &line(&v)) {
             dead = true;
             // EPIPE: whoever would read this is gone
             if e.kind() != io::ErrorKind::BrokenPipe {
@@ -202,10 +218,12 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::io::{BufReader, Read};
-    use std::os::unix::io::AsRawFd;
-    use std::os::unix::net::UnixStream;
-    use std::time::{Duration, Instant};
+    #[cfg(unix)]
+    use std::{
+        io::{BufReader, Read},
+        os::unix::{io::AsRawFd, net::UnixStream},
+        time::{Duration, Instant},
+    };
 
     #[test]
     fn lines_are_byte_for_byte_json_c() {
@@ -224,6 +242,7 @@ mod tests {
 
     /// json.c polls a non-blocking stdin that has nothing yet (EAGAIN): only
     /// "stop" or the end stops the run, never an empty pipe.
+    #[cfg(unix)]
     #[test]
     fn an_empty_non_blocking_stdin_is_waited_for() {
         let (r, mut w) = UnixStream::pair().expect("pair");
@@ -247,6 +266,7 @@ mod tests {
 
     /// json.c polls a non-blocking stdout that is full (EAGAIN): every event
     /// gets out whole, the run goes on.
+    #[cfg(unix)]
     #[test]
     fn a_full_non_blocking_stdout_is_waited_for() {
         let (mut r, mut w) = UnixStream::pair().expect("pair");

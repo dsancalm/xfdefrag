@@ -173,13 +173,7 @@ impl AlignedBuf {
 
 /// `strerror(e)`: the C library's text for errno `e` (what C messages show).
 pub fn strerror(e: i32) -> String {
-    // std formats it as "<strerror text> (os error N)" with the C library's text
-    let s = std::io::Error::from_raw_os_error(e).to_string();
-    let tail = format!(" (os error {e})");
-    match s.strip_suffix(&tail) {
-        Some(t) => t.to_string(),
-        None => s,
-    }
+    crate::plat::plat_strerror(e)
 }
 
 /// `human_size`: "512 B", "1.00 MiB", "37.5 GiB" ("1.00 MiB" rather than
@@ -428,6 +422,7 @@ mod tests {
         assert_ne!(hash64(b"abcdefgh12346", 0), hash64(b"abcdefgh12345", 0));
     }
 
+    #[cfg(unix)]
     /// v1.3's human_size (util.c) with the C library's snprintf: Rust's
     /// `{:.N}` must round as printf's `%.*f` does.
     fn c_human_size(b: u64) -> String {
@@ -464,6 +459,8 @@ mod tests {
         until_nul(std::str::from_utf8(&buf).unwrap_or("")).to_string()
     }
 
+    // against the C libraries it was ported from: Windows' own rounds a half up
+    #[cfg(unix)]
     #[test]
     fn human_size_equals_c_printf() {
         let mut s: u64 = 1;
