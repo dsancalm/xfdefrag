@@ -535,6 +535,8 @@ pub(crate) struct Planner {
     whole_limit: u32,
     /// how many more pieces the file being placed can be in (NTFS)
     spare: u32,
+    /// windows of the file being placed whose files have nowhere to go (NTFS)
+    no_room: Vec<u32>,
 }
 
 impl Planner {
@@ -636,7 +638,7 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
         if g.flags & NF_MOVABLE == 0 || (pinned && (!p.relax || g.ext.len() != 1)) {
             return INF;
         }
-        if g.flags & NF_STUCK != 0 || (g.ext.len() > 1 && g.flags & NF_WHOLE != 0) {
+        if g.flags & NF_STUCK != 0 || (g.ext.len() > 1 && (whole || g.flags & NF_WHOLE != 0)) {
             return INF;
         }
         if g.ext.len() == 1 {
@@ -658,10 +660,6 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
                 c += 1;
                 run += 1;
             }
-            // nor is it left in many more pieces for a file that can wait
-            if whole && run > p.whole_limit {
-                return INF;
-            }
             cost += u64::from(run) * u64::from(v.cs) + PENALTY;
         }
         if cost >= limit {
@@ -677,13 +675,11 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     let f = &v.nodes[ni as usize];
     let n = f.nclusters;
     let mut best = INF;
-    // one that can only move whole goes to a window with none of its pieces, once
-    // the others are out
-    let whole = f.flags & NF_WHOLE != 0;
     // room a displaced whole file could get: the largest gap, plus the
     // largest piece of f that will be vacated
-    let vacated = f.ext.iter().filter(|_| !whole).map(|e| e.len).max();
-    p.whole_limit = largest_free_run(v).wrapping_add(vacated.unwrap_or(0));
+    let piece = f.ext.iter().map(|e| e.len).max().unwrap_or(0);
+    p.whole_limit = largest_free_run(v).wrapping_add(piece);
+    let whole = f.flags & NF_WHOLE != 0;
     p.spare = if v.fs == FS_NTFS && !whole {
         ntfs_spare(v, ni)
     } else {
@@ -692,6 +688,9 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     let mut bs = 0u32;
     let mut bfit = u32::MAX;
     let eval = |p: &mut Planner, s: u32, best: &mut u64, bs: &mut u32, bfit: &mut u32| {
+        if p.no_room.contains(&s) {
+            return;
+        }
         let c = window_cost(p, v, ni, s, *best);
         if c < *best {
             *best = c;
@@ -717,6 +716,11 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
             bfit = r.len;
         }
     }
+    // nothing makes room for one that can only move whole until the others have
+    // had their turn
+    if whole && (best != INF || !p.relax) {
+        return (best != INF).then_some(bs);
+    }
     // windows starting or ending at a gap, overlapping other files
     for r in &fr {
         if r.len >= n {
@@ -729,6 +733,37 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     }
     eval(p, 2, &mut best, &mut bs, &mut bfit);
     (best != INF).then_some(bs)
+}
+
+/// Whether there is room outside window [s, s+n) for each of the files in it,
+/// which are in one piece. A file that can only move whole vacates nothing until
+/// they are all out.
+fn all_fit_outside(v: &Vol, s: u32, n: u32) -> bool {
+    let end = s + n;
+    let mut gaps: Vec<u32> = free_runs(v)
+        .iter()
+        .flat_map(|r| {
+            let e = r.start + r.len;
+            [
+                e.min(s).saturating_sub(r.start),
+                e.saturating_sub(r.start.max(end)),
+            ]
+        })
+        .collect();
+    let mut c = s;
+    loop {
+        c = find_bit(&v.busy, c - 2, end - 2, true) + 2;
+        if c >= end {
+            return true;
+        }
+        let g = &v.nodes[v.owner[(c - 2) as usize] as usize];
+        // the best fit, as pick_outside
+        let Some(gap) = gaps.iter_mut().filter(|l| **l >= g.nclusters).min() else {
+            return false;
+        };
+        *gap -= g.nclusters;
+        c = g.ext[0].pstart + g.nclusters;
+    }
 }
 
 /// `pick_outside`: a free run outside window [s, s+n), as (start, length):
@@ -839,11 +874,17 @@ fn place(p: &mut Planner, v: &mut Vol, ni: u32, s: u32, move_range: Move<'_>) ->
             return MV_OK;
         }
 
-        // what can only move whole waits until its window is free
+        // what can only move whole waits until the others are out of its window
         let mut slot = 0u32;
         if f.flags & NF_WHOLE != 0 {
-            let b = find_bit(&v.busy, s - 2, end - 2, true) + 2;
-            slot = if b < end { b } else { 0 };
+            let mut c = s;
+            while slot == 0 && c < end {
+                c = find_bit(&v.busy, c - 2, end - 2, true) + 2;
+                if c < end && v.owner[(c - 2) as usize] != ni {
+                    slot = c;
+                }
+                c += 1;
+            }
         }
 
         // pieces that would have to slide a long way in small steps
@@ -1093,10 +1134,20 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
 
 /// Makes file ni contiguous in the cheapest window, if there is one.
 pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
+    p.no_room.clear();
     loop {
         let Some(start) = best_window(p, v, ni) else {
             return MV_NOSPACE;
         };
+        let f = &v.nodes[ni as usize];
+        if f.flags & NF_WHOLE != 0 && !all_fit_outside(v, start, f.nclusters) {
+            p.no_room.push(start);
+            // shortcut: a few windows, as each one looks at the whole drive again
+            if p.no_room.len() == 16 {
+                return MV_NOSPACE;
+            }
+            continue;
+        }
         let before = v.nt.stuck;
         ui_target(Some(Target { ni, start }));
         let rc = place(p, v, ni, start, &mut move_range);
@@ -1487,7 +1538,17 @@ mod tests {
             v.owner.fill(at - 2, 2, ni);
         }
         let mut p = Planner::new(3);
+        p.relax = true;
         let s = best_window(&mut p, &v, 1).unwrap();
+        assert_eq!(s, 6);
+        assert!(all_fit_outside(&v, s, 4));
+        // file 2 stays if it would only be moved for nothing
+        let busy = v.busy.clone();
+        bit_set(&mut v.busy, 10 - 2);
+        assert!(all_fit_outside(&v, s, 4));
+        bit_set(&mut v.busy, 16 - 2);
+        assert!(!all_fit_outside(&v, s, 4));
+        v.busy = busy;
         let mut moves = Vec::new();
         let mut go = |v: &mut Vol, ni, l, n, dst| {
             assert!((dst..dst + n).all(|c| !cl_busy(v, c)));
