@@ -459,10 +459,11 @@ diario, el mapa y la ventana son los mismos. El clúster `c` del motor es el `c 
 clústeres propios es un nodo, porque se mueve por separado. Los huecos de los archivos dispersos y comprimidos se
 conservan en la lista de trozos, pero no se cuentan. El *commit* cambia la lista de trozos de un registro, y se
 divide para que cada paso cambie uno solo, con todos los datos ya copiados antes del primero, para que parar no lo deje
-repartido entre dos sitios. Un archivo con poco sitio en su registro para una lista más larga solo se mueve
-entero (`NF_WHOLE`), a un hueco libre donde quepa. Si aun así la lista nueva no cabe (un destino más lejano ocupa más
-bytes), se queda donde está (`NF_STUCK`) y se busca otra ventana sin contar con él. No se crean registros, para no tocar la
-estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
+repartido entre dos sitios. Un archivo disperso o comprimido, o con poco sitio en su registro para una lista
+más larga, solo se mueve entero (`NF_WHOLE`), a un hueco libre donde quepa. Si no hay ninguno, en la segunda pasada se le
+hace sitio apartando archivos de una pieza, pero antes se comprueba que todos caben en otro lado y que la lista nueva cabe
+en su registro. Si la lista nueva de otro archivo no cabe (un destino más lejano ocupa más bytes), se queda donde está
+(`NF_STUCK`) y se busca otra ventana sin contar con él. No se crean registros, para no tocar la estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
 `$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
 pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
 copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Si Windows la abre antes que

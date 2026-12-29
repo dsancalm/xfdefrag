@@ -2313,6 +2313,58 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn nothing_leaves_its_place_for_a_file_that_cannot_take_it() {
+        // The only window is past cluster 32767, which takes one more byte, and
+        // the record of the sparse file is full.
+        let file = |name, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let one = |name, from, to: u64| file(name, vec![(Some(from), to - from)]);
+        let all = [
+            file(
+                "holes",
+                vec![
+                    (Some(32000), 100),
+                    (None, 5),
+                    (Some(32110), 20),
+                    (None, 5),
+                    (Some(32140), 1000),
+                ],
+            ),
+            one("wall0", 3500, 32000),
+            one("wall1", 32100, 32110),
+            one("wall2", 32130, 32140),
+            one("wall3", 33140, 37000),
+            // 1000 free
+            one("next", 38000, 38600),
+            one("wall4", 38600, 40955),
+        ];
+        for full in [true, false] {
+            let mut img = volume(40 << 20, 512, 1024, &all);
+            if full {
+                patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
+            }
+            let p = save("nothing", &img);
+            let before = places_of(&p);
+            let mut v = open(&p);
+            let o = crate::defrag::DfOpts {
+                consolidate: false,
+                only_selected: false,
+            };
+            assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+            drop(v);
+            let after = places_of(&p);
+            if full {
+                assert_eq!(after, before);
+            } else {
+                assert_eq!(after[0].1.len(), 1, "{after:?}");
+            }
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
     fn a_window_whose_file_does_not_fit_elsewhere_is_left_for_another() {
         // The smallest gap where the file in the way fits is past cluster
         // 32767, which takes one more byte, and its record is full. There is
@@ -2350,30 +2402,31 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_sparse_file_gets_the_only_gap_before_a_larger_file_that_can_do_without_it() {
-        // "big" can also grow where it is, once the piece of "holes" that is next
-        // to it leaves. If it went first, there would be no place for "holes".
-        let wall = |name, from, to| TestFile {
+    fn a_sparse_file_goes_where_what_is_in_the_way_has_another_place() {
+        // It only moves whole. Next to the first gap is the cheapest window, but
+        // the file there has no other place. The two next to the second one do.
+        let file = |name, runs| TestFile {
             name,
-            streams: vec![("", vec![(Some(from), to - from)])],
+            streams: vec![("", runs)],
         };
+        let one = |name, from, to: u64| file(name, vec![(Some(from), to - from)]);
         let all = [
-            wall("wall0", 680, 1200),
-            TestFile {
-                name: "big",
-                streams: vec![("", vec![(Some(1200), 5), (Some(2000), 5)])],
-            },
-            TestFile {
-                name: "holes",
-                streams: vec![("", vec![(Some(1205), 4), (None, 3), (Some(3000), 4)])],
-            },
-            wall("wall1", 1210, 2000),
-            wall("wall2", 2005, 3000),
-            wall("wall3", 3004, 3500),
-            wall("wall4", 3510, 4095),
+            one("wall0", 680, 1200),
+            file("holes", vec![(Some(1200), 5), (None, 3), (Some(2000), 5)]),
+            one("wall1", 1205, 2000),
+            one("wall2", 2005, 2500),
+            // 6 free
+            one("stays", 2506, 2511),
+            one("wall3", 2511, 3000),
+            // 4 free
+            one("goes1", 3004, 3007),
+            one("goes2", 3007, 3010),
+            one("wall4", 3010, 4095),
         ];
-        let p = save("order", &volume(16 << 20, 512, UNIT, &all));
+        let p = save("place", &volume(16 << 20, 512, UNIT, &all));
         let mut v = open(&p);
+        let stays = node(&v, "stays") as usize;
+        let before = v.nodes[stays].ext.clone();
         let o = crate::defrag::DfOpts {
             consolidate: false,
             only_selected: false,
@@ -2381,6 +2434,7 @@ pub(crate) mod tests {
         assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
         let left: Vec<_> = v.nodes.iter().filter(|n| n.ext.len() > 1).collect();
         assert!(left.is_empty(), "{left:?}");
+        assert_eq!(v.nodes[stays].ext, before);
         std::fs::remove_file(&p).unwrap();
     }
 

@@ -535,7 +535,7 @@ pub(crate) struct Planner {
     whole_limit: u32,
     /// how many more pieces the file being placed can be in (NTFS)
     spare: u32,
-    /// windows of the file being placed whose files have nowhere to go (NTFS)
+    /// windows that the file being placed cannot have (NTFS)
     no_room: Vec<u32>,
 }
 
@@ -677,9 +677,9 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     let mut best = INF;
     // room a displaced whole file could get: the largest gap, plus the
     // largest piece of f that will be vacated
-    let piece = f.ext.iter().map(|e| e.len).max().unwrap_or(0);
-    p.whole_limit = largest_free_run(v).wrapping_add(piece);
     let whole = f.flags & NF_WHOLE != 0;
+    let vacated = f.ext.iter().filter(|_| !whole).map(|e| e.len).max();
+    p.whole_limit = largest_free_run(v).wrapping_add(vacated.unwrap_or(0));
     p.spare = if v.fs == FS_NTFS && !whole {
         ntfs_spare(v, ni)
     } else {
@@ -710,7 +710,8 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     // entirely free windows: everything copied once, one commit; best fit
     let fresh = u64::from(n) * u64::from(v.cs) + PENALTY;
     for r in &fr {
-        if r.len >= n && (fresh < best || (fresh == best && r.len < bfit)) {
+        let better = fresh < best || (fresh == best && r.len < bfit);
+        if r.len >= n && better && !p.no_room.contains(&r.start) {
             best = fresh;
             bs = r.start;
             bfit = r.len;
@@ -740,15 +741,12 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
 /// they are all out.
 fn all_fit_outside(v: &Vol, s: u32, n: u32) -> bool {
     let end = s + n;
-    let mut gaps: Vec<u32> = free_runs(v)
+    // as (start, end)
+    let mut gaps: Vec<(u32, u32)> = free_runs(v)
         .iter()
-        .flat_map(|r| {
-            let e = r.start + r.len;
-            [
-                e.min(s).saturating_sub(r.start),
-                e.saturating_sub(r.start.max(end)),
-            ]
-        })
+        .map(|r| (r.start, r.start + r.len))
+        .flat_map(|(a, b)| [(a, b.min(s)), (a.max(end), b)])
+        .filter(|(a, b)| a < b)
         .collect();
     let mut c = s;
     loop {
@@ -757,12 +755,21 @@ fn all_fit_outside(v: &Vol, s: u32, n: u32) -> bool {
             return true;
         }
         let g = &v.nodes[v.owner[(c - 2) as usize] as usize];
+        let (at, gn) = (g.ext[0].pstart, g.nclusters);
         // the best fit, as pick_outside
-        let Some(gap) = gaps.iter_mut().filter(|l| **l >= g.nclusters).min() else {
+        let fits = gaps.iter_mut().filter(|(a, b)| b - a >= gn);
+        let Some(gap) = fits.min_by_key(|(a, b)| b - a) else {
             return false;
         };
-        *gap -= g.nclusters;
-        c = g.ext[0].pstart + g.nclusters;
+        gap.0 += gn;
+        // what it had before the window is free for the next ones
+        if at < s {
+            match gaps.iter_mut().find(|g| g.1 == at) {
+                Some(g) => g.1 = s,
+                None => gaps.push((at, s)),
+            }
+        }
+        c = at + gn;
     }
 }
 
@@ -1132,6 +1139,20 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
     (Some((bytes, moves)), whole)
 }
 
+/// Whether file ni, which can only move whole, can go to the window that starts at
+/// `start`. Nothing is moved out of it before that is known.
+fn whole_fits(v: &mut Vol, ni: u32, start: u32) -> i32 {
+    let n = v.nodes[ni as usize].nclusters;
+    if !all_fit_outside(v, start, n) {
+        return MV_NOSPACE;
+    }
+    if v.d.dry_run {
+        return MV_OK;
+    }
+    let parts = ntfs_split(v, ni, 0, n);
+    ntfs_all_fit(v, ni, &parts, start)
+}
+
 /// Makes file ni contiguous in the cheapest window, if there is one.
 pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
     p.no_room.clear();
@@ -1139,14 +1160,18 @@ pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
         let Some(start) = best_window(p, v, ni) else {
             return MV_NOSPACE;
         };
-        let f = &v.nodes[ni as usize];
-        if f.flags & NF_WHOLE != 0 && !all_fit_outside(v, start, f.nclusters) {
-            p.no_room.push(start);
-            // shortcut: a few windows, as each one looks at the whole drive again
-            if p.no_room.len() == 16 {
-                return MV_NOSPACE;
+        if v.nodes[ni as usize].flags & NF_WHOLE != 0 {
+            let r = whole_fits(v, ni, start);
+            if r == MV_NOSPACE {
+                p.no_room.push(start);
+                // shortcut: a few windows, as each one looks at the whole drive again
+                if p.no_room.len() < 16 {
+                    continue;
+                }
             }
-            continue;
+            if r != MV_OK {
+                return r;
+            }
         }
         let before = v.nt.stuck;
         ui_target(Some(Target { ni, start }));
@@ -1281,12 +1306,12 @@ pub fn defrag_run(v: &mut Vol, o: &DfOpts) -> i32 {
             target[i as usize] = 1;
         }
     }
-    // largest first, after the ones that need a free gap for all of them
+    // largest first
     let mut keys: Vec<SortKey> = q
         .iter()
         .map(|&i| SortKey {
-            k1: u64::from(v.nodes[i as usize].flags & NF_WHOLE),
-            k2: u64::from(v.nodes[i as usize].nclusters),
+            k1: u64::from(v.nodes[i as usize].nclusters),
+            k2: 0,
             idx: i,
         })
         .collect();
@@ -1558,6 +1583,25 @@ mod tests {
         assert_eq!(place(&mut p, &mut v, 1, s, &mut go), MV_OK);
         assert_eq!(moves, [(2, 0, 2), (1, 0, 4)]);
         assert_eq!(v.nodes[1].ext.len(), 1);
+    }
+
+    #[test]
+    fn what_a_file_leaves_before_the_window_is_room_for_the_next_one() {
+        // The window is 7 to 9. File 1 goes to 12 and leaves 5 and 6 to file 2.
+        let mut v = vol_with(16, &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17]);
+        v.nodes = vec![Node::default(); 3];
+        for (ni, pstart, len) in [(1, 5, 3), (2, 8, 2)] {
+            v.nodes[ni].nclusters = len;
+            v.nodes[ni].ext = vec![Extent {
+                lstart: 0,
+                pstart,
+                len,
+            }];
+            v.owner.fill(pstart as usize - 2, len as usize, ni as u32);
+        }
+        assert!(all_fit_outside(&v, 7, 3));
+        bit_set(&mut v.busy, 14 - 2);
+        assert!(!all_fit_outside(&v, 7, 3));
     }
 
     #[test]
