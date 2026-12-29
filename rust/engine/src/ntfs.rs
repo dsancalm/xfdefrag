@@ -1467,11 +1467,14 @@ pub fn ntfs_same_record(v: &Vol, a: u32, b: u32) -> bool {
 
 /// The first cluster, up to `end`, that is too far for the whole of node `ni`: in
 /// one piece, its list of runs only grows with the bytes that its place takes. Or
-/// MV_ERR (reported).
+/// MV_ERR (reported), or MV_STOPPED.
 pub fn ntfs_too_far(v: &mut Vol, ni: u32, end: u32) -> Result<u32, i32> {
     let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
     let (mut lo, mut hi) = (2, end);
     while lo < hi {
+        if stopped() {
+            return Err(MV_STOPPED);
+        }
         let mid = lo + (hi - lo) / 2;
         match ntfs_all_fit(v, ni, &parts, mid) {
             MV_OK => lo = mid + 1,

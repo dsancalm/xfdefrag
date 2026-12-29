@@ -542,6 +542,8 @@ pub(crate) struct Planner {
     /// windows from this cluster on do not fit in the record of the file being
     /// placed (NTFS)
     too_far: Option<u32>,
+    /// files that cannot leave their place for it (NTFS)
+    stay: Vec<u32>,
 }
 
 impl Planner {
@@ -643,7 +645,10 @@ fn window_cost(p: &mut Planner, v: &Vol, ni: u32, s: u32, limit: u64) -> u64 {
         if g.flags & NF_MOVABLE == 0 || (pinned && (!p.relax || g.ext.len() != 1)) {
             return INF;
         }
-        if g.flags & NF_STUCK != 0 || (g.ext.len() > 1 && (whole || g.flags & NF_WHOLE != 0)) {
+        if g.flags & NF_STUCK != 0
+            || p.stay.contains(&o)
+            || (g.ext.len() > 1 && (whole || g.flags & NF_WHOLE != 0))
+        {
             return INF;
         }
         if g.ext.len() == 1 {
@@ -698,7 +703,7 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
         gaps = fr.iter().map(|r| (r.len, r.start)).collect();
     }
     let mut eval = |p: &mut Planner, s: u32, best: &mut u64, bs: &mut u32, bfit: &mut u32| {
-        if p.too_far.is_some_and(|t| s >= t) {
+        if p.too_far.is_some_and(|t| s >= t) || (whole && out::stopped()) {
             return;
         }
         let c = window_cost(p, v, ni, s, *best);
@@ -1183,7 +1188,7 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
 /// Whether file ni, which can only move whole, can go to the window that starts at
 /// `start`: if there is room in the records for the new lists of runs, its own and
 /// those of what is there. Nothing is moved before that is known. With MV_NOSPACE,
-/// `p` and `v` say what not to try again.
+/// `p` says what not to try again.
 fn records_fit(p: &mut Planner, v: &mut Vol, ni: u32, start: u32) -> i32 {
     let fr = free_runs(v);
     let mut gaps = fr.iter().map(|r| (r.len, r.start)).collect();
@@ -1198,7 +1203,7 @@ fn records_fit(p: &mut Planner, v: &mut Vol, ni: u32, start: u32) -> i32 {
         return r;
     }
     if no != ni {
-        stuck(v, no);
+        p.stay.push(no);
         return r;
     }
     let far = match ntfs_too_far(v, ni, start + 1) {
@@ -1211,7 +1216,7 @@ fn records_fit(p: &mut Planner, v: &mut Vol, ni: u32, start: u32) -> i32 {
         // it fits, but not with what the others take from its record
         for &(o, _) in to.iter().filter(|t| t.0 != ni) {
             if ntfs_same_record(v, o, ni) {
-                stuck(v, o);
+                p.stay.push(o);
             }
         }
     }
@@ -1221,9 +1226,14 @@ fn records_fit(p: &mut Planner, v: &mut Vol, ni: u32, start: u32) -> i32 {
 /// Makes file ni contiguous in the cheapest window, if there is one.
 pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
     p.too_far = None;
+    p.stay.clear();
     loop {
         let Some(start) = best_window(p, v, ni) else {
-            return MV_NOSPACE;
+            return if out::stopped() {
+                MV_STOPPED
+            } else {
+                MV_NOSPACE
+            };
         };
         if v.nodes[ni as usize].flags & NF_WHOLE != 0 && !v.d.dry_run {
             let r = records_fit(p, v, ni, start);
