@@ -2428,6 +2428,52 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_full_record_does_not_hide_the_gap_that_it_can_take() {
+        // The smallest gaps are all past cluster 32767, where the list of runs
+        // takes one more byte. There are many, and the last one to try is not.
+        let file = |name: &'static str, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let mut all = vec![
+            file(
+                "holes",
+                vec![
+                    (Some(32000), 1),
+                    (None, 5),
+                    (Some(32010), 1),
+                    (None, 200),
+                    (Some(32020), 1),
+                ],
+            ),
+            // 5 free
+            file("wall0", vec![(Some(2722), 32000 - 2722)]),
+            file("wall1", vec![(Some(32001), 9)]),
+            file("wall2", vec![(Some(32011), 9)]),
+            file("wall3", vec![(Some(32021), 979)]),
+        ];
+        for i in 0..40 {
+            // 3 free before each
+            let at = 33003 + i * 100;
+            let to = if i == 39 { 40955 } else { at + 97 };
+            let name = Box::leak(format!("far{i}").into_boxed_str());
+            all.push(file(name, vec![(Some(at), to - at)]));
+        }
+        let mut img = volume(40 << 20, 512, 1024, &all);
+        patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
+        let p = save("hidden", &img);
+        let mut v = open(&p);
+        let o = crate::defrag::DfOpts {
+            consolidate: false,
+            only_selected: false,
+        };
+        assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+        let holes = &v.nodes[node(&v, "holes") as usize].ext;
+        assert_eq!((holes.len(), holes[0].pstart), (1, 2717 + 2));
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
     fn a_window_whose_file_does_not_fit_elsewhere_is_left_for_another() {
         // The smallest gap where the file in the way fits is past cluster
         // 32767, which takes one more byte, and its record is full. There is

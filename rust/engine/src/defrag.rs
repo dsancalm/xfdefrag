@@ -1163,6 +1163,7 @@ fn whole_fits(v: &mut Vol, ni: u32, start: u32) -> i32 {
 /// Makes file ni contiguous in the cheapest window, if there is one.
 pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
     p.no_room.clear();
+    let since = Instant::now();
     loop {
         let Some(start) = best_window(p, v, ni) else {
             return MV_NOSPACE;
@@ -1171,8 +1172,9 @@ pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
             let r = whole_fits(v, ni, start);
             if r == MV_NOSPACE {
                 p.no_room.push(start);
-                // shortcut: a few windows, as each one looks at the whole drive again
-                if p.no_room.len() < 16 {
+                // shortcut: only one second for each file, as every window looks at the
+                // whole drive again; keep the gaps between tries if it is too little
+                if since.elapsed() < Duration::from_secs(1) {
                     continue;
                 }
             }
