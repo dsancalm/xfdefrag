@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'">
-<title>XFDefrag: desfragmentador de exFAT y FAT32 para Windows, macOS y Linux</title>
-<meta name="description" content="Desfragmenta pendrives, tarjetas SD y discos externos exFAT y FAT32 en Windows, macOS y Linux con una app gratis y de código abierto.">
+<title>XFDefrag: desfragmenta exFAT, FAT32 y NTFS en Windows, macOS y Linux</title>
+<meta name="description" content="Desfragmenta pendrives, tarjetas SD y discos externos exFAT, FAT32 y NTFS en Windows, macOS y Linux con una app gratis y de código abierto.">
 <link rel="canonical" href="https://xfdefrag.app/">
 <link rel="alternate" hreflang="es" href="https://xfdefrag.app/">
 <link rel="alternate" hreflang="en" href="https://xfdefrag.app/en/">
@@ -16,7 +16,7 @@
 <meta property="og:site_name" content="XFDefrag">
 <meta property="og:locale" content="es_ES">
 <meta property="og:locale:alternate" content="en_US">
-<meta property="og:title" content="XFDefrag: desfragmentador de exFAT y FAT32 para Windows, macOS y Linux">
+<meta property="og:title" content="XFDefrag: desfragmenta exFAT, FAT32 y NTFS en Windows, macOS y Linux">
 <meta property="og:description" content="Deja cada archivo de tu pendrive, tarjeta SD o disco externo en una sola pieza, sin arriesgarlo si se va la luz.">
 <meta property="og:url" content="https://xfdefrag.app/">
 <meta property="og:image" content="https://xfdefrag.app/img/og.png">
@@ -42,7 +42,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "XFDefrag",
-  "description": "App de escritorio que desfragmenta volúmenes exFAT y FAT32 en Windows, macOS y Linux.",
+  "description": "App de escritorio que desfragmenta volúmenes exFAT, FAT32 y NTFS en Windows, macOS y Linux.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows, macOS, Linux",
   "url": "https://xfdefrag.app/",
@@ -90,7 +90,7 @@
   <div class="wrap intro">
     <div class="pitch">
       <h1 id="titulo">Desfragmenta<br><em>tus unidades.</em></h1>
-      <p>Deja en una pieza los archivos de tus pendrives, tarjetas SD y discos externos <strong>exFAT</strong> y <strong>FAT32</strong>, en <strong>Windows</strong>, <strong>macOS</strong> y <strong>Linux</strong>.</p>
+      <p>Deja en una pieza los archivos de tus pendrives, tarjetas SD y discos externos <strong>exFAT</strong>, <strong>FAT32</strong> y <strong>NTFS</strong>, en <strong>Windows</strong>, <strong>macOS</strong> y <strong>Linux</strong>.</p>
       <div class="actions" data-get>
         <a class="btn btn-primary" href="#descargar"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>Descargar XFDefrag</a>
         <a class="btn btn-outline" href="#como-funciona">Cómo funciona</a>
@@ -196,7 +196,7 @@
           <p>Cada movimiento queda escrito en un diario:</p>
           <dl>
             <div><dt>En el ordenador</dt><dd>la carpeta <code>.xfdefrag</code> de tu usuario</dd></div>
-            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar. Si no cabe, solo queda el del ordenador</dd></div>
+            <div><dt>En la propia unidad</dt><dd><code>XFDEFRAG.JNL</code>, un archivo oculto que se borra al terminar. En NTFS va dentro del registro de Windows, <code>$LogFile</code>. Si no cabe, solo queda el del ordenador</dd></div>
           </dl>
         </li>
         <li class="flow-cut">
@@ -226,22 +226,23 @@
     <ul class="bento">
       <li class="tile tile-copy">
         <h3>Copia en una pieza</h3>
-        <p>Pon en cola los archivos que quieras y XFDefrag los copia a la unidad uno detrás de otro, cada uno en un solo bloque. Si copias uno solo, puedes elegir su hueco en el mapa. Es útil para imágenes <code>.iso</code> o <code>.img</code> y discos virtuales.</p>
+        <p>Pon en cola los archivos que quieras y XFDefrag los copia a la unidad uno detrás de otro, cada uno en un solo bloque. Si copias uno solo, puedes elegir su hueco en el mapa. Es útil para imágenes <code>.iso</code> o <code>.img</code> y discos virtuales. No está disponible en unidades NTFS.</p>
         <figure><a class="zoom" href="img/app-copia-claro.png"><span class="window"><picture><source type="image/avif" srcset="img/app-copia-claro.avif 1040w, img/app-copia-claro-2x.avif 2080w" sizes="(min-width: 1000px) 620px, 92vw"><source type="image/webp" srcset="img/app-copia-claro.webp 1040w, img/app-copia-claro-2x.webp 2080w" sizes="(min-width: 1000px) 620px, 92vw"><img src="img/app-copia-claro.png" width="1040" height="680" loading="lazy" decoding="async" alt="Cuatro archivos en cola para copiarlos a la unidad, con el sitio donde irá cada uno marcado en el mapa."></picture></span></a><figcaption>Cuatro archivos en cola. El mapa enseña dónde irá cada uno.</figcaption></figure>
       </li>
       <li class="tile tile-formats">
-        <h3>exFAT y FAT32</h3>
-        <p>Funciona con particiones, con discos que tengan una sola partición FAT32 o exFAT y con imágenes de disco. También puedes formatear en cualquiera de los dos, con clústeres de 1 KB a 1 MB (64 KB si no lo cambias). FAT32 llega a 64 KB.</p>
+        <h3>exFAT, FAT32 y NTFS</h3>
+        <p>Funciona con particiones, con discos que tengan una sola partición de esos formatos y con imágenes de disco. También puedes formatear en cualquiera de los tres, con clústeres de 1 KB a 1 MB en exFAT y de hasta 64 KB en FAT32 y NTFS. Si no lo cambias, son de 64 KB, y de 4 KB en NTFS.</p>
         <fieldset class="units">
           <legend class="visually-hidden">Tamaños de clúster al formatear</legend>
           <div class="units-top">
             <div class="units-fs">
               <label><input type="radio" name="units-fs" checked>exFAT</label>
               <label><input type="radio" name="units-fs">FAT32</label>
+              <label><input type="radio" name="units-fs">NTFS</label>
             </div>
             <p class="units-range"><span>De 1 KB a 1 MB</span><span>De 1 KB a 64 KB</span></p>
           </div>
-          <div class="units-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span>1 KB</span><span>64 KB</span><span>1 MB</span></div>
+          <div class="units-scale" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><span>1 KB</span><span>64 KB</span><span>1 MB</span><span>4 KB</span></div>
         </fieldset>
       </li>
       <li class="tile tile-flag">
@@ -295,8 +296,12 @@
         <p>La v1.3.0 es la última versión con CLI. Sigue disponible, pero ya no se actualiza. Los enlaces están en <a href="#cli">CLI (obsoleto)</a>.</p>
       </details>
       <details>
+        <summary>¿Por qué no se desfragmenta mi unidad NTFS?</summary>
+        <p>XFDefrag la analiza, pero no la modifica, si Windows está hibernado en ella, se apagó con el inicio rápido o dejó en ella cambios a medias o puntos de restauración. En cada caso te dice qué hacer. Tras el inicio rápido, por ejemplo, tienes que arrancar Windows y elegir Reiniciar.</p>
+      </details>
+      <details>
         <summary>¿Y las unidades FAT12 o FAT16?</summary>
-        <p>Desde la v1.5, XFDefrag solo trabaja con FAT32 y exFAT. La app no desfragmenta las unidades FAT12 y FAT16, y te dice por qué. Desde la v1.6 puedes formatearlas en FAT32 o exFAT desde la propia app, aunque se borra todo lo que tengan. Si necesitas desfragmentar una sin borrarla, la <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> todavía las admite.</p>
+        <p>Desde la v1.5, XFDefrag no desfragmenta las unidades FAT12 y FAT16, y te dice por qué. Desde la v1.6 puedes formatearlas en otro de los formatos admitidos desde la propia app, aunque se borra todo lo que tengan. Si necesitas desfragmentar una sin borrarla, la <a href="https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0">v1.4.0</a> todavía las admite.</p>
       </details>
     </div>
   </div>

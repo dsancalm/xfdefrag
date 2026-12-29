@@ -34,9 +34,9 @@ single piece.
   FAT16 drives are no longer defragmented. The app says why and can format them.
   [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) still supports them.
 - **Protection against interruptions**: every move is written to a journal before it is made. The
-  journal is kept on the computer and in a hidden file on the drive itself. If the job is interrupted,
-  the files stay intact and **Repair now** leaves the drive clean, also on another computer. Jobs
-  interrupted with v1.3 can be recovered too.
+  journal is kept on the computer and on the drive itself, in a hidden file or, on NTFS, inside the log of
+  Windows. If the job is interrupted, the files stay intact and **Repair now** leaves the drive clean,
+  also on another computer. Jobs interrupted with v1.3 can be recovered too.
 - **Checked copies**: every copy is read back and compared with the original. At the end, the
   structure of the drive is checked.
 - **A plan first**: the work is calculated without writing to the drive and shown for review before

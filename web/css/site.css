@@ -491,18 +491,19 @@ figcaption { min-height: 28px; margin-top: 12px; padding-right: 44px; font-size:
 .dark .tile-copy .window { box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 36px -18px rgb(0 0 0 / 0.8); }
 
 /* The cluster sizes the app formats with, as a staircase: 11 steps from 1 KB
- * to 1 MB, the 64 KB one in green. Choosing FAT32 dims the steps it cannot
+ * to 1 MB, the 64 KB one in green. Choosing FAT32 or NTFS dims the steps they cannot
  * use. No script: the radio buttons drive it through :has(). */
 .units { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; margin: 0; padding: 28px 0 0; border: 0; }
 .units-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.units-fs { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 10px; background: var(--secondary); }
-/* The chosen one has a pill behind it that slides from one to the other. */
+.units-fs { position: relative; display: inline-grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 10px; background: var(--secondary); }
+/* The chosen one has a pill behind it that slides from one to another. */
 .units-fs::before {
-  content: ""; position: absolute; inset: 3px 50% 3px 3px; border: 1px solid transparent; border-radius: 7px;
+  content: ""; position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px) / 3); border: 1px solid transparent; border-radius: 7px;
   background: var(--card) border-box; box-shadow: 0 1px 2px rgb(28 27 25 / 0.14); transition: transform 250ms var(--ease-out);
 }
 .dark .units-fs::before { background-color: color-mix(in srgb, var(--input) 45%, var(--secondary)); box-shadow: none; }
-.units-fs:has(label + label input:checked)::before { transform: translateX(100%); }
+.units-fs:has(label:nth-child(2) input:checked)::before { transform: translateX(100%); }
+.units-fs:has(label:nth-child(3) input:checked)::before { transform: translateX(200%); }
 .units-fs label {
   position: relative; display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px;
   border-radius: 7px; font-size: 0.9375rem; font-weight: 600; color: var(--muted-foreground); cursor: pointer;
@@ -533,6 +534,12 @@ figcaption { min-height: 28px; margin-top: 12px; padding-right: 44px; font-size:
 .units-scale span:nth-of-type(3) { grid-column: 9 / span 3; justify-self: end; }
 .units:has(label + label input:checked) .units-scale i:nth-child(n+8) { opacity: 0.22; }
 .units:has(label + label input:checked) .units-scale span:nth-of-type(3) { opacity: 0.45; }
+/* NTFS starts at 4 KB: the green and the bold move there. */
+.units-scale span:nth-of-type(4) { grid-column: 2 / span 3; justify-self: center; color: var(--foreground); font-weight: 600; opacity: 0; }
+.units:has(label:nth-child(3) input:checked) .units-scale span:nth-of-type(4) { opacity: 1; }
+.units:has(label:nth-child(3) input:checked) .units-scale span:nth-of-type(2) { color: var(--muted-foreground); font-weight: 400; }
+.units:has(label:nth-child(3) input:checked) .units-scale i:nth-child(3) { background: var(--primary); }
+.units:has(label:nth-child(3) input:checked) .units-scale i:nth-child(7) { background: var(--map-used); }
 
 /* The map of the free-space tile takes the height the row leaves it; its
  * intrinsic size is ignored, so drawing it cannot resize the tile. */

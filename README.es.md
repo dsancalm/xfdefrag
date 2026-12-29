@@ -35,9 +35,10 @@ disco virtual, tiene que quedar en una sola pieza.
   formatearlas. La [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) todavía las
   admite.
 - **Protección ante cortes**: cada movimiento se anota en un diario (*journal*) antes de hacerlo. El
-  diario se guarda en el ordenador y en un archivo oculto de la propia unidad. Si se interrumpe el
-  trabajo, los archivos quedan intactos y **Reparar ahora** deja la unidad limpia, también en otro
-  ordenador. Además, se recuperan los trabajos interrumpidos con la v1.3.
+  diario se guarda en el ordenador y en la propia unidad, en un archivo oculto o, en NTFS, dentro del
+  registro de Windows. Si se interrumpe el trabajo, los archivos quedan intactos y **Reparar ahora**
+  deja la unidad limpia, también en otro ordenador. Además, se recuperan los trabajos interrumpidos
+  con la v1.3.
 - **Comprobación de las copias**: cada copia se vuelve a leer y se compara con el original. Al
   terminar, se revisa la estructura de la unidad.
 - **Plan previo**: el trabajo se calcula sin escribir en la unidad y se muestra para su revisión
