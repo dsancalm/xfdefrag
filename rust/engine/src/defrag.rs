@@ -2,7 +2,7 @@
 
 use crate::disk::{disk_drop_cache, disk_read, disk_sync, disk_write, Disk};
 use crate::journal::{journal_log, journal_maybe_checkpoint};
-use crate::ntfs::{ntfs_all_fit, ntfs_prepare, ntfs_spare, ntfs_split};
+use crate::ntfs::{ntfs_all_fit, ntfs_nodes_fit, ntfs_prepare, ntfs_spare, ntfs_split};
 use crate::out::{self, Event};
 use crate::report::{
     ui_cells, ui_phase, ui_redraw, ui_step, ui_target, ui_verified, Step, Target, EV_DONE, EV_READ,
@@ -1157,17 +1157,7 @@ fn whole_fits(v: &mut Vol, ni: u32, start: u32) -> i32 {
         return MV_OK;
     }
     to.push((ni, start));
-    for (o, dst) in to {
-        if out::stopped() {
-            return MV_STOPPED;
-        }
-        let parts = ntfs_split(v, o, 0, v.nodes[o as usize].nclusters);
-        let r = ntfs_all_fit(v, o, &parts, dst);
-        if r != MV_OK {
-            return r;
-        }
-    }
-    MV_OK
+    ntfs_nodes_fit(v, &to)
 }
 
 /// Makes file ni contiguous in the cheapest window, if there is one.

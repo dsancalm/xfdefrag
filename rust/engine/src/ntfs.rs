@@ -13,11 +13,12 @@
 //! it.
 
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 
-use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK};
+use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK, MV_STOPPED};
 use crate::disk::{disk_in_use, disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
-use crate::out::errcode;
+use crate::out::{errcode, stopped};
 use crate::util::{bit_set, rd16, rd32, rd64, sanitize_display, utf16_to_utf8, wr16, wr32, Owners};
 use crate::vol::{
     boot_parse, cl_busy, cl_off, commit_add_span, node_append, node_new, node_path, vol_free_count,
@@ -1429,7 +1430,42 @@ fn changed_record(v: &Vol, ni: u32) -> i32 {
 /// Whether all the `parts` of node `ni` (`ntfs_split`) can go to the clusters
 /// from `dst` on: those in the same record share its room. As `ntfs_prepare`.
 pub fn ntfs_all_fit(v: &mut Vol, ni: u32, parts: &[(u32, u32)], dst: u32) -> i32 {
-    let mut records: HashMap<u32, Vec<u8>> = HashMap::new();
+    parts_fit(v, ni, parts, dst, &mut HashMap::new())
+}
+
+/// The same for whole nodes, moved one after another: `to` has each node and its
+/// first cluster. MV_STOPPED if a stop was requested.
+pub fn ntfs_nodes_fit(v: &mut Vol, to: &[(u32, u32)]) -> i32 {
+    // two streams of a file can share a record: only those records are kept
+    let (mut seen, mut shared) = (HashSet::new(), HashSet::new());
+    for p in to.iter().flat_map(|t| &v.nt.pieces[t.0 as usize]) {
+        if !seen.insert(p.rec) {
+            shared.insert(p.rec);
+        }
+    }
+    let mut records = HashMap::new();
+    for &(ni, dst) in to {
+        if stopped() {
+            return MV_STOPPED;
+        }
+        let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
+        let r = parts_fit(v, ni, &parts, dst, &mut records);
+        if r != MV_OK {
+            return r;
+        }
+        records.retain(|no, _| shared.contains(no));
+    }
+    MV_OK
+}
+
+/// `ntfs_all_fit`, with the `records` that were already changed.
+fn parts_fit(
+    v: &mut Vol,
+    ni: u32,
+    parts: &[(u32, u32)],
+    dst: u32,
+    records: &mut HashMap<u32, Vec<u8>>,
+) -> i32 {
     for &(l, k) in parts {
         let no = piece_of(v, ni, l).rec;
         let r = match records.entry(no) {
@@ -2342,30 +2378,35 @@ pub(crate) mod tests {
             one("next", 38000, 38600),
             one("wall4", 38600, 40955),
         ];
+        let short = |l| vec![at(l, 1), hole(5), at(l + 1, 1), hole(200), at(l + 2, 1)];
         let other = vec![
-            file(
-                "full",
-                vec![at(31520, 1), hole(5), at(31521, 1), hole(200), at(31522, 1)],
-            ),
-            file("holes", vec![at(33000, 261), hole(5), at(33400, 261)]),
+            TestFile {
+                name: "full",
+                streams: vec![("", short(31520)), ("more", short(31523))],
+            },
+            file("holes", vec![at(33000, 263), hole(5), at(33400, 263)]),
             one("wall0", 2717, 31000),
             // 500 free
             one("next", 31500, 31520),
-            one("wall1", 31523, 33000),
-            one("wall2", 33261, 33400),
-            one("wall3", 33661, 39000),
+            one("wall1", 31526, 33000),
+            one("wall2", 33263, 33400),
+            one("wall3", 33663, 39000),
             // 30 free
             one("wall4", 39030, 40955),
         ];
-        for (all, full) in [
-            (&itself, true),
-            (&itself, false),
-            (&other, true),
-            (&other, false),
+        for (all, room) in [
+            (&itself, Some(0)),
+            (&itself, None),
+            (&other, Some(0)),
+            // for one of its two streams, but not for both
+            (&other, Some(8)),
+            (&other, None),
         ] {
             let mut img = volume(40 << 20, 512, 1024, all);
-            if full {
-                patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
+            if let Some(room) = room {
+                patch(&mut img, 32, AT_DATA, |r, _| {
+                    wr32(&mut r[24..], 1024 - room)
+                });
             }
             let p = save("nothing", &img);
             let before = places_of(&p);
@@ -2377,7 +2418,7 @@ pub(crate) mod tests {
             assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
             drop(v);
             let after = places_of(&p);
-            if full {
+            if room.is_some() {
                 assert_eq!(after, before);
             } else {
                 assert!(after.iter().all(|f| f.1.len() == 1), "{after:?}");
