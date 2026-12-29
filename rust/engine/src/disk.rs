@@ -63,6 +63,8 @@ pub struct Disk {
     crash_torn: bool,
     /// Testing: data read back differs from what was written.
     corrupt_readback: bool,
+    /// Windows: the image opened again, to read it without the cache.
+    pub media: Option<File>,
     /// The read in progress has to come from the media (disk_read_back).
     from_media: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
@@ -98,6 +100,7 @@ impl Default for Disk {
             nwrites: 0,
             crash_torn: false,
             corrupt_readback: false,
+            media: None,
             from_media: false,
             fail_read_at: -1,
             fail_write_at: -1,
@@ -245,8 +248,9 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
             None => return -1,
         }
     } else {
-        match plat::plat_open(d, mode).and_then(|f| plat::plat_lock_image(d, f, mode)) {
-            Ok(f) => d.fd = Some(f),
+        let open = plat::plat_open(d, mode).and_then(|f| plat::plat_lock_image(d, f, mode));
+        match open.and_then(|f| Ok((f, plat::plat_open_media(d)?))) {
+            Ok((f, media)) => (d.fd, d.media) = (Some(f), media),
             Err(e) => {
                 let e = errno_of(&e);
                 errcode(if e == libc::EACCES || e == libc::EPERM {
@@ -302,7 +306,7 @@ pub fn disk_open(d: &mut Disk, spec: &str, mode: i32) -> i32 {
 /// `disk_close`: release the device (the rest of `d` stays as it was).
 pub fn disk_close(d: &mut Disk) {
     plat::plat_close(d);
-    d.fd = None;
+    (d.fd, d.media) = (None, None);
     d.bounce = AlignedBuf::default();
 }
 

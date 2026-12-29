@@ -22,9 +22,9 @@ use windows_sys::Win32::Foundation::{
     DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_BUSY, ERROR_DISK_CORRUPT,
     ERROR_DISK_FULL, ERROR_FILE_CORRUPT, ERROR_FILE_ENCRYPTED, ERROR_FILE_NOT_FOUND,
     ERROR_HANDLE_DISK_FULL, ERROR_INVALID_DRIVE, ERROR_INVALID_FUNCTION, ERROR_INVALID_NAME,
-    ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
-    ERROR_UNRECOGNIZED_VOLUME, ERROR_WRITE_PROTECT, GENERIC_READ, GENERIC_WRITE,
-    INVALID_HANDLE_VALUE,
+    ERROR_INVALID_PARAMETER, ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_NOT_SUPPORTED,
+    ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_UNRECOGNIZED_VOLUME, ERROR_WRITE_PROTECT,
+    GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Globalization::{CompareStringOrdinal, CSTR_EQUAL};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -554,19 +554,47 @@ pub fn plat_write_out(_f: &File, _abs: u64, _len: u64) -> Result<()> {
 /// images, see plat_read_media.
 pub fn plat_drop_cache(_d: &Disk, _off: u64, _len: u64) {}
 
-/// Reads part of an image from the disk that holds it. Windows writes there
-/// first what it still has in its cache. None, for the usual read: a volume, or
+/// The image to write on, opened again to read back what was written. It is not
+/// opened later, because its path may be another file by then. None: a volume, or
 /// a file system that has no unbuffered files.
-pub fn plat_read_media(d: &Disk, buf: &mut [u8], off: u64) -> Option<Result<()>> {
-    if d.is_dev {
-        return None;
+pub fn plat_open_media(d: &Disk) -> Result<Option<File>> {
+    if d.is_dev || !d.writable {
+        return Ok(None);
     }
     let f = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_NO_BUFFERING)
-        .open(&d.path)
-        .ok()?;
+        .open(&d.path);
+    match f {
+        Err(e) if no_unbuffered(&e) => Ok(None),
+        f => f.map(Some),
+    }
+}
+
+/// What a file system says if it has no unbuffered files, or none for sectors of
+/// up to ALIGN bytes.
+fn no_unbuffered(e: &Error) -> bool {
+    let e = e.raw_os_error().unwrap_or(0) as u32;
+    [
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+        ERROR_INVALID_FUNCTION,
+    ]
+    .contains(&e)
+}
+
+/// Reads part of an image from the disk that holds it. Windows writes there
+/// first what it still has in its cache. None, for the usual read: see
+/// plat_open_media.
+pub fn plat_read_media(d: &Disk, buf: &mut [u8], off: u64) -> Option<Result<()>> {
+    match read_unbuffered(d.media.as_ref()?, buf, off) {
+        Err(e) if no_unbuffered(&e) => None,
+        r => Some(r),
+    }
+}
+
+fn read_unbuffered(f: &File, buf: &mut [u8], off: u64) -> Result<()> {
     // whole sectors, whatever their size; the last read may end with the file
     let from = off / ALIGN as u64 * ALIGN as u64;
     let skip = (off - from) as usize;
@@ -574,14 +602,13 @@ pub fn plat_read_media(d: &Disk, buf: &mut [u8], off: u64) -> Option<Result<()>>
     let mut b = AlignedBuf::new(need.next_multiple_of(ALIGN));
     let mut n = 0;
     while n < need {
-        match f.seek_read(&mut b.as_mut_slice()[n..], from + n as u64) {
-            Ok(0) => return Some(Err(ErrorKind::UnexpectedEof.into())),
-            Ok(r) => n += r,
-            Err(e) => return Some(Err(e)),
+        match f.seek_read(&mut b.as_mut_slice()[n..], from + n as u64)? {
+            0 => return Err(ErrorKind::UnexpectedEof.into()),
+            r => n += r,
         }
     }
     buf.copy_from_slice(&b.as_slice()[skip..need]);
-    Some(Ok(()))
+    Ok(())
 }
 
 /// `plat_fsync_file`: durable fsync (the journal).
@@ -1031,8 +1058,13 @@ mod tests {
         std::fs::write(&p, &want).unwrap();
         let mut d = Disk::default();
         d.path = p.to_string_lossy().into();
+        d.writable = true;
         let f = plat_open(&d, DISK_RW).unwrap();
+        d.media = plat_open_media(&d).unwrap();
         plat_write_at(&f, &[9; 1024], 9216).unwrap(); // in the cache
+                                                      // it is the same file, whatever is now at its path
+        std::fs::rename(&p, p.with_extension("old")).unwrap();
+        std::fs::write(&p, [0; 10240]).unwrap();
         want[9216..].fill(9);
         for (off, len) in [(0, 4096), (512, 9728), (9728, 512)] {
             let mut got = vec![0; len];
@@ -1041,10 +1073,8 @@ mod tests {
         }
         let past = plat_read_media(&d, &mut [0; 1024], 9728).unwrap();
         assert_eq!(past.unwrap_err().kind(), ErrorKind::UnexpectedEof);
-        drop(f);
+        drop((f, d.media));
+        std::fs::remove_file(p.with_extension("old")).unwrap();
         std::fs::remove_file(&p).unwrap();
-        d.path = "E:".into();
-        d.is_dev = true;
-        assert!(plat_read_media(&d, &mut [0; 512], 0).is_none());
     }
 }
