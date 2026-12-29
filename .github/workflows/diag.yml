@@ -1,0 +1,70 @@
+# temporary: why the window does not close
+name: Diag
+on:
+  push:
+    branches: [claude/project-thread-hkr6ni]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0    # v2.9.3
+        with:
+          workspaces: gui
+          shared-key: diag
+      - run: |
+          python - <<'P'
+          p='src/main.rs'; s=open(p,encoding='utf8').read()
+          s=s.replace("    if working && !quitting {", "    eprintln!(\"close working={working} quitting={quitting}\");\n    if working && !quitting {",1)
+          s=s.replace("    let _ = win.hide();\n", "    let r = win.hide();\n    eprintln!(\"hidden {r:?}\");\n",1)
+          s=s.replace("    slint::run_event_loop_until_quit()\n", "    let r = slint::run_event_loop_until_quit();\n    eprintln!(\"loop over\");\n    r\n",1)
+          open(p,'w',encoding='utf8').write(s)
+          p='src/system.rs'; s=open(p,encoding='utf8').read()
+          s=s.replace("            st.let_go();\n            let _ = slint::quit", "            eprintln!(\"letting go\");\n            st.let_go();\n            eprintln!(\"let go\");\n            let _ = slint::quit",1)
+          open(p,'w',encoding='utf8').write(s)
+          p='src/windows.rs'; s=open(p,encoding='utf8').read()
+          s=s.replace("    if what == WM_ENDSESSION", "    if what == 0x10 || what == 0x112 || what == 0x18 { eprintln!(\"message {what:x} {w:x}\"); }\n    if what == WM_ENDSESSION",1)
+          open(p,'w',encoding='utf8').write(s)
+          P
+          git diff --stat
+          cargo build --locked
+          python -X utf8 ../tests/windows.py window 'D:\xfdefrag'
+          sed '/^# The user signs out/,$d' tests/window.ps1 | sed 's/-PassThru$/-PassThru -RedirectStandardError "$Out\\err.txt"/' > tests/diag.ps1
+          cat >> tests/diag.ps1 <<'P'
+          Add-Type -Namespace Win -Name Msg -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);'
+          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
+          "cdb: $cdb" | Out-Host
+          for ($n = 0; $n -lt 8; $n++) {
+              Start-App
+              Press 'LAB'
+              Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+              if ($n % 2) {
+                  Start-Sleep 1; Press 'Drives'; Wait-For 'the drive' { Free } | Out-Null
+                  Wait-For 'the list' { Find 'LAB' } | Out-Null
+                  Press 'LAB'
+                  Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
+              }
+              if ($n -ge 4) { Start-Sleep 2 }
+              $h = [IntPtr] $win.Current.NativeWindowHandle
+              "== $n posted: $([Win.Msg]::PostMessageW($h, 0x112, 0xF060, 0)) to $h" | Out-Host
+              $ended = $proc.WaitForExit(8000)
+              "== $n ended: $ended" | Out-Host
+              if (-not $ended) {
+                  "visible $([Win.Msg]::IsWindowVisible($h)) hung $([Win.Msg]::IsHungAppWindow($h))" | Out-Host
+                  if ($cdb) { & $cdb -pv -p $proc.Id -y (Split-Path (Resolve-Path $App)) -c '~*kc 40; q' | Out-Host }
+                  Save-Window "diag-$n"
+                  $proc.Kill(); $proc.WaitForExit()
+              }
+              Get-Content "$Out\err.txt" | Out-Host
+          }
+          P
+          pwsh tests/diag.ps1 -App target/debug/xfdefrag-gui.exe -Out 'D:\window'
