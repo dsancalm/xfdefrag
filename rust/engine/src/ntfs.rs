@@ -1434,8 +1434,9 @@ pub fn ntfs_all_fit(v: &mut Vol, ni: u32, parts: &[(u32, u32)], dst: u32) -> i32
 }
 
 /// The same for whole nodes, moved one after another: `to` has each node and its
-/// first cluster. MV_STOPPED if a stop was requested.
-pub fn ntfs_nodes_fit(v: &mut Vol, to: &[(u32, u32)]) -> i32 {
+/// first cluster. The second value is the node that does not fit. MV_STOPPED if a
+/// stop was requested.
+pub fn ntfs_nodes_fit(v: &mut Vol, to: &[(u32, u32)]) -> (i32, u32) {
     // two streams of a file can share a record: only those records are kept
     let (mut seen, mut shared) = (HashSet::new(), HashSet::new());
     for p in to.iter().flat_map(|t| &v.nt.pieces[t.0 as usize]) {
@@ -1446,16 +1447,39 @@ pub fn ntfs_nodes_fit(v: &mut Vol, to: &[(u32, u32)]) -> i32 {
     let mut records = HashMap::new();
     for &(ni, dst) in to {
         if stopped() {
-            return MV_STOPPED;
+            return (MV_STOPPED, ni);
         }
         let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
         let r = parts_fit(v, ni, &parts, dst, &mut records);
         if r != MV_OK {
-            return r;
+            return (r, ni);
         }
         records.retain(|no, _| shared.contains(no));
     }
-    MV_OK
+    (MV_OK, 0)
+}
+
+/// Whether nodes `a` and `b`, two streams of a file, have a record in common.
+pub fn ntfs_same_record(v: &Vol, a: u32, b: u32) -> bool {
+    let (a, b) = (&v.nt.pieces[a as usize], &v.nt.pieces[b as usize]);
+    a.iter().any(|p| b.iter().any(|q| p.rec == q.rec))
+}
+
+/// The first cluster, up to `end`, that is too far for the whole of node `ni`: in
+/// one piece, its list of runs only grows with the bytes that its place takes. Or
+/// MV_ERR (reported).
+pub fn ntfs_too_far(v: &mut Vol, ni: u32, end: u32) -> Result<u32, i32> {
+    let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
+    let (mut lo, mut hi) = (2, end);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        match ntfs_all_fit(v, ni, &parts, mid) {
+            MV_OK => lo = mid + 1,
+            MV_NOSPACE => hi = mid,
+            r => return Err(r),
+        }
+    }
+    Ok(lo)
 }
 
 /// `ntfs_all_fit`, with the `records` that were already changed.
@@ -2394,6 +2418,32 @@ pub(crate) mod tests {
             // 30 free
             one("wall4", 39030, 40955),
         ];
+        // the window starts at 32780, in the middle of the other stream; both
+        // lists of runs end where one more byte takes eight
+        let long = vec![
+            at(31000, 130),
+            hole(200),
+            at(31500, 30),
+            hole(200),
+            at(31540, 30),
+            hole(5),
+            at(31580, 20),
+        ];
+        let both = vec![
+            TestFile {
+                name: "both",
+                streams: vec![("", long), ("more", vec![at(32760, 30), hole(200)])],
+            },
+            one("wall0", 2717, 31000),
+            one("wall1", 31130, 31500),
+            one("wall2", 31530, 31540),
+            one("wall5", 31570, 31580),
+            one("wall6", 31600, 32760),
+            // 200 free
+            one("wall3", 32990, 39000),
+            // 30 free
+            one("wall4", 39030, 40955),
+        ];
         for (all, room) in [
             (&itself, Some(0)),
             (&itself, None),
@@ -2401,6 +2451,8 @@ pub(crate) mod tests {
             // for one of its two streams, but not for both
             (&other, Some(8)),
             (&other, None),
+            (&both, Some(8)),
+            (&both, None),
         ] {
             let mut img = volume(40 << 20, 512, 1024, all);
             if let Some(room) = room {
