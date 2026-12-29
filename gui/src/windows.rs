@@ -52,7 +52,8 @@ use crate::system::AppState;
 
 /// Windows takes the libraries of the program only from System32, never from the
 /// folder it is in. It runs from Downloads, and a copy of it is started as an
-/// administrator. The linker of MinGW looks for this name since binutils 2.45.
+/// administrator. The linker of MinGW looks for this name since binutils 2.45, and
+/// build.rs asks Microsoft's for the same.
 #[cfg(target_env = "gnu")]
 mod load_config {
     use windows_sys::Win32::System::Diagnostics::Debug::IMAGE_LOAD_CONFIG_DIRECTORY64 as Config;
@@ -440,6 +441,22 @@ pub fn tell(text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An old linker leaves `load_config` out without a word, and then a library
+    /// that somebody left in Downloads would run as an administrator.
+    #[test]
+    fn windows_does_not_take_libraries_from_the_folder_of_the_program() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        // SAFETY: Windows has loaded these headers of the running program, and
+        // this is where the PE format puts them.
+        unsafe {
+            let program = GetModuleHandleW(std::ptr::null()).cast::<u8>().cast_const();
+            let at = |i: u32| program.add(i as usize).cast::<u32>().read_unaligned();
+            let config = at(at(0x3c) + 24 + 112 + 10 * 8);
+            assert_ne!(config, 0, "the linker is older than binutils 2.45");
+            assert_eq!(at(config + 76) >> 16, 0x800); // DependentLoadFlags
+        }
+    }
 
     #[test]
     fn a_drive_not_held_is_not_open() {

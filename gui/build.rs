@@ -35,6 +35,10 @@ fn main() {
             .set_manifest_file("windows.manifest")
             .compile()
             .unwrap();
+        // with the compiler of Microsoft, for `load_config` in src/windows.rs
+        if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc" {
+            println!("cargo::rustc-link-arg=/DEPENDENTLOADFLAG:0x800");
+        }
     }
 
     println!("cargo::rerun-if-changed=windows.manifest");
