@@ -13,11 +13,12 @@
 //! it.
 
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 
-use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK};
+use crate::defrag::{MV_ERR, MV_NOSPACE, MV_OK, MV_STOPPED};
 use crate::disk::{disk_in_use, disk_read, disk_read_quiet, disk_sync, disk_write, Disk};
 use crate::errmsg;
-use crate::out::errcode;
+use crate::out::{errcode, stopped};
 use crate::util::{bit_set, rd16, rd32, rd64, sanitize_display, utf16_to_utf8, wr16, wr32, Owners};
 use crate::vol::{
     boot_parse, cl_busy, cl_off, commit_add_span, node_append, node_new, node_path, vol_free_count,
@@ -1429,7 +1430,69 @@ fn changed_record(v: &Vol, ni: u32) -> i32 {
 /// Whether all the `parts` of node `ni` (`ntfs_split`) can go to the clusters
 /// from `dst` on: those in the same record share its room. As `ntfs_prepare`.
 pub fn ntfs_all_fit(v: &mut Vol, ni: u32, parts: &[(u32, u32)], dst: u32) -> i32 {
-    let mut records: HashMap<u32, Vec<u8>> = HashMap::new();
+    parts_fit(v, ni, parts, dst, &mut HashMap::new())
+}
+
+/// The same for whole nodes, moved one after another: `to` has each node and its
+/// first cluster. The second value is the node that does not fit. MV_STOPPED if a
+/// stop was requested.
+pub fn ntfs_nodes_fit(v: &mut Vol, to: &[(u32, u32)]) -> (i32, u32) {
+    // two streams of a file can share a record: only those records are kept
+    let (mut seen, mut shared) = (HashSet::new(), HashSet::new());
+    for p in to.iter().flat_map(|t| &v.nt.pieces[t.0 as usize]) {
+        if !seen.insert(p.rec) {
+            shared.insert(p.rec);
+        }
+    }
+    let mut records = HashMap::new();
+    for &(ni, dst) in to {
+        if stopped() {
+            return (MV_STOPPED, ni);
+        }
+        let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
+        let r = parts_fit(v, ni, &parts, dst, &mut records);
+        if r != MV_OK {
+            return (r, ni);
+        }
+        records.retain(|no, _| shared.contains(no));
+    }
+    (MV_OK, 0)
+}
+
+/// Whether nodes `a` and `b`, two streams of a file, have a record in common.
+pub fn ntfs_same_record(v: &Vol, a: u32, b: u32) -> bool {
+    let (a, b) = (&v.nt.pieces[a as usize], &v.nt.pieces[b as usize]);
+    a.iter().any(|p| b.iter().any(|q| p.rec == q.rec))
+}
+
+/// The first cluster, up to `end`, that is too far for the whole of node `ni`: in
+/// one piece, its list of runs only grows with the bytes that its place takes. Or
+/// MV_ERR (reported), or MV_STOPPED.
+pub fn ntfs_too_far(v: &mut Vol, ni: u32, end: u32) -> Result<u32, i32> {
+    let parts = ntfs_split(v, ni, 0, v.nodes[ni as usize].nclusters);
+    let (mut lo, mut hi) = (2, end);
+    while lo < hi {
+        if stopped() {
+            return Err(MV_STOPPED);
+        }
+        let mid = lo + (hi - lo) / 2;
+        match ntfs_all_fit(v, ni, &parts, mid) {
+            MV_OK => lo = mid + 1,
+            MV_NOSPACE => hi = mid,
+            r => return Err(r),
+        }
+    }
+    Ok(lo)
+}
+
+/// `ntfs_all_fit`, with the `records` that were already changed.
+fn parts_fit(
+    v: &mut Vol,
+    ni: u32,
+    parts: &[(u32, u32)],
+    dst: u32,
+    records: &mut HashMap<u32, Vec<u8>>,
+) -> i32 {
     for &(l, k) in parts {
         let no = piece_of(v, ni, l).rec;
         let r = match records.entry(no) {
@@ -2313,6 +2376,159 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn nothing_leaves_its_place_for_a_file_that_cannot_take_it() {
+        // Past cluster 32767 a run takes one more byte. A full record has no room
+        // for it, be it the one of the sparse file, whose only window is there, or
+        // the one of a file in the way, whose only other place is there.
+        let file = |name, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let one = |name, from, to: u64| file(name, vec![(Some(from), to - from)]);
+        let (at, hole) = (|l, n| (Some(l), n), |n| (None, n));
+        let itself = vec![
+            file(
+                "holes",
+                vec![
+                    at(32000, 100),
+                    hole(5),
+                    at(32110, 20),
+                    hole(5),
+                    at(32140, 1000),
+                ],
+            ),
+            one("wall0", 3500, 32000),
+            one("wall1", 32100, 32110),
+            one("wall2", 32130, 32140),
+            one("wall3", 33140, 37000),
+            // 1000 free
+            one("next", 38000, 38600),
+            one("wall4", 38600, 40955),
+        ];
+        let short = |l| vec![at(l, 1), hole(5), at(l + 1, 1), hole(200), at(l + 2, 1)];
+        let other = vec![
+            TestFile {
+                name: "full",
+                streams: vec![("", short(31520)), ("more", short(31523))],
+            },
+            file("holes", vec![at(33000, 263), hole(5), at(33400, 263)]),
+            one("wall0", 2717, 31000),
+            // 500 free
+            one("next", 31500, 31520),
+            one("wall1", 31526, 33000),
+            one("wall2", 33263, 33400),
+            one("wall3", 33663, 39000),
+            // 30 free
+            one("wall4", 39030, 40955),
+        ];
+        // the window starts at 32780, in the middle of the other stream; both
+        // lists of runs end where one more byte takes eight
+        let long = vec![
+            at(31000, 130),
+            hole(200),
+            at(31500, 30),
+            hole(200),
+            at(31540, 30),
+            hole(5),
+            at(31580, 20),
+        ];
+        let both = vec![
+            TestFile {
+                name: "both",
+                streams: vec![("", long), ("more", vec![at(32760, 30), hole(200)])],
+            },
+            one("wall0", 2717, 31000),
+            one("wall1", 31130, 31500),
+            one("wall2", 31530, 31540),
+            one("wall5", 31570, 31580),
+            one("wall6", 31600, 32760),
+            // 200 free
+            one("wall3", 32990, 39000),
+            // 30 free
+            one("wall4", 39030, 40955),
+        ];
+        for (all, room) in [
+            (&itself, Some(0)),
+            (&itself, None),
+            (&other, Some(0)),
+            // for one of its two streams, but not for both
+            (&other, Some(8)),
+            (&other, None),
+            (&both, Some(8)),
+            (&both, None),
+        ] {
+            let mut img = volume(40 << 20, 512, 1024, all);
+            if let Some(room) = room {
+                patch(&mut img, 32, AT_DATA, |r, _| {
+                    wr32(&mut r[24..], 1024 - room)
+                });
+            }
+            let p = save("nothing", &img);
+            let before = places_of(&p);
+            let mut v = open(&p);
+            let o = crate::defrag::DfOpts {
+                consolidate: false,
+                only_selected: false,
+            };
+            assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+            drop(v);
+            let after = places_of(&p);
+            if room.is_some() {
+                assert_eq!(after, before);
+            } else {
+                assert!(after.iter().all(|f| f.1.len() == 1), "{after:?}");
+            }
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_full_record_does_not_hide_the_gap_that_it_can_take() {
+        // The smallest gaps are all past cluster 32767, where the list of runs
+        // takes one more byte. There are many, and the last one to try is not.
+        let file = |name: &'static str, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let mut all = vec![
+            file(
+                "holes",
+                vec![
+                    (Some(32000), 1),
+                    (None, 5),
+                    (Some(32010), 1),
+                    (None, 200),
+                    (Some(32020), 1),
+                ],
+            ),
+            // 5 free
+            file("wall0", vec![(Some(2722), 32000 - 2722)]),
+            file("wall1", vec![(Some(32001), 9)]),
+            file("wall2", vec![(Some(32011), 9)]),
+            file("wall3", vec![(Some(32021), 979)]),
+        ];
+        for i in 0..40 {
+            // 3 free before each
+            let at = 33003 + i * 100;
+            let to = if i == 39 { 40955 } else { at + 97 };
+            let name = Box::leak(format!("far{i}").into_boxed_str());
+            all.push(file(name, vec![(Some(at), to - at)]));
+        }
+        let mut img = volume(40 << 20, 512, 1024, &all);
+        patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
+        let p = save("hidden", &img);
+        let mut v = open(&p);
+        let o = crate::defrag::DfOpts {
+            consolidate: false,
+            only_selected: false,
+        };
+        assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+        let holes = &v.nodes[node(&v, "holes") as usize].ext;
+        assert_eq!((holes.len(), holes[0].pstart), (1, 2717 + 2));
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
     fn a_window_whose_file_does_not_fit_elsewhere_is_left_for_another() {
         // The smallest gap where the file in the way fits is past cluster
         // 32767, which takes one more byte, and its record is full. There is
@@ -2346,6 +2562,43 @@ pub(crate) mod tests {
         let after = places_of(&p);
         assert_eq!(after[0], before[0], "full.bin");
         assert_eq!(after[1].1.len(), 1, "target.bin");
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_sparse_file_goes_where_what_is_in_the_way_has_another_place() {
+        // It only moves whole. Next to the first gap is the cheapest window, but
+        // the file there has no other place. The two next to the second one do.
+        let file = |name, runs| TestFile {
+            name,
+            streams: vec![("", runs)],
+        };
+        let one = |name, from, to: u64| file(name, vec![(Some(from), to - from)]);
+        let all = [
+            one("wall0", 680, 1200),
+            file("holes", vec![(Some(1200), 5), (None, 3), (Some(2000), 5)]),
+            one("wall1", 1205, 2000),
+            one("wall2", 2005, 2500),
+            // 6 free
+            one("stays", 2506, 2511),
+            one("wall3", 2511, 3000),
+            // 4 free
+            one("goes1", 3004, 3007),
+            one("goes2", 3007, 3010),
+            one("wall4", 3010, 4095),
+        ];
+        let p = save("place", &volume(16 << 20, 512, UNIT, &all));
+        let mut v = open(&p);
+        let stays = node(&v, "stays") as usize;
+        let before = v.nodes[stays].ext.clone();
+        let o = crate::defrag::DfOpts {
+            consolidate: false,
+            only_selected: false,
+        };
+        assert_eq!(crate::defrag::defrag_run(&mut v, &o), MV_OK);
+        let left: Vec<_> = v.nodes.iter().filter(|n| n.ext.len() > 1).collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(v.nodes[stays].ext, before);
         std::fs::remove_file(&p).unwrap();
     }
 
