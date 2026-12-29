@@ -2314,22 +2314,24 @@ pub(crate) mod tests {
 
     #[test]
     fn nothing_leaves_its_place_for_a_file_that_cannot_take_it() {
-        // The only window is past cluster 32767, which takes one more byte, and
-        // the record of the sparse file is full.
+        // Past cluster 32767 a run takes one more byte. A full record has no room
+        // for it, be it the one of the sparse file, whose only window is there, or
+        // the one of a file in the way, whose only other place is there.
         let file = |name, runs| TestFile {
             name,
             streams: vec![("", runs)],
         };
         let one = |name, from, to: u64| file(name, vec![(Some(from), to - from)]);
-        let all = [
+        let (at, hole) = (|l, n| (Some(l), n), |n| (None, n));
+        let itself = vec![
             file(
                 "holes",
                 vec![
-                    (Some(32000), 100),
-                    (None, 5),
-                    (Some(32110), 20),
-                    (None, 5),
-                    (Some(32140), 1000),
+                    at(32000, 100),
+                    hole(5),
+                    at(32110, 20),
+                    hole(5),
+                    at(32140, 1000),
                 ],
             ),
             one("wall0", 3500, 32000),
@@ -2340,8 +2342,28 @@ pub(crate) mod tests {
             one("next", 38000, 38600),
             one("wall4", 38600, 40955),
         ];
-        for full in [true, false] {
-            let mut img = volume(40 << 20, 512, 1024, &all);
+        let other = vec![
+            file(
+                "full",
+                vec![at(31520, 1), hole(5), at(31521, 1), hole(200), at(31522, 1)],
+            ),
+            file("holes", vec![at(33000, 261), hole(5), at(33400, 261)]),
+            one("wall0", 2717, 31000),
+            // 500 free
+            one("next", 31500, 31520),
+            one("wall1", 31523, 33000),
+            one("wall2", 33261, 33400),
+            one("wall3", 33661, 39000),
+            // 30 free
+            one("wall4", 39030, 40955),
+        ];
+        for (all, full) in [
+            (&itself, true),
+            (&itself, false),
+            (&other, true),
+            (&other, false),
+        ] {
+            let mut img = volume(40 << 20, 512, 1024, all);
             if full {
                 patch(&mut img, 32, AT_DATA, |r, _| wr32(&mut r[24..], 1024));
             }
@@ -2358,7 +2380,7 @@ pub(crate) mod tests {
             if full {
                 assert_eq!(after, before);
             } else {
-                assert_eq!(after[0].1.len(), 1, "{after:?}");
+                assert!(after.iter().all(|f| f.1.len() == 1), "{after:?}");
             }
             std::fs::remove_file(&p).unwrap();
         }

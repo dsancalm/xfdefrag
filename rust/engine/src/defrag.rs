@@ -17,6 +17,7 @@ use crate::vol::{
     OWNER_NONE,
 };
 use crate::{errmsg, vmsg, warnmsg};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -736,38 +737,41 @@ fn best_window(p: &mut Planner, v: &Vol, ni: u32) -> Option<u32> {
     (best != INF).then_some(bs)
 }
 
-/// Whether there is room outside window [s, s+n) for each of the files in it,
-/// which are in one piece. A file that can only move whole vacates nothing until
-/// they are all out.
-fn all_fit_outside(v: &Vol, s: u32, n: u32) -> bool {
+/// Where each of the files in window [s, s+n), which are in one piece, would go,
+/// as (node, cluster); None if there is no room outside for one of them. A file
+/// that can only move whole vacates nothing until they are all out.
+fn all_outside(v: &Vol, s: u32, n: u32) -> Option<Vec<(u32, u32)>> {
     let end = s + n;
-    // as (start, end)
-    let mut gaps: Vec<(u32, u32)> = free_runs(v)
+    // as (length, start): the first one that fits is the one of pick_outside
+    let mut gaps: BTreeSet<(u32, u32)> = free_runs(v)
         .iter()
         .map(|r| (r.start, r.start + r.len))
         .flat_map(|(a, b)| [(a, b.min(s)), (a.max(end), b)])
         .filter(|(a, b)| a < b)
+        .map(|(a, b)| (b - a, a))
         .collect();
+    let mut to = Vec::new();
     let mut c = s;
     loop {
         c = find_bit(&v.busy, c - 2, end - 2, true) + 2;
         if c >= end {
-            return true;
+            return Some(to);
         }
-        let g = &v.nodes[v.owner[(c - 2) as usize] as usize];
+        let o = v.owner[(c - 2) as usize];
+        let g = &v.nodes[o as usize];
         let (at, gn) = (g.ext[0].pstart, g.nclusters);
-        // the best fit, as pick_outside
-        let fits = gaps.iter_mut().filter(|(a, b)| b - a >= gn);
-        let Some(gap) = fits.min_by_key(|(a, b)| b - a) else {
-            return false;
-        };
-        gap.0 += gn;
+        let gap = *gaps.range((gn, 0)..).next()?;
+        gaps.remove(&gap);
+        to.push((o, gap.1));
+        if gap.0 > gn {
+            gaps.insert((gap.0 - gn, gap.1 + gn));
+        }
         // what it had before the window is free for the next ones
         if at < s {
-            match gaps.iter_mut().find(|g| g.1 == at) {
-                Some(g) => g.1 = s,
-                None => gaps.push((at, s)),
-            }
+            let before = gaps.iter().find(|g| g.0 + g.1 == at).copied();
+            let from = before.map_or(at, |g| g.1);
+            before.map(|g| gaps.remove(&g));
+            gaps.insert((s - from, from));
         }
         c = at + gn;
     }
@@ -1140,17 +1144,30 @@ pub fn rehearse(v: &Vol, target: Option<Target>, step: &Step) -> (Option<(u64, u
 }
 
 /// Whether file ni, which can only move whole, can go to the window that starts at
-/// `start`. Nothing is moved out of it before that is known.
+/// `start`: there is room elsewhere for what is there, and in the records for the
+/// new lists of runs. Nothing is moved before that is known.
 fn whole_fits(v: &mut Vol, ni: u32, start: u32) -> i32 {
-    let n = v.nodes[ni as usize].nclusters;
-    if !all_fit_outside(v, start, n) {
-        return MV_NOSPACE;
+    if out::stopped() {
+        return MV_STOPPED;
     }
+    let Some(mut to) = all_outside(v, start, v.nodes[ni as usize].nclusters) else {
+        return MV_NOSPACE;
+    };
     if v.d.dry_run {
         return MV_OK;
     }
-    let parts = ntfs_split(v, ni, 0, n);
-    ntfs_all_fit(v, ni, &parts, start)
+    to.push((ni, start));
+    for (o, dst) in to {
+        if out::stopped() {
+            return MV_STOPPED;
+        }
+        let parts = ntfs_split(v, o, 0, v.nodes[o as usize].nclusters);
+        let r = ntfs_all_fit(v, o, &parts, dst);
+        if r != MV_OK {
+            return r;
+        }
+    }
+    MV_OK
 }
 
 /// Makes file ni contiguous in the cheapest window, if there is one.
@@ -1182,6 +1199,7 @@ pub(crate) fn fix(p: &mut Planner, v: &mut Vol, ni: u32) -> i32 {
         if rc != MV_NOSPACE || v.nt.stuck == before {
             return rc;
         }
+        p.no_room.clear();
     }
 }
 
@@ -1566,13 +1584,13 @@ mod tests {
         p.relax = true;
         let s = best_window(&mut p, &v, 1).unwrap();
         assert_eq!(s, 6);
-        assert!(all_fit_outside(&v, s, 4));
+        assert!(all_outside(&v, s, 4).is_some());
         // file 2 stays if it would only be moved for nothing
         let busy = v.busy.clone();
         bit_set(&mut v.busy, 10 - 2);
-        assert!(all_fit_outside(&v, s, 4));
+        assert!(all_outside(&v, s, 4).is_some());
         bit_set(&mut v.busy, 16 - 2);
-        assert!(!all_fit_outside(&v, s, 4));
+        assert!(all_outside(&v, s, 4).is_none());
         v.busy = busy;
         let mut moves = Vec::new();
         let mut go = |v: &mut Vol, ni, l, n, dst| {
@@ -1599,9 +1617,9 @@ mod tests {
             }];
             v.owner.fill(pstart as usize - 2, len as usize, ni as u32);
         }
-        assert!(all_fit_outside(&v, 7, 3));
+        assert_eq!(all_outside(&v, 7, 3), Some(vec![(1, 12), (2, 5)]));
         bit_set(&mut v.busy, 14 - 2);
-        assert!(!all_fit_outside(&v, 7, 3));
+        assert_eq!(all_outside(&v, 7, 3), None);
     }
 
     #[test]
