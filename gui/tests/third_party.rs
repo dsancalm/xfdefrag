@@ -11,7 +11,7 @@ use std::fmt::Write;
 #[allow(dead_code)] // build.rs uses the rest
 #[path = "../third_party.rs"]
 mod third_party;
-use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, SKIA, WINDOWS};
+use third_party::{crates, read, Crate, COMPONENTS, LINUX, MACOS, MINGW, SKIA, WINDOWS};
 
 const FILE: &str = "../THIRD-PARTY-NOTICES.md";
 
@@ -155,14 +155,10 @@ GPL-3.0 ni la comercial.
   XFDefrag con Slint también debe cumplirlos.
 ";
 
-const WINDOWS_RUNTIME: &str = "
-## Solo en la aplicación de Windows
-
-El programa incluye la biblioteca de C de Microsoft (`libcmt`, `libvcruntime` y `libucrt`, de Visual Studio), que el
-compilador enlaza dentro para que no haya que instalar nada antes. No es software libre: se rige por los términos de
-licencia de Visual Studio. Microsoft describe este enlace estático como una de las tres formas de
-[distribuir sus bibliotecas con una aplicación](https://learn.microsoft.com/es-es/cpp/windows/deployment-in-visual-cpp).
-Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
+const GCC: &str = "
+De libgcc se usa solo lo que GCC añade a cualquier programa que compila. Su licencia es la GPL-3.0 con la *GCC Runtime
+Library Exception*, que permite distribuir el programa con la licencia que se quiera, por lo que el código de XFDefrag
+sigue siendo MIT. Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
 ";
 
 const LGPL: &str = "
@@ -307,15 +303,28 @@ líneas de copyright, que están en las tablas.
         out += &texts.row(&first, &license, &c.texts, &authors);
     }
 
-    out += "\n## Solo en la aplicación de macOS\n\nLa ventana se dibuja con Skia.\n\n\
-            | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n";
-    for [name, license, url, file] in SKIA {
-        let first = format!("[{name}]({url})");
-        let authors = format!("Autores de {name}");
-        out += &texts.row(&first, license, &[read(file)], &authors);
+    for (intro, components) in [
+        (
+            "macOS\n\nLa ventana se dibuja con Skia.",
+            &SKIA[..],
+        ),
+        (
+            "Windows\n\nEl compilador, MinGW-w64, enlaza dentro su propia biblioteca de C, para que no haya que instalar nada antes.",
+            &MINGW,
+        ),
+    ] {
+        out += &format!(
+            "\n## Solo en la aplicación de {intro}\n\n\
+             | Componente | Licencia (SPDX) | Copyright | Texto |\n| --- | --- | --- | --- |\n"
+        );
+        for [name, license, url, file] in components {
+            let first = format!("[{name}]({url})");
+            let authors = format!("Autores de {name}");
+            out += &texts.row(&first, license, &[read(file)], &authors);
+        }
     }
 
-    out += WINDOWS_RUNTIME;
+    out += GCC;
 
     out += "\n## Solo en la AppImage de Linux\n\nLas bibliotecas del sistema son las de Ubuntu 22.04, con la \
             versión exacta y la dirección de su código fuente en la aplicación.\n\n\

@@ -84,8 +84,8 @@ sudo dnf install git python3 exfatprogs dosfstools
 ```
 
 En macOS, `hdiutil`, `diskutil`, `newfs_exfat`, `newfs_msdos` y `fsck_*` se incluyen con el sistema. En
-Windows se incluyen `diskpart` y `chkdsk`, y Rust necesita las herramientas de compilación de C++ de Visual
-Studio.
+Windows se incluyen `diskpart` y `chkdsk`, y se compila con MinGW-w64
+([cómo prepararlo](../gui/README.md#compilar)).
 
 ### Compilar
 

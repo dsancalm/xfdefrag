@@ -99,6 +99,29 @@ pub const SKIA: [[&str; 4]; 7] = [
     ],
 ];
 
+/// Inside the app for Windows: what its compiler, MinGW-w64, puts in every
+/// program.
+pub const MINGW: [[&str; 4]; 3] = [
+    [
+        "MinGW-w64 runtime",
+        "ZPL-2.1 AND ISC AND BSD-2-Clause AND HPND AND SunPro",
+        "https://www.mingw-w64.org",
+        "licenses/mingw/runtime.txt",
+    ],
+    [
+        "winpthreads (in MinGW-w64)",
+        "MIT AND BSD-3-Clause",
+        "https://www.mingw-w64.org",
+        "licenses/mingw/winpthreads.txt",
+    ],
+    [
+        "libgcc (in GCC, Free Software Foundation)",
+        "GPL-3.0-or-later WITH GCC-exception-3.1",
+        "https://gcc.gnu.org",
+        "licenses/mingw/libgcc.txt",
+    ],
+];
+
 /// Something inside the app: its name and its licence texts.
 type Package = (String, Vec<String>);
 
@@ -114,8 +137,12 @@ pub fn notices(os: &str) -> Vec<(Vec<String>, String)> {
     let named = |c: Crate| (format!("{} {}", c.name, c.version), c.texts);
     let mut packages: Vec<Package> = crates(targets).into_iter().map(named).collect();
     packages.extend(rust_std());
-    let skia = if os == "macos" { &SKIA[..] } else { &[] };
-    for [name, _, _, file] in COMPONENTS.iter().chain(skia) {
+    let only_here = match os {
+        "macos" => &SKIA[..],
+        "windows" => &MINGW,
+        _ => &[],
+    };
+    for [name, _, _, file] in COMPONENTS.iter().chain(only_here) {
         packages.push((name.to_string(), vec![read(file)]));
     }
 
@@ -158,7 +185,7 @@ fn run(program: &str, args: &[&str]) -> String {
 
 pub const LINUX: [&str; 2] = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"];
 pub const MACOS: [&str; 2] = ["x86_64-apple-darwin", "aarch64-apple-darwin"];
-pub const WINDOWS: [&str; 1] = ["x86_64-pc-windows-msvc"];
+pub const WINDOWS: [&str; 1] = ["x86_64-pc-windows-gnu"];
 
 pub struct Crate {
     pub name: String,

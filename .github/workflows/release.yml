@@ -121,7 +121,7 @@ jobs:
           sudo apt-get install -y build-essential file libfontconfig1-dev libxkbcommon-x11-0 libxcursor1 libxi6 xvfb xdotool
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1    # stable
         with:
-          toolchain: stable
+          toolchain: ${{ runner.os == 'Windows' && 'stable-x86_64-pc-windows-gnu' || 'stable' }}    # the free compiler (ADR-034)
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - name: Packager
         if: runner.os != 'Windows'
@@ -207,20 +207,19 @@ jobs:
       - name: Check the program for Windows
         if: runner.os == 'Windows'
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $dumpbin = (Get-Item "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1]
           # only libraries that come with Windows: nothing to install first
-          $dlls = & $dumpbin /dependents $env:FILE | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches.Groups[1].Value }
+          $dlls = objdump -p $env:FILE | Select-String 'DLL Name: (\S+)' | ForEach-Object { $_.Matches.Groups[1].Value } | Sort-Object -Unique
           $dlls
-          if (-not $dlls -or $dlls -match '^(vcruntime|msvcp|api-ms-win-crt)') { throw 'it needs the C library of Microsoft' }
-          # and never from the folder it is in (gui/.cargo/config.toml)
-          if (-not (& $dumpbin /loadconfig $env:FILE | Select-String '^\s+0?800 Dependent Load Flag')) { throw 'it takes libraries from its folder' }
+          if (-not $dlls -or $dlls -match '^(vcruntime|msvcp|lib)') { throw 'it needs a library of its compiler' }
           $dlls | Where-Object { $_ -notlike 'api-ms-win-*' } | ForEach-Object { Get-Item "$env:SystemRoot\System32\$_" } | Out-Null
           $info = (Get-Item $env:FILE).VersionInfo
           if ("$($info.ProductName) $($info.ProductVersion)" -ne "XFDefrag $env:VERSION") { throw "it says $info" }
-          # it starts on its own in an empty folder and its window opens
+          # its window opens with nothing else in the folder but files named as
+          # the libraries of Windows, which it must not take from there
+          # (_load_config_used in gui/src/windows.rs)
           $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP\alone"
           Copy-Item $env:FILE $dir
+          $dlls | ForEach-Object { Set-Content "$dir\$_" 'not a library' }
           $p = Start-Process "$dir\$env:FILE" -PassThru
           for ($i = 0; $i -lt 60 -and $p.MainWindowTitle -ne 'XFDefrag'; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh() }
           if ($p.MainWindowTitle -ne 'XFDefrag') { throw 'no window' }

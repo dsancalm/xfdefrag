@@ -117,16 +117,6 @@ con su motivo, su impacto y la alternativa.
 - **Impacto**: Windows muestra un aviso la primera vez. El README y la web explican cómo continuar.
 - **Alternativa**: comprar un certificado, y publicar otro `.exe` para ARM.
 
-### El .exe incluye la biblioteca de C de Microsoft
-
-- **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).
-- **Decisión**: la biblioteca se enlaza dentro del `.exe`, y se anota en `THIRD-PARTY-NOTICES.md` con los términos de
-  Visual Studio.
-- **Motivo**: es la forma de que el archivo lo contenga todo. Microsoft la describe como una de las tres formas de
-  distribuir sus bibliotecas, pero su lista de archivos redistribuibles no nombra las versiones estáticas.
-- **Impacto**: no es software libre, aunque el código de XFDefrag sigue con licencia MIT.
-- **Alternativa**: no incluirla, y que cada usuario instale antes Visual C++ Redistributable, o compilar con MinGW.
-
 ### La web enlaza la versión preliminar para Windows
 
 - **PR**: [82](https://github.com/dsancalm/xfdefrag/pull/82).

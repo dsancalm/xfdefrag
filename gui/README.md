@@ -17,8 +17,9 @@ sitio.
 Es necesario Rust (stable) instalado con [rustup](https://rustup.rs), que incluye los avisos de licencia que
 muestra la aplicación. En Linux se necesitan además las cabeceras de fontconfig (`libfontconfig1-dev` en
 Debian y Ubuntu, `fontconfig-devel` en Fedora). En macOS se necesitan las herramientas de Xcode y, la primera
-vez, conexión de red, porque el crate `skia-bindings` descarga Skia ya compilada. En Windows se necesitan las
-herramientas de compilación de C++ de Visual Studio.
+vez, conexión de red, porque el crate `skia-bindings` descarga Skia ya compilada. En Windows se necesitan
+[MinGW-w64](https://www.mingw-w64.org), con binutils 2.45 o posterior en el `PATH`, y el Rust que lo usa
+(`rustup default stable-x86_64-pc-windows-gnu`).
 
 La aplicación se compila y se prueba mediante los siguientes comandos:
 
@@ -49,7 +50,7 @@ arrancar en X11 y sus licencias (`appimage-licenses.sh`). La aplicación univers
 se obtiene uniendo dos compilaciones con `lipo`, con los comandos de `.github/workflows/release.yml`.
 
 En Windows no hay paquete. `cargo build --release` crea `target/release/xfdefrag-gui.exe`, que lo contiene todo,
-incluidas la biblioteca de C (`.cargo/config.toml`) y las fuentes, y se publica tal cual. El icono, los datos de la
+incluidas la biblioteca de C de MinGW-w64 y las fuentes, y se publica tal cual. El icono, los datos de la
 versión y el manifiesto los añade `build.rs`.
 
 ## Cómo funciona

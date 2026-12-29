@@ -50,6 +50,28 @@ use xfdefrag_engine::plat::{
 
 use crate::system::AppState;
 
+/// Windows takes the libraries of the program only from System32, never from the
+/// folder it is in. It runs from Downloads, and a copy of it is started as an
+/// administrator. The linker of MinGW looks for this name since binutils 2.45.
+#[cfg(target_env = "gnu")]
+mod load_config {
+    use windows_sys::Win32::System::Diagnostics::Debug::IMAGE_LOAD_CONFIG_DIRECTORY64 as Config;
+    use windows_sys::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32;
+
+    #[repr(align(8))]
+    #[allow(dead_code)] // Windows reads it
+    pub struct Aligned(Config);
+
+    #[used]
+    #[no_mangle]
+    pub static _load_config_used: Aligned = Aligned(Config {
+        Size: size_of::<Config>() as u32,
+        DependentLoadFlags: LOAD_LIBRARY_SEARCH_SYSTEM32 as u16,
+        // SAFETY: every field is a number, and 0 is "not used".
+        ..unsafe { std::mem::zeroed() }
+    });
+}
+
 /// The engine's list, with "E:" instead of "E:\".
 pub fn list(all: bool) -> Result<Vec<crate::engine::Drive>, String> {
     let mut drives = crate::engine::list(all)?;

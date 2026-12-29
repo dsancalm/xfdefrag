@@ -518,12 +518,13 @@ La app se ejecuta sin permiso de administrador. Para abrir una unidad, se lanza 
 partir de ahí, todo es como en Linux y en macOS (`--fd`). Se descartó ejecutar la app entera como administrador, porque
 bastaría un fallo en cualquier parte de la ventana para tener ese permiso, y un servicio, porque habría que instalarlo. La
 app no abre la unidad desde la que se ejecuta (`app_on_drive`), que estaría siempre en uso. Las bibliotecas de Windows se
-cargan solo de `System32` (`/DEPENDENTLOADFLAG`), porque el `.exe` se ejecuta desde Descargas, donde otra persona podría haber
+cargan solo de `System32` (`_load_config_used`), porque el `.exe` se ejecuta desde Descargas, donde otra persona podría haber
 dejado una con el mismo nombre. Al cerrar la sesión (`WM_ENDSESSION`), se detiene el trabajo y se suelta la unidad, como en
 macOS. Un volumen que Windows no reconoce sale en la lista como «RAW» si su partición es de las que Windows formatea, para
 poder repetir un formateo interrumpido.
-El `.exe` enlaza dentro la biblioteca de C de Microsoft (`crt-static`), y así no hay que instalar antes Visual C++
-Redistributable. La ventana se dibuja por software, como en Linux (ADR-027).
+El `.exe` se compila con MinGW-w64 (`x86_64-pc-windows-gnu`), que es libre y enlaza dentro su biblioteca de C, de modo que no
+hay que instalar nada antes. Se descartó el compilador de Microsoft, porque la suya no es software libre y la lista de
+archivos que permite redistribuir no nombra la versión que se enlaza (Dioni, 2026-12-29). La ventana se dibuja por software, como en Linux (ADR-027).
 Consequences: Windows monta un volumen en cuanto alguien lo usa, por lo que una unidad que se tiene que reparar no se puede
 dejar sin montar, a diferencia de los otros sistemas. Tras un corte Windows puede escribir en ella antes de repararla, y
 `recover` ya tiene en cuenta ese caso. El `.exe` no está firmado y SmartScreen muestra un aviso. Solo hay versión

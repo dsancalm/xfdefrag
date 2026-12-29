@@ -336,7 +336,7 @@ líneas de copyright, que están en las tablas.
 | [windows-sys 0.61.2](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
 | [windows-targets 0.52.6](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
 | [windows-threading 0.2.1](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
-| [windows_x86_64_msvc 0.52.6](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
+| [windows_x86_64_gnu 0.52.6](https://github.com/microsoft/windows-rs) | Windows | MIT OR Apache-2.0 | Copyright (c) Microsoft Corporation. | [4](#texto-4), [24](#texto-24) |
 | [winit 0.30.13](https://github.com/rust-windowing/winit) | Linux, macOS, Windows | Apache-2.0 | The winit contributors<br>Pierre Krieger &lt;pierre.krieger1708@gmail.com> | [11](#texto-11) |
 | [winnow 1.0.5](https://github.com/winnow-rs/winnow) | Linux | MIT | Autores de winnow | [10](#texto-10) |
 | [write-fonts 0.50.0](https://github.com/googlefonts/fontations) | macOS | MIT OR Apache-2.0 | Copyright 2019 Fontations Developers<br>Copyright (c) 2019 Fontations Developers | [10](#texto-10), [26](#texto-26) |
@@ -387,11 +387,17 @@ La ventana se dibuja con Skia.
 
 ## Solo en la aplicación de Windows
 
-El programa incluye la biblioteca de C de Microsoft (`libcmt`, `libvcruntime` y `libucrt`, de Visual Studio), que el
-compilador enlaza dentro para que no haya que instalar nada antes. No es software libre: se rige por los términos de
-licencia de Visual Studio. Microsoft describe este enlace estático como una de las tres formas de
-[distribuir sus bibliotecas con una aplicación](https://learn.microsoft.com/es-es/cpp/windows/deployment-in-visual-cpp).
-Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
+El compilador, MinGW-w64, enlaza dentro su propia biblioteca de C, para que no haya que instalar nada antes.
+
+| Componente | Licencia (SPDX) | Copyright | Texto |
+| --- | --- | --- | --- |
+| [MinGW-w64 runtime](https://www.mingw-w64.org) | ZPL-2.1 AND ISC AND BSD-2-Clause AND HPND AND SunPro | Copyright (c) 2009, 2010, 2011, 2012, 2013 by the mingw-w64 project<br>Copyright (c) 2002 Todd C. Miller &lt;Todd.Miller@courtesan.com><br>Copyright (c) 2000 The NetBSD Foundation, Inc.<br>Copyright (C) 1997, 1998, 1999, 2000, 2001 by Lucent Technologies<br>Copyright (C) 2005 by David M. Gay<br>Copyright (C) 2004 by David M. Gay.<br>Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.<br>Copyright (C) 1984-1998 Stephen L. Moshier | [55](#texto-55) |
+| [winpthreads (in MinGW-w64)](https://www.mingw-w64.org) | MIT AND BSD-3-Clause | Copyright (c) 2011 mingw-w64 project<br>(C) 2010 Lockless Inc. | [56](#texto-56) |
+| [libgcc (in GCC, Free Software Foundation)](https://gcc.gnu.org) | GPL-3.0-or-later WITH GCC-exception-3.1 | Autores de libgcc (in GCC, Free Software Foundation) | [57](#texto-57) |
+
+De libgcc se usa solo lo que GCC añade a cualquier programa que compila. Su licencia es la GPL-3.0 con la *GCC Runtime
+Library Exception*, que permite distribuir el programa con la licencia que se quiera, por lo que el código de XFDefrag
+sigue siendo MIT. Las demás bibliotecas que usa la aplicación son parte de Windows y no se distribuyen con ella.
 
 ## Solo en la AppImage de Linux
 
@@ -399,21 +405,21 @@ Las bibliotecas del sistema son las de Ubuntu 22.04, con la versión exacta y la
 
 | Componente | Licencia (SPDX) | Copyright | Texto |
 | --- | --- | --- | --- |
-| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [55](#texto-55) |
-| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [56](#texto-56) |
-| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [57](#texto-57) |
-| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [58](#texto-58) |
+| [AppRun](https://github.com/AppImage/AppImageKit) | MIT | Copyright (c) 2004-20 Simon Peter | [58](#texto-58) |
+| [type2-runtime fedfad5](https://github.com/AppImage/type2-runtime) | MIT | Copyright (c) 2004-23 probonopd | [59](#texto-59) |
+| [libfuse 3.15.0 (in type2-runtime)](https://github.com/libfuse/libfuse) | LGPL-2.1-only | Copyright (C) 2001-2007  Miklos Szeredi &lt;miklos@szeredi.hu> | [60](#texto-60) |
+| [squashfuse 0.5.2 (in type2-runtime)](https://github.com/vasi/squashfuse) | BSD-2-Clause | Copyright (c) 2012 Dave Vasilevsky &lt;dave@vasilevsky.ca> | [61](#texto-61) |
 | [mimalloc (in type2-runtime)](https://github.com/microsoft/mimalloc) | MIT | Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen | [4](#texto-4) |
-| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [59](#texto-59) |
+| [musl (in type2-runtime)](https://git.musl-libc.org/cgit/musl) | MIT | Copyright © 2005-2020 Rich Felker, et al.<br>Copyright © 1993,2004 Sun Microsystems or<br>Copyright © 2003-2011 David Schultz or<br>Copyright © 2003-2009 Steven G. Kargl or<br>Copyright © 2003-2009 Bruce D. Evans or<br>Copyright © 2008 Stephen L. Moshier or<br>Copyright © 2017-2018 Arm Limited<br>Copyright © 1999-2019, Arm Limited.<br>Copyright © 1994 David Burren. It is licensed under a BSD license. | [62](#texto-62) |
 | [zlib (in type2-runtime)](https://github.com/madler/zlib) | Zlib | (C) 1995-2026 Jean-loup Gailly and Mark Adler | [54](#texto-54) |
-| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [60](#texto-60) |
-| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [61](#texto-61) |
-| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [62](#texto-62) |
-| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [63](#texto-63) |
-| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [64](#texto-64) |
-| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [65](#texto-65) |
-| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [66](#texto-66) |
-| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [67](#texto-67) |
+| [zstd (in type2-runtime)](https://github.com/facebook/zstd) | BSD-3-Clause | Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved. | [63](#texto-63) |
+| [libxkbcommon.so.0, libxkbcommon-x11.so.0](https://launchpad.net/ubuntu/+source/libxkbcommon) | MIT AND X11 AND MIT-CMU | Copyright 1985, 1987, 1988, 1990, 1998  The Open Group<br>Copyright 2008, 2009  Dan Nicholson<br>Copyright (c) 1993, 1994, 1995, 1996 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts. | [64](#texto-64) |
+| [libXcursor.so.1](https://launchpad.net/ubuntu/+source/libxcursor) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright 2003 Software in the Public Interest, Inc. | [65](#texto-65) |
+| [libXi.so.6](https://launchpad.net/ubuntu/+source/libxi) | MIT-open-group AND SMLNJ AND MIT | Copyright 1989, 1998  The Open Group<br>Copyright 1989 by Hewlett-Packard Company, Palo Alto, California.<br>Copyright 2008 Peter Hutterer<br>Copyright © 2009 Red Hat, Inc. | [66](#texto-66) |
+| [libxcb-xkb.so.1](https://launchpad.net/ubuntu/+source/libxcb) | X11 | Copyright (C) 2001-2006 Bart Massey, Jamey Sharp, and Josh Triplett. | [67](#texto-67) |
+| [libXext.so.6](https://launchpad.net/ubuntu/+source/libxext) | MIT-open-group AND X11 AND HPND AND HPND-sell-variant AND SMLNJ AND MIT AND ISC AND HPND-doc AND HPND-doc-sell | Copyright 1986, 1987, 1988, 1989, 1994, 1998  The Open Group<br>Copyright (c) 1996 Digital Equipment Corporation, Maynard, Massachusetts.<br>Copyright (c) 1997 by Silicon Graphics Computer Systems, Inc.<br>Copyright 1992 Network Computing Devices<br>Copyright 1991,1993 by Digital Equipment Corporation, Maynard, Massachusetts,<br>Copyright 1986, 1987, 1988 by Hewlett-Packard Corporation<br>Copyright (c) 1994, 1995  Hewlett-Packard Company<br>Copyright Digital Equipment Corporation, 1996<br>Copyright (c) 1999, 2005, 2006, Oracle and/or its affiliates. All rights reserved.<br>Copyright (c) 1989 X Consortium, Inc. and Digital Equipment Corporation.<br>Copyright (c) 1992 X Consortium, Inc. and Intergraph Corporation.<br>Copyright (c) 1993 X Consortium, Inc. and Silicon Graphics, Inc.<br>Copyright (c) 1994, 1995 X Consortium, Inc. and Hewlett-Packard Company. | [68](#texto-68) |
+| [libXfixes.so.3](https://launchpad.net/ubuntu/+source/libxfixes) | MIT AND HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright (c) 2006, Oracle and/or its affiliates. All rights reserved. | [69](#texto-69) |
+| [libXrender.so.1](https://launchpad.net/ubuntu/+source/libxrender) | HPND-sell-variant | Copyright © 2001,2003 Keith Packard<br>Copyright © 2000 SuSE, Inc. | [70](#texto-70) |
 
 ### libfuse, con licencia LGPL-2.1
 
@@ -5183,6 +5189,378 @@ Copyright notice:
 ### Texto 55
 
 ````text
+MinGW-w64 runtime licensing
+***************************
+
+This program or library was built using MinGW-w64 and statically
+linked against the MinGW-w64 runtime. Some parts of the runtime
+are under licenses which require that the copyright and license
+notices are included when distributing the code in binary form.
+These notices are listed below.
+
+
+========================
+Overall copyright notice
+========================
+
+
+This license has been certified as open source. It has also been designated
+as GPL compatible by the Free Software Foundation (FSF).
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+   1. Redistributions in source code must retain the accompanying copyright
+      notice, this list of conditions, and the following disclaimer.
+   2. Redistributions in binary form must reproduce the accompanying
+      copyright notice, this list of conditions, and the following disclaimer
+      in the documentation and/or other materials provided with the
+      distribution.
+   3. Names of the copyright holders must not be used to endorse or promote
+      products derived from this software without prior written permission
+      from the copyright holders.
+   4. The right to distribute this software or to use it for any purpose does
+      not give you the right to use Servicemarks (sm) or Trademarks (tm) of
+      the copyright holders.  Use of them is covered by separate agreement
+      with the copyright holders.
+   5. If any files are modified, you must cause the modified files to carry
+      prominent notices stating that you changed the files and the date of
+      any change.
+
+Disclaimer
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS ``AS IS'' AND ANY EXPRESSED
+OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
+EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA,
+OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+========================================
+getopt, getopt_long, and getop_long_only
+========================================
+
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Sponsored in part by the Defense Advanced Research Projects
+Agency (DARPA) and Air Force Research Laboratory, Air Force
+Materiel Command, USAF, under agreement number F39502-99-1-0512.
+
+        *       *       *       *       *       *       *
+
+All rights reserved.
+
+This code is derived from software contributed to The NetBSD Foundation
+by Dieter Baron and Thomas Klausner.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE NETBSD FOUNDATION, INC. AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR CONTRIBUTORS
+BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+
+===============================================================
+gdtoa: Converting between IEEE floating point numbers and ASCII
+===============================================================
+
+The author of this software is David M. Gay.
+
+All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and
+its documentation for any purpose and without fee is hereby
+granted, provided that the above copyright notice appear in all
+copies and that both that the copyright notice and this
+permission notice and warranty disclaimer appear in supporting
+documentation, and that the name of Lucent or any of its entities
+not be used in advertising or publicity pertaining to
+distribution of the software without specific, written prior
+permission.
+
+LUCENT DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL LUCENT OR ANY OF ITS ENTITIES BE LIABLE FOR ANY
+SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
+IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+        *       *       *       *       *       *       *
+
+The author of this software is David M. Gay.
+
+All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that the copyright notice and this permission notice and warranty
+disclaimer appear in supporting documentation, and that the name of
+the author or any of his current or former employers not be used in
+advertising or publicity pertaining to distribution of the software
+without specific, written prior permission.
+
+THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.  IN
+NO EVENT SHALL THE AUTHOR OR ANY OF HIS CURRENT OR FORMER EMPLOYERS BE
+LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY
+DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+        *       *       *       *       *       *       *
+
+The author of this software is David M. Gay.
+
+All Rights Reserved
+Based on material in the rest of /netlib/fp/gdota.tar.gz,
+which is copyright (C) 1998, 2000 by Lucent Technologies.
+
+Permission to use, copy, modify, and distribute this software and
+its documentation for any purpose and without fee is hereby
+granted, provided that the above copyright notice appear in all
+copies and that both that the copyright notice and this
+permission notice and warranty disclaimer appear in supporting
+documentation, and that the name of Lucent or any of its entities
+not be used in advertising or publicity pertaining to
+distribution of the software without specific, written prior
+permission.
+
+LUCENT DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL LUCENT OR ANY OF ITS ENTITIES BE LIABLE FOR ANY
+SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER
+IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+
+=========================
+Parts of the math library
+=========================
+
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+        *       *       *       *       *       *       *
+
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+        *       *       *       *       *       *       *
+
+FIXME: Cephes math lib
+
+It sounds vague, but as to be found at
+<http://lists.debian.org/debian-legal/2004/12/msg00295.html>, it gives an
+impression that the author could be willing to give an explicit
+permission to distribute those files e.g. under a BSD style license. So
+probably there is no problem here, although it could be good to get a
+permission from the author and then add a license into the Cephes files
+in MinGW runtime. At least on follow-up it is marked that debian sees the
+version a-like BSD one. As MinGW.org (where those cephes parts are coming
+from) distributes them now over 6 years, it should be fine.
+
+===================================
+Headers and IDLs imported from Wine
+===================================
+
+Some header and IDL files were imported from the Wine project. These files
+are prominent maked in source. Their copyright belongs to contributors and
+they are distributed under LGPL license.
+
+Disclaimer
+
+This library is free software; you can redistribute it and/or
+modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; either
+version 2.1 of the License, or (at your option) any later version.
+
+This library is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Lesser General Public License for more details.
+````
+
+### Texto 56
+
+````text
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+/*
+ * Parts of this library are derived by:
+ *
+ * Posix Threads library for Microsoft Windows
+ *
+ * Use at own risk, there is no implied warranty to this code.
+ * It uses undocumented features of Microsoft Windows that can change
+ * at any time in the future.
+ *
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without modification,
+ * are permitted provided that the following conditions are met:
+ *
+ *
+ *  * Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ *  * Redistributions in binary form must reproduce the above copyright notice,
+ *    this list of conditions and the following disclaimer in the documentation
+ *    and/or other materials provided with the distribution.
+ *  * Neither the name of Lockless Inc. nor the names of its contributors may be
+ *    used to endorse or promote products derived from this software without
+ *    specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AN
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+ * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+ * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ * OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+````
+
+### Texto 57
+
+````text
+GCC RUNTIME LIBRARY EXCEPTION
+
+Version 3.1, 31 March 2009
+
+Copyright (C) 2009 Free Software Foundation, Inc. <http://fsf.org/>
+
+Everyone is permitted to copy and distribute verbatim copies of this
+license document, but changing it is not allowed.
+
+This GCC Runtime Library Exception ("Exception") is an additional
+permission under section 7 of the GNU General Public License, version
+3 ("GPLv3"). It applies to a given file (the "Runtime Library") that
+bears a notice placed by the copyright holder of the file stating that
+the file is governed by GPLv3 along with this Exception.
+
+When you use GCC to compile a program, GCC may combine portions of
+certain GCC header files and runtime libraries with the compiled
+program. The purpose of this Exception is to allow compilation of
+non-GPL (including proprietary) programs to use, in this way, the
+header files and runtime libraries covered by this Exception.
+
+0. Definitions.
+
+A file is an "Independent Module" if it either requires the Runtime
+Library for execution after a Compilation Process, or makes use of an
+interface provided by the Runtime Library, but is not otherwise based
+on the Runtime Library.
+
+"GCC" means a version of the GNU Compiler Collection, with or without
+modifications, governed by version 3 (or a specified later version) of
+the GNU General Public License (GPL) with the option of using any
+subsequent versions published by the FSF.
+
+"GPL-compatible Software" is software whose conditions of propagation,
+modification and use would permit combination with GCC in accord with
+the license of GCC.
+
+"Target Code" refers to output from any compiler for a real or virtual
+target processor architecture, in executable form or suitable for
+input to an assembler, loader, linker and/or execution
+phase. Notwithstanding that, Target Code does not include data in any
+format that is used as a compiler intermediate representation, or used
+for producing a compiler intermediate representation.
+
+The "Compilation Process" transforms code entirely represented in
+non-intermediate languages designed for human-written code, and/or in
+Java Virtual Machine byte code, into Target Code. Thus, for example,
+use of source code generators and preprocessors need not be considered
+part of the Compilation Process, since the Compilation Process can be
+understood as starting with the output of the generators or
+preprocessors.
+
+A Compilation Process is "Eligible" if it is done using GCC, alone or
+with other GPL-compatible software, or if it is done without using any
+work based on GCC. For example, using non-GPL-compatible Software to
+optimize any GCC intermediate representations would not qualify as an
+Eligible Compilation Process.
+
+1. Grant of Additional Permission.
+
+You have permission to propagate a work of Target Code formed by
+combining the Runtime Library with Independent Modules, even if such
+propagation would otherwise violate the terms of GPLv3, provided that
+all Target Code was generated by Eligible Compilation Processes. You
+may then convey such a combination under terms of your choice,
+consistent with the licensing of the Independent Modules.
+
+2. No Weakening of GCC Copyleft.
+
+The availability of this Exception does not imply any general
+presumption that third-party software is unaffected by the copyleft
+requirements of the license of GCC.
+````
+
+### Texto 58
+
+````text
 MIT License
 
 If not stated otherwise within the individual file or subdirectory, the
@@ -5212,7 +5590,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### Texto 56
+### Texto 59
 
 ````text
 MIT License
@@ -5252,7 +5630,7 @@ the following terms:
   https://zlib.net/zlib_license.html
 ````
 
-### Texto 57
+### Texto 60
 
 ````text
 The following files may be used under the terms of the GNU Lesser
@@ -5777,7 +6155,7 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 ````
 
-### Texto 58
+### Texto 61
 
 ````text
 The squashfuse distribution as a whole is copyright Dave
@@ -5812,7 +6190,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 59
+### Texto 62
 
 ````text
 musl as a whole is licensed under the following standard MIT license:
@@ -6001,7 +6379,7 @@ permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
 ````
 
-### Texto 60
+### Texto 63
 
 ````text
 BSD License
@@ -6035,7 +6413,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
 
-### Texto 61
+### Texto 64
 
 ````text
 Source: http://xkbcommon.org/
@@ -6105,7 +6483,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
 SOFTWARE.
 ````
 
-### Texto 62
+### Texto 65
 
 ````text
 This package was debianized by ISHIKAWA Mutsumi <ishikawa@debian.org> on
@@ -6164,7 +6542,7 @@ Debian license:
   CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### Texto 63
+### Texto 66
 
 ````text
 This package was downloaded from
@@ -6252,7 +6630,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 64
+### Texto 67
 
 ````text
 This package was debianized by Jamey Sharp <sharpone@debian.org> on
@@ -6298,7 +6676,7 @@ Software without prior written authorization from the
 authors.
 ````
 
-### Texto 65
+### Texto 68
 
 ````text
 This package was downloaded from
@@ -6489,7 +6867,7 @@ information in this document.  This documentation is provided ``as is''
 without express or implied warranty.
 ````
 
-### Texto 66
+### Texto 69
 
 ````text
 This package was downloaded from
@@ -6536,7 +6914,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### Texto 67
+### Texto 70
 
 ````text
 This package was downloaded from
