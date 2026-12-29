@@ -3,7 +3,8 @@
 [Español](../como-funciona.md) · **English**
 
 XFDefrag reads the file system directly from the device. The app unmounts the drive before writing and
-mounts it again when it is done with it, if it is healthy. The location of the data is only changed by an
+mounts it again when it is done with it, if it is healthy. On Windows it locks the drive, so that no other
+program can use it, and Windows reads it again when the app is done with it. The location of the data is only changed by an
 atomic operation, the *move*, which has the following steps:
 
 1. The intention is recorded in the journal, on the computer and on the volume.
@@ -50,5 +51,6 @@ The tests format images with the system's `mkfs` and fragment them by writing th
 system's driver. After each run of the engine they check that `fsck` finds no errors, that the SHA-256 of
 every file matches and that an independent reader (`fsinspect.py`) finds no fragmentation. They also
 simulate power cuts in the middle of a write. For NTFS, Windows creates the volumes and, once the app has
-worked on them, checks them with `chkdsk` and compares every file. The
+worked on them, checks them with `chkdsk` and compares every file. On Windows, these tests are also repeated on mounted volumes
+with the three file systems. The
 [contributing guide](../../.github/CONTRIBUTING.md#ejecutar-las-pruebas) (in Spanish) explains how to run them.

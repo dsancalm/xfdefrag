@@ -909,12 +909,17 @@ impl<S: System> View<S> {
             // no other system has a complete repair of NTFS
             let mut chkdsk = step("dirty.windows", t("dirty.windowsHow"));
             chkdsk.command = "chkdsk D: /f".into();
+            if cfg!(windows) && d.is_device() {
+                chkdsk.text = t("dirty.windowsHere").into();
+                chkdsk.command = format!("chkdsk {} /f", device(d)).into();
+            }
             let here = if cfg!(target_os = "macos") {
                 step("dirty.mac", t("dirty.macHow"))
             } else {
                 linux
             };
             match d.fs() {
+                _ if cfg!(windows) => vec![chkdsk],
                 "NTFS" => vec![chkdsk],
                 "" => vec![here, chkdsk], // an image that could not be read
                 _ => vec![here],
@@ -2001,7 +2006,7 @@ fn drive_row(d: &FlowDrive) -> Drive {
         DriveKind::Disk
     };
     // the folder that contains it is enough where the whole path does not fit
-    let short = match d.mounted_at.rsplit_once('/') {
+    let short = match d.mounted_at.rsplit_once(std::path::is_separator) {
         Some((up, last)) if !up.is_empty() => format!("…/{last}"),
         _ => d.mounted_at.clone(),
     };

@@ -1295,7 +1295,7 @@ pub(crate) mod tests {
         // MediaFailure in VolumeFlags, so it is advisable to copy the files
         // first
         let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
-        std::os::unix::fs::FileExt::write_all_at(&f, &[4], 106).unwrap();
+        crate::plat::plat_write_at(&f, &[4], 106).unwrap();
         drop(f);
         let (rc, evs) = engine(&["check", img]);
         assert_eq!(

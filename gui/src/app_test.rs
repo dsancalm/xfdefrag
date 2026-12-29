@@ -476,7 +476,7 @@ fn a_password_not_given_goes_back_to_the_list_a_system_that_refuses_says_why() {
     *b.sys().open.borrow_mut() = Rc::new(|_| now(Err("permission".into())));
     b.choose(usb());
     let said = b.screen();
-    says(&said, "El sistema no da permiso");
+    says(&said, "no da permiso para abrir");
     // erasing everything fixes nothing here
     never_says(&said, "Formatear");
 }
@@ -611,7 +611,7 @@ fn a_drive_not_mounted_says_so_also_where_there_is_little_room() {
     lists(&b, vec![usb()]);
     refresh(&b);
     let row = b.win.global::<State>().get_drives().row_data(0).unwrap();
-    assert_eq!(row.place_short, "sin montar");
+    assert_eq!(row.place_short, crate::i18n::t("drives.notMounted"));
 }
 
 #[test]
@@ -723,7 +723,7 @@ fn a_volume_that_cannot_be_read_can_be_formatted_and_stays_unmounted_both_are_sa
     b.choose(usb());
     let said = b.screen();
     says(&said, "Formatear");
-    says(&said, "queda sin montar");
+    says(&said, crate::i18n::t("err.inconsistent"));
 }
 
 // The map and the figures of the previous reading stayed next to the error.
@@ -748,7 +748,7 @@ fn a_drive_found_damaged_on_reading_it_again_shows_nothing_of_the_reading_before
             says(&b.screen(), "dejó la unidad sin montar");
         } else {
             never_says(&b.screen(), "dejó la unidad sin montar"); // the error already says it
-            says(&b.screen(), "queda sin montar");
+            says(&b.screen(), crate::i18n::t("err.inconsistent"));
         }
     }
 }
@@ -1029,7 +1029,9 @@ fn a_dirty_ntfs_drive_is_sent_to_windows() {
         ..usb()
     });
     let said = b.screen();
-    says(&said, "chkdsk D: /f");
+    // with its letter, if it is in this computer
+    let drive = if cfg!(windows) { "/dev/sdb1" } else { "D:" };
+    says(&said, &format!("chkdsk {drive} /f"));
     never_says(&said, "fsck");
     never_says(&said, "Primeros auxilios");
 
@@ -1074,7 +1076,7 @@ fn a_dirty_ntfs_drive_is_sent_to_windows() {
         says(&said, "chkdsk D: /f");
         assert_eq!(
             said.contains("fsck") || said.contains("Primeros auxilios"),
-            !known
+            !known && !cfg!(windows)
         );
     }
 }
@@ -2895,7 +2897,7 @@ fn a_damaged_drive_is_let_go_of_for_the_repair_it_asks_for() {
     });
     b.choose(usb());
     assert_eq!(left.get(), 1);
-    says(&b.screen(), "fsck");
+    says(&b.screen(), if cfg!(windows) { "chkdsk" } else { "fsck" });
 }
 
 // With "/Carpeta 0777", the space selected the first folder that starts like

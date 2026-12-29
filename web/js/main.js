@@ -103,7 +103,7 @@
 
   // --------------------------------------------------------------- download
 
-  // Resolves to mac, linux-x64, linux-arm64, linux-other (no build for that
+  // Resolves to windows, mac, linux-x64, linux-arm64, no-build (none for that
   // processor) or other. Firefox names the architecture in the user agent;
   // Chromium's reduced user agent always says x86_64, and only User-Agent
   // Client Hints tell the real one. `sure` is false when a Linux machine
@@ -118,15 +118,23 @@
     if (/iPhone|iPad|iPod/.test(ua)) return result('other');
     if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return result('other'); // iPad asking for the desktop site
     if (/CrOS/.test(ua) || /Chrome ?OS/i.test(platform)) return result('other');
+    if (/Win/.test(platform)) {
+      if (uad && uad.getHighEntropyValues) {
+        return uad.getHighEntropyValues(['bitness']).then(function (v) {
+          return result(v.bitness === '32' ? 'no-build' : 'windows');
+        }, function () { return result('windows'); });
+      }
+      return result(/Win64|WOW64/.test(ua) ? 'windows' : 'no-build');
+    }
     if (/Mac/.test(platform) || /Macintosh/.test(ua)) return result('mac');
     if (!/Linux/i.test(platform) && !/Linux/.test(ua)) return result('other');
 
     var hint = ua + ' ' + (navigator.platform || '');
-    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b|riscv|ppc|loong/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('linux-other'); // no build
+    if (/armv[67]|armv8l|armhf|\bi[3-6]86\b|riscv|ppc|loong/i.test(hint) && !/x86_64|aarch64/i.test(hint)) return result('no-build');
     if (/aarch64|arm64|armv8/i.test(hint)) return result('linux-arm64');
     if (uad && uad.getHighEntropyValues) {
       return uad.getHighEntropyValues(['architecture', 'bitness']).then(function (v) {
-        if (v.bitness === '32') return { os: 'linux-other', sure: true };
+        if (v.bitness === '32') return { os: 'no-build', sure: true };
         if (v.architecture === 'arm') return { os: 'linux-arm64', sure: true };
         if (v.architecture === 'x86') return { os: 'linux-x64', sure: true };
         return { os: 'linux-x64', sure: false };
@@ -153,7 +161,7 @@
     primary.replaceChildren(...button.cloneNode(true).childNodes);
     if (row) primary.href = button.href;
     if (hint) note.append(...hint.content.cloneNode(true).querySelector('p').childNodes);
-    // Neither system opens the file as it comes: say so once it is on its way.
+    // No system opens the file as it comes: say so once it is on its way.
     if (row) {
       primary.addEventListener('click', () => {
         note.replaceChildren(document.getElementById('get-' + found.os.split('-')[0] + '-first').content.cloneNode(true));

@@ -3,7 +3,8 @@
 **Español** · [English](en/how-it-works.md)
 
 XFDefrag lee el sistema de archivos directamente del dispositivo. La aplicación desmonta la unidad
-antes de escribir y la vuelve a montar al soltarla, si está sana. La ubicación de los datos solo se
+antes de escribir y la vuelve a montar al soltarla, si está sana. En Windows la bloquea, de modo que
+ningún otro programa puede usarla, y al soltarla Windows vuelve a leerla. La ubicación de los datos solo se
 cambia mediante una operación atómica, el *movimiento*, que consta de los siguientes pasos:
 
 1. Se registra la intención en el diario, en el ordenador y en el volumen.
@@ -53,4 +54,5 @@ controlador del sistema operativo. Después de cada pasada del motor se comprueb
 errores, que coincide el SHA-256 de todos los archivos y que un lector independiente (`fsinspect.py`)
 no encuentra fragmentación. También se simulan cortes de corriente en mitad de una escritura. En NTFS, es
 Windows quien crea los volúmenes y, después del trabajo de la aplicación, los revisa con `chkdsk` y
-compara todos los archivos. El modo de ejecutarlas se explica en la [guía de contribución](../.github/CONTRIBUTING.md#ejecutar-las-pruebas).
+compara todos los archivos. En Windows, además, se repiten estas pruebas con los tres sistemas de archivos
+en volúmenes montados. El modo de ejecutarlas se explica en la [guía de contribución](../.github/CONTRIBUTING.md#ejecutar-las-pruebas).

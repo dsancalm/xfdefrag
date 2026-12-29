@@ -4,6 +4,11 @@
 //! `plat_run_as_root`, `plat_set_kept_env` (pkexec), `plat_utf8_default`
 //! (text map). The app unmounts, mounts and opens the drive (`--fd`).
 
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+pub use unix::*;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -13,6 +18,31 @@ pub use linux::*;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::*;
+
+/// What a path names: a device, a file (an image) or anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Node {
+    Device,
+    File,
+    Other,
+}
+
+/// The fields of `struct tm` that the dates of a copy need (copy.rs).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: i32,
+    pub mon: i32,
+    pub mday: i32,
+    pub hour: i32,
+    pub min: i32,
+    pub sec: i32,
+    pub gmtoff: i64,
+}
 
 /// `volinfo_t`: one volume of `list`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

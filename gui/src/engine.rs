@@ -274,8 +274,8 @@ fn format_wrote_nothing(args: &[String], exit: i32) -> bool {
     args.first().is_some_and(|c| c == "format") && (exit != 0 || !has("-y") || has("-n"))
 }
 
-/// On macOS, the engine's `list` (it does not need root there). Linux lists the
-/// drives with udisks2.
+/// On macOS and Windows, the engine's `list` (it does not need root there).
+/// Linux lists the drives with udisks2.
 #[cfg(any(test, not(target_os = "linux")))]
 pub fn list(all: bool) -> Result<Vec<Drive>, String> {
     let mut args = vec!["list".to_string()];
@@ -334,7 +334,6 @@ fn drives_of(end: &RunEnd, events: &[Value]) -> Result<Vec<Drive>, String> {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::os::fd::AsRawFd;
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| s.to_string()).collect()
@@ -570,9 +569,12 @@ mod tests {
 
     /// The descriptor the app holds (open_drive) reaches the engine by its
     /// number. The engine checks it in this same process, and the app's own
-    /// stays open for the next run.
+    /// stays open for the next run. On Windows only a real drive has one
+    /// (windows.rs).
+    #[cfg(unix)]
     #[test]
     fn the_engine_adopts_the_held_descriptor() {
+        use std::os::fd::AsRawFd;
         let dir = std::env::temp_dir();
         let img = dir.join(format!("xfdefrag-fd-{}.img", std::process::id()));
         let other = dir.join(format!("xfdefrag-fd-other-{}.img", std::process::id()));

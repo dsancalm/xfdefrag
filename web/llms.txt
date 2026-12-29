@@ -1,11 +1,11 @@
 # XFDefrag
 
-> XFDefrag is a free desktop app that defragments exFAT, FAT32 and NTFS drives on macOS and Linux. It is open source, under the MIT License.
+> XFDefrag is a free desktop app that defragments exFAT, FAT32 and NTFS drives on Windows, macOS and Linux. It is open source, under the MIT License.
 
 XFDefrag puts the files on USB sticks, SD cards, external disks and disk images into one piece each. It can also copy files to a drive in one piece, gather the free space and format a drive as exFAT, FAT32 or NTFS.
 
 - NTFS drives are supported since v1.8.0, except for copying files to them. It does not work with APFS, Mac OS Extended or ext4. FAT12 and FAT16 drives can only be formatted.
-- It does not run on Windows.
+- On Windows it is a single portable `.exe` for 64-bit Windows 10 and 11, since v1.9.0 (pre-release). It asks for administrator permission to open a drive.
 - It is a desktop app. The terminal program is deprecated, and v1.3.0 is the last version that includes it.
 - On SSDs and SD cards, defragmenting does not make reading faster. It only helps when a file has to be in one piece.
 - Every move is written to a journal before it is made. If the job is interrupted, the files stay intact and the app can repair the drive. A backup is still recommended before using it.
@@ -21,6 +21,7 @@ XFDefrag puts the files on USB sticks, SD cards, external disks and disk images 
 - [Website in English](https://xfdefrag.app/en/): presentation, downloads and FAQ
 - [Website in Spanish](https://xfdefrag.app/): the same content in Spanish
 - [Latest version](https://github.com/dsancalm/xfdefrag/releases/latest): AppImage for Linux (x86_64 and ARM) and `.dmg` for macOS 11 or later
+- [All versions](https://github.com/dsancalm/xfdefrag/releases): the `.exe` for Windows is in the pre-release v1.9.0
 - [Issues](https://github.com/dsancalm/xfdefrag/issues): questions and bug reports
 
 ## Documentation in Spanish
