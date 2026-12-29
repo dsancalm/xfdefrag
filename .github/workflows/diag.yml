@@ -38,35 +38,29 @@ jobs:
           git diff --stat
           cargo build --locked
           python -X utf8 ../tests/windows.py window 'D:\xfdefrag'
-          sed '/^# The user signs out/,$d' tests/window.ps1 | sed 's/-PassThru$/-PassThru -RedirectStandardError "$Out\\err.txt"/' > tests/diag.ps1
-          cat >> tests/diag.ps1 <<'P'
-          Add-Type -Namespace Win -Name Msg -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);'
-          $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
-          "cdb: $cdb" | Out-Host
-          for ($n = 0; $n -lt 8; $n++) {
-              if ($n) { Get-ChildItem D:\xfdefrag* -Recurse -Filter *.vhd | ForEach-Object { try { Dismount-DiskImage $_.FullName | Out-Null } catch { "$_" | Out-Host } }; python -X utf8 ../tests/windows.py window "D:\xfdefrag$n" | Out-Host }
-              Start-App
-              Press 'LAB'
-              Press 'Defragment…'
-              Press 'Defragment now'
-              Wait-For 'the job' { Find 'Stop' } | Out-Null
-              Wait-For 'the result' { Find 'No files in pieces' } 120 | Out-Null
-              Start-Sleep 1; Press 'Drives'; Wait-For 'the drive' { Free } | Out-Null
-              Wait-For 'the list' { Find 'LAB' } | Out-Null
-              Press 'LAB'
-              Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
-              if ($n -ge 4) { Start-Sleep 2 }
-              $h = [IntPtr] $win.Current.NativeWindowHandle
-              "== $n posted: $([Win.Msg]::PostMessageW($h, 0x112, 0xF060, 0)) to $h" | Out-Host
-              $ended = $proc.WaitForExit(8000)
-              "== $n ended: $ended" | Out-Host
-              if (-not $ended) {
-                  "visible $([Win.Msg]::IsWindowVisible($h)) hung $([Win.Msg]::IsHungAppWindow($h))" | Out-Host
-                  if ($cdb) { & $cdb -pv -p $proc.Id -y (Split-Path (Resolve-Path $App)) -c '~*kc 40; q' | Out-Host }
-                  Save-Window "diag-$n"
-                  $proc.Kill(); $proc.WaitForExit()
-              }
-              Get-Content "$Out\err.txt" | Out-Host
+          python - <<'P'
+          s=open('tests/window.ps1',encoding='utf8').read()
+          s=s.replace("-PassThru\n","-PassThru -RedirectStandardError \"$Out\\err.txt\"\n",1)
+          a="if (-not $proc.WaitForExit(20000)) { throw 'the app did not close' }"
+          assert a in s
+          s=s.replace(a,'''
+          $h = [IntPtr] $win.Current.NativeWindowHandle
+          $ended = $proc.WaitForExit(8000)
+          "== ended: $ended, $h" | Out-Host
+          if (-not $ended) {
+              & 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe' -pv -p $proc.Id -y (Split-Path (Resolve-Path $App)) -c '~*kc 40; q' | Out-Host
+              "again: $([Win.Msg]::PostMessageW($h, 0x10, 0, 0))" | Out-Host
+              "== ended: $($proc.WaitForExit(8000))" | Out-Host
+              Get-Content "$Out\\err.txt" | Out-Host
+              throw 'the app did not close'
           }
+          Get-Content "$Out\\err.txt" | Out-Host
+          ''')
+          open('tests/diag.ps1','w',encoding='utf8').write(s)
           P
-          pwsh tests/diag.ps1 -App target/debug/xfdefrag-gui.exe -Out 'D:\window'
+          for n in 1 2 3 4 5 6; do
+            echo "=== round $n"
+            [ $n = 1 ] || pwsh -c 'Get-Process xfdefrag-gui -ErrorAction SilentlyContinue | Stop-Process -Force; Get-ChildItem D:\xfdefrag* -Recurse -Filter *.vhd | % { try { Dismount-DiskImage $_.FullName | Out-Null } catch { "$_" } }'
+            [ $n = 1 ] || python -X utf8 ../tests/windows.py window "D:\\xfdefrag$n"
+            pwsh tests/diag.ps1 -App target/debug/xfdefrag-gui.exe -Out 'D:\window' || true
+          done
