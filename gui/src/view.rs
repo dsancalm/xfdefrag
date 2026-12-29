@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::task::{Context, Waker};
 
 use crate::flow::{
-    base, dir_of, label_ok, released_note, App, Data, Drive as FlowDrive, FormatFs, FormatSize,
-    Info, Kind, Problem, RecoverKind, Released, System,
+    base, dir_of, label_max, label_ok, released_note, App, Data, Drive as FlowDrive, FormatFs,
+    FormatSize, Info, Kind, Problem, RecoverKind, Released, System,
 };
 use crate::gaps::{cell_of, clusters_of, gaps_for};
 use crate::i18n::{
@@ -356,7 +356,10 @@ impl<S: System> View<S> {
             }
         });
         on!(on_set_label, |v, label| {
-            let label = fitting(&v.app.data().format_label, &label);
+            let label = {
+                let d = v.app.data();
+                fitting(&d.format_label, &label, label_max(d.format_fs))
+            };
             v.app.set_format_label(label);
         });
         on!(on_answer_format, |v, yes| if !yes {
@@ -744,6 +747,7 @@ impl<S: System> View<S> {
         s.set_analysis_ready(ready.is_some());
         s.set_busy(d.busy);
         s.set_consolidate(d.consolidate);
+        s.set_can_copy(d.can_copy());
 
         let mut files = vec![];
         let mut more = String::new();
@@ -778,7 +782,7 @@ impl<S: System> View<S> {
                 p.go_enabled = true;
                 // only for what a format fixes, which is a damaged or
                 // half-formatted volume, or a sector of its tables that cannot
-                // be read. A drive with no FAT or exFAT boot sector cannot be
+                // be read. A drive with no FAT, exFAT or NTFS boot sector cannot be
                 // formatted this way (the engine finds no volume there)
                 if ["unsupported", "inconsistent", "io"].contains(&&*problem.code) {
                     p.other = t("analysis.format");
@@ -814,7 +818,7 @@ impl<S: System> View<S> {
             }
             p.lead = lead.join(" ");
             p.notices = analysis_notices(d);
-            if !bare {
+            if !bare && a.refused.is_none() {
                 p.go = t("analysis.defrag").into();
                 p.go_enabled = true;
             }
@@ -866,7 +870,8 @@ impl<S: System> View<S> {
 
     fn recover(&self, d: &Data, s: &State) -> Panel {
         // dirty, or a repair that only the system can finish (fsck)
-        let dirty = d.recover_kind != RecoverKind::Interrupted;
+        let dirty = matches!(d.recover_kind, RecoverKind::Dirty | RecoverKind::Fsck);
+        let again = d.recover_kind != RecoverKind::Interrupted;
         let fsck = d.recover_kind == RecoverKind::Fsck;
         let cut = d.problem_during_work;
         let of = |yes: bool, a, b| t(if yes { a } else { b });
@@ -876,7 +881,7 @@ impl<S: System> View<S> {
         let mut p1 = match d.recover_kind {
             RecoverKind::Fsck => t("fsck.p1").to_string(),
             RecoverKind::Dirty => t("dirty.p1").into(),
-            RecoverKind::Interrupted => t("recover.p1").into(),
+            _ => t("recover.p1").into(),
         };
         if !dirty && d.recover_clean {
             p1 = format!("{p1} {}", t("recover.clean"));
@@ -901,11 +906,19 @@ impl<S: System> View<S> {
             if d.fs().is_empty() {
                 linux.tail = tv("dirty.linuxOr", &[("a", "fsck.exfat".into())]).into();
             }
-            vec![if cfg!(target_os = "macos") {
+            // no other system has a complete repair of NTFS
+            let mut chkdsk = step("dirty.windows", t("dirty.windowsHow"));
+            chkdsk.command = "chkdsk D: /f".into();
+            let here = if cfg!(target_os = "macos") {
                 step("dirty.mac", t("dirty.macHow"))
             } else {
                 linux
-            }]
+            };
+            match d.fs() {
+                "NTFS" => vec![chkdsk],
+                "" => vec![here, chkdsk], // an image that could not be read
+                _ => vec![here],
+            }
         } else {
             vec![
                 step("recover.s1", t("recover.s1b")),
@@ -946,8 +959,8 @@ impl<S: System> View<S> {
             }
         }
         p.remarks = remarks([copied.into(), cut_note(d)]);
-        p.go_enabled = dirty || !d.busy;
-        p.go = t(if dirty {
+        p.go_enabled = again || !d.busy;
+        p.go = t(if again {
             "top.reanalyze"
         } else if d.busy {
             "recover.going"
@@ -1133,6 +1146,7 @@ impl<S: System> View<S> {
                 _ if !fits => "format.noFit",
                 FormatFs::ExFat => "format.exfatShort",
                 FormatFs::Fat32 => "format.fat32Short",
+                FormatFs::Ntfs => "format.ntfsShort",
             };
             FsOption {
                 name: fs.name().into(),
@@ -1161,6 +1175,7 @@ impl<S: System> View<S> {
         let help = t(match d.format_fs {
             FormatFs::Fat32 => "format.labelFat32",
             FormatFs::ExFat => "format.labelExfat",
+            FormatFs::Ntfs => "format.labelNtfs",
         });
         s.set_label_help(match ok_label {
             true => help.into(),
@@ -1239,15 +1254,16 @@ impl<S: System> View<S> {
 
 /// Applies the same limit as the web's field with maxlength. Only the part of
 /// the typed or pasted text that fits is inserted, and the existing letters
-/// stay.
-fn fitting(old: &str, new: &str) -> String {
+/// stay, even if there are already too many of them.
+fn fitting(old: &str, new: &str, most: usize) -> String {
     let same = |(a, b): &(char, char)| a == b;
     let head = old.chars().zip(new.chars()).take_while(same).count();
     let mut left: Vec<char> = new.chars().collect();
     let tail = old.chars().rev().zip(new.chars().rev());
     let tail = tail.take_while(same).count().min(left.len() - head);
     let mut end = left.len() - tail; // of the new text
-    let long = |l: &[char]| l.iter().map(|c| c.len_utf16()).sum::<usize>() > 11;
+    let most = most.max(old.encode_utf16().count());
+    let long = |l: &[char]| l.iter().map(|c| c.len_utf16()).sum::<usize>() > most;
     while long(&left) {
         end = end.max(1) - 1;
         left.remove(end);
@@ -1317,9 +1333,11 @@ fn plan(d: &Data, s: &State, now: f64) -> Panel {
             "plan.nothingLead"
         })
         .into();
-        p.go = t("analysis.copy").into();
-        p.go_enabled = true;
-        p.go_outline = true;
+        if d.can_copy() {
+            p.go = t("analysis.copy").into();
+            p.go_enabled = true;
+            p.go_outline = true;
+        }
         return p;
     }
     p.title = t("plan.title").into();
@@ -1721,7 +1739,12 @@ fn result(d: &Data, s: &State) -> Panel {
         warn(&f.name, format!("\n{}", why.unwrap_or_default()));
     }
     if w.failed > 0 {
-        warn("", tn(w.failed, "result.failed1", "result.failed"));
+        let (one, many) = if d.fs() == "NTFS" {
+            ("result.failedNtfs1", "result.failedNtfs")
+        } else {
+            ("result.failed1", "result.failed")
+        };
+        warn("", tn(w.failed, one, many));
     }
     if let Some(u) = &w.unread {
         warn("", format!("{} {}", t("result.unread"), d.problem_text(u)));
@@ -1731,6 +1754,8 @@ fn result(d: &Data, s: &State) -> Panel {
         ("top.reanalyze", false)
     } else if stopped && !copy {
         ("result.resume", false)
+    } else if !d.can_copy() {
+        return p;
     } else if !copy {
         ("analysis.copy", true)
     } else if !files.left.is_empty() {
@@ -1745,8 +1770,8 @@ fn result(d: &Data, s: &State) -> Panel {
 
 // ---- parts --------------------------------------------------------------
 
-/// The two file systems available for formatting, as the screen lists them.
-const FS: [FormatFs; 2] = [FormatFs::ExFat, FormatFs::Fat32];
+/// The file systems available for formatting, as the screen lists them.
+const FS: [FormatFs; 3] = [FormatFs::ExFat, FormatFs::Fat32, FormatFs::Ntfs];
 
 fn device(d: &Data) -> &str {
     d.drive.as_ref().map_or("", |d| &d.device)
@@ -2041,6 +2066,13 @@ fn analysis_notices(d: &Data) -> Vec<Notice> {
         let text = t("analysis.badBody").into();
         out.push(notice(Glyph::Warning, "analysis.badTitle", text));
     }
+    if let Some(p) = a.and_then(|a| a.refused.as_ref()) {
+        out.push(notice(
+            Glyph::Warning,
+            "analysis.refusedTitle",
+            d.problem_text(p),
+        ));
+    }
     if a.is_some_and(|a| a.info.media == "solid") {
         let text = t("analysis.solidBody").into();
         out.push(notice(Glyph::Info, "analysis.solidTitle", text));
@@ -2194,6 +2226,7 @@ fn units(d: &Data) -> &[FormatSize] {
 fn why_not(fs: FormatFs, s: &FormatSize) -> &'static str {
     t(match &*s.reason {
         "unit" if fs == FormatFs::Fat32 && s.unit > 65536 => "format.why.fat32",
+        "unit" if fs == FormatFs::Ntfs && s.unit > 65536 => "format.why.ntfs",
         "unit" => "format.why.sector",
         "too_big" => "format.why.tooBig",
         _ => "format.why.tooSmall",

@@ -6,7 +6,7 @@
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-<p align="center">XFDefrag is an app that defragments <b>exFAT</b> and <b>FAT32</b> drives on <b>macOS</b> and <b>Linux</b>.</p>
+<p align="center">XFDefrag is an app that defragments <b>exFAT</b>, <b>FAT32</b> and <b>NTFS</b> drives on <b>macOS</b> and <b>Linux</b>.</p>
 
 <p align="center">
   <a href="https://github.com/dsancalm/xfdefrag/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dsancalm/xfdefrag/ci.yml?branch=main&amp;label=CI" alt="CI status"></a>
@@ -29,7 +29,8 @@ XFDefrag puts the files on USB sticks, SD cards, external disks and disk images 
 is most useful when a large file, such as an `.img` or `.iso` image or a virtual disk, has to be in a
 single piece.
 
-- **exFAT and FAT32**: both file systems are supported, on macOS and on Linux. Since v1.5, FAT12 and
+- **exFAT, FAT32 and NTFS**: the three file systems are supported, on macOS and on Linux, without
+  installing any other driver. NTFS is supported since v1.8, except for copying files. Since v1.5, FAT12 and
   FAT16 drives are no longer defragmented. The app says why and can format them.
   [v1.4.0](https://github.com/dsancalm/xfdefrag/releases/tag/v1.4.0) still supports them.
 - **Protection against interruptions**: every move is written to a journal before it is made. The
@@ -46,16 +47,19 @@ single piece.
   the start of the drive. When only one file is copied, the gap can also be chosen on the map. Since
   v1.6.4, several files form a queue that is copied from largest to smallest, and the app says before
   starting which ones do not fit in one piece.
-- **Formatting**: since v1.6, the app can create a new, empty exFAT or FAT32 file system on the drive,
-  with clusters from 1 KB to 1 MB (64 KB by default). FAT32 goes up to 64 KB and needs at least 65,525
-  clusters, so only the sizes that fit are offered. This also converts a FAT12 or FAT16 drive to FAT32
-  or exFAT. The volume is formatted without changing the partition table, and the boot area is written
+- **Formatting**: the app can create a new, empty exFAT, FAT32 or, since v1.8, NTFS file system on the
+  drive, with clusters from 1 KB to 1 MB. FAT32 and NTFS go up to 64 KB, and FAT32 needs at least 65,525
+  clusters, so only the sizes that fit are offered. The default is 64 KB, and 4 KB on NTFS. This also
+  converts a drive from one file system to another, including FAT12 and FAT16 ones. The volume is formatted without changing the partition table, and the boot area is written
   last. If formatting is interrupted, the drive still appears in the list and can be formatted again.
 - **No sleep while working**: the app keeps the computer from going to sleep because of inactivity
   while it works. The screen can turn off (on Xfce it stays on), and closing the lid still suspends the
   computer. On some Linux desktops, the Suspend option asks for confirmation or does nothing until the
   job ends.
-- **Folders**: exFAT folders are defragmented too. FAT32 folders are left where they are, because
+- **Care with Windows**: an NTFS drive is analyzed but not changed if Windows is hibernated on it, was
+  shut down with fast startup, or left changes unfinished or restore points on it. The app explains what
+  to do in each case.
+- **Folders**: exFAT and NTFS folders are defragmented too. FAT32 folders are left where they are, because
   moving them would mean rewriting the `..` entries of their subfolders.
 - ***NoFatChain* flag**: on exFAT, contiguous files are marked with this flag.
 - **Notice for SSDs and cards**: when it is certain that the drive has no moving parts (an SSD, an NVMe
@@ -145,7 +149,9 @@ that no work is lost, and shows how long is left. **Stop now** does not wait and
 was.
 
 From the analysis you can also copy files to the drive (**Copy files in one piece…**) or erase it and
-leave it empty (**Format…**).
+leave it empty (**Format…**). On an NTFS drive, files are copied with the system and the drive is
+defragmented afterwards. macOS can only read NTFS drives, but the app defragments and formats them there
+too.
 
 ## Documentation
 

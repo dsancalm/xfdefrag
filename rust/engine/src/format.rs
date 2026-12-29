@@ -1,10 +1,11 @@
-//! `format`: a new, empty FAT32 or exFAT file system on a volume (v1.6,
-//! ADR-017 in rust/DECISIONS.md). Not in the C: there is nothing to compare
-//! with v1.3.0.
+//! `format`: a new, empty FAT32, exFAT or (format_ntfs.rs) NTFS file system on
+//! a volume (v1.6, ADR-017 in rust/DECISIONS.md). Not in the C: there is
+//! nothing to compare with v1.3.0.
 //!
 //! The volume is the one `disk_select_partition` finds (the partition table
 //! is left as it is). Its head (sectors 0 to 11: an exFAT main boot
-//! region with its checksum, or a FAT32 boot sector, FSInfo and backup) is
+//! region with its checksum, a FAT32 boot sector, FSInfo and backup, or the
+//! NTFS boot sector) is
 //! written last, after a barrier: a run cut short leaves the old boot
 //! region over a half-written volume, which the system still sees, so the
 //! app lists it and it can be formatted again (`check` refuses it, unless
@@ -12,20 +13,24 @@
 //! empty). Only a cut inside that last write (12 sectors in one request)
 //! can leave an exFAT the system does not see; its backup region is
 //! already the new one, so `fsck.exfat` restores it. The clusters' old
-//! contents are not wiped (a quick format).
+//! contents are not wiped (a quick format). An old NTFS, whose table can be
+//! anywhere, is left without files before anything else is written.
 
 use crate::disk::{disk_close, disk_open, disk_read, disk_select_partition, disk_sync, disk_write};
+use crate::disk::{disk_read_quiet, disk_write_quiet};
 use crate::disk::{Disk, DISK_RO, DISK_RW};
+use crate::format_ntfs::{ntfs_plan, ntfs_used};
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_STOPPED, EXIT_USAGE};
 use crate::report::bytes_progress;
 use crate::util::{now_seconds, wr16, wr32, wr64, AlignedBuf};
-use crate::vol::boot_parse;
+use crate::vol::{boot_parse, Boot, FS_NTFS};
 use crate::{errmsg, msg};
 use serde_json::{json, Value};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The head of the volume, written last: an exFAT main boot region, or
 /// FAT32's boot sector, FSInfo and their copies at 6 and 7.
-const HEAD_SECTORS: usize = 12;
+pub(crate) const HEAD_SECTORS: usize = 12;
 
 /// The cluster sizes offered, 1 KiB to 1 MiB.
 pub const UNITS: [u32; 11] = [
@@ -44,6 +49,15 @@ pub const UNITS: [u32; 11] = [
 /// The cluster size used when none is given, or the largest that fits
 /// below it.
 pub const DEFAULT_UNIT: u32 = 64 << 10;
+/// NTFS: 4 KiB as Windows does up to 16 TB, or the smallest above it that fits
+/// (Microsoft, "Default cluster size for NTFS, FAT, and exFAT", 140365).
+const NTFS_DEFAULT_UNIT: u32 = 4 << 10;
+/// NTFS: Windows 10 and later have clusters of up to 2 MiB, but no other system
+/// reads those above 64 KiB.
+const NTFS_MAX_UNIT: u32 = 64 << 10;
+/// NTFS: Windows uses 32 bits for the number of clusters (Microsoft, "NTFS
+/// overview").
+const NTFS_MAX_CLUSTERS: u64 = 0xFFFF_FFEF;
 /// FAT32 clusters are at most 128 sectors and 64 KiB (Microsoft: Windows
 /// 2000 "File Systems", cc938921).
 const FAT32_MAX_UNIT: u32 = 64 << 10;
@@ -61,7 +75,7 @@ const FAT32_RESERVED: u64 = 32;
 /// Microsoft's recommended up-case table, compressed (exFAT specification,
 /// 7.2.5.1): 5836 bytes, checksum 0xE619D30D. Taken from a volume made by
 /// mkfs.exfat (exfatprogs 1.2.2), which writes this same table.
-const UPCASE: &[u8] = include_bytes!("exfat_upcase.bin");
+pub(crate) const UPCASE: &[u8] = include_bytes!("exfat_upcase.bin");
 const UPCASE_SUM: u32 = 0xE619_D30D;
 
 /// How long writing waits between two progress events.
@@ -73,6 +87,7 @@ const CHUNK: usize = 1 << 20;
 pub enum Kind {
     Fat32,
     Exfat,
+    Ntfs,
 }
 
 impl Kind {
@@ -80,18 +95,21 @@ impl Kind {
         match self {
             Kind::Fat32 => "FAT32",
             Kind::Exfat => "exFAT",
+            Kind::Ntfs => "NTFS",
         }
     }
     fn parse(s: &str) -> Option<Kind> {
         match s.to_ascii_lowercase().as_str() {
             "fat32" => Some(Kind::Fat32),
             "exfat" => Some(Kind::Exfat),
+            "ntfs" => Some(Kind::Ntfs),
             _ => None,
         }
     }
 }
 
-/// Where everything goes, in sectors from the start of the volume.
+/// Where everything goes, in sectors from the start of the volume. NTFS only
+/// uses the sizes: all it has are clusters, from the first sector on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub kind: Kind,
@@ -202,6 +220,20 @@ pub fn layout(kind: Kind, bytes: u64, ss: u32, unit: u32) -> Result<Layout, Reas
                 return Err("too_small");
             }
         }
+        Kind::Ntfs => {
+            if unit > NTFS_MAX_UNIT {
+                return Err("unit");
+            }
+            // the last sector has the copy of the boot sector
+            l.clusters = sectors.saturating_sub(1) / spc;
+            if l.clusters > NTFS_MAX_CLUSTERS {
+                return Err("too_big");
+            }
+            // room for its own files and as much again
+            if l.clusters < 2 * ntfs_used(&l) {
+                return Err("too_small");
+            }
+        }
     }
     Ok(l)
 }
@@ -219,14 +251,20 @@ fn exfat_system_clusters(l: &Layout) -> u64 {
 }
 
 /// The cluster size used when none is given: DEFAULT_UNIT, or the largest
-/// below it that fits; None if none fits.
+/// below it that fits; None if none fits. On NTFS, see NTFS_DEFAULT_UNIT.
 pub fn default_unit(kind: Kind, bytes: u64, ss: u32) -> Option<u32> {
+    let fits = |u: &u32| layout(kind, bytes, ss, *u).is_ok();
+    if kind == Kind::Ntfs {
+        let (small, large): (Vec<u32>, Vec<u32>) =
+            UNITS.iter().partition(|&&u| u < NTFS_DEFAULT_UNIT);
+        return large.into_iter().chain(small.into_iter().rev()).find(fits);
+    }
     UNITS
         .iter()
         .rev()
         .copied()
         .filter(|&u| u <= DEFAULT_UNIT)
-        .find(|&u| layout(kind, bytes, ss, u).is_ok())
+        .find(fits)
 }
 
 /// FAT32 label: up to 11 characters of printable ASCII, made upper case,
@@ -249,11 +287,11 @@ pub fn fat32_label(s: &str) -> Result<Option<[u8; 11]>, &'static str> {
     Ok(Some(out))
 }
 
-/// exFAT label: up to 11 UTF-16 characters, without control characters or
-/// the ones file names may not have.
-pub fn exfat_label(s: &str) -> Result<Vec<u16>, &'static str> {
+/// exFAT label (up to 11 UTF-16 characters) or NTFS label (up to 32), without
+/// control characters or the ones file names may not have.
+pub fn long_label(kind: Kind, s: &str) -> Result<Vec<u16>, &'static str> {
     let u: Vec<u16> = s.encode_utf16().collect();
-    if u.len() > 11
+    if u.len() > if kind == Kind::Ntfs { 32 } else { 11 }
         || u.iter()
             .any(|&c| c < 0x20 || "\"*/:<>?\\|".encode_utf16().any(|x| x == c))
     {
@@ -274,15 +312,16 @@ fn boot_checksum(region: &[u8]) -> u32 {
         })
 }
 
-/// What a format puts on the volume: the regions to fill with zeros first,
-/// then (offset, bytes), and last `first`, the head of the volume
+/// What a format puts on the volume: the regions to fill with zeros first, or
+/// with ones, then (offset, bytes), and last `first`, the head of the volume
 /// (`HEAD_SECTORS` sectors). All in bytes from the start of the volume;
 /// nothing but `first` touches the head.
 #[derive(Debug, Default)]
-struct Plan {
-    zero: Vec<(u64, u64)>,
-    data: Vec<(u64, Vec<u8>)>,
-    first: Vec<u8>,
+pub(crate) struct Plan {
+    pub zero: Vec<(u64, u64)>,
+    pub ones: Vec<(u64, u64)>,
+    pub data: Vec<(u64, Vec<u8>)>,
+    pub first: Vec<u8>,
 }
 
 /// FAT32 (Microsoft fatgen103): the boot sector and its copy at sector 6,
@@ -461,10 +500,63 @@ fn exfat_plan(l: &Layout, label: &[u16], serial: u32, hidden: u64) -> Plan {
     p
 }
 
-/// Writes `p` on `d`: the zeros, then the rest, a barrier, the head, a
+/// If the old volume is NTFS, its file table can be far from what `p` writes:
+/// without this, a run cut short would leave every old file listed, with the
+/// clusters of some of them overwritten. And if it is not far, nothing would say
+/// that this is NTFS, and the drive could not be listed to format it again. So
+/// the boot sector is left looking at a table with no files, which has only the
+/// marks that libblkid looks for, where `p` writes nothing. A damaged volume must
+/// not prevent the format, so what cannot be written is left as it is.
+fn forget_ntfs(d: &mut Disk, old: &Boot, p: &Plan) {
+    if old.fs != FS_NTFS {
+        return;
+    }
+    let rec = old.rec as usize;
+    let mut table = vec![0u8; 4 * rec];
+    // $MFT itself and $Volume
+    for no in [0, 3] {
+        table[no * rec..][..4].copy_from_slice(b"FILE");
+    }
+    // the copy of the boot sector still looks at the old one
+    for at in [old.mft, old.mirr] {
+        let _ = disk_write_quiet(d, at, &table[..rec]);
+    }
+    disk_sync(d);
+
+    let cs = u64::from(old.cs);
+    let len = table.len() as u64;
+    let data = p.data.iter().map(|(at, b)| (*at, b.len() as u64));
+    let mut used: Vec<(u64, u64)> = p.zero.iter().chain(&p.ones).copied().collect();
+    used.extend(data.chain([(0, p.first.len() as u64)]));
+    let free = |at: u64| {
+        at + len <= u64::from(old.ncl) * cs
+            && used.iter().all(|&(o, l)| at + len <= o || o + l <= at)
+    };
+    let Some(at) = used
+        .iter()
+        .map(|&(o, l)| (o + l).next_multiple_of(cs))
+        .find(|&at| free(at))
+    else {
+        return;
+    };
+    let mut boot = vec![0u8; old.ss as usize];
+    if disk_write_quiet(d, at, &table).is_err()
+        || disk_sync(d) < 0
+        || disk_read_quiet(d, 0, &mut boot).is_err()
+    {
+        return;
+    }
+    for field in [48, 56] {
+        boot[field..field + 8].copy_from_slice(&(at / cs).to_le_bytes());
+    }
+    let _ = disk_write_quiet(d, 0, &boot);
+    disk_sync(d);
+}
+
+/// Writes `p` on `d`: what is filled, then the rest, a barrier, the head, a
 /// barrier. 0, or -1 (reported).
 fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
-    let total = p.zero.iter().map(|z| z.1).sum::<u64>()
+    let total = p.zero.iter().chain(&p.ones).map(|z| z.1).sum::<u64>()
         + p.data.iter().map(|x| x.1.len() as u64).sum::<u64>()
         + p.first.len() as u64;
     let t0 = now_seconds();
@@ -479,11 +571,14 @@ fn write_plan(d: &mut Disk, p: &Plan) -> i32 {
         }
     };
     let zeros = AlignedBuf::new(CHUNK);
-    for &(off, len) in &p.zero {
+    let mut ones = AlignedBuf::new(CHUNK);
+    ones.as_mut_slice().fill(0xFF);
+    let zero = p.zero.iter().map(|x| (x, &zeros));
+    for (&(off, len), b) in zero.chain(p.ones.iter().map(|x| (x, &ones))) {
         let mut o = 0;
         while o < len {
             let n = (len - o).min(CHUNK as u64);
-            if disk_write(d, off + o, &zeros.as_slice()[..n as usize]) < 0 {
+            if disk_write(d, off + o, &b.as_slice()[..n as usize]) < 0 {
                 return -1;
             }
             o += n;
@@ -533,13 +628,21 @@ fn sizes_event(kind: Kind, bytes: u64, ss: u32) -> Value {
     })
 }
 
+/// The time as NTFS keeps it: 100 ns units since 1601.
+fn ntfs_now() -> u64 {
+    let t = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    (t.as_secs() + 11_644_473_600) * 10_000_000 + u64::from(t.subsec_nanos()) / 100
+}
+
 fn usage(code: &'static str, text: &str) -> i32 {
     errcode(code);
     errmsg!("{}", text);
     EXIT_USAGE
 }
 
-/// `format [-n | -y] [--type exfat|fat32] [--unit BYTES] [--label TEXT]
+/// `format [-n | -y] [--type exfat|fat32|ntfs] [--unit BYTES] [--label TEXT]
 /// [--partition N] DEVICE`. Once the volume is found, it sends one
 /// `format_sizes` event per file system with the cluster sizes that fit it.
 /// With --type, it sends the `format` event and then (-y) does the format
@@ -547,9 +650,9 @@ fn usage(code: &'static str, text: &str) -> i32 {
 /// anything is written.
 pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &FormatOpts) -> i32 {
     let kind = match f.kind.as_deref().map(Kind::parse) {
-        Some(None) => return usage("usage", "--type must be exfat or fat32\n"),
+        Some(None) => return usage("usage", "--type must be exfat, fat32 or ntfs\n"),
         Some(k) => k,
-        None if yes => return usage("usage", "format needs --type exfat or --type fat32\n"),
+        None if yes => return usage("usage", "format needs --type exfat, fat32 or ntfs\n"),
         None => None,
     };
     let unit = match f.unit.as_deref() {
@@ -575,8 +678,14 @@ pub fn cmd_format(dev: &str, partition: i32, dry_run: bool, yes: bool, f: &Forma
                 )
             }
         },
-        Some(Kind::Exfat) => match exfat_label(&label) {
+        Some(k) => match long_label(k, &label) {
             Ok(l) => (None, l),
+            Err(c) if k == Kind::Ntfs => {
+                return usage(
+                    c,
+                    "an NTFS label is up to 32 characters, without \" * / : < > ? \\ |\n",
+                )
+            }
             Err(c) => {
                 return usage(
                     c,
@@ -617,7 +726,7 @@ fn format_volume(
         return EXIT_ERR;
     }
     let ss = d.blksz.clamp(512, 4096);
-    for k in [Kind::Fat32, Kind::Exfat] {
+    for k in [Kind::Fat32, Kind::Exfat, Kind::Ntfs] {
         out::emit(sizes_event(k, bytes, ss));
     }
     let Some(kind) = kind else {
@@ -639,6 +748,9 @@ fn format_volume(
                 "unit" if kind == Kind::Fat32 && unit > FAT32_MAX_UNIT => {
                     "FAT32 clusters are at most 64 KiB".to_string()
                 }
+                "unit" if kind == Kind::Ntfs && unit > NTFS_MAX_UNIT => {
+                    "NTFS clusters are at most 64 KiB".to_string()
+                }
                 "unit" => format!("the sectors of this drive are {ss} bytes"),
                 "too_small" => "the volume is too small for it".to_string(),
                 _ => "the volume is too large for it".to_string(),
@@ -656,7 +768,7 @@ fn format_volume(
         Kind::Fat32 => fat_label
             .map(|l| String::from_utf8_lossy(&l).trim_end().to_string())
             .unwrap_or_default(),
-        Kind::Exfat => String::from_utf16_lossy(ex_label),
+        Kind::Exfat | Kind::Ntfs => String::from_utf16_lossy(ex_label),
     };
     Event::new("format")
         .str("fs", kind.name())
@@ -678,18 +790,22 @@ fn format_volume(
     // home folder (fs-SERIAL-NCL.journal) must not match the new one.
     let mut b0 = AlignedBuf::new(4096);
     let old = if disk_read(d, 0, b0.as_mut_slice()) == 0 {
-        boot_parse(b0.as_slice()).serial
+        boot_parse(b0.as_slice())
     } else {
-        0
+        Boot::default()
     };
     let mut serial = crate::journal::random_gen();
-    if serial == old || serial == 0 {
-        serial = old.wrapping_add(1).max(1);
+    if serial == old.serial || serial == 0 {
+        serial = old.serial.wrapping_add(1).max(1);
     }
     let hidden = d.base / u64::from(ss);
     let plan = match kind {
         Kind::Fat32 => fat32_plan(&l, fat_label, serial, hidden),
         Kind::Exfat => exfat_plan(&l, ex_label, serial, hidden),
+        Kind::Ntfs => {
+            let serial = u64::from(serial) | u64::from(crate::journal::random_gen()) << 32;
+            ntfs_plan(&l, ex_label, serial, hidden, ntfs_now())
+        }
     };
     msg!(
         "Formatting {} as {} with {} KiB clusters\n",
@@ -697,6 +813,7 @@ fn format_volume(
         kind.name(),
         unit >> 10
     );
+    forget_ntfs(d, &old, &plan);
     if write_plan(d, &plan) < 0 {
         return EXIT_ERR;
     }
@@ -705,7 +822,7 @@ fn format_volume(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const GIB: u64 = 1 << 30;
@@ -769,6 +886,21 @@ mod tests {
     }
 
     #[test]
+    fn ntfs_clusters_are_those_of_windows() {
+        // 4 KiB up to 16 TiB, larger only when they would be too many
+        // (Microsoft, "Default cluster size for NTFS, FAT, and exFAT").
+        assert_eq!(default_unit(Kind::Ntfs, 64 * GIB, 512), Some(4 << 10));
+        assert_eq!(default_unit(Kind::Ntfs, 12 << 40, 512), Some(4 << 10));
+        assert_eq!(default_unit(Kind::Ntfs, 20 << 40, 512), Some(8 << 10));
+        // no other system reads those above 64 KiB
+        assert_eq!(layout(Kind::Ntfs, 64 * GIB, 512, 128 << 10), Err("unit"));
+        assert_eq!(layout(Kind::Ntfs, 2 << 20, 512, 4 << 10), Err("too_small"));
+        // the last sector is for the copy of the boot sector
+        let l = layout(Kind::Ntfs, GIB, 512, 4 << 10).unwrap();
+        assert_eq!(l.clusters, GIB / 4096 - 1);
+    }
+
+    #[test]
     fn too_many_clusters_are_refused() {
         // FAT32 cluster numbers have 28 bits; exFAT's 32.
         assert_eq!(layout(Kind::Fat32, 512 * GIB, 512, 1 << 10), Err("too_big"));
@@ -809,10 +941,10 @@ mod tests {
 
     #[test]
     fn exfat_labels_keep_case_and_accents() {
-        assert_eq!(exfat_label("Fotos ñandú").unwrap().len(), 11);
-        assert_eq!(exfat_label("").unwrap(), Vec::<u16>::new());
+        assert_eq!(long_label(Kind::Exfat, "Fotos ñandú").unwrap().len(), 11);
+        assert_eq!(long_label(Kind::Exfat, "").unwrap(), Vec::<u16>::new());
         for bad in ["twelve chars", "a/b", "a\u{7}", "a?"] {
-            assert_eq!(exfat_label(bad), Err("bad_label"), "{bad}");
+            assert_eq!(long_label(Kind::Exfat, bad), Err("bad_label"), "{bad}");
         }
     }
 
@@ -834,16 +966,23 @@ mod tests {
     /// all in the head written last, so nothing else touches them.
     #[test]
     fn nothing_but_the_last_write_touches_the_old_boot_region() {
-        for (kind, ss) in [(Kind::Fat32, 512), (Kind::Exfat, 512), (Kind::Exfat, 4096)] {
+        for (kind, ss) in [
+            (Kind::Fat32, 512),
+            (Kind::Exfat, 512),
+            (Kind::Exfat, 4096),
+            (Kind::Ntfs, 512),
+            (Kind::Ntfs, 4096),
+        ] {
             let l = layout(kind, 4 * GIB, ss, 64 << 10).unwrap();
             let p = match kind {
                 Kind::Fat32 => fat32_plan(&l, None, 1, 0),
                 Kind::Exfat => exfat_plan(&l, &[], 1, 0),
+                Kind::Ntfs => ntfs_plan(&l, &[], 1, 0, 0),
             };
             let head = 12 * u64::from(ss);
             assert_eq!(p.first.len() as u64, head, "{kind:?} {ss}");
             assert!(
-                p.zero.iter().all(|z| z.0 >= head),
+                p.zero.iter().chain(&p.ones).all(|z| z.0 >= head),
                 "{kind:?} {ss}: {:?}",
                 p.zero
             );
@@ -878,20 +1017,20 @@ mod tests {
     use crate::{run, RunOpts};
     use std::path::PathBuf;
 
-    fn engine(args: &[&str]) -> (i32, Vec<Value>) {
+    pub fn engine(args: &[&str]) -> (i32, Vec<Value>) {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let mut ev = Vec::new();
         let rc = run(&args, RunOpts::default(), &mut |v| ev.push(v));
         (rc, ev)
     }
 
-    fn ev<'a>(evs: &'a [Value], kind: &str) -> &'a Value {
+    pub fn ev<'a>(evs: &'a [Value], kind: &str) -> &'a Value {
         evs.iter()
             .find(|e| e["event"] == kind)
             .unwrap_or_else(|| panic!("no {kind} event in {evs:?}"))
     }
 
-    fn codes(evs: &[Value]) -> Vec<String> {
+    pub fn codes(evs: &[Value]) -> Vec<String> {
         evs.iter()
             .filter(|e| e["event"] == "error")
             .map(|e| e["code"].as_str().unwrap_or("").to_string())
@@ -899,10 +1038,13 @@ mod tests {
     }
 
     /// A volume as a format plan leaves it, all of it in memory.
-    fn image_of(p: &Plan, bytes: u64) -> Vec<u8> {
+    pub fn image_of(p: &Plan, bytes: u64) -> Vec<u8> {
         let mut img = vec![0xA5u8; bytes as usize]; // old contents
         for &(o, n) in &p.zero {
             img[o as usize..(o + n) as usize].fill(0);
+        }
+        for &(o, n) in &p.ones {
+            img[o as usize..(o + n) as usize].fill(0xFF);
         }
         for (o, b) in &p.data {
             img[*o as usize..*o as usize + b.len()].copy_from_slice(b);
@@ -925,7 +1067,8 @@ mod tests {
     fn a_formatted_volume_checks_clean_with_all_its_space_free() {
         // The engine reads back what it wrote: the layout, the label and
         // every cluster free but the root's (FAT32) or the bitmap's, the
-        // up-case table's and the root's (exFAT).
+        // up-case table's and the root's (exFAT). On NTFS, all but its own
+        // files, which are at the beginning, and $MFTMirr's gap, if any.
         let bytes = 160 << 20;
         let p = start_image("clean", bytes);
         let img = p.to_str().unwrap();
@@ -934,6 +1077,14 @@ mod tests {
             ("exfat", 1 << 20, "Fotos ñandú", "Fotos ñandú"),
             ("exfat", 4096, "", ""), // the up-case table takes 2 clusters
             ("fat32", 2048, "", ""),
+            ("ntfs", 1024, "", ""),
+            (
+                "ntfs",
+                4096,
+                "Fotos de ñandúes, 2026",
+                "Fotos de ñandúes, 2026",
+            ),
+            ("ntfs", 65536, "a", "a"),
         ] {
             let unit_s = unit.to_string();
             let (rc, evs) = engine(&[
@@ -944,7 +1095,7 @@ mod tests {
             let (rc, evs) = engine(&["check", img]);
             assert_eq!(rc, 0, "{ty} {unit}: {evs:?}");
             let info = ev(&evs, "info");
-            assert_eq!(info["fs"], if ty == "fat32" { "FAT32" } else { "exFAT" });
+            assert_eq!(info["fs"], Kind::parse(ty).unwrap().name());
             assert_eq!(info["cluster_size"], unit);
             assert_eq!(info["clusters"], f["clusters"]);
             assert_eq!(info["label"], shown);
@@ -953,6 +1104,7 @@ mod tests {
             let used = match kind {
                 Kind::Fat32 => 1,
                 Kind::Exfat => exfat_system_clusters(&l),
+                Kind::Ntfs => ntfs_used(&l),
             };
             assert_eq!(f["clusters"], l.clusters);
             assert_eq!(
@@ -1165,7 +1317,7 @@ mod tests {
             .iter()
             .filter(|e| e["event"] == "format_sizes")
             .collect();
-        assert_eq!(sizes.len(), 2);
+        assert_eq!(sizes.len(), 3);
         assert_eq!(sizes[0]["fs"], "FAT32");
         // 64 MiB is too small for FAT32 with any size offered: fewer than
         // 65525 clusters even with 1 KiB ones
@@ -1177,6 +1329,12 @@ mod tests {
         assert_eq!(sizes[1]["fs"], "exFAT");
         assert_eq!(sizes[1]["default"], 64 << 10);
         assert_eq!(sizes[1]["sizes"].as_array().unwrap().len(), UNITS.len());
+        assert_eq!(sizes[2]["fs"], "NTFS");
+        assert_eq!(sizes[2]["default"], 4 << 10);
+        assert_eq!(
+            sizes[2]["sizes"][7],
+            json!({"unit": 128 << 10, "ok": false, "reason": "unit"})
+        );
         assert_eq!(
             sizes[0]["sizes"][10],
             json!({"unit": 1 << 20, "ok": false, "reason": "unit"})
@@ -1197,7 +1355,7 @@ mod tests {
         for (args, rc, code) in [
             (vec!["format", img], 2, "usage"),       // neither -y nor -n
             (vec!["format", "-y", img], 2, "usage"), // no --type
-            (vec!["format", "-y", "--type", "ntfs", img], 2, "usage"),
+            (vec!["format", "-y", "--type", "ext4", img], 2, "usage"),
             (
                 vec!["format", "-y", "--type", "exfat", "--unit", "3000", img],
                 2,
@@ -1222,6 +1380,16 @@ mod tests {
                 vec!["format", "-y", "--type", "fat32", "--unit", "131072", img],
                 1,
                 "cluster_size",
+            ),
+            (
+                vec!["format", "-y", "--type", "ntfs", "--unit", "131072", img],
+                1,
+                "cluster_size",
+            ),
+            (
+                vec!["format", "-y", "--type", "ntfs", "--label", "a:b", img],
+                2,
+                "bad_label",
             ),
             // 64 MiB is too small for FAT32 with 64 KiB clusters
             (
@@ -1271,6 +1439,61 @@ mod tests {
             assert_ne!(Some(&s), seen.last());
             seen.push(s);
         }
+        std::fs::remove_file(&p).unwrap();
+    }
+
+    #[test]
+    fn a_format_that_is_cut_does_not_leave_the_old_ntfs_files_listed() {
+        // Their table is not where the new one is written, and by then their
+        // clusters may already be overwritten.
+        let l = layout(Kind::Ntfs, 80 << 20, 512, 4096).unwrap();
+        let img = image_of(&ntfs_plan(&l, &[], 1, 0, 1), 80 << 20);
+        let p =
+            std::env::temp_dir().join(format!("xfdefrag-format-{}-old.img", std::process::id()));
+        std::fs::write(&p, &img).unwrap();
+        let dev = p.to_str().unwrap();
+        assert_eq!(engine(&["check", dev]).0, 0);
+        // mkntfs puts the table at the start, where the new ones go
+        let g = boot_parse(&img[..4096]);
+        let mut early = img.clone();
+        early.copy_within(g.mft as usize..g.mft as usize + 64 * 1024, 16 << 10);
+        early[48..56].copy_from_slice(&4u64.to_le_bytes());
+        for img in [&img, &early] {
+            for kind in [Kind::Ntfs, Kind::Exfat, Kind::Fat32] {
+                std::fs::write(&p, img).unwrap();
+                let l = layout(
+                    kind,
+                    80 << 20,
+                    512,
+                    default_unit(kind, 80 << 20, 512).unwrap(),
+                );
+                let l = l.unwrap();
+                let mut plan = match kind {
+                    Kind::Ntfs => ntfs_plan(&l, &[], 2, 0, 1),
+                    Kind::Exfat => exfat_plan(&l, &[], 2, 0),
+                    Kind::Fat32 => fat32_plan(&l, None, 2, 0),
+                };
+                let mut d = crate::disk::tests::open(&p, DISK_RW);
+                forget_ntfs(&mut d, &boot_parse(&img[..4096]), &plan);
+                // all but the head
+                plan.first.clear();
+                assert_eq!(write_plan(&mut d, &plan), 0);
+                disk_close(&mut d);
+                let (rc, evs) = engine(&["check", dev]);
+                assert_eq!((rc, codes(&evs)), (1, vec!["inconsistent".to_string()]));
+                // libblkid looks for these, and the app lists what it knows
+                let now = std::fs::read(&p).unwrap();
+                let g = boot_parse(&now[..4096]);
+                assert_eq!(g.fs, FS_NTFS);
+                for no in [0, 3] {
+                    let at = (g.mft + no * u64::from(g.rec)) as usize;
+                    assert_eq!(&now[at..at + 4], b"FILE", "{kind:?}, record {no}");
+                }
+            }
+        }
+        // it can be formatted again
+        assert_eq!(engine(&["format", "-y", "--type", "ntfs", dev]).0, 0);
+        assert_eq!(engine(&["check", dev]).0, 0);
         std::fs::remove_file(&p).unwrap();
     }
 }

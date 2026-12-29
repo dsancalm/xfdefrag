@@ -4,6 +4,7 @@ use crate::disk::{disk_read, disk_write};
 use crate::out::errcode;
 use crate::util::{
     bit_set, rd16, rd32, rd64, sanitize_display, until_nul, utf16_to_utf8, wr16, wr32, AlignedBuf,
+    Owners,
 };
 use crate::vol::{
     boot_parse, cl_off, cl_valid, fat_bad, fat_get, is_journal_attr, is_journal_file, node_append,
@@ -471,7 +472,7 @@ pub fn exfat_load(v: &mut Vol, b: &[u8]) -> i32 {
     }
 
     v.busy = vec![0u64; (ncl as usize).div_ceil(64)];
-    v.owner = vec![OWNER_NONE; ncl as usize];
+    v.owner = Owners::new(ncl as usize, OWNER_NONE);
 
     // tree
     let r = node_new(v, 0, N_ROOT, None);

@@ -32,7 +32,8 @@ En `DIR` se guardan `cache/` (imágenes generadas, ~280 MB con las 10, que se pu
 `--partition N`…) indican qué hacer en la app. Antes de comparar, `NO_CLI_TEXTS` de `eq.py` (que también usa
 `eq_more.py`) sustituye en los `message` de las dos salidas cada uno de esos trozos exactos de la v1.3 por el nuevo.
 `{}` es el dispositivo que nombraba el texto antiguo. Desde la v1.6.7, el aviso de fallos anteriores de la unidad lleva
-el código `media_failure`, que al comparar equivale al `warning` anterior.
+el código `media_failure`, que al comparar equivale al `warning` anterior. Desde la v1.8, los mensajes que enumeran los
+sistemas de archivos nombran también NTFS, y `NTFS_TEXTS` lo quita antes de comparar.
 
 **FAT12 y FAT16 (ADR-016).** Desde la v1.5 el binario B los rechaza. En esas imágenes, un paso se da por bueno (`old`)
 solo si B sale con 1, da el error `old_fat` y deja la imagen igual. Los escenarios de una sola vez pasan a la primera

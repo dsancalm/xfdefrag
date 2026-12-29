@@ -1,6 +1,8 @@
 //! util.c: little-endian helpers, bitsets, text, checksums, sorting.
 
 use std::cmp::Reverse;
+use std::ops::{Index, IndexMut};
+use std::sync::Arc;
 use std::time::Instant;
 
 // ------------------------------------------------------------------
@@ -54,6 +56,82 @@ pub fn bit_set(b: &mut [u64], i: u64) {
 /// Clear bit `i` of the bitset `b`.
 pub fn bit_clr(b: &mut [u64], i: u64) {
     b[(i >> 6) as usize] &= !(1u64 << (i & 63));
+}
+
+// ------------------------------------------------------------------
+// Owner of each cluster
+// ------------------------------------------------------------------
+
+const BLOCK: usize = 1024;
+
+#[derive(Debug, Clone)]
+enum Block {
+    /// every cluster of the block has the same owner
+    One(u32),
+    Each(Arc<[u32; BLOCK]>),
+}
+
+/// The owner of each cluster. An NTFS drive of 4 TB has a thousand million
+/// clusters of 4 KiB, so a block with a single owner takes no memory of its
+/// own, and a clone shares the others until one of the two changes them.
+#[derive(Debug, Clone, Default)]
+pub struct Owners {
+    n: usize,
+    b: Vec<Block>,
+}
+
+impl Owners {
+    /// `n` clusters, all of `owner`.
+    pub fn new(n: usize, owner: u32) -> Owners {
+        Owners {
+            n,
+            b: vec![Block::One(owner); n.div_ceil(BLOCK)],
+        }
+    }
+
+    /// Clusters [at, at+len) are of `owner` from now on.
+    pub fn fill(&mut self, at: usize, len: usize, owner: u32) {
+        assert!(at + len <= self.n);
+        let mut i = at;
+        while i < at + len {
+            let k = i / BLOCK;
+            let end = ((k + 1) * BLOCK).min(at + len);
+            if i.is_multiple_of(BLOCK) && (end - i == BLOCK || end == self.n) {
+                self.b[k] = Block::One(owner);
+            } else {
+                self.each(k)[i % BLOCK..][..end - i].fill(owner);
+            }
+            i = end;
+        }
+    }
+
+    fn each(&mut self, k: usize) -> &mut [u32; BLOCK] {
+        if let Block::One(o) = self.b[k] {
+            self.b[k] = Block::Each(Arc::new([o; BLOCK]));
+        }
+        match &mut self.b[k] {
+            Block::Each(e) => Arc::make_mut(e),
+            Block::One(_) => unreachable!(),
+        }
+    }
+}
+
+impl Index<usize> for Owners {
+    type Output = u32;
+    fn index(&self, i: usize) -> &u32 {
+        assert!(i < self.n);
+        match &self.b[i / BLOCK] {
+            Block::One(o) => o,
+            Block::Each(e) => &e[i % BLOCK],
+        }
+    }
+}
+
+impl IndexMut<usize> for Owners {
+    fn index_mut(&mut self, i: usize) -> &mut u32 {
+        assert!(i < self.n);
+        &mut self.each(i / BLOCK)[i % BLOCK]
+    }
 }
 
 // ------------------------------------------------------------------

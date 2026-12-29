@@ -37,7 +37,7 @@ pub trait System: 'static {
     /// Seconds since some fixed moment.
     fn now(&self) -> f64;
     async fn sleep(&self, secs: f64);
-    /// FAT and exFAT volumes; with `all`, also those of internal disks.
+    /// FAT, exFAT and NTFS volumes; with `all`, also those of internal disks.
     async fn list_drives(&self, all: bool) -> Result<Vec<Drive>, String>;
     /// Opens a real device once, asking the system for permission, and returns
     /// which drive it is. The error is "cancelled" if the user refused. `name`
@@ -87,7 +87,7 @@ pub trait System: 'static {
 pub struct Drive {
     pub device: String,
     /// FAT12, FAT16 or FAT32 (Linux, when udisks2 knows it), FAT (macOS, or
-    /// when the exact type is not known until the check) or exFAT. Empty for an
+    /// when the exact type is not known until the check), exFAT or NTFS. Empty for an
     /// image not read yet
     pub fs: String,
     pub label: String,
@@ -121,7 +121,7 @@ pub struct RunEnd {
     pub done: bool,
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Deserialize)]
 pub struct Problem {
     pub code: String,
     pub message: String,
@@ -286,6 +286,7 @@ pub struct FormatEv {
 pub enum FormatFs {
     ExFat,
     Fat32,
+    Ntfs,
 }
 
 impl FormatFs {
@@ -293,6 +294,7 @@ impl FormatFs {
         match self {
             FormatFs::ExFat => "exFAT",
             FormatFs::Fat32 => "FAT32",
+            FormatFs::Ntfs => "NTFS",
         }
     }
 }
@@ -301,20 +303,27 @@ impl FormatFs {
 /// the window can point out the problem before asking. FAT32 allows up to 11
 /// characters of printable ASCII (made upper case) without
 /// `"*+,./:;<=>?[\]|`, not starting with a space. exFAT allows up to 11 UTF-16
-/// characters without control characters or `"*/:<>?\|`.
+/// characters, and NTFS up to 32, without control characters or `"*/:<>?\|`.
 pub fn label_ok(fs: FormatFs, label: &str) -> bool {
     match fs {
         FormatFs::Fat32 => {
             let l = label.trim_end_matches(' ');
-            l.len() <= 11
+            l.len() <= label_max(fs)
                 && !l.starts_with(' ')
                 && l.chars()
                     .all(|c| matches!(c, ' '..='~') && !"\"*+,./:;<=>?[\\]|".contains(c))
         }
-        FormatFs::ExFat => {
-            label.encode_utf16().count() <= 11
+        FormatFs::ExFat | FormatFs::Ntfs => {
+            label.encode_utf16().count() <= label_max(fs)
                 && !label.chars().any(|c| c < ' ' || "\"*/:<>?\\|".contains(c))
         }
+    }
+}
+
+pub fn label_max(fs: FormatFs) -> usize {
+    match fs {
+        FormatFs::Ntfs => 32,
+        FormatFs::ExFat | FormatFs::Fat32 => 11,
     }
 }
 
@@ -329,6 +338,8 @@ pub struct Analysis {
     pub gaps: Vec<Gap>,
     /// the volume records that some sectors could not be read or written
     pub bad_sectors: bool,
+    /// NTFS: why the engine reads the volume but does not change it
+    pub refused: Option<Problem>,
 }
 
 /// The first `name` event of a run.
@@ -342,6 +353,10 @@ fn all<'a, T: Deserialize<'a>>(events: &'a [Value], name: &str) -> Vec<T> {
     let these = events.iter().filter(|e| e["event"] == name);
     these.filter_map(|e| T::deserialize(e).ok()).collect()
 }
+
+/// The warnings of an NTFS volume that the engine does not change
+/// (rust/engine/src/ntfs.rs).
+const REFUSED: [&str; 4] = ["hibernated", "ntfs_log", "snapshots", "unsupported"];
 
 fn analysis_from(events: &[Value]) -> Option<Analysis> {
     #[derive(Deserialize)]
@@ -365,6 +380,9 @@ fn analysis_from(events: &[Value]) -> Option<Analysis> {
         bad_sectors: events
             .iter()
             .any(|e| e["event"] == "warning" && e["code"] == "media_failure"),
+        refused: all::<Problem>(events, "warning")
+            .into_iter()
+            .find(|w| REFUSED.contains(&&*w.code)),
     })
 }
 
@@ -406,6 +424,8 @@ pub enum Kind {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum RecoverKind {
     Interrupted,
+    /// interrupted, but Windows needs an NTFS drive as it is
+    Refused,
     Dirty,
     Fsck,
 }
@@ -576,6 +596,7 @@ pub struct Data {
     // 8 · format: the sizes that fit (format -n), what is chosen, progress
     pub format_exfat: Option<FormatSizesEv>,
     pub format_fat32: Option<FormatSizesEv>,
+    pub format_ntfs: Option<FormatSizesEv>,
     pub format_fs: FormatFs,
     pub format_unit: u64,
     /// the user chose it, so it is kept when the format changes, if it fits
@@ -669,6 +690,7 @@ impl Default for Data {
             copy_pick: None,
             format_exfat: None,
             format_fat32: None,
+            format_ntfs: None,
             format_fs: FormatFs::ExFat,
             format_unit: DEFAULT_UNIT,
             format_unit_chosen: false,
@@ -748,6 +770,11 @@ impl Data {
             (_, Some(d)) => &d.fs,
             _ => "",
         }
+    }
+
+    /// Whether the engine can copy files onto it. It does not on NTFS (ADR-032).
+    pub fn can_copy(&self) -> bool {
+        self.fs() != "NTFS"
     }
 
     /// The text of the problem. It is ours if there is one for its code, and
@@ -833,6 +860,7 @@ impl Data {
         match fs {
             FormatFs::ExFat => self.format_exfat.as_ref(),
             FormatFs::Fat32 => self.format_fat32.as_ref(),
+            FormatFs::Ntfs => self.format_ntfs.as_ref(),
         }
     }
 
@@ -1411,6 +1439,13 @@ impl<S: System> App<S> {
         if self.leaving_it() {
             return; // it was interrupted, so it says nothing about the drive
         }
+        // the ways of repairing it depend on the file system, which was not known
+        // if this is an image
+        self.set(|d| {
+            if let (Some(i), Some(drive)) = (first::<Info>(&c.events, "info"), &mut d.drive) {
+                drive.fs = i.fs;
+            }
+        });
         if c.warned("interrupted_run") || c.warned("interrupted_clean") {
             // Kept open (and unmounted) for the repair.
             return self.set(|d| {
@@ -1437,7 +1472,8 @@ impl<S: System> App<S> {
         if c.failed_with("inconsistent") {
             // released, or the system's repair says that it is in use
             self.release_for_repair().await;
-        } else if c.warned("dirty") || c.failed_with("dirty") {
+        } else if (c.warned("dirty") || c.failed_with("dirty")) && !c.warned("hibernated") {
+            // (a repair would change what a hibernated Windows expects to find)
             return self.to_dirty().await;
         }
         let a = analysis_from(&c.events).filter(|_| c.exit == 0);
@@ -1838,13 +1874,19 @@ impl<S: System> App<S> {
         let r: Option<RecoverEv> = first(&c.events, "recover");
         if c.exit != 0 {
             self.set(|d| d.fail_from(&c, false));
-            let code = c.errors.last().map(|e| e.code.as_str());
-            if c.exit == 1 && matches!(code, Some("inconsistent" | "journal")) {
+            let code = c.errors.last().map_or("", |e| e.code.as_str());
+            let refused = REFUSED.contains(&code);
+            if c.exit == 1 && (refused || matches!(code, "inconsistent" | "journal")) {
                 // recover cannot fix it (a retry fails the same way). The drive
-                // is released for the system's repair, and the screen stays
-                // busy until then so that no Retry runs meanwhile.
+                // is released for the system's repair, or for Windows, and the
+                // screen stays busy until then so that no Retry runs meanwhile.
                 self.release_for_repair().await;
-                self.set(|d| d.recover_kind = RecoverKind::Fsck);
+                self.set(|d| {
+                    d.recover_kind = match refused {
+                        true => RecoverKind::Refused,
+                        false => RecoverKind::Fsck,
+                    }
+                });
             }
             return self.set(|d| d.busy = false);
         }
@@ -2238,6 +2280,7 @@ impl<S: System> App<S> {
             d.format_ask = false;
             d.format_exfat = None;
             d.format_fat32 = None;
+            d.format_ntfs = None;
             d.screen = Screen::Format;
             d.busy = true;
         });
@@ -2268,14 +2311,16 @@ impl<S: System> App<S> {
                 let sizes = FormatSizesEv::deserialize(e).ok();
                 match e["fs"].as_str() {
                     Some("FAT32") => d.format_fat32 = sizes,
+                    Some("NTFS") => d.format_ntfs = sizes,
                     _ => d.format_exfat = sizes,
                 }
             }
-            // The drive's file system is kept if it is one of the two and fits.
+            // The drive's file system is kept if it is one of the three and fits.
             // Otherwise exFAT is chosen (any size of drive) or, failing that,
             // FAT32.
             let now = match d.fs() {
                 "FAT32" => FormatFs::Fat32,
+                "NTFS" => FormatFs::Ntfs,
                 _ => FormatFs::ExFat,
             };
             d.format_fs = [now, FormatFs::ExFat]
@@ -2302,6 +2347,7 @@ impl<S: System> App<S> {
             let fs = match d.format_fs {
                 FormatFs::Fat32 => "fat32",
                 FormatFs::ExFat => "exfat",
+                FormatFs::Ntfs => "ntfs",
             };
             let unit = d.format_unit.to_string();
             let (label, dev) = (&d.format_label, d.device());
@@ -2456,7 +2502,7 @@ mod tests {
 
     #[test]
     fn a_name_the_engine_would_refuse_is_said_to_be_wrong_before_formatting() {
-        use FormatFs::{ExFat, Fat32};
+        use FormatFs::{ExFat, Fat32, Ntfs};
         for good in ["", "USB 2", "ELEVENCHARS", "ELEVENCHARS  ", "a-b_c"] {
             assert!(label_ok(Fat32, good), "{good}");
         }
@@ -2477,6 +2523,10 @@ mod tests {
         }
         for bad in ["TWELVE CHARS", "🙂🙂🙂🙂🙂🙂", "A:B", "A?B", "A\\B", "A\nB"] {
             assert!(!label_ok(ExFat, bad), "{bad}");
+        }
+        assert!(label_ok(Ntfs, &"ñ".repeat(32)));
+        for bad in ["ñ".repeat(33), "A:B".into()] {
+            assert!(!label_ok(Ntfs, &bad), "{bad}");
         }
     }
 }

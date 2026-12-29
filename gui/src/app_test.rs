@@ -948,6 +948,251 @@ fn a_drive_that_has_had_failures_says_so_before_anything_is_moved() {
     says(&b.screen(), "La unidad ha tenido fallos");
 }
 
+/// `check` for an NTFS volume.
+fn check_ntfs(args: &[String], send: Send) -> Result<i32, String> {
+    check(args, &mut |mut e: Value| {
+        if e["event"] == "info" {
+            e["fs"] = json!("NTFS");
+        }
+        send(e)
+    })
+}
+
+// The engine does not copy files onto NTFS, so a button for it would only lead
+// to an error. The window has to say what to do instead.
+#[test]
+fn an_ntfs_drive_is_defragmented_but_not_offered_to_copy_files_onto() {
+    let b = Bench::new();
+    b.engine(|args, send| match &*args[0] {
+        "defrag" => {
+            send(
+                json!({ "event": "plan", "nothing_to_do": true, "consolidate": false,
+                "defragment": 0, "mark_contiguous": 0 }),
+            );
+            Ok(0)
+        }
+        _ => check_ntfs(args, send),
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "Desfragmentar…");
+    says(&said, "se copian con el sistema");
+    never_says(&said, "Copiar archivos en una pieza");
+    b.go(|a| async move { a.make_plan().await });
+    never_says(&b.screen(), "Copiar archivos en una pieza");
+}
+
+// If Windows is hibernated, moving its files would damage them. The analysis is
+// still useful, and it has to say what to do before defragmenting.
+#[test]
+fn a_drive_windows_has_not_finished_with_says_so_and_is_not_defragmented() {
+    let b = Bench::new();
+    for (code, what) in [
+        ("hibernated", "elige Reiniciar"),
+        ("ntfs_log", "cambios a medias"),
+        ("snapshots", "puntos de restauración"),
+        ("unsupported", "no admite este tipo"),
+    ] {
+        b.engine(move |args, send| {
+            send(warning(code));
+            check_ntfs(args, send)
+        });
+        b.choose(usb());
+        let said = b.screen();
+        says(&said, "No se puede desfragmentar todavía");
+        says(&said, what);
+        says(&said, "Formatear…");
+        never_says(&said, "Desfragmentar…");
+    }
+    // and chkdsk would change what it expects to find
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        send(warning("hibernated"));
+        check_ntfs(args, send)
+    });
+    b.choose(usb());
+    let said = b.screen();
+    says(&said, "elige Reiniciar");
+    never_says(&said, "chkdsk");
+}
+
+// fsck does not know NTFS, and First Aid does not repair it.
+#[test]
+fn a_dirty_ntfs_drive_is_sent_to_windows() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        check_ntfs(args, send)
+    });
+    b.choose(Drive {
+        fs: "NTFS".into(),
+        ..usb()
+    });
+    let said = b.screen();
+    says(&said, "chkdsk D: /f");
+    never_says(&said, "fsck");
+    never_says(&said, "Primeros auxilios");
+
+    // the file system of an image is not known until it is read
+    let b = Bench::unopened();
+    b.engine(|args, send| {
+        send(warning("dirty"));
+        check_ntfs(args, send)
+    });
+    b.choose(Drive {
+        device: "disco.img".into(),
+        fs: String::new(),
+        image: true,
+        ..usb()
+    });
+    says(&b.screen(), "chkdsk D: /f");
+
+    // also when it is known only from a run that was cut, and if it could not be
+    // read, both ways are said
+    for known in [true, false] {
+        let b = Bench::unopened();
+        b.engine(move |args, send| {
+            if args[0] == "recover" {
+                send(json!({ "event": "recover", "found": true, "dirty": true }));
+                return Ok(0);
+            }
+            send(warning("interrupted_run"));
+            if known {
+                check_ntfs(args, send)
+            } else {
+                Ok(1)
+            }
+        });
+        b.choose(Drive {
+            device: "disco.img".into(),
+            fs: String::new(),
+            image: true,
+            ..usb()
+        });
+        b.go(|a| async move { a.recover().await });
+        let said = b.screen();
+        says(&said, "chkdsk D: /f");
+        assert_eq!(
+            said.contains("fsck") || said.contains("Primeros auxilios"),
+            !known
+        );
+    }
+}
+
+// Repairing again fails until the drive has been in Windows, which has to be able
+// to open it.
+#[test]
+fn a_repair_that_has_to_wait_for_windows_releases_the_drive() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        if args[0] == "recover" {
+            send(json!({ "event": "error", "code": "hibernated", "message": "x" }));
+            return Ok(1);
+        }
+        send(warning("interrupted_run"));
+        check_ntfs(args, send)
+    });
+    b.choose(usb());
+    let released = Rc::new(Cell::new(0));
+    let n = released.clone();
+    *b.sys().release.borrow_mut() = Rc::new(move |_| {
+        n.set(n.get() + 1);
+        now(Ok(()))
+    });
+    b.go(|a| async move { a.recover().await });
+    let said = b.screen();
+    says(&said, "elige Reiniciar");
+    says(&said, "Analizar otra vez");
+    never_says(&said, "Probar otra vez");
+    never_says(&said, "chkdsk");
+    assert_eq!(released.get(), 1);
+}
+
+// Between exFAT and NTFS there may be one that does not fit the drive.
+#[test]
+fn the_arrows_skip_a_file_system_that_does_not_fit() {
+    let b = Bench::new();
+    b.engine(|args, send| {
+        if args[0] != "format" {
+            return check(args, send);
+        }
+        for (fs, ok) in [("FAT32", false), ("exFAT", true), ("NTFS", true)] {
+            send(
+                json!({ "event": "format_sizes", "fs": fs, "volume_bytes": 10_000,
+                "default": if ok { json!(4096) } else { json!(null) },
+                "sizes": [{ "unit": 4096, "ok": ok, "reason": "too_big" }] }),
+            );
+        }
+        Ok(0)
+    });
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    b.screen();
+    b.app.set_format_fs(crate::flow::FormatFs::ExFat);
+    b.settle();
+    let of = |t: &str| ElementHandle::find_by_accessible_label(&b.win, t).next();
+    let window = b.win.window();
+    let press = |key: slint::platform::Key| {
+        let text: slint::SharedString = key.into();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+        b.settle();
+        b.app.data().format_fs
+    };
+    of("Tamaño de clúster").expect("the format screen");
+    for _ in 0..12 {
+        if press(slint::platform::Key::DownArrow) == crate::flow::FormatFs::Ntfs {
+            break;
+        }
+        press(slint::platform::Key::Tab);
+    }
+    assert_eq!(b.app.data().format_fs, crate::flow::FormatFs::Ntfs);
+    assert_eq!(
+        press(slint::platform::Key::UpArrow),
+        crate::flow::FormatFs::ExFat
+    );
+}
+
+#[test]
+fn an_ntfs_drive_is_formatted_as_ntfs_unless_another_is_chosen() {
+    let b = Bench::new();
+    let asked = Rc::new(RefCell::new(vec![]));
+    let a = asked.clone();
+    b.engine(move |args, send| {
+        if args[0] != "format" {
+            return check_ntfs(args, send);
+        }
+        a.borrow_mut().push(args.join(" "));
+        for (fs, unit) in [("FAT32", 32768), ("exFAT", 65536), ("NTFS", 4096)] {
+            send(
+                json!({ "event": "format_sizes", "fs": fs, "volume_bytes": 10_000,
+                "default": unit, "sizes": [{ "unit": unit, "ok": true }] }),
+            );
+        }
+        Ok(0)
+    });
+    b.choose(usb());
+    b.go(|a| async move { a.open_format().await });
+    says(&b.screen(), "macOS solo lo lee");
+    let act = b.win.global::<Act>();
+    // up to 32 characters fit, and no more
+    act.invoke_set_label("ñ".repeat(40).into());
+    b.go(|a| async move { a.format().await });
+    let name = "ñ".repeat(32);
+    assert_eq!(
+        asked.borrow()[1],
+        format!("format -y --type ntfs --unit 4096 --label {name} /dev/sdb1")
+    );
+
+    // exFAT takes 11: the name is shortened letter by letter, not at once
+    b.app.set_format_fs(crate::flow::FormatFs::ExFat);
+    b.app.set_format_label("ñ".repeat(20));
+    act.invoke_set_label("ñ".repeat(19).into());
+    assert_eq!(b.app.data().format_label, "ñ".repeat(19));
+    act.invoke_set_label("ñ".repeat(20).into());
+    assert_eq!(b.app.data().format_label, "ñ".repeat(19));
+}
+
 #[test]
 fn a_plan_without_a_single_step_says_so_and_does_not_offer_to_start() {
     let b = Bench::new();

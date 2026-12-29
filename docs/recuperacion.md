@@ -33,13 +33,26 @@ El diario se guarda en dos sitios, con el mismo formato que en la v1.3:
 - **En la unidad**: en `XFDEFRAG.JNL`, un archivo oculto de sistema en la carpeta raíz. Ocupa al menos
   256 KiB y hasta 4 MiB según el tamaño del volumen, o un clúster entero, de 16 MiB como máximo, en
   volúmenes con clústeres grandes. Se crea al empezar, en el hueco libre más cercano al final del
-  volumen, que es la zona que la desfragmentación usa en último lugar, y se borra al terminar.
+  volumen, que es la zona que la desfragmentación usa en último lugar, y se borra al terminar. En NTFS no
+  se crea ningún archivo. El diario ocupa el mismo espacio dentro del registro de Windows (`$LogFile`),
+  que está vacío durante el trabajo.
 
 Si la unidad se desconecta durante el trabajo y se conecta a otro ordenador, **Reparar ahora** usa la
-copia de la unidad. Esta copia no se crea si no hay espacio libre suficiente ni si en la raíz ya existe
+copia de la unidad. Esta copia deja de valer si Windows abre antes la unidad NTFS, porque
+vuelve a iniciar el registro. No se crea si no hay espacio libre suficiente ni si en la raíz ya existe
 un archivo del usuario con ese nombre, que no se modifica. En esos casos solo queda el diario del
 ordenador.
 
 Puede ocurrir que un trabajo con esta copia se recupere en otro ordenador y que la unidad se interrumpa
 de nuevo después. Entonces, el diario que quedó en el primer ordenador es antiguo. **Reparar ahora** no
 lo aplica y pide reparar la unidad, o recuperarla en el ordenador del último trabajo.
+
+En una unidad NTFS marcada como sucia, esa situación no se distingue de que otro sistema haya abierto la
+unidad. Entonces, **Reparar ahora** usa el diario del ordenador, solo si el último cambio está como dice el
+diario, y deja la unidad marcada como sucia. Después se debe revisar con `chkdsk`.
+
+## Unidades que la aplicación no puede reparar
+
+Si la unidad está marcada como sucia y no hay ningún diario, la tiene que reparar el sistema, con `fsck` en
+Linux o con Primeros auxilios en macOS. Ninguno de los dos repara NTFS por completo, por lo que una unidad
+NTFS se debe conectar a un ordenador con Windows y revisar con `chkdsk`.

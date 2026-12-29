@@ -14,7 +14,7 @@ use crate::AppState;
 #[derive(Clone, Debug)]
 pub struct Drive {
     pub device: String,
-    /// FAT12, FAT16, FAT32, FAT (exact type not known yet) or exFAT
+    /// FAT12, FAT16, FAT32, FAT (exact type not known yet), exFAT or NTFS
     pub fs: String,
     pub label: String,
     pub mounted_at: String,

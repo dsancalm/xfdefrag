@@ -449,3 +449,52 @@ app se actualiza con un `fix`.
 Consequences: Una compilación local muestra `0.0.0`. Cada fusión en `main` comprueba si hay algo pendiente, de modo que lo
 que no se publicó por un fallo sale con la siguiente. Como las pruebas ya no reciben el *commit* por un parámetro, comprueban
 el mismo que ha lanzado la publicación.
+
+## ADR-032: NTFS, leído y escrito en crudo como los demás
+Status: accepted (2026-12-28)
+Context: Dioni pidió que la app trabaje con NTFS igual que con exFAT en la v1.8.0. macOS solo lee NTFS, y en Linux hay dos
+controladores distintos. `libntfs-3g` es GPL y no se puede enlazar.
+Decision: `ntfs.rs` lee `$MFT` entera y llena el mismo modelo (`Vol`) que FAT y exFAT, por lo que el planificador, el
+diario, el mapa y la ventana son los mismos. El clúster `c` del motor es el `c - 2` de NTFS. Cada flujo o atributo con
+clústeres propios es un nodo, porque se mueve por separado. Los huecos de los archivos dispersos y comprimidos se
+conservan en la lista de trozos, pero no se cuentan. El *commit* cambia la lista de trozos de un registro, y se
+divide para que cada paso cambie uno solo, con todos los datos ya copiados antes del primero, para que parar no lo deje
+repartido entre dos sitios. Un archivo disperso o comprimido, o con poco sitio en su registro para una lista
+más larga, solo se mueve entero (`NF_WHOLE`), a un hueco libre donde quepa. Si no hay ninguno, en la segunda pasada se le
+hace sitio apartando archivos de una pieza, pero antes se comprueba que todos caben en otro lado y que la lista nueva cabe
+en su registro. Si la lista nueva de otro archivo no cabe (un destino más lejano ocupa más bytes), se queda donde está
+(`NF_STUCK`) y se busca otra ventana sin contar con él. No se crean registros, para no tocar la estructura de `$MFT`. Los registros 0 a 15, lo que está bajo `$Extend` y las instantáneas de volumen no se mueven.
+`$LogFile` se rellena con 0xFF antes de empezar, que es como Windows deja un registro sin usar, y solo si no tiene nada
+pendiente. La página que dice que está cerrado se rellena la última, para que un corte no lo deje a medias. Dentro va la
+copia del diario, así que en la unidad no se crea `XFDEFRAG.JNL`. Si Windows la abre antes que
+`recover`, escribe en el registro, y de ese modo se sabe que esa copia ya no vale. El diario del ordenador sí se aplica, si
+los registros del último paso siguen como él dice, pero la unidad sigue marcada como sucia, porque la marca puede ser de
+algo posterior. La marca de sucio son dos bytes de
+un sector, en `$MFT` y en `$MFTMirr`, y no necesita diario. No se escribe si Windows está hibernado (`hibernated`), si el
+registro tiene algo pendiente o es de una versión que solo Windows termina (`ntfs_log`), si hay instantáneas
+(`snapshots`) o si no es NTFS 3.x (`unsupported`). `copy` no admite NTFS (`ntfs_copy`), porque crear un archivo obliga a
+cambiar varios índices en un solo paso.
+Consequences: `rust/eq` no lo cubre, porque la v1.3.0 no lo tiene. Lo cubren las pruebas de `ntfs.rs` y
+`.github/workflows/ntfs.yml`, donde Windows crea los volúmenes, y `chkdsk` y los SHA-256 deciden si siguen bien. `Vol::owner`
+pasa a bloques de 1024 clústeres (`util::Owners`), porque un volumen NTFS tiene más clústeres que uno exFAT del mismo
+tamaño. No están probados los archivos comprimidos por el sistema (*CompactOS*) ni los volúmenes con deduplicación. Sus
+datos están en flujos normales, que se mueven sin interpretarlos. Como en exFAT, un corte en las primeras o en las últimas
+escrituras, con el diario del ordenador perdido, deja la unidad sucia y sin diario, con los archivos intactos. Si el corte
+cae entre las dos copias de la marca de sucio, `check` lo avisa como una ejecución interrumpida y `recover` las iguala,
+porque ntfs-3g no monta un volumen cuyo `$MFTMirr` es distinto. La unidad sigue sucia.
+
+## ADR-033: `format` también crea NTFS, con código propio
+Status: accepted (2026-12-28)
+Context: Dioni pidió formatear en NTFS igual que en exFAT (ADR-017). `mkntfs` es GPL, y macOS no incluye ninguna
+herramienta que lo haga.
+Decision: `format_ntfs.rs` escribe los 27 registros de un volumen vacío (versión 3.1) y las tablas a las que apuntan, según
+la documentación pública y lo que deja Windows Server 2025 al formatear. `$UpCase` se obtiene de la tabla de exFAT con 27
+diferencias, y una prueba comprueba su suma. El clúster por defecto es de 4 KB, como en Windows, o el menor por encima que
+quepa. No se ofrecen los de más de 64 KB, que solo lee Windows. La carpeta raíz da permiso total a todos, porque la
+unidad se usará en varios equipos. La zona de arranque se escribe al final, como en los demás, y su copia va en el último
+sector. `$MFT` empieza con 256 registros y tiene detrás el espacio libre donde crecer. Si la unidad ya era NTFS, antes de
+nada se borra el primer registro de su `$MFT` y el de su copia: esa tabla puede estar lejos de lo que se escribe, y un
+corte dejaría a la vista los archivos antiguos con parte de sus datos sobrescrita. El arranque antiguo pasa a apuntar a
+una tabla sin archivos, en una zona que el formato no escribe, para que el sistema siga viendo un NTFS y la unidad no
+desaparezca de la lista tras un corte.
+Consequences: `chkdsk` revisa en la CI un volumen de cada tamaño de clúster, recién formateado y con archivos.

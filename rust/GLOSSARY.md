@@ -9,7 +9,7 @@ funciones conservan su nombre de C, que ya está en snake_case, dentro del módu
 | `disk_t` (disk.c) | Dispositivo o imagen abiertos; offsets relativos al sistema de archivos (`base`) | `disk::Disk` |
 | `DISK_RO` / `DISK_RW` | Modo de apertura | `disk::DISK_RO` / `disk::DISK_RW` (`i32`) |
 | `volinfo_t` | Una unidad de `list` | `plat::VolInfo` |
-| `vol_t` (vol.c) | Modelo en memoria del volumen (FAT o exFAT), dueño de su `Disk` y de su diario | `vol::Vol` |
+| `vol_t` (vol.c) | Modelo en memoria del volumen (FAT, exFAT o NTFS), dueño de su `Disk` y de su diario | `vol::Vol` |
 | `boot_t` / `boot_parse` | Datos del sector de arranque | `vol::Boot` / `vol::boot_parse` |
 | `node_t` | Archivo, carpeta, raíz o archivo de sistema del árbol | `vol::Node` |
 | `extent_t` | Trozo contiguo de un archivo (lógico → físico) | `vol::Extent` |
@@ -31,7 +31,7 @@ funciones conservan su nombre de C, que ya está en snake_case, dentro del módu
 | `errcode` / `errcode_scope` | Código del siguiente error/aviso con `--json` | `out::errcode` / `out::errcode_scope` |
 | `msg`/`vmsg`/`warnmsg`/`errmsg` | Mensajes | `out::msg!`… (macros con formato) |
 | `json_begin`…`json_end` | Un evento | `out::Event` (constructor) y `out::emit` |
-| `FS_FAT12`…`FS_EXFAT` | Tipo de sistema de archivos | constantes `i32` en `vol` |
+| `FS_FAT12`…`FS_EXFAT` | Tipo de sistema de archivos | constantes `i32` en `vol` (con `FS_NTFS`, que no está en el C) |
 | `N_ROOT`…`N_SYS`, `NF_*` | Tipo y marcas de nodo | constantes en `vol` |
 | `OWNER_NONE` | Clúster sin dueño | `vol::OWNER_NONE` |
 | `node_t.type` | Tipo de nodo (`type` es palabra reservada) | `vol::Node::ntype` (`u8`) |

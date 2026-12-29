@@ -7,12 +7,14 @@ use crate::copy::copy_into;
 use crate::defrag::{
     defrag_run, free_runs, node_needs_flag, DfOpts, DfStats, MV_FATAL, MV_OK, MV_STOPPED,
 };
-use crate::disk::{disk_close, disk_open, disk_select_partition, Disk, DISK_RO, DISK_RW};
+use crate::disk::{
+    disk_close, disk_in_use, disk_open, disk_select_partition, Disk, DISK_RO, DISK_RW,
+};
 use crate::exfat::exfat_load_upcase;
 use crate::journal::{
     journal_end, journal_finish, journal_recover, journal_start, journal_status, JD_APPLY_DRIVE,
-    JD_APPLY_HOST, JD_INCOMPLETE, JD_STALE, JD_UNREADABLE, JR_DONE, JR_ERR, JR_NEEDS_FSCK, JR_NONE,
-    JR_UNCONFIRMED,
+    JD_APPLY_HOST, JD_HALF_MARKED, JD_INCOMPLETE, JD_STALE, JD_UNREADABLE, JR_DONE, JR_ERR,
+    JR_NEEDS_FSCK, JR_NONE, JR_UNCONFIRMED,
 };
 use crate::out::{self, errcode, Event, EXIT_ERR, EXIT_OK, EXIT_RECOVER, EXIT_STOPPED, EXIT_USAGE};
 use crate::plat::{list_volumes, plat_is_root, plat_list_hint};
@@ -23,8 +25,8 @@ use crate::report::{
 use crate::util::{human_size, now_seconds, sanitize_display};
 use crate::vol::{
     disk_old_fat_refused, node_path, nothing_more_changed, vol_close, vol_find_path, vol_open, Vol,
-    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR, N_FILE,
-    N_ROOT, OWNER_NONE, REPAIR_HINT,
+    DIRTY_KEPT, DIRTY_REFUSED, FS_EXFAT, FS_NTFS, NEEDS_RECOVER, NF_MOVABLE, NF_SELECTED, N_DIR,
+    N_FILE, N_ROOT, OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, vmsg, warnmsg};
 
@@ -253,7 +255,7 @@ fn journal_hint(v: &mut Vol, o: &Opts) -> bool {
                 return false;
             }
         }
-        JD_APPLY_HOST | JD_APPLY_DRIVE => {}
+        JD_APPLY_HOST | JD_APPLY_DRIVE | JD_HALF_MARKED => {}
         _ => return false,
     }
     if st.dirty {
@@ -340,6 +342,17 @@ fn open_dry(v: &mut Vol, o: &Opts) -> i32 {
     0
 }
 
+/// NTFS: Windows left something on the volume that a change would damage
+/// (ntfs.rs). True if so, reported.
+fn refused(v: &Vol) -> bool {
+    let Some((code, why)) = v.nt.refused else {
+        return false;
+    };
+    errcode(code);
+    errmsg!("{}: {}", v.d.spec, why);
+    true
+}
+
 /// `count_work`: movable items to defragment and contiguous files to
 /// flag, among the selected ones with -f.
 fn count_work(v: &Vol, o: &Opts) -> (u32, u32) {
@@ -416,8 +429,8 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
         return if v.d.cut { EXIT_STOPPED } else { EXIT_ERR };
     }
     let pending = journal_hint(&mut v, o);
-    if v.was_dirty && v.d.mountpoint.is_empty() {
-        // mounted, "dirty" is normal
+    if v.was_dirty && (v.d.mountpoint.is_empty() || (v.fs == FS_NTFS && !disk_in_use(&v.d))) {
+        // mounted, "dirty" is normal, unless it is NTFS and read-only
         errcode("dirty");
         if pending {
             warnmsg!(
@@ -429,6 +442,10 @@ fn cmd_check(o: &Opts, map_only: bool) -> i32 {
                  defragmenting\n"
             );
         }
+    }
+    if let Some((code, why)) = v.nt.refused {
+        errcode(code);
+        warnmsg!("{}", why);
     }
     report_volume(&v);
     if !map_only {
@@ -505,6 +522,9 @@ fn defrag_on(rc: &mut i32, v: &mut Vol, o: &Opts, write: bool) -> bool {
             stopped_unwritten(rc, o);
         }
         return false;
+    }
+    if refused(v) {
+        return true;
     }
     v.verify = !o.no_verify;
     v.keep_chains = o.keep_chains;
@@ -798,13 +818,13 @@ fn cmd_copy(o: &Opts) -> i32 {
     rc
 }
 
-/// `cmd_list`: a `volume` event per FAT/exFAT volume, then the list as
+/// `cmd_list`: a `volume` event per FAT, exFAT or NTFS volume, then the list as
 /// text.
 fn cmd_list(o: &Opts) -> i32 {
     let mut vi = list_volumes(o.all);
     if vi.is_empty() {
         msg!(
-            "No {}FAT or exFAT volumes found.\n",
+            "No {}FAT, exFAT or NTFS volumes found.\n",
             if o.all { "" } else { "removable " }
         );
         if !plat_is_root() {
@@ -1205,7 +1225,9 @@ pub fn main_cmd(argv: &[String]) -> i32 {
         // one DEVICE (or image), nothing else: never a file on a drive
         if cmd_args.len() != 1 || !o.files.is_empty() {
             errcode("usage");
-            errmsg!("usage: format -y --type exfat|fat32 [--unit BYTES] [--label TEXT] DEVICE\n");
+            errmsg!(
+                "usage: format -y --type exfat|fat32|ntfs [--unit BYTES] [--label TEXT] DEVICE\n"
+            );
             return EXIT_USAGE;
         }
         return crate::format::cmd_format(&cmd_args[0], o.partition, o.dry_run, o.yes, &o.format);

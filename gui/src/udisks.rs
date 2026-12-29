@@ -104,7 +104,7 @@ fn device_of(block: &Props) -> String {
     }
 }
 
-/// FAT and exFAT volumes, except the EFI system partition and those udisks
+/// FAT, exFAT and NTFS volumes, except the EFI system partition and those udisks
 /// hides (`HintIgnore`). Internal disks are included only with `all`. A drive
 /// is removable according to udisks (`HintSystem` off, which is also the case
 /// for loop devices), its removable flags or its USB bus. The fs is
@@ -132,7 +132,7 @@ fn drives_in(objs: &Objects, all: bool) -> Vec<Drive> {
             continue;
         };
         let ty = s(block, "IdType");
-        if s(block, "IdUsage") != "filesystem" || (ty != "vfat" && ty != "exfat") {
+        if s(block, "IdUsage") != "filesystem" || !["vfat", "exfat", "ntfs"].contains(&&*ty) {
             continue;
         }
         if b(block, "HintIgnore") || t(block, "Size") == 0 {
@@ -155,14 +155,13 @@ fn drives_in(objs: &Objects, all: bool) -> Vec<Drive> {
         if !all && !removable {
             continue;
         }
-        let fs = if ty == "exfat" {
-            "exFAT".to_string()
-        } else {
-            match s(block, "IdVersion").as_str() {
-                v @ ("FAT12" | "FAT16" | "FAT32") => v.to_string(),
-                _ => "FAT".to_string(),
-            }
-        };
+        let fs = match (&*ty, &*s(block, "IdVersion")) {
+            ("exfat", _) => "exFAT",
+            ("ntfs", _) => "NTFS",
+            (_, v @ ("FAT12" | "FAT16" | "FAT32")) => v,
+            _ => "FAT",
+        }
+        .to_string();
         out.push(Drive {
             device: device_of(block),
             fs,

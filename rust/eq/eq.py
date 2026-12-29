@@ -101,6 +101,13 @@ NO_CLI_TEXTS = (
 )
 NO_CLI_RE = [(re.compile("([^'\n]+)".join(map(re.escape, old.split("{}")))), new)
              for old, new in NO_CLI_TEXTS]
+# Since v1.8 the messages also name NTFS (new text, the text of v1.3).
+NTFS_TEXTS = (
+    ("FAT, exFAT or NTFS", "FAT or exFAT"),
+    ("FAT, exFAT and NTFS", "FAT and exFAT"),
+    ("FAT/exFAT/NTFS", "FAT/exFAT"),
+    ("; NTFS: chkdsk in Windows", ""),
+)
 
 IMAGES = [  # fs, size_mb, spc, seed, fill
     ("fat12", 2, 1, 1, 0.6), ("fat12", 4, 2, 2, 0.9),
@@ -250,6 +257,7 @@ def events(stdout, subst):
         if isinstance(e.get("message"), str):
             for pat, new in NO_CLI_RE:
                 e["message"] = pat.sub(lambda _: new, e["message"])
+            e["message"] = normalize(e["message"], NTFS_TEXTS)
         if e.get("code") == "media_failure":  # v1.6.7 tells this warning apart
             e["code"] = "warning"
         out.append(e)

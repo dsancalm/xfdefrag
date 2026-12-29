@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::defrag::{free_runs, node_needs_flag, rehearse};
+use crate::defrag::{find_bit, free_runs, node_needs_flag, rehearse};
 use crate::disk::{disk_media, media_name};
 use crate::out::{self, cut, Event};
 use crate::util::{now_seconds, sort_keys, SortKey};
@@ -205,7 +205,10 @@ fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
         let c = next;
         next += 1;
         if !cl_busy(v, c) {
-            used |= step.is_some_and(|s| (s.start..s.written).contains(&c));
+            // all of the free run at once: a drive can have millions of free
+            // clusters
+            next = find_bit(&v.busy, c - 2, c1 - 2, true) + 2;
+            used |= step.is_some_and(|s| s.start < next && c < s.written);
             continue;
         }
         let o = v.owner[(c - 2) as usize];
@@ -225,6 +228,9 @@ fn classify(v: &Vol, live: Option<&Live>, c0: u32, c1: u32) -> u8 {
         let n = &v.nodes[o as usize];
         if n.ntype == N_SYS || n.ntype == N_ROOT {
             sys = true;
+            if let [e] = n.ext[..] {
+                next = e.pstart + e.len;
+            }
             continue;
         }
         // whole pieces at once: a file can have millions of clusters, and the
@@ -610,7 +616,7 @@ mod tests {
     use crate::defrag::DfStats;
     use crate::disk::Disk;
     use crate::out::Run;
-    use crate::util::bit_set;
+    use crate::util::{bit_set, Owners};
     use crate::vol::{Extent, Node, N_FILE};
     use serde_json::{json, Value};
 
@@ -643,7 +649,7 @@ mod tests {
         v.ncl = 10;
         v.cs = 512;
         v.busy = vec![0; 1];
-        v.owner = vec![OWNER_NONE; 10];
+        v.owner = Owners::new(10, OWNER_NONE);
         v.nodes = vec![
             node(N_ROOT, 0, &[(2, 1)]),
             node(N_FILE, NF_MOVABLE, &[(3, 1), (6, 1)]),
@@ -937,7 +943,7 @@ mod tests {
         out::install(Run::default());
         let mut v = small_vol();
         v.ncl = 20;
-        v.owner.resize(20, OWNER_NONE);
+        v.owner = Owners::new(20, OWNER_NONE);
         v.stats = Some(DfStats::default());
         // of its two clusters, the last one is only reserved, so it is not
         // copied

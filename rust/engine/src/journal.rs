@@ -29,6 +29,7 @@ use crate::copy::{journal_file_invalidate, journal_file_remove, journal_file_set
 use crate::defrag::{MV_ERR, MV_FATAL, MV_OK, MV_UNRECOVERABLE};
 use crate::disk::{disk_read, disk_sync, disk_write, Disk};
 use crate::exfat::exfat_set_checksum;
+use crate::ntfs::{ntfs_dirty, ntfs_disk_journal, ntfs_half_marked, ntfs_in_use, ntfs_set_dirty};
 use crate::out::{self, errcode, json_text};
 use crate::plat;
 use crate::util::{
@@ -38,8 +39,8 @@ use crate::vol::{
     boot_parse, cl_busy, cl_valid, fat1_dirty, fat_bad, fat_get, fat_read_copy, is_journal_attr,
     vol_close, vol_dirty_mark_written, vol_flush, vol_mark_clean, vol_open, vol_release,
     vol_set_dirty, Boot, Commit, Extent, Vol, ATTR_LFN, DIRTY_KEPT, EXFAT_VOLFLAG_DIRTY, EX_FILE,
-    EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32, MAX_SPANS, NEEDS_RECOVER, OWNER_NONE,
-    REPAIR_HINT,
+    EX_NAME, EX_STREAM, FAT32_CLEAN_BIT, FS_EXFAT, FS_FAT32, FS_NTFS, MAX_SPANS, NEEDS_RECOVER,
+    OWNER_NONE, REPAIR_HINT,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -117,6 +118,8 @@ pub const JD_INCOMPLETE: i32 = 4;
 pub const JD_INCOMPLETE_CLEAN: i32 = 5;
 pub const JD_APPLY_HOST: i32 = 6;
 pub const JD_APPLY_DRIVE: i32 = 7;
+/// NTFS: no journal, but a cut left the dirty mark in only one of its places
+pub const JD_HALF_MARKED: i32 = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JStatus {
@@ -411,12 +414,12 @@ fn mkdirs(dir: &[u8]) -> i32 {
 
 /// DIR/fs-SERIAL-NCL.journal in the folder `d`.
 fn path_in(id: &Ident, d: &[u8]) -> Vec<u8> {
-    const NAMES: [&str; 5] = ["unknown", "fat12", "fat16", "fat32", "exfat"];
+    const NAMES: [&str; 6] = ["unknown", "fat12", "fat16", "fat32", "exfat", "ntfs"];
     let mut out = d.to_vec();
     out.extend_from_slice(
         format!(
             "/{}-{:08X}-{}.journal",
-            NAMES[if id.fs < 5 { id.fs as usize } else { 0 }],
+            NAMES[if id.fs < 6 { id.fs as usize } else { 0 }],
             id.serial,
             id.ncl
         )
@@ -1045,8 +1048,11 @@ fn free_cluster_range(v: &mut Vol, start: u32, len: u32) -> u32 {
 // ------------------------------------------------------------------
 
 /// Mark the volume dirty straight on the disk, where vol_set_dirty would
-/// (the FAT copies' FAT[1], else the boot sector).
+/// (the FAT copies' FAT[1], the boot sector, or on NTFS its record).
 fn raw_set_dirty(d: &mut Disk, g: &Boot, fs: i32) -> i32 {
+    if fs == FS_NTFS {
+        return ntfs_set_dirty(d, g, true);
+    }
     let mut e = [0u8; 4];
     if fs == FS_EXFAT {
         if disk_read(d, 106, &mut e[..2]) < 0 {
@@ -1104,9 +1110,13 @@ fn name_is_journal(u: &[u16]) -> bool {
 }
 
 /// Find the on-volume journal by reading the root folder directly (a full
-/// scan of the volume may fail while a step is half done) and read it.
+/// scan of the volume may fail while a step is half done) and read it. On NTFS
+/// it is inside $LogFile (see ntfs.rs).
 /// `rerr`: a read failed, so None does not tell that there is none.
 fn read_disk_journal(d: &mut Disk, g: &Boot, fs: i32, rerr: &mut bool) -> Option<Vec<u8>> {
+    if fs == FS_NTFS {
+        return ntfs_disk_journal(d, g, rerr);
+    }
     if g.active >= g.nfats {
         return None;
     }
@@ -1416,12 +1426,12 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
         serial: g.serial,
         ..Ident::default()
     };
-    if fs != FS_FAT32 && fs != FS_EXFAT {
+    if fs != FS_FAT32 && fs != FS_EXFAT && fs != FS_NTFS {
         // FAT12/16 are refused before (old_fat_refused); like FS_UNKNOWN,
         // which C left here after reading nothing for it
         return JR_NONE;
     }
-    let mut dirty = g.marked_dirty;
+    let mut dirty = g.marked_dirty || (fs == FS_NTFS && ntfs_dirty(d, &g));
     if fs == FS_FAT32 {
         if g.active >= g.nfats {
             dirty = true; // damaged: keep the journal, never discard it
@@ -1448,7 +1458,7 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     // the same steps: it lets any computer finish the recovery).
     let path = find_journal(&id, dir);
     // each journal with its header's (generation, flags)
-    let host = read_journal(dir, &path).and_then(|b| {
+    let mut host = read_journal(dir, &path).and_then(|b| {
         let h = check_header(&b, &id);
         if h.is_none() && !dry {
             warnmsg!(
@@ -1463,6 +1473,20 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
     let mut drive_unreadable = false;
     let drive = read_disk_journal(d, &g, fs, &mut drive_unreadable)
         .and_then(|b| check_header(&b, &id).map(|h| (b, h)));
+    if let Some((_, (_, flags))) = &mut host {
+        if fs == FS_NTFS
+            && drive.is_none()
+            && !drive_unreadable
+            && dirty
+            && *flags & JH_FLAG_HAD_DISK != 0
+        {
+            // Any system that opens the volume writes its log over the drive's
+            // copy, so its absence does not mean that the run was recovered
+            // elsewhere. The images of the last step say whether it still
+            // applies. The dirty mark stays: it may not be from that run.
+            *flags = *flags & !JH_FLAG_HAD_DISK | JH_FLAG_KEEP_DIRTY;
+        }
+    }
     let (hgen, hflags) = host.as_ref().map_or((0, 0), |x| x.1);
     let (dgen, dflags) = drive.as_ref().map_or((0, 0), |x| x.1);
     let f = JFacts {
@@ -1475,7 +1499,10 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
         drive_unreadable,
         dirty,
     };
-    let (act, older_host) = journal_decide(&f);
+    let (mut act, older_host) = journal_decide(&f);
+    if act == JD_NONE && fs == FS_NTFS && dirty && ntfs_half_marked(d, &g) {
+        act = JD_HALF_MARKED;
+    }
     if older_host && !dry {
         warnmsg!("the journal on this computer is from an older run; using the one on the drive\n");
     }
@@ -1526,6 +1553,22 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
             return JR_NEEDS_FSCK;
         }
         JD_NONE => return JR_NONE,
+        JD_HALF_MARKED if !dry && !ask => {
+            // which of the two it was is not known, so the mark stays
+            if ntfs_set_dirty(d, &g, true) < 0 {
+                return JR_ERR;
+            }
+            msg!(
+                "An interrupted XFDefrag run was found for this volume. The copy of the first \
+                 file records\n($MFTMirr) matches them again; the volume is still marked dirty.\n"
+            );
+            out::Event::new("recover")
+                .bool("found", true)
+                .bool("resynced", true)
+                .bool("dirty", true)
+                .emit();
+            return JR_DONE;
+        }
         _ => {}
     }
     if dry {
@@ -1554,6 +1597,20 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
         errcode("usage");
         errmsg!("not running interactively; run 'recover' or add --yes\n");
         return JR_UNCONFIRMED;
+    }
+
+    // Windows may have used it since. If it has not finished, nothing may be
+    // written.
+    if fs == FS_NTFS {
+        match ntfs_in_use(d, &g) {
+            Err(()) => return JR_ERR,
+            Ok(Some((code, why))) => {
+                errcode(code);
+                errmsg!("{}", why);
+                return JR_NEEDS_FSCK;
+            }
+            Ok(None) => {}
+        }
     }
 
     let mut rolled_back = false;
@@ -1725,6 +1782,12 @@ fn recover(d: &mut Disk, dir: Option<&str>, ask: bool, dry: bool, st: &mut JStat
                     ""
                 }
             );
+            break 'apply JR_NEEDS_FSCK;
+        }
+        if let Some((code, why)) = v.nt.refused {
+            errcode(code);
+            errmsg!("{}", why);
+            vol_close(&mut v);
             break 'apply JR_NEEDS_FSCK;
         }
         // FAT mirrors may be one write behind the active FAT: compared

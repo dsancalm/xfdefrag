@@ -314,6 +314,7 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     legend(&st, maps, &[&base[..], &[("cls.3long", Class(3))]].concat());
                     facts(&st);
                     st.set_analysis_ready(true);
+                    st.set_can_copy(true);
                     st.set_go_label(s(t("analysis.defrag")));
                     if name == "analysis-none" {
                         st.set_title(s(t("analysis.title0")));
@@ -755,6 +756,11 @@ fn show(app: &AppWindow, maps: &MapPanel, name: &str) {
                     FsOption {
                         name: s("FAT32"),
                         note: s(t("format.fat32Short")),
+                        enabled: true,
+                    },
+                    FsOption {
+                        name: s("NTFS"),
+                        note: s(t("format.ntfsShort")),
                         enabled: true,
                     },
                 ]));

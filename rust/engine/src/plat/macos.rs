@@ -607,8 +607,9 @@ fn statfs_of(path: &str) -> Option<libc::statfs> {
     (unsafe { libc::statfs(c.as_ptr(), &mut sf) } == 0).then_some(sf)
 }
 
-/// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume: its device
-/// node, mount point and the folder of the volume mounted there ("/").
+/// `plat_volume_of`: if `path` is on a mounted FAT/exFAT volume (not NTFS, as
+/// on Linux): its device node, mount point and the folder of the volume mounted
+/// there ("/").
 pub fn plat_volume_of(path: &str) -> Option<(String, String, String)> {
     let sf = statfs_of(path)?;
     let ty = c_bytes(&sf.f_fstypename);
@@ -794,17 +795,22 @@ pub fn list_volumes(all: bool) -> Vec<VolInfo> {
                 dict_get(d.0, k[i])
             }
         };
-        let kind = cfstr(get(0), 32);
+        let fs = match &*cfstr(get(0), 32) {
+            "exfat" => Some("exFAT"),
+            "msdos" => Some("FAT"),
+            "ntfs" => Some("NTFS"),
+            _ => None,
+        };
         let content = cfstr(get(1), 64);
         let esp = content == "C12A7328-F81F-11D2-BA4B-00A0C93EC93B" || content == "EFI";
-        if !esp && (kind == "exfat" || kind == "msdos") {
+        if let (false, Some(fs)) = (esp, fs) {
             let mut dev = b"/dev/".to_vec();
             dev.extend_from_slice(&name);
             dev.truncate(VI_DEV - 1);
             let dev = json_text(&dev);
             let mut vi = VolInfo {
                 dev,
-                fstype: if kind == "exfat" { "exFAT" } else { "FAT" }.to_string(),
+                fstype: fs.to_string(),
                 label: cfstr(get(2), VI_LABEL),
                 ..VolInfo::default()
             };
@@ -883,7 +889,7 @@ mod tests {
     fn the_system_is_asked_through_statfs_and_disk_arbitration() {
         assert!(plat_fstype_of("/").is_some_and(|t| !t.is_empty()));
         for v in list_volumes(true) {
-            assert!(v.fstype == "FAT" || v.fstype == "exFAT", "{v:?}");
+            assert!(["FAT", "exFAT", "NTFS"].contains(&&*v.fstype), "{v:?}");
             assert!(v.dev.starts_with("/dev/disk"), "{v:?}");
         }
         assert_eq!(plat_list_hint(), None);

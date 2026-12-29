@@ -7,6 +7,7 @@
 //! The engine never unmounts (ADR-003): a mounted volume opened for writing
 //! is refused with `mounted`, as the C CLI does with `--fd`.
 
+use std::ffi::CString;
 use std::fs::{File, Metadata};
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
 use std::os::unix::io::{AsRawFd, FromRawFd};
@@ -14,7 +15,9 @@ use std::os::unix::io::{AsRawFd, FromRawFd};
 use crate::out::{self, errcode};
 use crate::plat;
 use crate::util::{human_size, rd32, rd64, strerror, AlignedBuf};
-use crate::vol::{vol_probe, vol_probe_bytes, FS_EXFAT, FS_FAT12, FS_FAT16, FS_FAT32, FS_UNKNOWN};
+use crate::vol::{
+    vol_probe, vol_probe_bytes, FS_EXFAT, FS_FAT12, FS_FAT16, FS_FAT32, FS_NTFS, FS_UNKNOWN,
+};
 use crate::{errmsg, vmsg, warnmsg};
 
 /// Opened for reading only.
@@ -64,7 +67,7 @@ pub struct Disk {
     /// Testing: data read back differs from what was written.
     corrupt_readback: bool,
     /// Testing: a read starting at this byte fails; -1 = none.
-    fail_read_at: i64,
+    pub(crate) fail_read_at: i64,
     /// Testing: a write starting at this byte fails; -1 = none.
     fail_write_at: i64,
     /// A stop interrupts the reads. It is set only while the volume is read for
@@ -483,6 +486,19 @@ fn read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), (i32, i32)> 
     }
 }
 
+/// Whether the system can be writing on the volume now: it is mounted, and not
+/// read-only, which is how macOS always mounts NTFS.
+pub fn disk_in_use(d: &Disk) -> bool {
+    let Ok(at) = CString::new(d.mountpoint.as_str()) else {
+        return true;
+    };
+    // SAFETY: an all-zero statvfs is a valid value for statvfs to overwrite.
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `at` is NUL-terminated and `s` a statvfs to fill.
+    let known = !at.is_empty() && unsafe { libc::statvfs(at.as_ptr(), &mut s) } == 0;
+    !at.is_empty() && !(known && s.f_flag & libc::ST_RDONLY != 0)
+}
+
 /// `disk_read_quiet`: as disk_read without a message; Err(errno).
 pub fn disk_read_quiet(d: &mut Disk, off: u64, buf: &mut [u8]) -> Result<(), i32> {
     read_quiet(d, off, buf).map_err(|(_, e)| e)
@@ -692,7 +708,7 @@ fn mbr_entry_fits(d: &Disk, lba: u64, cnt: u64, sc: u64, fs: i32, vbytes: u64) -
     fs != FS_UNKNOWN && (lba + cnt) * sc <= d.size && vbytes <= cnt * sc
 }
 
-/// An MBR partition type that holds FAT or exFAT (0x07: exFAT or NTFS).
+/// An MBR partition type that holds FAT, exFAT or NTFS (0x07: exFAT or NTFS).
 fn mbr_fat_type(t: u8) -> bool {
     matches!(t, 0x01 | 0x04 | 0x06 | 0x07 | 0x0B | 0x0C | 0x0E | 0xEF)
 }
@@ -756,10 +772,10 @@ fn collect_partitions(d: &mut Disk, ioerr: &mut i32, ext: &mut bool) -> Vec<Part
         }
         // An image file of a 4Kn drive (its block size is not known): use
         // 4096-byte LBAs for the whole table when more entries hold a
-        // FAT/exFAT filesystem that fits them (and the file) at 4096 than
+        // FAT/exFAT/NTFS filesystem that fits them (and the file) at 4096 than
         // at 512, or when no entry holds one at 512 and some entry does at
         // 4096. On a tie the entries' types decide: the scale at which more
-        // of the fitting entries have a FAT/exFAT type wins, else 512 stays.
+        // of the fitting entries have a FAT/exFAT/NTFS type wins, else 512 stays.
         if !d.is_dev && d.blksz == 512 {
             let n = p.len();
             let mut fs4k = [FS_UNKNOWN; 4];
@@ -875,25 +891,43 @@ fn collect_partitions(d: &mut Disk, ioerr: &mut i32, ext: &mut bool) -> Vec<Part
     p
 }
 
+/// Whether sector 0 has a partition table, whatever the partitions hold. In an
+/// NTFS boot sector there may be code or text in its place.
+fn has_table(d: &mut Disk) -> bool {
+    let mut b = AlignedBuf::new(4096);
+    if read_abs(d, 0, b.as_mut_slice(), &mut 0) < 0 {
+        return false;
+    }
+    let states = [446, 462, 478, 494].map(|at| b.as_slice()[at]);
+    let mut ext = false;
+    let parts = collect_partitions(d, &mut 0, &mut ext);
+    let inside = |p: &Part| p.off.saturating_add(p.size) <= d.size;
+    states.iter().all(|s| matches!(s, 0 | 0x80)) && (ext || parts.iter().any(inside))
+}
+
 fn fs_name(fs: i32) -> &'static str {
     match fs {
         FS_FAT12 => "FAT12",
         FS_FAT16 => "FAT16",
         FS_FAT32 => "FAT32",
         FS_EXFAT => "exFAT",
+        FS_NTFS => "NTFS",
         _ => "other",
     }
 }
 
-/// `disk_select_partition`: find the FAT/exFAT filesystem (the whole
-/// device, or partition `partno` > 0, or the only FAT/exFAT partition) and
+/// `disk_select_partition`: find the FAT/exFAT/NTFS filesystem (the whole
+/// device, or partition `partno` > 0, or the only FAT/exFAT partition, or the
+/// only NTFS one if there is none of those) and
 /// set `base` (and `size` to the partition's end). 0, or -1 (reported).
 pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     d.base = 0;
     let mut ioerr = 0;
     if partno <= 0 {
         d.fs = probe_at(d, 0, &mut ioerr).0;
-        if d.fs != FS_UNKNOWN {
+        // The tools that make partitions can leave there the start of an NTFS
+        // volume that took the whole disk before.
+        if d.fs != FS_UNKNOWN && !(d.fs == FS_NTFS && has_table(d)) {
             return 0;
         }
     }
@@ -928,6 +962,12 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
             }
         }
     }
+    // The app cannot choose a partition of an image, so NTFS is only a candidate
+    // if there is no other one, as before it was supported.
+    let mut others = (0..n).filter(|&i| !p[i].esp && ![FS_UNKNOWN, FS_NTFS].contains(&p[i].fs));
+    if let (true, Some(i), None) = (cand > 1, others.next(), others.next()) {
+        (pick, cand) = (Some(i), 1);
+    }
     let picked_unknown = pick.is_none_or(|k| p[k].fs == FS_UNKNOWN);
     if ioerr != 0
         && (if partno > 0 {
@@ -953,13 +993,16 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
     }
     if n == 0 && !ext {
         errcode("not_fat");
-        errmsg!("{} does not contain a FAT or exFAT filesystem\n", d.spec);
+        errmsg!(
+            "{} does not contain a FAT, exFAT or NTFS filesystem\n",
+            d.spec
+        );
         return -1;
     }
     if partno > 0 && picked_unknown {
         errcode("not_fat");
         errmsg!(
-            "partition {} of {} is not a FAT/exFAT filesystem\n",
+            "partition {} of {} is not a FAT/exFAT/NTFS filesystem\n",
             partno,
             d.spec
         );
@@ -973,13 +1016,13 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
         });
         if cand == 0 && ext {
             errmsg!(
-                "no FAT or exFAT partition found on {}\n       Logical partitions inside an \
+                "no FAT, exFAT or NTFS partition found on {}\n       Logical partitions inside an \
                  extended partition are not supported on a whole disk; use the partition's own \
                  device (e.g. /dev/sdb5, disk4s5)\n",
                 d.spec
             );
         } else if cand == 0 {
-            errmsg!("no FAT or exFAT partition found on {}\n", d.spec);
+            errmsg!("no FAT, exFAT or NTFS partition found on {}\n", d.spec);
         } else if cand == 1 {
             errmsg!(
                 "{} has partitions that could not be read; choose a partition, not the whole disk:\n",
@@ -987,7 +1030,7 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
             );
         } else {
             errmsg!(
-                "{} has several FAT/exFAT partitions; choose a partition, not the whole disk:\n",
+                "{} has several FAT/exFAT/NTFS partitions; choose a partition, not the whole disk:\n",
                 d.spec
             );
         }
@@ -1037,7 +1080,7 @@ pub fn disk_select_partition(d: &mut Disk, partno: i32) -> i32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::out::{install, uninstall, Run};
     use serde_json::Value;
@@ -1071,7 +1114,7 @@ mod tests {
         uninstall().unwrap_or_default().events()
     }
 
-    fn open(path: &std::path::Path, mode: i32) -> Disk {
+    pub fn open(path: &std::path::Path, mode: i32) -> Disk {
         let mut d = Disk::default();
         assert_eq!(disk_open(&mut d, path.to_str().unwrap_or(""), mode), 0);
         d
@@ -1298,7 +1341,9 @@ mod tests {
         assert_eq!(r, -1);
         assert_eq!(ev[0]["code"], "not_fat");
         let m = ev[0]["message"].as_str().unwrap_or("");
-        assert!(m.starts_with("partition 2 of ") && m.ends_with(" is not a FAT/exFAT filesystem"));
+        assert!(
+            m.starts_with("partition 2 of ") && m.ends_with(" is not a FAT/exFAT/NTFS filesystem")
+        );
     }
 
     #[test]
@@ -1313,6 +1358,43 @@ mod tests {
         assert_eq!(ev[0]["code"], "several_partitions");
         let (r, base, _, _) = select(&img, 2);
         assert_eq!((r, base), (0, 12000 * 512));
+        // With an NTFS one next to it, the only FAT one is still found: the app
+        // cannot ask which partition of an image to open.
+        mbr_entry(&mut img, 1, 0x07, 12000, 10000);
+        let ntfs = crate::format_ntfs::tests::volume(16 << 20, 512, 4096, &[]);
+        img[12000 * 512..12001 * 512].copy_from_slice(&ntfs[..512]);
+        for (no, at) in [(0, 100), (2, 12000)] {
+            let (r, base, _, ev) = select(&img, no);
+            assert_eq!((r, base), (0, at * 512), "{ev:?}");
+        }
+        // Before it was partitioned, the whole disk was NTFS, and the code of
+        // sector 0 was kept: a format would take the partitions with it.
+        let table = img[446..512].to_vec();
+        img[..446].copy_from_slice(&ntfs[..446]);
+        assert_eq!(select(&img, 0).1, 100 * 512);
+        // also if what they hold is not known here
+        let boots = [100, 12000].map(|at| img[at * 512..][..512].to_vec());
+        for at in [100, 12000] {
+            img[at * 512..][..512].fill(0);
+        }
+        assert_eq!(select(&img, 0).0, -1);
+        for (at, b) in [100, 12000].into_iter().zip(boots) {
+            img[at * 512..][..512].copy_from_slice(&b);
+        }
+        // without partitions, or with a text there, it is still the volume
+        for x in [0, b'e'] {
+            img[446..510].fill(0);
+            if x != 0 {
+                mbr_entry(&mut img, 0, x, 100, 1000);
+                img[446] = x;
+            }
+            assert_eq!(select(&img, 0), (0, 0, img.len() as u64, vec![]));
+        }
+        img[..446].fill(0);
+        img[446..512].copy_from_slice(&table);
+        // and the NTFS one, if it is alone
+        img[100 * 512..101 * 512].fill(0);
+        assert_eq!(select(&img, 0).1, 12000 * 512);
     }
 
     #[test]
@@ -1322,7 +1404,7 @@ mod tests {
         assert_eq!(ev[0]["code"], "not_fat");
         assert!(ev[0]["message"]
             .as_str()
-            .is_some_and(|m| m.ends_with(" does not contain a FAT or exFAT filesystem")));
+            .is_some_and(|m| m.ends_with(" does not contain a FAT, exFAT or NTFS filesystem")));
         let mut img = vec![0u8; 8192];
         mbr_entry(&mut img, 0, 0x05, 4, 8);
         let (r, _, _, ev) = select(&img, 5);

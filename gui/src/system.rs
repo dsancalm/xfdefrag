@@ -259,7 +259,8 @@ impl System for Desktop {
 
 /// Identifies this drive or image. It uses only the part of the first sector
 /// that a run, a mount or fsck does not change, which is the serial number
-/// given when it was formatted, or the whole sector if it is not FAT or exFAT.
+/// given when it was formatted, or the whole sector if it is not FAT, exFAT or
+/// NTFS.
 fn identity(f: File) -> Identity {
     // raw devices on macOS read whole sectors into an aligned buffer
     #[repr(C, align(4096))]
@@ -269,6 +270,7 @@ fn identity(f: File) -> Identity {
     let volume = match &s.0 {
         _ if !read => &[][..],
         s if &s[3..11] == b"EXFAT   " => &s[100..104],
+        s if &s[3..11] == b"NTFS    " => &s[72..80],
         s if &s[82..87] == b"FAT32" => &s[67..71],
         s if &s[54..57] == b"FAT" => &s[39..43],
         s => &s[..512],
@@ -505,6 +507,11 @@ mod tests {
         let exfat = |serial, flags| id((3, b"EXFAT   "), (103, serial), (106, flags));
         assert_eq!(exfat(1, 0), exfat(1, 2));
         assert_ne!(exfat(1, 0), exfat(2, 0));
+        // the rest of an NTFS boot sector does not change, but the code that
+        // starts Windows can
+        let ntfs = |serial, code| id((3, b"NTFS    "), (79, serial), (84, code));
+        assert_eq!(ntfs(1, 0), ntfs(1, 1));
+        assert_ne!(ntfs(1, 0), ntfs(2, 0));
         let fat32 = |serial, dirty| id((82, b"FAT32   "), (67, serial), (65, dirty));
         assert_eq!(fat32(1, 0), fat32(1, 1));
         assert_ne!(fat32(1, 0), fat32(2, 0));

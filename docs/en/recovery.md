@@ -33,13 +33,25 @@ The journal is kept in two places, in the same format as in v1.3:
 - **On the drive**: in `XFDEFRAG.JNL`, a hidden system file in the root folder. It takes at least 256 KiB
   and up to 4 MiB depending on the size of the volume, or one whole cluster, of 16 MiB at most, on volumes
   with large clusters. It is created at the start, in the free gap closest to the end of the volume, which
-  is the area that defragmenting uses last, and deleted at the end.
+  is the area that defragmenting uses last, and deleted at the end. On NTFS no file is created. The journal
+  takes the same space inside the log of Windows (`$LogFile`), which is empty during the job.
 
 If the drive is unplugged during the job and connected to another computer, **Repair now** uses the copy on
-the drive. This copy is not created if there is not enough free space, or if the root folder already has a
+the drive. This copy is no longer valid if Windows opens the NTFS drive first, because it starts the log again.
+It is not created if there is not enough free space, or if the root folder already has a
 file of the user's with that name, which is not touched. In those cases there is only the journal on the
 computer.
 
 A job with this copy may be recovered on another computer and the drive interrupted again afterwards. The
 journal left on the first computer is then out of date. **Repair now** does not apply it and asks for the
 drive to be repaired, or recovered on the computer that ran the last job.
+
+On an NTFS drive marked as dirty, that situation cannot be told from another system having opened the drive.
+**Repair now** then uses the journal on the computer, only if the last change is as the journal says, and leaves
+the drive marked as dirty. Afterwards, it has to be checked with `chkdsk`.
+
+## Drives that the app cannot repair
+
+If the drive is marked as dirty and there is no journal, the system has to repair it: with `fsck` on Linux
+or with First Aid on macOS. Neither of them can fully repair NTFS, so an NTFS drive has to be plugged into a
+Windows computer and checked with `chkdsk`.

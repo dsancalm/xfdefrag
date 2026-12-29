@@ -4,7 +4,7 @@
 the scales of the screen, odd names, a drive that is unplugged and plugged in
 again, closing the window at every moment, being killed halfway, and changing
 the desktop's settings while the app runs. It has the same requirements as
-shots.py, plus mtools and dosfstools, and creates its own drives.
+shots.py, plus mtools, dosfstools and ntfs-3g, and creates its own drives.
 
     checks.py APP OUT [CHECK...] [--lang es|en] [--theme light|dark]
 
@@ -12,6 +12,7 @@ Without CHECK, it runs all of them. CI uses `short`, which takes a couple of
 minutes and goes all the way from the list to a formatted drive.
 """
 import argparse
+import contextlib
 import hashlib
 import inspect
 import os
@@ -20,6 +21,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -28,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "tests")]
 import a11y  # noqa: E402
 import fsinspect  # noqa: E402
+import ntfs as ntfs_files  # noqa: E402
 import shots  # noqa: E402
 from shots import close_window, copy_now, expect, focus, percent  # noqa: E402
 
@@ -183,6 +186,70 @@ def fat32(e):
     e.stop_app(s)
     whole(img, before)
     expect(in_pieces(img) == 0, "%d files are still in pieces" % in_pieces(img))
+
+
+def ntfs(e):
+    """An NTFS drive: defragmented, no files copied onto it, and formatted as NTFS."""
+    tx = e.tx
+    made = os.path.join(e.args.images, "ntfs.img")
+
+    @contextlib.contextmanager
+    def files(img, *options):
+        """Mounts it with ntfs-3g for the length of a `with`."""
+        with tempfile.TemporaryDirectory() as m:
+            subprocess.run(["ntfs-3g", *options, img, m], check=True)
+            try:
+                yield m
+            finally:
+                subprocess.run(["umount", m], check=True)
+
+    if not os.path.exists(made):
+        with open(made, "wb") as f:
+            f.truncate(96 << 20)
+        subprocess.run(["mkntfs", "-F", "-Q", "-L", "TESTVOL", made], check=True, capture_output=True)
+        with files(made) as m:
+            ntfs_files.fill(m, 200, 6)
+    def choose():
+        s.wait(lambda: s.find("TESTVOL"), 20)
+        s.click("TESTVOL")
+        s.wait_text(tx("se copian con el sistema", "files are copied with the system"))
+
+    d = e.drive("ntfs.img")
+    img = e.img("ntfs.img")
+    with files(img, "-o", "ro") as m:
+        before = ntfs_files.sums(m)
+    e.udisks([d])
+    s = e.app()
+    choose()
+    expect(not s.find(tx("Copiar archivos en una pieza", "Copy files in one piece")), "it offers to copy files")
+    e.shot(s, "ntfs-1-analysis")
+    e.defragment(s, gather=True)
+    s.wait_text(tx("Ningún archivo en piezas", "No files in pieces"), 180)
+    e.shot(s, "ntfs-2-result")
+    subprocess.run(["sync"], check=True)
+    with files(img, "-o", "ro") as m:
+        expect(ntfs_files.compare(before, ntfs_files.sums(m)), "the files changed")
+    s.click(tx("Unidades", "Drives"))
+    e.mounted_again(d["device"])
+    choose()
+    s.click(tx("Formatear…", "Format…"))
+    s.wait(lambda: any(n.has(a11y.CHECKED) for n in s.all("radio")))
+    expect(s.find("NTFS", "radio").has(a11y.CHECKED), "NTFS is not the one proposed for an NTFS drive")
+    name = "Un nombre de más de 11 letras"
+    s.fill(s.all("entry")[0], name)
+    e.shot(s, "ntfs-3-format")
+    s.click(tx("Formatear…", "Format…"))
+    erase = tx("Borrar y formatear", "Erase and format")
+    s.wait(lambda: s.find(erase))
+    s.click(erase)
+    s.wait_text(tx("Unidad formateada", "Drive formatted"))
+    e.shot(s, "ntfs-4-formatted")
+    e.stop_app(s)
+    subprocess.run(["sync"], check=True)
+    with files(img, "-o", "ro") as m:
+        expect(ntfs_files.sums(m) == {}, "it is not empty")
+    label = subprocess.run(["blkid", "-p", "-o", "value", "-s", "LABEL", img], capture_output=True, text=True).stdout.strip()
+    expect(label == name, "its name is %r" % label)
 
 
 def keyboard(e):
@@ -568,7 +635,7 @@ def unplugged(e):
     s.wait_text(tx("No se pudo leer la unidad", "The drive could not be read"), 30)
     e.shot(s, "unplugged-1-gone")
     s.click(tx("Unidades", "Drives"))
-    s.wait_text(tx("No hay ninguna unidad", "No FAT or exFAT drive"), 15)
+    s.wait_text(tx("No hay ninguna unidad", "No FAT, exFAT or NTFS drive"), 15)
     e.shot(s, "unplugged-2-list")
     # the drive is back
     with open(img + ".whole", "rb") as a, open(kept, "r+b") as b:

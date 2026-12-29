@@ -20,6 +20,7 @@ use crate::journal::{
     journal_header_at, journal_log, journal_note_disk, journal_start, JOURNAL_FILE_MAX,
     JOURNAL_FILE_MIN, JOURNAL_FILE_NAME, JOURNAL_FILE_SFN,
 };
+use crate::ntfs::{ntfs_journal_remove, ntfs_journal_setup};
 use crate::out::{errcode, stopped as stop_requested, Event};
 use crate::report::{ui_copy_begin, ui_copy_end, ui_copy_wrote};
 use crate::util::{
@@ -32,7 +33,7 @@ use crate::vol::{
     nothing_more_changed, step_commit, vol_alloc, vol_child_named, vol_find_path, vol_free_count,
     vol_free_extents, vol_release, Commit, Extent, Node, Vol, ATTR_ARCHIVE, ATTR_HIDDEN, ATTR_LFN,
     ATTR_SYSTEM, EXFAT_DIR_MAX, EX_FILE, EX_FLAG_ALLOC, EX_FLAG_NOFATCHAIN, EX_NAME, EX_STREAM,
-    FAT_DIR_MAX, FS_EXFAT, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
+    FAT_DIR_MAX, FS_EXFAT, FS_NTFS, NF_NOFATCHAIN, N_DIR, N_FILE, N_ROOT, N_SYS, OWNER_NONE,
 };
 use crate::{errmsg, msg, warnmsg};
 
@@ -868,6 +869,16 @@ fn patch_delete(v: &Vol, e: &mut [u8]) {
 /// `journal_file_remove`: delete the journal file from the volume, if
 /// there is one. 0, MV_ERR, or MV_FATAL.
 pub fn journal_file_remove(v: &mut Vol) -> i32 {
+    if v.fs == FS_NTFS {
+        // after a cut (recover), the log may not even be all empty
+        let run = v.j.as_mut().is_some_and(|j| {
+            let there = j.doff != 0;
+            journal_detach_disk(j);
+            there
+        });
+        let g = v.nt.g();
+        return ntfs_journal_remove(&mut v.d, &g, !run);
+    }
     let ni = journal_node(v);
     if ni == 0 {
         return 0;
@@ -980,6 +991,14 @@ fn journal_leaves_room(v: &Vol, n: &Node, keep: u32) -> bool {
 /// `journal_file_invalidate`: wipe the header of a journal file an earlier
 /// run left on the volume. Call before marking the volume dirty. 0 or -1.
 pub fn journal_file_invalidate(v: &mut Vol) -> i32 {
+    if v.fs == FS_NTFS {
+        // before a run (v.j) the log is still the one Windows left
+        return if v.j.is_some() {
+            0
+        } else {
+            journal_file_remove(v)
+        };
+    }
     // else a crash before journal_file_setup rewrites it would leave
     // recovery a dirty volume and this stale copy, which it takes for the
     // current one
@@ -1012,6 +1031,20 @@ fn host_journal_only(why: &str) -> i32 {
 pub fn journal_file_setup(v: &mut Vol, keep: u32) -> i32 {
     if v.j.is_none() || v.d.dry_run {
         return 0;
+    }
+    if v.fs == FS_NTFS {
+        let g = v.nt.g();
+        return match ntfs_journal_setup(&mut v.d, &g) {
+            None => MV_ERR,
+            Some((0, _)) => host_journal_only("the log of the volume is in many pieces"),
+            Some((off, cap)) => {
+                if journal_attach_disk(v, off, cap) < 0 || journal_note_disk(v, true) < 0 {
+                    MV_ERR
+                } else {
+                    MV_OK
+                }
+            }
+        };
     }
     let cs = u64::from(v.cs);
     let mut want = v.vol_bytes / 128;
@@ -1257,6 +1290,11 @@ pub fn copy_into(
     jdir: Option<&str>,
     start: Option<u32>,
 ) -> i32 {
+    if v.fs == FS_NTFS {
+        errcode("ntfs_copy");
+        errmsg!("copying files onto an NTFS volume is not supported\n");
+        return MV_ERR;
+    }
     let sfd = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)

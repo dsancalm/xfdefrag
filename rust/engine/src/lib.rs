@@ -1,4 +1,4 @@
-//! XFDefrag engine: defragments exFAT and FAT32 volumes.
+//! XFDefrag engine: defragments exFAT, FAT32 and NTFS volumes.
 //!
 //! The port of the v1.3.0 C CLI (`src/` at that tag) in its `--json` mode
 //! (`rust/DECISIONS.md`, ADR-001..003). [`run`] takes the CLI's arguments
@@ -57,6 +57,12 @@
 //! it is moving and then ends with 3 (ADR-030). From then on its `progress`
 //! says what is left until that: `stop_bytes`, still to be written, and
 //! `stop_steps`.
+//!
+//! Since v1.8 there is NTFS too (ADR-032, ADR-033): `fs` can be "NTFS", and
+//! `format_sizes` has one event more. `check` warns with the code of the reason
+//! if the volume can be read but not written, and `defrag` ends with that error:
+//! `hibernated`, `ntfs_log` (Windows left changes in its log), `snapshots` or
+//! `unsupported` (a version older than 3.0). `copy` ends with `ntfs_copy`.
 
 pub mod args;
 pub mod commands;
@@ -66,7 +72,9 @@ pub mod disk;
 pub mod exfat;
 pub mod fat;
 pub mod format;
+mod format_ntfs;
 pub mod journal;
+pub mod ntfs;
 pub mod out;
 pub mod plat;
 pub mod report;
