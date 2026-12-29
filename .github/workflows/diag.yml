@@ -44,15 +44,17 @@ jobs:
           $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
           "cdb: $cdb" | Out-Host
           for ($n = 0; $n -lt 8; $n++) {
+              if ($n) { Get-ChildItem D:\xfdefrag* -Recurse -Filter *.vhd | ForEach-Object { try { Dismount-DiskImage $_.FullName | Out-Null } catch { "$_" | Out-Host } }; python -X utf8 ../tests/windows.py window "D:\xfdefrag$n" | Out-Host }
               Start-App
               Press 'LAB'
+              Press 'Defragment…'
+              Press 'Defragment now'
+              Wait-For 'the job' { Find 'Stop' } | Out-Null
+              Wait-For 'the result' { Find 'No files in pieces' } 120 | Out-Null
+              Start-Sleep 1; Press 'Drives'; Wait-For 'the drive' { Free } | Out-Null
+              Wait-For 'the list' { Find 'LAB' } | Out-Null
+              Press 'LAB'
               Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
-              if ($n % 2) {
-                  Start-Sleep 1; Press 'Drives'; Wait-For 'the drive' { Free } | Out-Null
-                  Wait-For 'the list' { Find 'LAB' } | Out-Null
-                  Press 'LAB'
-                  Wait-For 'the analysis' { Find 'files in pieces' } | Out-Null
-              }
               if ($n -ge 4) { Start-Sleep 2 }
               $h = [IntPtr] $win.Current.NativeWindowHandle
               "== $n posted: $([Win.Msg]::PostMessageW($h, 0x112, 0xF060, 0)) to $h" | Out-Host
